@@ -45,7 +45,7 @@ export const ZONE_HELD_REVIEW = 'Outreach paused: the lead has no usable time zo
 /** While the organization has nothing to send from, a step looks again this often. */
 export const SENDER_RECHECK_MS = 60_000;
 /** Shown on the lead while its outreach waits for the organization's setup, in the owner's words. */
-export const NO_SENDER_HOLD = 'Waiting for a phone number: connect one in AI Settings';
+export const NO_SENDER_HOLD = 'Waiting for a phone number: connect one in Settings → Telnyx';
 
 const OPEN_CALL: CallStatus[] = [CallStatus.queued, CallStatus.ringing, CallStatus.in_progress];
 

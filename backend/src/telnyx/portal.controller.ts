@@ -315,7 +315,7 @@ export class PortalLeadsController {
     const consent = await this.prisma.lead.findFirst({ where: { id, orgId: auth.organizationId }, select: { consentStatus: true } });
     if (consent && !mayContact(consent)) throw new AppError('CONFLICT', 'This lead withdrew consent to be contacted.');
     if (!(await this.engine.canReachLeads(auth.organizationId))) {
-      throw new AppError('CONFLICT', 'Connect a phone number in AI Settings before starting outreach.');
+      throw new AppError('CONFLICT', 'Connect a phone number in Settings → Telnyx before starting outreach.');
     }
     await this.engine.enroll(auth.organizationId, id);
     return { ok: true };

@@ -161,7 +161,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
         if (lead.automationPaused) {
           throw new AppError('CONFLICT', 'Outreach is paused for this lead (it may have replied, be waiting for consent, or an agent took over its chat), so it cannot start from here.');
         }
-        if (!(await deps.engine.canReachLeads(orgId))) throw new AppError('CONFLICT', 'Connect a phone number in AI Settings before starting outreach.');
+        if (!(await deps.engine.canReachLeads(orgId))) throw new AppError('CONFLICT', 'Connect a phone number in Settings → Telnyx before starting outreach.');
         const strategy = await deps.strategies.getStrategy(orgId);
         return {
           title: `Start AI outreach for ${leadName(lead)}`,
