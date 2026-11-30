@@ -73,10 +73,9 @@ const TOKEN_EXPIRY_MARGIN_MS = 5 * 60_000;
  * hands a key or access token (Cal.com, Calendly) to the calendar module's
  * existing clients, which call the provider directly. It is held in memory for
  * at most a minute, never stored or logged. Everything else goes through
- * Nango's proxy. Errors
- * are classified from the HTTP status and Nango's error code only — never from
- * the request (which carries our API key) or a response body that could hold
- * provider data.
+ * Nango's proxy. Errors are classified from the HTTP status and Nango's error
+ * code only — never from the request (which carries our API key) or a response
+ * body that could hold provider data.
  */
 @Injectable()
 export class NangoService implements OnModuleInit {
@@ -119,10 +118,6 @@ export class NangoService implements OnModuleInit {
   get connectUi(): ConnectUiConfig {
     return this.ui;
   }
-
-  // ---------------------------------------------------------------------------
-  // Catalog and environment
-  // ---------------------------------------------------------------------------
 
   /** Every provider Nango supports (its public catalog), cached for ten minutes. */
   async listCatalog(): Promise<ApiProvider[]> {
@@ -176,10 +171,6 @@ export class NangoService implements OnModuleInit {
   forgetConfigured(): void {
     this.integrations = null;
   }
-
-  // ---------------------------------------------------------------------------
-  // Connections
-  // ---------------------------------------------------------------------------
 
   /**
    * A connect session limited to one integration and tagged with the caller's
@@ -298,10 +289,6 @@ export class NangoService implements OnModuleInit {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Provider calls
-  // ---------------------------------------------------------------------------
-
   /**
    * One provider API call through Nango's proxy, which adds (and refreshes) the
    * credentials. Throws NangoError, classified, on any non-2xx answer.
@@ -316,10 +303,6 @@ export class NangoService implements OnModuleInit {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Webhooks
-  // ---------------------------------------------------------------------------
-
   /** HMAC-SHA256 of the exact bytes received (X-Nango-Hmac-Sha256), keyed with the webhook signing key. */
   verifyWebhook(rawBody: string, headers: Record<string, unknown>): boolean {
     if (!this.client || !this.signingKey) return false;
@@ -329,10 +312,6 @@ export class NangoService implements OnModuleInit {
       return false;
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Errors
-  // ---------------------------------------------------------------------------
 
   /** A NangoError as the API's error envelope. Never 401: the SPA reads a 401 as "your session ended". */
   toHttp(error: unknown, label = 'The provider'): unknown {
@@ -388,7 +367,7 @@ export class NangoService implements OnModuleInit {
 
   private require(): Nango {
     if (!this.client) {
-      throw httpError(503, 'NANGO_NOT_CONFIGURED', 'Integrations are not set up on this server yet (NANGO_SECRET_KEY is missing).');
+      throw httpError(503, 'NANGO_NOT_CONFIGURED', 'Integrations are not available yet. Please contact support.');
     }
     return this.client;
   }

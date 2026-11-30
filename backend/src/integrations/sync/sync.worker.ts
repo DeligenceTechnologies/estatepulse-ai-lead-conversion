@@ -152,7 +152,9 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
         }
       } while (cursor);
     } catch (error) {
-      await this.saveStats(run.id, stats);
+      await this.saveStats(run.id, stats).catch((saveError) =>
+        this.logger.warn(`Could not save the progress of sync ${run.id}: ${safeMessage(saveError)}`),
+      );
       if (error instanceof NangoError) {
         if (error.kind === 'REAUTH') {
           await this.markConnection(connection.id, 'reauth_required', 'REAUTH_REQUIRED', `${providerName} access was revoked or has expired. Reconnect to continue.`);

@@ -261,7 +261,7 @@ function readinessOf(f: ProviderFacts, nangoConfigured: boolean): { readiness: P
     };
   }
   if (!nangoConfigured) {
-    return { readiness: 'configuration_required', message: 'Integrations are not configured on this server yet (Nango API key missing).' };
+    return { readiness: 'configuration_required', message: 'Integrations are not available yet. Please contact support.' };
   }
   if (!f.integration) {
     return { readiness: 'configuration_required', message: `${f.adapter.displayName} has not been set up in Nango yet. Ask your administrator to add it.` };

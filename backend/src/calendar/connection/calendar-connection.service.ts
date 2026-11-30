@@ -105,10 +105,6 @@ export class CalendarConnectionService {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Cal.com through Nango
-  // ---------------------------------------------------------------------------
-
   /** What the API key can connect. Provider errors (ProviderHttpError) propagate to the caller. */
   async calWorkspaces(apiKey: string): Promise<{ account: CalAccount; workspaces: CalendarWorkspace[] }> {
     const [account, teams] = await Promise.all([this.cal.me(apiKey), this.cal.teams(apiKey)]);
@@ -155,10 +151,6 @@ export class CalendarConnectionService {
     return this.activate(orgId, userId, ref, { provider: 'cal', account, workspace, workspaceId: String(team.id), role });
   }
 
-  // ---------------------------------------------------------------------------
-  // Calendly through Nango
-  // ---------------------------------------------------------------------------
-
   /** The Calendly organization the token's user is in: the only calendar a Calendly account can connect. */
   async calendlyWorkspaces(accessToken: string): Promise<{ account: CalendlyAccount; workspaces: CalendarWorkspace[] }> {
     const account = await this.calendly.currentUser(accessToken);
@@ -194,10 +186,6 @@ export class CalendarConnectionService {
     const workspace: CalendarWorkspace = { id: account.organizationUri, name: 'Your Calendly organization', type: 'organization', slug: null };
     return this.activate(orgId, userId, ref, { provider: 'calendly', account, workspace, workspaceId: account.organizationUri, role });
   }
-
-  // ---------------------------------------------------------------------------
-  // Lifecycle of a Nango-held calendar (both providers)
-  // ---------------------------------------------------------------------------
 
   /** Before the Nango connection is deleted (its credentials still work): removes the provider webhook. Best effort. */
   async releaseNangoWebhook(orgId: string, ref: NangoReference): Promise<void> {
@@ -260,10 +248,6 @@ export class CalendarConnectionService {
     });
     this.syncSoon(row.id, row.provider);
   }
-
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
 
   /**
    * Stores the connection as the organization's one calendar, then: every

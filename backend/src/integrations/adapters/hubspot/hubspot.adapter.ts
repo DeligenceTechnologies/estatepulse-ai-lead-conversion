@@ -158,7 +158,7 @@ export class HubSpotAdapter implements IntegrationAdapter {
   ] as const;
   readonly capabilities = ['lead_import', 'contacts'] as const;
   readonly fallbackCategories = ['crm', 'marketing'] as const;
-  readonly requiredScopes = ['oauth', 'crm.objects.contacts.read'] as const;
+  readonly requiredScopes = ['oauth', 'crm.objects.contacts.read', 'crm.schemas.contacts.read'] as const;
   readonly leadSourceProvider = LeadSourceProvider.HUBSPOT;
 
   async identify(ctx: AdapterContext): Promise<AccountIdentity> {

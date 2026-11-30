@@ -55,10 +55,6 @@ export class ConnectionsService {
     private readonly writeBack: WriteBackService,
   ) {}
 
-  // ---------------------------------------------------------------------------
-  // Connect
-  // ---------------------------------------------------------------------------
-
   /** A Nango Connect session for a NEW account of `providerId`. Existing accounts are untouched. */
   async startConnect(auth: AuthContext, providerId: string): Promise<ConnectSessionView> {
     let integrationKey: string;
@@ -225,10 +221,6 @@ export class ConnectionsService {
     return row;
   }
 
-  // ---------------------------------------------------------------------------
-  // Read
-  // ---------------------------------------------------------------------------
-
   async list(orgId: string, filter: ConnectionFilter): Promise<ConnectionView[]> {
     const rows = await this.prisma.integrationConnection.findMany({
       where: {
@@ -247,10 +239,6 @@ export class ConnectionsService {
     if (!row) throw new NotFoundException('That connection was not found.');
     return this.view(row);
   }
-
-  // ---------------------------------------------------------------------------
-  // Setup
-  // ---------------------------------------------------------------------------
 
   async listResources(orgId: string, id: string, kind: string, parentId: string | null): Promise<SetupResource[]> {
     const connection = await this.usable(orgId, id);
@@ -297,10 +285,6 @@ export class ConnectionsService {
     return this.get(auth.organizationId, row.id);
   }
 
-  // ---------------------------------------------------------------------------
-  // Disconnect
-  // ---------------------------------------------------------------------------
-
   /**
    * Removes the account: Nango deletes the grant (and revokes it where the
    * provider supports that), the row is kept as `disconnected` for history,
@@ -342,10 +326,6 @@ export class ConnectionsService {
     await this.lifecycle(connection, 'disconnected');
     return this.get(auth.organizationId, id);
   }
-
-  // ---------------------------------------------------------------------------
-  // Webhook-driven state
-  // ---------------------------------------------------------------------------
 
   /** Nango could not refresh the grant, or it was deleted in the dashboard. */
   async markReauthRequired(nangoConnectionId: string, reason: string): Promise<void> {
@@ -389,10 +369,6 @@ export class ConnectionsService {
     if (!row || row.status === 'disconnected') return;
     await this.markReauthRequired(nangoConnectionId, 'This account was removed from Nango. Reconnect it, or disconnect it here.');
   }
-
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
 
   private async view(row: ConnectionRow): Promise<ConnectionView> {
     const adapter = this.adapters.get(row.provider);

@@ -98,15 +98,6 @@ export class WriteBackService implements OnModuleInit, OnModuleDestroy {
     this.subscription?.unsubscribe();
   }
 
-  // ---------------------------------------------------------------------------
-  // Settings
-  // ---------------------------------------------------------------------------
-
-  /** Whether this provider can write back at all. */
-  supports(provider: string): boolean {
-    return Boolean(this.adapters.get(provider)?.writeBack);
-  }
-
   async view(connection: {
     id: string;
     provider: string;
@@ -165,10 +156,6 @@ export class WriteBackService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Queueing
-  // ---------------------------------------------------------------------------
-
   /** Queues the records of one lead on accounts with write-back on. */
   async queueForLead(orgId: string, leadId: string): Promise<void> {
     const records = await this.prisma.integrationRecord.findMany({
@@ -215,10 +202,6 @@ export class WriteBackService implements OnModuleInit, OnModuleDestroy {
       this.sweeping = false;
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // The push job
-  // ---------------------------------------------------------------------------
 
   /**
    * Writes one record's pending lead changes. Throws NangoError RATE_LIMITED /

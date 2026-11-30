@@ -162,8 +162,11 @@ export const IntegrationsView: React.FC = () => {
   const startConnect = async (providerId: string) => afterConnect(await connect(providerId), providerId);
   const startReconnect = async (connectionId: string) => {
     const outcome = await reconnect(connectionId);
-    if (outcome.kind === 'connected') toast.success(`${outcome.connection.providerName} reconnected.`);
-    else afterConnect(outcome, null);
+    if (outcome.kind !== 'connected') {
+      afterConnect(outcome, null);
+      return;
+    }
+    toast.success(`${outcome.connection.providerName} reconnected.`);
     void load();
     setDetailRefresh((n) => n + 1);
   };
@@ -177,7 +180,6 @@ export const IntegrationsView: React.FC = () => {
 
   return (
     <div className="p-6 max-w-7xl mx-auto text-slate-100 space-y-6">
-      {/* Header */}
       <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
         <div className="flex items-start gap-3">
           <span className="w-11 h-11 rounded-2xl bg-brand-500/10 border border-brand-500/20 text-brand-300 flex items-center justify-center shrink-0">
@@ -196,16 +198,12 @@ export const IntegrationsView: React.FC = () => {
       </header>
 
       {data && !data.nango.configured && (
-        <Notice tone="warning">
-          Integrations are not configured on this server yet, so nothing can be connected. An administrator needs to add the Nango
-          API key (NANGO_SECRET_KEY); see docs/INTEGRATIONS.md.
-        </Notice>
+        <Notice tone="warning">Integrations are not available yet, so nothing can be connected. Please contact support.</Notice>
       )}
       {data && data.nango.configured && !data.nango.catalogAvailable && (
         <Notice tone="info">Nango’s catalog could not be reached, so only the integrations EstatePulse supports are listed. Try again shortly.</Notice>
       )}
 
-      {/* Toolbar */}
       <div className="space-y-3">
         <div className="flex flex-col md:flex-row md:items-center gap-3 md:justify-between">
           <SearchField value={search} onChange={setSearch} placeholder="Search by name, category or description" />
@@ -257,7 +255,6 @@ export const IntegrationsView: React.FC = () => {
         )}
       </div>
 
-      {/* Results */}
       {error && !loading ? (
         <div role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-8 text-center space-y-3">
           <AlertTriangle className="w-6 h-6 text-rose-400 mx-auto" />
