@@ -6,12 +6,24 @@ import { AssistantActionService } from './assistant-action.service';
 import { AssistantRefService, type RefLink } from './assistant-ref.service';
 import { SYSTEM_PROMPT } from './assistant.prompt';
 import { AssistantThreadService, toActionView, type ActionView } from './assistant-thread.service';
-import { AssistantUsageService } from './assistant-usage.service';
-import { MODEL_PROVIDER, type ModelProvider, type ModelTurn } from './providers/model-provider';
+import { AssistantUsageService, promptTokens } from './assistant-usage.service';
+import { MODEL_PROVIDER, type ModelProvider, type ModelTurn, type TokenUsage } from './providers/model-provider';
 import { ToolRegistry } from './tools/tool-registry.service';
 
 /** Model calls per user request; a task needing more is stopped and the user asked to narrow it. */
 const MAX_STEPS = 8;
+
+/**
+ * Below this, a later step in one request is logged as a likely cache break. Lower than the 80% a
+ * healthy month shows, because one step can add a large tool result that is honestly new.
+ */
+export const WARM_STEP_MIN_CACHE_SHARE = 0.5;
+
+/** The part of a request's input read from the cache; null when there was no input. */
+export const cacheShare = (u: TokenUsage): number | null => {
+  const total = promptTokens(u);
+  return total > 0 ? u.cacheReadTokens / total : null;
+};
 
 export type AssistantEvent =
   | { type: 'thread'; threadId: string; title: string | null }
@@ -44,7 +56,7 @@ export class AssistantOrchestrator {
     const provider = this.provider;
     if (!provider) throw new AppError('ASSISTANT_DISABLED', 'The assistant is not switched on for this server.', undefined, 503);
     const orgId = auth.organizationId;
-    const tools = this.registry.definitionsFor(auth);
+    const tools = this.registry.definitions();
 
     for (let step = 0; step < MAX_STEPS; step++) {
       if (signal.aborted) return;
@@ -65,6 +77,7 @@ export class AssistantOrchestrator {
       }
 
       await this.usage.record(orgId, turn.model, turn.usage);
+      this.watchCache(provider.name, threadId, step, turn);
       const saved = await this.threads.append(orgId, threadId, {
         role: AssistantRole.assistant,
         content: turn.content,
@@ -99,6 +112,23 @@ export class AssistantOrchestrator {
 
     emit({ type: 'error', code: 'ASSISTANT_STEP_LIMIT', message: 'That took too many steps. Try asking for one thing at a time.' });
     emit({ type: 'done', awaitingConfirmation: false });
+  }
+
+  /**
+   * Logs the two signs of a broken prompt cache. A step after the first in one request should read
+   * almost all of its input from the cache: only the last step's reply and tool results are new.
+   * The first step of a message can miss honestly (the user was away past five minutes), so it is
+   * not judged; the monthly share in assistant_usage covers it.
+   */
+  private watchCache(provider: ModelProvider['name'], threadId: string, step: number, turn: ModelTurn): void {
+    if (turn.droppedThinkingBlocks) {
+      this.logger.warn(`dropped ${turn.droppedThinkingBlocks} earlier thinking block(s) in thread ${threadId}: its history no longer matched (a deploy changed the prompt or tools?)`);
+    }
+    if (provider !== 'claude' || step === 0) return;
+    const share = cacheShare(turn.usage);
+    if (share !== null && share < WARM_STEP_MIN_CACHE_SHARE) {
+      this.logger.warn(`step ${step + 1} of thread ${threadId} read only ${Math.round(share * 100)}% of its input from the cache; something may be breaking the prompt cache`);
+    }
   }
 
   /** Sends links for the leads this reply names, and counts any ref it made up. Never fails the turn. */

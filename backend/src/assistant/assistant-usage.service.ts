@@ -11,26 +11,53 @@ interface Rates {
   input: number;
   output: number;
   cacheRead: number;
+  /** A 5-minute cache write. */
   cacheWrite: number;
+  /** A 1-hour cache write. */
+  cacheWrite1h: number;
+  /** A model priced by prompt length: above `tokens` (input, cache reads and writes together), every token costs `rates`. */
+  longPrompt?: { tokens: number; rates: Rates };
 }
 
-/** Matched by longest prefix, since providers answer with dated model ids. Unknown models are charged at the highest rate. */
+const gpt = (input: number, output: number, cacheRead: number): Rates => ({ input, output, cacheRead, cacheWrite: 0, cacheWrite1h: 0 });
+
+/**
+ * Matched by longest prefix, since providers answer with dated model ids. Unknown models are charged
+ * at the highest rate. Claude rates from platform.claude.com/docs/en/about-claude/pricing, 2026-11-30.
+ */
 const RATES: [prefix: string, rates: Rates][] = (
   [
-    ['claude-opus-5-5', { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
-    ['claude-sonnet-5-5', { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
-    ['gpt-5-nano', { input: 0.05, output: 0.4, cacheRead: 0.005, cacheWrite: 0 }],
-    ['gpt-5-mini', { input: 0.25, output: 2, cacheRead: 0.025, cacheWrite: 0 }],
-    ['gpt-5', { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0 }],
-    ['gpt-4.1-mini', { input: 0.4, output: 1.6, cacheRead: 0.1, cacheWrite: 0 }],
-    ['gpt-4.1', { input: 2, output: 8, cacheRead: 0.5, cacheWrite: 0 }],
-    ['gpt-4o-mini', { input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: 0 }],
-    ['gpt-4o', { input: 2.5, output: 10, cacheRead: 1.25, cacheWrite: 0 }],
+    ['claude-opus-5-5', { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 }],
+    ['claude-sonnet-5-5', { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }],
+    [
+      'claude-haiku-5-5',
+      {
+        input: 0.1,
+        output: 0.5,
+        cacheRead: 0.01,
+        cacheWrite: 0.125,
+        cacheWrite1h: 0.2,
+        longPrompt: { tokens: 100_000, rates: { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625, cacheWrite1h: 1 } },
+      },
+    ],
+    ['gpt-5-nano', gpt(0.05, 0.4, 0.005)],
+    ['gpt-5-mini', gpt(0.25, 2, 0.025)],
+    ['gpt-5', gpt(1.25, 10, 0.125)],
+    ['gpt-4.1-mini', gpt(0.4, 1.6, 0.1)],
+    ['gpt-4.1', gpt(2, 8, 0.5)],
+    ['gpt-4o-mini', gpt(0.15, 0.6, 0.075)],
+    ['gpt-4o', gpt(2.5, 10, 1.25)],
   ] satisfies [string, Rates][]
 ).sort((a, b) => b[0].length - a[0].length);
-const HIGHEST: Rates = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
+const HIGHEST: Rates = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 };
 
-const ratesFor = (model: string): Rates => RATES.find(([prefix]) => model.startsWith(prefix))?.[1] ?? HIGHEST;
+/** Every input token of one request, whether billed fresh, read from the cache or written to it. */
+export const promptTokens = (u: TokenUsage): number => u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens + u.cacheWrite1hTokens;
+
+const ratesFor = (model: string, u: TokenUsage): Rates => {
+  const rates = RATES.find(([prefix]) => model.startsWith(prefix))?.[1] ?? HIGHEST;
+  return rates.longPrompt && promptTokens(u) > rates.longPrompt.tokens ? rates.longPrompt.rates : rates;
+};
 
 /** The highest plan allowance, used as a safety cap while billing is not enforced. */
 const UNENFORCED_BUDGET_MICROS = Math.max(...Object.values(PLANS).map((p) => p.limits.assistantMonthlyBudgetMicros));
@@ -50,8 +77,10 @@ const currentPeriod = (now = new Date()) => now.toISOString().slice(0, 7);
 
 /** Dollars per million tokens times tokens is exactly micro-dollars. */
 export const costMicros = (model: string, u: TokenUsage): number => {
-  const r = ratesFor(model);
-  return Math.ceil(u.inputTokens * r.input + u.outputTokens * r.output + u.cacheReadTokens * r.cacheRead + u.cacheWriteTokens * r.cacheWrite);
+  const r = ratesFor(model, u);
+  return Math.ceil(
+    u.inputTokens * r.input + u.outputTokens * r.output + u.cacheReadTokens * r.cacheRead + u.cacheWriteTokens * r.cacheWrite + u.cacheWrite1hTokens * r.cacheWrite1h,
+  );
 };
 
 @Injectable()
@@ -104,13 +133,28 @@ export class AssistantUsageService {
 
   async record(orgId: string, model: string, usage: TokenUsage): Promise<void> {
     const period = currentPeriod();
-    const input = BigInt(usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens);
-    const output = BigInt(usage.outputTokens);
-    const cost = BigInt(costMicros(model, usage));
+    // inputTokens is every input token; the cache columns say how much of it came from or went to
+    // the cache, so cacheReadTokens / inputTokens is the office's cache hit share for the month.
+    const totals = {
+      inputTokens: BigInt(promptTokens(usage)),
+      outputTokens: BigInt(usage.outputTokens),
+      cacheReadTokens: BigInt(usage.cacheReadTokens),
+      cacheWriteTokens: BigInt(usage.cacheWriteTokens + usage.cacheWrite1hTokens),
+      thinkingTokens: BigInt(usage.thinkingTokens),
+      costMicros: BigInt(costMicros(model, usage)),
+    };
     await this.prisma.assistantUsage.upsert({
       where: { orgId_period: { orgId, period } },
-      create: { orgId, period, inputTokens: input, outputTokens: output, costMicros: cost, requests: 1 },
-      update: { inputTokens: { increment: input }, outputTokens: { increment: output }, costMicros: { increment: cost }, requests: { increment: 1 } },
+      create: { orgId, period, ...totals, requests: 1 },
+      update: {
+        inputTokens: { increment: totals.inputTokens },
+        outputTokens: { increment: totals.outputTokens },
+        cacheReadTokens: { increment: totals.cacheReadTokens },
+        cacheWriteTokens: { increment: totals.cacheWriteTokens },
+        thinkingTokens: { increment: totals.thinkingTokens },
+        costMicros: { increment: totals.costMicros },
+        requests: { increment: 1 },
+      },
     });
   }
 }

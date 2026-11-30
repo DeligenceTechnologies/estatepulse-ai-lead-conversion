@@ -1,10 +1,11 @@
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '@/auth/auth.types';
 import { AssistantOrchestrator, type AssistantEvent } from './assistant-orchestrator.service';
 import type { ModelTurn } from './providers/model-provider';
 
 const auth: AuthContext = { userId: 'user-1', organizationId: 'org-1', sessionId: 's', roleIds: [], permissions: ['lead.update'] };
-const usage = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 };
+const usage = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, thinkingTokens: 0 };
 
 const answer = (text: string): ModelTurn => ({ content: [{ type: 'text', text }], toolCalls: [], stop: 'end', model: 'test-model', usage });
 const asks = (...calls: { id: string; name: string }[]): ModelTurn => ({
@@ -27,7 +28,7 @@ function setup(turns: ModelTurn[], opts: { proposeWrites?: boolean; inspect?: { 
     describe: () => null,
   };
   const registry = {
-    definitionsFor: vi.fn(() => []),
+    definitions: vi.fn(() => []),
     get: (name: string) => ({ name, label: name === 'lead_update' ? 'Preparing lead update' : 'Searching leads' }),
   };
   const threads = {
@@ -153,3 +154,33 @@ describe('leads named in an answer', () => {
   });
 });
 
+
+describe('watching the prompt cache', () => {
+  const withUsage = (turn: ModelTurn, u: Partial<ModelTurn['usage']>, extra: Partial<ModelTurn> = {}): ModelTurn => ({ ...turn, usage: { ...usage, ...u }, ...extra });
+
+  it('warns when a later step in one request reads little from the cache, and never judges the first step', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const cold = withUsage(asks({ id: 'tu-1', name: 'lead_search' }), { inputTokens: 9000, cacheReadTokens: 0 });
+    const broken = withUsage(answer('Found Maria.'), { inputTokens: 8000, cacheReadTokens: 1500 });
+    await setup([cold, broken]).run();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('step 2 of thread thread-1 read only 16%');
+    warn.mockRestore();
+  });
+
+  it('stays quiet when the later step reads from the cache as it should', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const cold = withUsage(asks({ id: 'tu-1', name: 'lead_search' }), { inputTokens: 9000 });
+    const warm = withUsage(answer('Found Maria.'), { inputTokens: 300, cacheReadTokens: 9000, cacheWriteTokens: 400 });
+    await setup([cold, warm]).run();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('warns when earlier thinking was dropped because the history no longer matched', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await setup([withUsage(answer('Hi'), {}, { droppedThinkingBlocks: 3 })]).run();
+    expect(warn.mock.calls[0][0]).toContain('dropped 3 earlier thinking block(s) in thread thread-1');
+    warn.mockRestore();
+  });
+});

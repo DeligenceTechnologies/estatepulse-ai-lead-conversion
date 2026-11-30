@@ -38,7 +38,7 @@ import { AssistantConfig } from '../assistant.config';
 @Injectable()
 export class ToolRegistry {
   private readonly tools: ReadonlyMap<string, AssistantTool>;
-  private readonly definitions: ReadonlyMap<string, ToolSpec>;
+  private readonly specs: readonly ToolSpec[];
 
   constructor(
     @Inject(TENANT_PRISMA) private readonly prisma: GuardedPrisma,
@@ -73,9 +73,9 @@ export class ToolRegistry {
       ...appTools(connectedApps),
       ...activityTools(activity),
       ...bulkTools({ prisma, assignments, engine, followup, control }),
-    ].sort((a, b) => a.name.localeCompare(b.name));
-    this.tools = new Map(all.map((t) => [t.name, t]));
-    this.definitions = new Map(all.map((t) => [t.name, toDefinition(t)]));
+    ];
+    this.tools = new Map(byName(all).map((t) => [t.name, t]));
+    this.specs = toolSpecs(all);
   }
 
   get(name: string): AssistantTool | undefined {
@@ -99,9 +99,20 @@ export class ToolRegistry {
     return tool.permissions.every((p) => auth.permissions.includes(p));
   }
 
-  /** Only the tools this user may run, in a stable order so the cached prompt prefix stays the same. */
-  definitionsFor(auth: AuthContext): ToolSpec[] {
-    return [...this.tools.values()].filter((t) => this.allows(auth, t)).map((t) => this.definitions.get(t.name)!);
+  /**
+   * Every tool, for every user. The tools and the system prompt are the start of every request, so
+   * when they are the same bytes for everyone, one cached copy serves every user of every office, and
+   * a role change mid-chat does not change the history the model's earlier thinking is tied to.
+   * Permissions are enforced when a tool runs (AssistantActionService.handle), and the context block
+   * tells the model which tools this user may not use (deniedFor).
+   */
+  definitions(): readonly ToolSpec[] {
+    return this.specs;
+  }
+
+  /** Names of the tools this user lacks a permission for, in the same order as definitions(). */
+  deniedFor(auth: AuthContext): string[] {
+    return [...this.tools.values()].filter((t) => !this.allows(auth, t)).map((t) => t.name);
   }
 
   /** The current version of the entity a proposal was built against, to catch edits made in between. */
@@ -109,6 +120,16 @@ export class ToolRegistry {
     return leadVersion(this.prisma, orgId, entity.id);
   }
 }
+
+/**
+ * The tool list sent to the model: sorted by code point, not localeCompare, so every server sends the
+ * same bytes whatever its locale (a different order is a different cache prefix).
+ */
+export function toolSpecs(tools: readonly AssistantTool[]): ToolSpec[] {
+  return byName(tools).map(toDefinition);
+}
+
+const byName = (tools: readonly AssistantTool[]): AssistantTool[] => [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 function toDefinition(tool: AssistantTool): ToolSpec {
   const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.input, { io: 'input' }) as Record<string, unknown>;

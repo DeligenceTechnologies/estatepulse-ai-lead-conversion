@@ -19,6 +19,7 @@ import { AssistantUsageService } from './assistant-usage.service';
 import type { SendMessageDto } from './dto/send-message.dto';
 import type { EventStream } from './event-stream';
 import { refOf } from './tools/refs';
+import { ToolRegistry } from './tools/tool-registry.service';
 
 /** Room left for the model's steps after the user's message. */
 const TURN_HEADROOM = 20;
@@ -40,6 +41,7 @@ export class AssistantService {
     private readonly orchestrator: AssistantOrchestrator,
     private readonly refs: AssistantRefService,
     private readonly settings: AssistantSettingsService,
+    private readonly registry: ToolRegistry,
   ) {}
 
   async status(auth: AuthContext) {
@@ -86,6 +88,7 @@ export class AssistantService {
         userName: fullName(user?.firstName, user?.lastName, user?.email ?? 'User'),
         timezone: user?.timezone ?? null,
         screen: input.screen,
+        deniedTools: this.registry.deniedFor(auth),
       });
       await this.threads.append(auth.organizationId, thread.id, {
         role: AssistantRole.user,

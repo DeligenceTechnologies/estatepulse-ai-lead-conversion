@@ -108,7 +108,10 @@ export class OpenAIProvider implements ModelProvider {
         inputTokens: (completion.usage?.prompt_tokens ?? 0) - cached,
         outputTokens: completion.usage?.completion_tokens ?? 0,
         cacheReadTokens: cached,
+        // OpenAI caches on its own and does not bill writes.
         cacheWriteTokens: 0,
+        cacheWrite1hTokens: 0,
+        thinkingTokens: completion.usage?.completion_tokens_details?.reasoning_tokens ?? 0,
       },
     };
   }

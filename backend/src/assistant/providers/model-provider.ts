@@ -21,10 +21,17 @@ export interface ToolSpec {
 }
 
 export interface TokenUsage {
+  /** Input billed at the full rate: neither read from the cache nor written to it. */
   inputTokens: number;
+  /** Everything the model wrote, thinking included. */
   outputTokens: number;
   cacheReadTokens: number;
+  /** Written to the cache for 5 minutes (1.25x the input rate on Claude). */
   cacheWriteTokens: number;
+  /** Written to the cache for 1 hour (2x the input rate on Claude). */
+  cacheWrite1hTokens: number;
+  /** The part of outputTokens spent thinking, when the provider reports it. */
+  thinkingTokens: number;
 }
 
 export interface ToolCall {
@@ -40,11 +47,16 @@ export interface ModelTurn {
   stop: 'end' | 'tool_use' | 'max_tokens' | 'refusal';
   model: string;
   usage: TokenUsage;
+  /**
+   * Earlier thinking blocks the provider dropped instead of failing the request, because the
+   * history before them no longer matched (a deploy changed the system prompt or tools).
+   */
+  droppedThinkingBlocks?: number;
 }
 
 export interface ModelRequest {
   system: string;
-  tools: ToolSpec[];
+  tools: readonly ToolSpec[];
   messages: StoredMessage[];
   onText: (delta: string) => void;
   signal: AbortSignal;

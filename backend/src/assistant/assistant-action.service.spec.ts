@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AuthContext } from '@/auth/auth.types';
-import { AssistantActionService, SWITCHED_OFF } from './assistant-action.service';
+import { AssistantActionService, NOT_PERMITTED, SWITCHED_OFF } from './assistant-action.service';
 
 const ORG = 'org-1';
 const V1 = new Date('2026-11-25T10:00:00Z');
@@ -155,7 +155,7 @@ describe('AssistantActionService.handle', () => {
   it('refuses a tool the user lacks the permission for, without previewing or running it', async () => {
     const s = setup();
     const action = await s.propose(auth([]));
-    expect(action).toMatchObject({ status: 'failed', error: 'This tool is not available to this user.' });
+    expect(action).toMatchObject({ status: 'failed', error: NOT_PERMITTED, tier: 'write' });
     expect(s.update.preview).not.toHaveBeenCalled();
     expect(s.update.run).not.toHaveBeenCalled();
   });

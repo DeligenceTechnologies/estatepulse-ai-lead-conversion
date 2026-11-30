@@ -6,7 +6,7 @@ import { AssistantService } from './assistant.service';
 
 const auth: AuthContext = { userId: 'user-1', organizationId: 'org-1', sessionId: 's', roleIds: [], permissions: [] };
 
-function setup(opts: { awaitingResults?: boolean; abortWith?: 'timeout' | 'stopped'; officeEnabled?: boolean; endedJobs?: object[] } = {}) {
+function setup(opts: { awaitingResults?: boolean; abortWith?: 'timeout' | 'stopped'; officeEnabled?: boolean; endedJobs?: object[]; denied?: string[] } = {}) {
   const controller = new AbortController();
   const lock = { release: vi.fn(async () => undefined) };
   const turn = { signal: controller.signal, dispose: vi.fn() };
@@ -49,6 +49,7 @@ function setup(opts: { awaitingResults?: boolean; abortWith?: 'timeout' | 'stopp
     orchestrator as any,
     { forThread: () => ({ issue: vi.fn(async (_kind: string, ids: string[]) => new Map(ids.map((id) => [id, 'U1']))) }) } as any,
     { get: vi.fn(async () => ({ enabled: opts.officeEnabled ?? true, monthlyLimitUsd: null, voiceEnabled: true })) } as any,
+    { deniedFor: vi.fn(() => opts.denied ?? []) } as any,
   );
   const events: AssistantEvent[] = [];
   const stream = { send: (e: AssistantEvent) => events.push(e) };
@@ -86,6 +87,17 @@ describe('AssistantService.send', () => {
     expect(s.orchestrator.run).toHaveBeenCalledWith(auth, 'thread-1', expect.any(Function), s.turn.signal);
     expect(s.lock.release).toHaveBeenCalled();
     expect(s.turn.dispose).toHaveBeenCalled();
+  });
+
+  it("names the tools the user's role does not allow, and says nothing when every tool is theirs", async () => {
+    const agent = setup({ denied: ['lead_assign', 'leads_assign'] });
+    await agent.service.send(auth, { text: 'Give Kevin to Beth', threadId: 'thread-1' } as any, agent.stream as any);
+    const agentContext = (agent.threads.append.mock.calls[0] as any[])[2].content[0].text;
+    expect(agentContext).toContain("Tools this user's role does not allow: lead_assign, leads_assign");
+
+    const owner = setup();
+    await owner.service.send(auth, { text: 'Give Kevin to Beth', threadId: 'thread-1' } as any, owner.stream as any);
+    expect((owner.threads.append.mock.calls[0] as any[])[2].content[0].text).not.toContain('does not allow');
   });
 
   it('refuses a new message while the chat still ends in a step with no result, instead of breaking the history', async () => {

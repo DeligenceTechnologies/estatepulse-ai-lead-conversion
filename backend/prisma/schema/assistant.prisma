@@ -63,11 +63,16 @@ model AssistantMessage {
   content         Json
   /// What the user typed, for display; null on assistant turns and on tool results.
   text            String?
-  model           String?       @db.VarChar(64)
-  inputTokens     Int           @default(0) @map("input_tokens")
-  outputTokens    Int           @default(0) @map("output_tokens")
-  cacheReadTokens Int           @default(0) @map("cache_read_tokens")
-  stopReason      String?       @map("stop_reason") @db.VarChar(32)
+  model            String?       @db.VarChar(64)
+  /// Input billed at the full rate. Rows before 2026-11-30 also counted cache writes here.
+  inputTokens      Int           @default(0) @map("input_tokens")
+  outputTokens     Int           @default(0) @map("output_tokens")
+  cacheReadTokens  Int           @default(0) @map("cache_read_tokens")
+  /// Written to the prompt cache (5-minute and 1-hour writes together).
+  cacheWriteTokens Int           @default(0) @map("cache_write_tokens")
+  /// Of outputTokens, spent thinking.
+  thinkingTokens   Int           @default(0) @map("thinking_tokens")
+  stopReason       String?       @map("stop_reason") @db.VarChar(32)
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -165,10 +170,17 @@ model AssistantUsage {
   id           String   @id @default(uuid(7)) @db.Uuid
   orgId        String   @map("organization_id") @db.Uuid
   period       String   @db.VarChar(7)
-  inputTokens  BigInt   @default(0) @map("input_tokens")
-  outputTokens BigInt   @default(0) @map("output_tokens")
-  costMicros   BigInt   @default(0) @map("cost_micros")
-  requests     Int      @default(0)
+  /// Every input token: billed fresh, read from the cache or written to it.
+  inputTokens      BigInt   @default(0) @map("input_tokens")
+  outputTokens     BigInt   @default(0) @map("output_tokens")
+  /// Of inputTokens, read from the prompt cache. cacheReadTokens / inputTokens is the hit share; below about 80% something breaks the cache.
+  cacheReadTokens  BigInt   @default(0) @map("cache_read_tokens")
+  /// Of inputTokens, written to the prompt cache (5-minute and 1-hour writes together).
+  cacheWriteTokens BigInt   @default(0) @map("cache_write_tokens")
+  /// Of outputTokens, spent thinking.
+  thinkingTokens   BigInt   @default(0) @map("thinking_tokens")
+  costMicros       BigInt   @default(0) @map("cost_micros")
+  requests         Int      @default(0)
   /// Refs answers named that their chat never issued (made up by the model), a quality alarm.
   madeUpRefs   Int      @default(0) @map("made_up_refs")
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)

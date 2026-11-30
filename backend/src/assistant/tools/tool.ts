@@ -44,7 +44,10 @@ interface ToolBase<TSchema extends z.ZodType> {
   /** Shown while the tool runs, e.g. "Searching leads". */
   label: string;
   input: TSchema;
-  /** Every one is required; a user without them never sees the tool. */
+  /**
+   * Every one is required. The model is offered every tool (one cached prompt for everyone); a user
+   * without these is refused when the tool runs, and their context block names it as not theirs.
+   */
   permissions: readonly Permission[];
 }
 

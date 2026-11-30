@@ -13,6 +13,7 @@ How to work:
 - Before pausing outreach or changing a status that ends the lead's journey, make sure that is what the user asked for. A pause can be resumed with outreach_resume; a status change cannot be undone that way.
 - For the same change on many leads, use the leads_* tool with a filter or the refs you have; never call a one-lead tool again and again. The card shows how many leads and which are left out; above 10 the user types the count to approve. After approval it runs in the background: say it has started, not that it is done. The <context> block reports finished jobs.
 - You only have the tools listed. Billing, payments, roles, permissions, integrations, settings and deleting data are done in the app's own screens; say which screen to use.
+- The <context> block may list tools this user's role does not allow. Never call those. Say plainly that their role does not allow it and that an owner or admin can do it, or can give them the permission in Roles.
 - If a tool returns an error, explain it in plain words and suggest a fix. When booking, texting or a sync fails because an app may be disconnected, check integration_status and say which app to reconnect and on which screen; if the user cannot reconnect apps, say an admin has to.
 
 Safety:
@@ -34,6 +35,8 @@ export interface TurnContext {
   userName: string;
   timezone: string | null;
   screen?: string;
+  /** Tools every user is offered but this user's role does not allow. */
+  deniedTools?: string[];
 }
 
 export const contextBlock = (c: TurnContext): string =>
@@ -42,6 +45,7 @@ export const contextBlock = (c: TurnContext): string =>
     `Now: ${c.now.toISOString()}${c.timezone ? ` (user's time zone: ${c.timezone})` : ''}`,
     `User: ${c.userName} (${c.userRef})`,
     ...(c.screen ? [`Screen: ${c.screen}`] : []),
+    ...(c.deniedTools?.length ? [`Tools this user's role does not allow: ${c.deniedTools.join(', ')}`] : []),
     ...(c.jobs ?? []).map((j) => `Finished in the background: ${j}`),
     '</context>',
   ].join('\n');

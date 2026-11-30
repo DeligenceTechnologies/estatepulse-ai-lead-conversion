@@ -53,6 +53,10 @@ function reasonOf(error: unknown, logger: Logger, tool: string): string {
 /** What the model hears when a tool is switched off (ASSISTANT_DISABLED_TOOLS). */
 export const SWITCHED_OFF = 'This step is switched off for now while it is being fixed; nothing was done. Tell the user it is temporarily unavailable and suggest doing it from the app or trying later.';
 
+/** What the model hears when the user's roles do not allow a tool it called anyway. */
+export const NOT_PERMITTED =
+  "The user's role does not allow this; nothing was done. Tell them an owner or admin can do it, or can give them the permission in Roles. Do not try another way.";
+
 @Injectable()
 export class AssistantActionService {
   private readonly logger = new Logger(AssistantActionService.name);
@@ -76,10 +80,11 @@ export class AssistantActionService {
     const base = { orgId: auth.organizationId, userId: auth.userId, threadId, messageId, toolUseId: call.id, toolName: call.name, input: json(call.input) };
     const tool = this.registry.get(call.name);
 
-    if (!tool || !this.registry.allows(auth, tool)) {
-      return this.prisma.assistantAction.create({
-        data: { ...base, tier: tool?.tier ?? 'read', status: 'failed', error: 'This tool is not available to this user.' },
-      });
+    if (!tool) {
+      return this.prisma.assistantAction.create({ data: { ...base, tier: 'read', status: 'failed', error: 'This tool is not available to this user.' } });
+    }
+    if (!this.registry.allows(auth, tool)) {
+      return this.prisma.assistantAction.create({ data: { ...base, tier: tool.tier, status: 'failed', error: NOT_PERMITTED } });
     }
 
     if (this.registry.switchedOff(tool.name)) {
