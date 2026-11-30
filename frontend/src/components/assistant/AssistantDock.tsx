@@ -228,7 +228,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
               ref={composer}
               busy={a.busy}
               disabled={a.overBudget}
-              placeholder={screen ? `Ask about ${screen.toLowerCase()}…` : 'Ask EstatePulse…'}
+              placeholder={a.openLead ? `Ask about ${a.openLead.name}…` : screen ? `Ask about ${screen.toLowerCase()}…` : 'Ask EstatePulse…'}
               onSend={(text) => {
                 setShowHistory(false);
                 a.send(text, screen);

@@ -51,6 +51,14 @@ export interface AssistantMessage {
   actions: AssistantAction[];
   /** On an answer the person rated. */
   feedback?: Feedback;
+  /** On an answer: where it came from (records it read, help articles, office facts). */
+  sources?: AnswerSource[];
+}
+
+/** One place an answer came from, shown under it. */
+export interface AnswerSource {
+  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office';
+  label: string;
 }
 
 export interface AssistantThreadSummary {
@@ -101,7 +109,8 @@ export const assistantChatApi = {
   rate: (messageId: string, feedback: Feedback | null) =>
     apiFetch<{ feedback: Feedback | null }>(`/v1/assistant/messages/${messageId}/feedback`, { method: 'PUT', auth: true, body: feedback ?? { rating: null } }),
 
-  send: (body: { threadId?: string; text: string; screen?: string }, onEvent: (e: AssistantEvent) => void, signal: AbortSignal) =>
+  /** `leadId`: the lead open on screen, so "this lead" means it; the server ignores one the user cannot see. */
+  send: (body: { threadId?: string; text: string; screen?: string; leadId?: string }, onEvent: (e: AssistantEvent) => void, signal: AbortSignal) =>
     stream('/v1/assistant/messages', body, onEvent, signal),
   /** `count` is the number of leads the user typed to approve a bulk card above 10 leads. */
   confirm: (actionId: string, onEvent: (e: AssistantEvent) => void, signal: AbortSignal, count?: number) =>

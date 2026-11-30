@@ -39,6 +39,7 @@ import { OUTCOME_STYLES, duration } from '../views/CallsView';
 import { messageFor } from '../../lib/api';
 import { formatDateTime } from '../../lib/datetime';
 import { IconButton, Button } from '../common/Button';
+import { useAssistantOpenLead } from '../assistant/AssistantProvider';
 
 const HELD_TEXT = {
   DO_NOT_CONTACT: 'the lead is on the do-not-contact list',
@@ -248,6 +249,9 @@ export const LeadDetailModal: React.FC = () => {
   // database lead can reach here through either of two loaders (see findLead),
   // and only a database row has a UUID — demo leads are `lead_<timestamp>`.
   const isLive = !!lead && UUID.test(lead.id);
+
+  // While this lead is open, "this lead" in Ask EstatePulse means it.
+  useAssistantOpenLead(isLive && lead ? { id: lead.id, name: `${lead.firstName} ${lead.lastName}`.trim() || 'this lead' } : null);
 
   // The zone as last set here, else as the list read it; blocked = nothing automated reaches the lead yet.
   const tz = zone ?? lead?.timezone ?? null;

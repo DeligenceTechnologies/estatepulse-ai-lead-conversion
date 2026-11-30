@@ -332,6 +332,16 @@ describe('AssistantActionService.closeOpenCalls', () => {
     expect(await s.service.awaitingResults(ORG, 'thread-1')).toBe(false);
   });
 
+  it('stamps a result with when it ran, so the model can tell an old one from a fresh one', async () => {
+    const s = setup();
+    await s.propose();
+    Object.assign(s.prisma.rows[0], { status: 'executed', result: { status: 'warm' }, decidedAt: new Date('2026-11-30T09:41:30Z') });
+    expect(await s.service.closeOpenCalls(auth(), 'thread-1', false)).toBe(true);
+    expect(s.threads.messages.at(-1)!.content).toEqual([
+      expect.objectContaining({ type: 'tool_result', tool_use_id: 'tu-1', content: 'As of 2026-11-30T09:41Z: {"status":"warm"}' }),
+    ]);
+  });
+
   it('answers a tool call that never got an action row, so the history stays valid', async () => {
     const s = setup();
     await s.modelAsked([{ id: 'tu-9', name: 'lead_search', input: { query: 'x' } }]);

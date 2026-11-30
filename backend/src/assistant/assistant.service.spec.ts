@@ -6,7 +6,9 @@ import { AssistantService } from './assistant.service';
 
 const auth: AuthContext = { userId: 'user-1', organizationId: 'org-1', sessionId: 's', roleIds: [], permissions: [] };
 
-function setup(opts: { awaitingResults?: boolean; abortWith?: 'timeout' | 'stopped'; officeEnabled?: boolean; endedJobs?: object[]; denied?: string[] } = {}) {
+function setup(
+  opts: { awaitingResults?: boolean; abortWith?: 'timeout' | 'stopped'; officeEnabled?: boolean; endedJobs?: object[]; denied?: string[]; knowledge?: unknown; sentContext?: unknown } = {},
+) {
   const controller = new AbortController();
   const lock = { release: vi.fn(async () => undefined) };
   const turn = { signal: controller.signal, dispose: vi.fn() };
@@ -31,7 +33,11 @@ function setup(opts: { awaitingResults?: boolean; abortWith?: 'timeout' | 'stopp
   };
   const prisma = {
     user: { findFirst: vi.fn(async () => ({ firstName: 'Sarah', lastName: 'Owens', email: 's@x.test', timezone: 'America/Chicago' })) },
+    // Only "lead-kevin" is visible to this user.
+    lead: { findFirst: vi.fn(async ({ where }: any) => (JSON.stringify(where).includes('lead-kevin') ? { id: 'lead-kevin', firstName: 'Kevin', lastName: 'Brown' } : null)) },
     assistantAction: { findMany: vi.fn(async () => opts.endedJobs ?? []), update: vi.fn(async () => ({})) },
+    organizationSetting: { findUnique: vi.fn(async () => ({ knowledge: opts.knowledge ?? null })) },
+    assistantThread: { findFirst: vi.fn(async () => ({ sentContext: opts.sentContext ?? null })), update: vi.fn(async () => ({})) },
   };
   const orchestrator = {
     run: vi.fn(async () => {
@@ -47,7 +53,7 @@ function setup(opts: { awaitingResults?: boolean; abortWith?: 'timeout' | 'stopp
     threads as any,
     actions as any,
     orchestrator as any,
-    { forThread: () => ({ issue: vi.fn(async (_kind: string, ids: string[]) => new Map(ids.map((id) => [id, 'U1']))) }) } as any,
+    { forThread: () => ({ issue: vi.fn(async (kind: string, ids: string[]) => new Map(ids.map((id) => [id, kind === 'lead' ? 'L3' : 'U1']))) }) } as any,
     { get: vi.fn(async () => ({ enabled: opts.officeEnabled ?? true, monthlyLimitUsd: null, voiceEnabled: true })) } as any,
     { deniedFor: vi.fn(() => opts.denied ?? []) } as any,
   );
@@ -87,6 +93,47 @@ describe('AssistantService.send', () => {
     expect(s.orchestrator.run).toHaveBeenCalledWith(auth, 'thread-1', expect.any(Function), s.turn.signal);
     expect(s.lock.release).toHaveBeenCalled();
     expect(s.turn.dispose).toHaveBeenCalled();
+  });
+
+  it('names the lead open on screen with its ref, so "this lead" needs no look-up', async () => {
+    const s = setup();
+    await s.service.send(auth, { text: 'Pause this lead', threadId: 'thread-1', leadId: 'lead-kevin' } as any, s.stream as any);
+    const context = (s.threads.append.mock.calls[0] as any[])[2].content[0].text;
+    expect(context).toContain('Lead open on screen: Kevin Brown (L3)');
+    expect(context).not.toContain('lead-kevin');
+  });
+
+  it("sends the office's Knowledge facts once, and remembers that it did", async () => {
+    const facts = [{ title: 'Do you handle rentals?', body: 'No, buyers and sellers only.' }];
+    const first = setup({ knowledge: facts });
+    await first.service.send(auth, { text: 'Do we do rentals?', threadId: 'thread-1' } as any, first.stream as any);
+    const content = (first.threads.append.mock.calls[0] as any[])[2].content;
+    expect(content.map((b: { text: string }) => b.text.split('\n')[0])).toEqual([expect.stringContaining('<context>'), '<office_knowledge>', 'Do we do rentals?']);
+    expect(content[1].text).toContain('O1. Do you handle rentals?: No, buyers and sellers only.');
+    const saved = (first.prisma.assistantThread.update.mock.calls[0] as any[])[0];
+    expect(saved).toMatchObject({ where: { id: 'thread-1', orgId: 'org-1' }, data: { sentContext: { knowledge: { titles: ['Do you handle rentals?'] } } } });
+
+    // The next message in the same chat, facts unchanged: nothing is sent again.
+    const sentContext = saved.data.sentContext;
+    const again = setup({ knowledge: facts, sentContext });
+    await again.service.send(auth, { text: 'And commercial?', threadId: 'thread-1' } as any, again.stream as any);
+    expect((again.threads.append.mock.calls[0] as any[])[2].content).toHaveLength(2);
+    expect(again.prisma.assistantThread.update).not.toHaveBeenCalled();
+
+    // The owner changed a fact: the new list goes in, saying it replaces the old one.
+    const changed = setup({ knowledge: [{ ...facts[0], body: 'Yes, from January.' }], sentContext });
+    await changed.service.send(auth, { text: 'Rentals?', threadId: 'thread-1' } as any, changed.stream as any);
+    const block = (changed.threads.append.mock.calls[0] as any[])[2].content[1].text;
+    expect(block).toContain('This list replaces the earlier one in this chat.');
+    expect(block).toContain('Yes, from January.');
+  });
+
+  it('says nothing about an open lead the user cannot see', async () => {
+    const s = setup();
+    await s.service.send(auth, { text: 'Pause this lead', threadId: 'thread-1', leadId: 'lead-hidden' } as any, s.stream as any);
+    const context = (s.threads.append.mock.calls[0] as any[])[2].content[0].text;
+    expect(context).not.toContain('Lead open on screen');
+    expect(context).not.toContain('lead-hidden');
   });
 
   it("names the tools the user's role does not allow, and says nothing when every tool is theirs", async () => {

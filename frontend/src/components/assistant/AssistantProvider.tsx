@@ -105,6 +105,14 @@ export interface AssistantContextValue {
   /** The chat panel on every page but the home page; the header button and the corner icon both open it. */
   dockOpen: boolean;
   setDockOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  /** The lead open on screen right now, sent with each question so "this lead" means it. */
+  openLead: OpenLead | null;
+  setOpenLead: (lead: OpenLead | null) => void;
+}
+
+export interface OpenLead {
+  id: string;
+  name: string;
 }
 
 const noop = () => undefined;
@@ -128,12 +136,29 @@ const OFF: AssistantContextValue = {
   dismissError: noop,
   dockOpen: false,
   setDockOpen: noop,
+  openLead: null,
+  setOpenLead: noop,
 };
 
 const AssistantContext = createContext<AssistantContextValue | null>(null);
 
 /** Outside the provider (a signed-out page, a test) the assistant is simply off. */
 export const useAssistant = (): AssistantContextValue => useContext(AssistantContext) ?? OFF;
+
+/**
+ * Tells the assistant which lead is open on screen while the calling component is mounted, so "text
+ * this lead" or "is lead ko pause karo" needs no name. Pass null until the lead has loaded.
+ */
+export const useAssistantOpenLead = (lead: OpenLead | null): void => {
+  const { setOpenLead } = useAssistant();
+  const id = lead?.id ?? null;
+  const name = lead?.name ?? null;
+  useEffect(() => {
+    if (!id || !name) return;
+    setOpenLead({ id, name });
+    return () => setOpenLead(null);
+  }, [id, name, setOpenLead]);
+};
 
 /**
  * One conversation for the whole signed-in app. The home page and the bar at the top of every
@@ -157,6 +182,9 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const abort = useRef<AbortController | null>(null);
   const threadRef = useRef<string | null>(null);
   threadRef.current = threadId;
+  const [openLead, setOpenLead] = useState<OpenLead | null>(null);
+  const openLeadRef = useRef<OpenLead | null>(null);
+  openLeadRef.current = openLead;
 
   const availability: Availability = statusFailed ? 'error' : availabilityOf(status);
   const ready = availability === 'ready';
@@ -284,7 +312,8 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         { id: `local-${Date.now()}`, role: 'user', text: trimmed, createdAt: new Date().toISOString(), actions: [] },
         draft(),
       ]);
-      void run((signal) => assistantChatApi.send({ threadId: threadRef.current ?? undefined, text: trimmed, screen }, onEvent, signal));
+      const leadId = openLeadRef.current?.id;
+      void run((signal) => assistantChatApi.send({ threadId: threadRef.current ?? undefined, text: trimmed, screen, leadId }, onEvent, signal));
     },
     [busy, ready, overBudget, run, onEvent],
   );
@@ -386,8 +415,10 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       dismissError: () => setError(null),
       dockOpen,
       setDockOpen,
+      openLead,
+      setOpenLead,
     }),
-    [availability, status, overBudget, threads, threadId, messages, refs, busy, error, send, decide, rate, openThread, newChat, removeThread, stop, dockOpen],
+    [availability, status, overBudget, threads, threadId, messages, refs, busy, error, send, decide, rate, openThread, newChat, removeThread, stop, dockOpen, openLead],
   );
 
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;

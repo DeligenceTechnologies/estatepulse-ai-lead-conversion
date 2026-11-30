@@ -48,7 +48,7 @@ export function blocksOf(text: string): TextBlock[] {
 }
 
 /** A ref the assistant writes in brackets after a record's name, with the space before it. */
-const REF_TOKEN = /\s?\[([LUCMST][1-9]\d{0,5})\]/g;
+const REF_TOKEN = /\s?\[([LUCMSTO][1-9]\d{0,5})\]/g;
 
 export type Piece = string | { link: RefLink; label: string; bold: boolean } | { icon: RefLink };
 
@@ -76,7 +76,7 @@ function nameAtEnd(text: string, name: string): { start: number; label: string; 
  */
 export function linkRefs(line: string, refs: Record<string, RefLink>): Piece[] {
   // "**Maria Lopez [L1]**" reads as "**Maria Lopez** [L1]".
-  const text = line.replace(/\*\*([^*]*?)\s?\[([LUCMST][1-9]\d{0,5})\]\*\*/g, '**$1** [$2]');
+  const text = line.replace(/\*\*([^*]*?)\s?\[([LUCMSTO][1-9]\d{0,5})\]\*\*/g, '**$1** [$2]');
   const pieces: Piece[] = [];
   let last = 0;
   for (const m of text.matchAll(REF_TOKEN)) {

@@ -40,6 +40,9 @@ model AssistantThread {
   messageCount  Int      @default(0) @map("message_count")
   lastMessageAt DateTime @default(now()) @map("last_message_at") @db.Timestamptz(6)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// What this chat has already been sent once rather than with every message, so it is sent
+  /// again only when it changes: { knowledge: { hash, titles } } for the office's Knowledge facts.
+  sentContext   Json?    @map("sent_context")
 
   organization Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
   user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)

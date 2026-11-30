@@ -6,6 +6,7 @@ import { AssistantDock, dockHint } from './AssistantDock';
 import { ApprovalCard, minutesLeft } from './ApprovalCard';
 import { availabilityOf, chatStoreKey, readRememberedChat, rememberChat, upsertAction, type ChatMessage } from './AssistantProvider';
 import { blocksOf, linkRefs, RichText } from './RichText';
+import { ChatMessages } from './ChatMessages';
 import { greeting, starterPrompts, whenShort } from './starterPrompts';
 
 const assistant = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
@@ -85,6 +86,11 @@ describe('leads named in an answer', () => {
     // A word that only ends with the name is not the name.
     expect(linkRefs('AnnaMaria [L1]', refs)).toEqual(['AnnaMaria', { icon: maria }]);
     expect(linkRefs('No refs here, just L1 in prose.', refs)).toEqual(['No refs here, just L1 in prose.']);
+  });
+
+  it("hides an office fact's ref, so the user reads the fact and never [O2]", () => {
+    expect(linkRefs('We only help buyers and sellers [O2].', refs)).toEqual(['We only help buyers and sellers', '.']);
+    expect(linkRefs('Areas: Austin and Round Rock [O1], fees 3% [O4]', refs)).toEqual(['Areas: Austin and Round Rock', ', fees 3%']);
   });
 
   it('renders the link to the lead in both shells', () => {
@@ -288,5 +294,28 @@ describe('AssistantHome', () => {
   it('tells the user when this month\'s limit is used up', async () => {
     assistant.current = { ...base, availability: 'ready', overBudget: true };
     expect(await render()).toContain('limit for your plan is used up');
+  });
+});
+
+describe('where an answer came from', () => {
+  const answer = (sources?: ChatMessage['sources']): ChatMessage => ({ id: 'msg-a', role: 'assistant', text: 'Maria is in Austin.', createdAt: '2026-11-30T09:41:00Z', actions: [], sources });
+
+  it('shows the records, help articles and office facts under a saved answer', () => {
+    const html = renderToString(
+      <ChatMessages
+        messages={[answer([{ kind: 'records', label: 'Lead records' }, { kind: 'office', label: 'Office knowledge: Areas served' }])]}
+        busy={false}
+        onDecide={() => undefined}
+      />,
+    );
+    expect(html).toContain('Where this answer came from');
+    expect(html).toContain('Lead records');
+    expect(html).toContain('Office knowledge: Areas served');
+  });
+
+  it('shows nothing for an answer that looked nothing up, or one still being written', () => {
+    expect(renderToString(<ChatMessages messages={[answer()]} busy={false} onDecide={() => undefined} />)).not.toContain('Where this answer came from');
+    const writing = { ...answer([{ kind: 'records', label: 'Lead records' }]), pending: true };
+    expect(renderToString(<ChatMessages messages={[writing]} busy={false} onDecide={() => undefined} />)).not.toContain('Lead records');
   });
 });

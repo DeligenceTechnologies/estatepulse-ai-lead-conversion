@@ -1,6 +1,6 @@
 import { AssistantSettingsService } from './assistant-settings.service';
 import { Injectable } from '@nestjs/common';
-import { AssistantRole } from '@prisma/client';
+import { AssistantRole, type Prisma } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
 import { Feature } from '@/billing/billing-plans';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
@@ -18,7 +18,9 @@ import { AssistantThreadService, MAX_THREAD_MESSAGES, toActionView } from './ass
 import { AssistantUsageService } from './assistant-usage.service';
 import type { SendMessageDto } from './dto/send-message.dto';
 import type { EventStream } from './event-stream';
-import { refOf } from './tools/refs';
+import { knowledgeSnapshot, officeKnowledgeBlock, type SentContext } from './office-knowledge';
+import { leadName, visible } from './tools/lead-access';
+import { refOf, type RefTable } from './tools/refs';
 import { ToolRegistry } from './tools/tool-registry.service';
 
 /** Room left for the model's steps after the user's message. */
@@ -80,24 +82,30 @@ export class AssistantService {
         where: { id: auth.userId, orgId: auth.organizationId },
         select: { firstName: true, lastName: true, email: true, timezone: true },
       });
+      const refs = this.refs.forThread(auth, thread.id);
       const context = contextBlock({
         jobs: await this.finishedJobs(auth, thread.id),
         now: new Date(),
         // The user's own ref, so "give it to me" needs no look-up.
-        userRef: await refOf(this.refs.forThread(auth, thread.id), 'user', auth.userId),
+        userRef: await refOf(refs, 'user', auth.userId),
+        openLead: input.leadId ? await this.openLead(auth, refs, input.leadId) : undefined,
         userName: fullName(user?.firstName, user?.lastName, user?.email ?? 'User'),
         timezone: user?.timezone ?? null,
         screen: input.screen,
         deniedTools: this.registry.deniedFor(auth),
       });
+      const office = await this.officeKnowledge(auth.organizationId, thread.id);
       await this.threads.append(auth.organizationId, thread.id, {
         role: AssistantRole.user,
-        content: [
-          { type: 'text', text: context },
-          { type: 'text', text: input.text },
-        ],
+        content: [{ type: 'text', text: context }, ...(office ? [{ type: 'text', text: office.block }] : []), { type: 'text', text: input.text }],
         text: input.text,
       });
+      if (office) {
+        await this.prisma.assistantThread.update({
+          where: { id: thread.id, orgId: auth.organizationId },
+          data: { sentContext: office.sentContext as unknown as Prisma.InputJsonValue },
+        });
+      }
       stream.send({ type: 'thread', threadId: thread.id, title: thread.title });
       await this.orchestrator.run(auth, thread.id, stream.send, turn.signal);
       endIfCut(turn.signal, stream.send);
@@ -153,6 +161,32 @@ export class AssistantService {
       });
     }
     return lines;
+  }
+
+  /**
+   * The office's Knowledge facts, when this chat has not had them yet or the owner has changed them
+   * since; null when the chat already has the current list. Never edits an earlier turn: a changed
+   * list is a new block that replaces the old one from here on.
+   */
+  private async officeKnowledge(orgId: string, threadId: string): Promise<{ block: string; sentContext: SentContext } | null> {
+    const [settings, thread] = await Promise.all([
+      this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { knowledge: true } }),
+      this.prisma.assistantThread.findFirst({ where: { id: threadId, orgId }, select: { sentContext: true } }),
+    ]);
+    const { entries, sent } = knowledgeSnapshot(settings?.knowledge ?? null);
+    const before = (thread?.sentContext ?? {}) as SentContext;
+    if (before.knowledge?.hash === sent.hash) return null;
+    return { block: officeKnowledgeBlock(entries, !!before.knowledge), sentContext: { ...before, knowledge: sent } };
+  }
+
+  /**
+   * The lead open on screen, with its ref in this chat, so "this lead" needs no look-up. A lead the
+   * user cannot see, or one still in review, is left out without a word, so nothing about it leaks.
+   */
+  private async openLead(auth: AuthContext, refs: RefTable, leadId: string): Promise<{ name: string; ref: string } | undefined> {
+    const lead = await this.prisma.lead.findFirst({ where: visible(auth, { id: leadId }), select: { id: true, firstName: true, lastName: true } });
+    if (!lead) return undefined;
+    return { name: leadName(lead), ref: await refOf(refs, 'lead', lead.id) };
   }
 
   /** Stops the turn running in one of the user's chats, after the step it is on. A write already confirmed still finishes. */

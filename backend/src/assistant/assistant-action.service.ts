@@ -55,7 +55,7 @@ export const SWITCHED_OFF = 'This step is switched off for now while it is being
 
 /** What the model hears when the user's roles do not allow a tool it called anyway. */
 export const NOT_PERMITTED =
-  "The user's role does not allow this; nothing was done. Tell them an owner or admin can do it, or can give them the permission in Roles. Do not try another way.";
+  "The user's role does not allow this; nothing was done. Tell them an owner or admin can do it, or can give them the permission on the Roles & Permissions page. Do not try another way.";
 
 @Injectable()
 export class AssistantActionService {
@@ -412,9 +412,16 @@ export class AssistantActionService {
   }
 }
 
+/**
+ * "As of 2026-11-30T09:41Z: …": when the data was read (or the write ran). A chat can go on for hours,
+ * and the model must know an old result may be stale before it answers "what is the status now?".
+ */
+export const asOf = (at: Date): string => `As of ${at.toISOString().slice(0, 16)}Z: `;
+
 function toToolResult(toolUseId: string, action: AssistantAction): ToolResult {
   if (action.status === 'executed') {
-    return { type: 'tool_result', tool_use_id: toolUseId, content: truncate(JSON.stringify(action.result ?? null)) };
+    const at = action.decidedAt ?? action.createdAt;
+    return { type: 'tool_result', tool_use_id: toolUseId, content: asOf(at) + truncate(JSON.stringify(action.result ?? null)) };
   }
   return { type: 'tool_result', tool_use_id: toolUseId, is_error: true, content: action.error ?? 'This step did not complete.' };
 }

@@ -63,6 +63,8 @@ function fakePrisma(opts: { gone?: string[] } = {}) {
     // Only meeting-mine passes the visibility filter (asserted below); seq-1 belongs to the office.
     calendarMeeting: { count: vi.fn(async ({ where }: any) => (where.id === 'meeting-mine' ? 1 : 0)) },
     sequence: { count: vi.fn(async ({ where }: any) => (where.id === 'seq-1' && where.orgId === ORG ? 1 : 0)) },
+    // The chat was sent two office facts.
+    assistantThread: { findFirst: vi.fn(async () => ({ sentContext: { knowledge: { hash: 'h', titles: ['Do you handle rentals?', 'Areas served'] } } })) },
   };
 }
 
@@ -206,8 +208,20 @@ describe('refs named in answers', () => {
 
   it('reads nothing when no ref is written in brackets', async () => {
     const s = setup();
-    expect(await s.service.inspect(owner, 'thread-1', ['You have 6 new leads.', 'L1 alone is not a ref here.'])).toEqual({ links: {}, madeUp: [] });
+    expect(await s.service.inspect(owner, 'thread-1', ['You have 6 new leads.', 'L1 alone is not a ref here.'])).toEqual({ links: {}, madeUp: [], officeFacts: [] });
     expect(s.db.assistantRef.findMany).not.toHaveBeenCalled();
+    expect(s.prisma.assistantThread.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('names the office facts an answer cites, and counts one past the list as made up', async () => {
+    const s = setup();
+    const got = await s.service.inspect(owner, 'thread-1', 'No rentals [O1]. We cover Austin [O2]. Pets are fine [O7].');
+    expect(got.officeFacts).toEqual([
+      { ref: 'O1', title: 'Do you handle rentals?' },
+      { ref: 'O2', title: 'Areas served' },
+    ]);
+    expect(got.madeUp).toEqual(['O7']);
+    expect(got.links).toEqual({});
   });
 });
 

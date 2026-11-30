@@ -5,6 +5,8 @@ import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
 import type { StoredBlock, StoredMessage, TokenUsage } from './providers/model-provider';
 import { AssistantRefService } from './assistant-ref.service';
+import { officeFactsIn, type SentContext } from './office-knowledge';
+import { TurnSources, type AnswerSource } from './sources';
 import type { ActionPreview } from './tools/tool';
 
 /** Long enough for real work; past it a fresh chat is cheaper and sharper than replaying everything. */
@@ -54,6 +56,8 @@ export interface MessageView {
   actions: ActionView[];
   /** On an answer the person rated. */
   feedback?: FeedbackView;
+  /** On an answer: where it came from (the records it read, help articles, office facts). */
+  sources?: AnswerSource[];
 }
 
 export const toActionView = (a: AssistantAction): ActionView => {
@@ -150,7 +154,7 @@ export class AssistantThreadService {
 
   async view(auth: AuthContext, threadId: string) {
     const thread = await this.require(auth, threadId);
-    const [messages, actions, ratings] = await Promise.all([
+    const [messages, actions, ratings, sent] = await Promise.all([
       this.prisma.assistantMessage.findMany({
         where: { orgId: auth.organizationId, threadId },
         orderBy: { position: 'asc' },
@@ -161,18 +165,34 @@ export class AssistantThreadService {
         orderBy: { createdAt: 'asc' },
       }),
       this.prisma.assistantFeedback.findMany({ where: { threadId }, select: { messageId: true, rating: true, reason: true, comment: true } }),
+      this.prisma.assistantThread.findFirst({ where: { id: threadId, orgId: auth.organizationId }, select: { sentContext: true } }),
     ]);
+    const factTitles = ((sent?.sentContext ?? {}) as SentContext).knowledge?.titles ?? [];
     const feedback = new Map(ratings.map((r) => [r.messageId, { rating: r.rating, reason: r.reason as FeedbackReason | null, comment: r.comment }]));
     const byMessage = new Map<string, ActionView[]>();
     for (const a of actions) byMessage.set(a.messageId, [...(byMessage.get(a.messageId) ?? []), toActionView(a)]);
 
     const views: MessageView[] = [];
+    let turn = new TurnSources();
     for (const m of messages) {
+      // A message the person typed starts a new turn; tool results come back as user turns with no text.
+      if (m.role === AssistantRole.user && m.text) turn = new TurnSources();
+      turn.add(m.content as unknown as StoredBlock[]);
       const text = m.role === AssistantRole.user ? (m.text ?? '') : textOf(m.content);
       const own = byMessage.get(m.id) ?? [];
       if (!text && own.length === 0) continue;
       const rated = feedback.get(m.id);
-      views.push({ id: m.id, role: m.role, text, createdAt: m.createdAt, actions: own, ...(rated ? { feedback: rated } : {}) });
+      const cited = m.role === AssistantRole.assistant ? officeFactsIn(text).flatMap((n) => (factTitles[n - 1] ? [{ title: factTitles[n - 1] }] : [])) : [];
+      const sources = m.role === AssistantRole.assistant && text ? turn.list(cited) : [];
+      views.push({
+        id: m.id,
+        role: m.role,
+        text,
+        createdAt: m.createdAt,
+        actions: own,
+        ...(rated ? { feedback: rated } : {}),
+        ...(sources.length ? { sources } : {}),
+      });
     }
     // Links for the leads the answers name; looked up now, so a lead the user can no longer see has none.
     const { links } = await this.refs.inspect(auth, threadId, views.filter((v) => v.role === AssistantRole.assistant).map((v) => v.text));

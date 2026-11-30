@@ -3,6 +3,7 @@ import { Check, CircleAlert, Loader2, Sparkles } from 'lucide-react';
 import { ApprovalCard } from './ApprovalCard';
 import type { Feedback, RefLink } from '../../utils/assistantChatApi';
 import { AnswerFeedback } from './AnswerFeedback';
+import { AnswerSources } from './AnswerSources';
 import { DRAFT_ID, type ChatMessage } from './AssistantProvider';
 import { RichText } from './RichText';
 
@@ -76,6 +77,7 @@ const Message: React.FC<{
       {message.actions.map((a) => (
         <ApprovalCard key={a.id} action={a} disabled={busy} onDecide={(d, count) => onDecide(a.id, d, count)} />
       ))}
+      {message.text && isSaved(message) && <AnswerSources sources={message.sources} />}
       {onRate && message.text && isSaved(message) && <AnswerFeedback feedback={message.feedback} onRate={(f) => onRate(message.id, f)} />}
     </div>
   );
