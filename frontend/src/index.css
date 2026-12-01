@@ -60,6 +60,8 @@
 @theme {
   --animate-slide-in-right: slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1);
   --animate-fade-in: fade-in 150ms ease-out;
+  /* The assistant panel rises from the bottom of the screen. */
+  --animate-slide-in-up: slide-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1);
 
   @keyframes slide-in-right {
     from {
@@ -67,6 +69,16 @@
     }
     to {
       transform: translateX(0);
+    }
+  }
+  @keyframes slide-in-up {
+    from {
+      transform: translateY(100%);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
     }
   }
   @keyframes fade-in {
@@ -81,6 +93,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-in-right,
+  .animate-slide-in-up,
   .animate-fade-in {
     animation: none;
   }
