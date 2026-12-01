@@ -318,8 +318,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     title: 'How do I make Ask EstatePulse remember or forget something about me?',
     keywords: ['memory', 'remember', 'forget', 'yaad', 'preferences', 'my preferences', 'delete memory', 'what do you know about me'],
     who: 'Anyone who uses Ask EstatePulse. Your memory is yours alone; nobody else, an owner included, can see it.',
-    where: 'Ask EstatePulse > Memory tab (the panel on the right of the home page)',
-    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once; click Undo under the answer to take it back. Say "forget…" to remove something. Every chat after that knows it. To see, add, edit or delete everything, open the Memory tab on the right of the Ask EstatePulse page; Delete all clears it. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead belong on that lead.',
+    where: 'In any Ask EstatePulse chat (there is no separate screen for it)',
+    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "aage se Hinglish me jawab dena". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead belong on that lead.',
   },
   {
     id: 'daily-summary-email',

@@ -5,16 +5,15 @@ import { createHash } from 'node:crypto';
  * rakhna, mujhe Hindi me jawab do"), private to them. Like the office Knowledge, it reaches the model
  * in a user turn, once per chat and again only when it changes, never in the system prompt.
  *
- * It saves only what the user asked for in their own words, at once, with an Undo under the answer.
- * It never holds a lead's contact details, secrets, or anything taken from lead text.
+ * It saves only what the user asked for in their own words, at once, and works in the background:
+ * the app shows no memory screen; the user asks in chat to see, change or forget it. How they like
+ * answers (short or detailed, tone, language) is memory too. It never holds a lead's contact details,
+ * secrets, or anything taken from lead text.
  */
 
 export const MAX_MEMORY_ITEMS = 50;
 export const MAX_MEMORY_CHARS = 4_000;
 export const MAX_MEMORY_TEXT = 300;
-
-/** Where the user sees and edits their memory, named the way the app names it. */
-export const MEMORY_SCREEN = 'the Memory tab on the Ask EstatePulse page';
 
 export interface MemoryItem {
   id: string;
@@ -76,7 +75,7 @@ export function myMemoryBlock(items: readonly MemoryItem[], replacing: boolean):
   }
   return [
     '<my_memory>',
-    `What this user asked you to remember, in their own words.${replaces} Follow these preferences. When an answer relies on one, put its ref right after, like [P1]. Live records and the office's facts win if they disagree.`,
+    `What this user asked you to remember, in their own words.${replaces} Follow these preferences, including how they like answers written. Live records and the office's facts win if they disagree.`,
     ...items.map((m, i) => `P${i + 1}. ${unfenced(m.text)}`),
     '</my_memory>',
   ].join('\n');

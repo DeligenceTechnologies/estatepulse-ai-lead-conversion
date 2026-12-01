@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, BookOpen, Brain, Building2, CalendarDays, Database, MessagesSquare, Plug, Users } from 'lucide-react';
+import { Activity, BookOpen, Building2, CalendarDays, Database, MessagesSquare, Plug, Users } from 'lucide-react';
 import type { AnswerSource } from '../../utils/assistantChatApi';
 
 const ICON: Record<AnswerSource['kind'], React.ComponentType<{ className?: string }>> = {
@@ -11,7 +11,6 @@ const ICON: Record<AnswerSource['kind'], React.ComponentType<{ className?: strin
   help: BookOpen,
   office: Building2,
   chats: MessagesSquare,
-  memory: Brain,
 };
 
 /**

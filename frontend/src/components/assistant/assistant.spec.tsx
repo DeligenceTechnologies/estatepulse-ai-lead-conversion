@@ -17,7 +17,6 @@ import {
 } from './AssistantProvider';
 import { blocksOf, linkRefs, RichText } from './RichText';
 import { ChatMessages } from './ChatMessages';
-import { MemoryList } from './MemoryPanel';
 import { greeting, starterPrompts, whenShort } from './starterPrompts';
 
 const assistant = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
@@ -99,7 +98,7 @@ describe('leads named in an answer', () => {
     expect(linkRefs('No refs here, just L1 in prose.', refs)).toEqual(['No refs here, just L1 in prose.']);
   });
 
-  it("hides a memory ref too: the user reads their preference, never [P1]", () => {
+  it('hides a memory ref too, should the assistant ever write one', () => {
     expect(linkRefs('Main Hindi me jawab dunga [P1].', refs)).toEqual(['Main Hindi me jawab dunga', '.']);
   });
 
@@ -325,14 +324,6 @@ describe('AssistantHome', () => {
     expect(html).not.toContain('What can I help you with today?');
   });
 
-  it('has a Memory tab beside Activity and Chats', async () => {
-    assistant.current = { ...base, availability: 'ready' };
-    const html = await render();
-    expect(html).toContain('>Activity<');
-    expect(html).toContain('>Chats<');
-    expect(html).toContain('>Memory<');
-  });
-
   it('offers to continue the chat that was left idle', async () => {
     assistant.current = { ...base, availability: 'ready', lastChat: { id: 't-9', title: 'Pause Maria for a week' }, resumeLastChat: () => undefined };
     expect(await render()).toContain('Continue your last chat: Pause Maria for a week');
@@ -382,40 +373,5 @@ describe('a long chat', () => {
   it('names earlier chats as a source', () => {
     const answer: ChatMessage = { ...msg('a', 'assistant', 'Yesterday you paused Maria.'), sources: [{ kind: 'chats', label: 'Your earlier chats' }] };
     expect(renderToString(<ChatMessages messages={[answer]} busy={false} onDecide={() => undefined} />)).toContain('Your earlier chats');
-  });
-});
-
-describe("the user's memory", () => {
-  const item = (id: string, text: string) => ({ id, text, source: 'chat' as const, createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z' });
-  const ok = async () => true;
-  const list = (props: Partial<React.ComponentProps<typeof MemoryList>>) =>
-    renderToString(<MemoryList items={[]} limits={{ items: 50, chars: 4000 }} error={null} onAdd={ok} onEdit={ok} onDelete={ok} onDeleteAll={ok} {...props} />);
-
-  it('lists what the user asked to remember, with how many of the 50 are used', () => {
-    const html = list({ items: [item('m1', 'Prefers answers in Hindi'), item('m2', 'Off on Mondays')] });
-    expect(html).toContain('Prefers answers in Hindi');
-    expect(html).toContain('Off on Mondays');
-    expect(html).toContain('2 of 50');
-    expect(html).toContain('Only you can see this');
-    expect(html).toContain('Delete all');
-  });
-
-  it('says when nothing is saved, and shows why a save was refused', () => {
-    expect(list({})).toContain('Nothing saved yet.');
-    expect(list({ items: null })).toContain('Loading');
-    expect(list({ error: 'Memory cannot hold email addresses, phone numbers or other long numbers.' })).toContain('Memory cannot hold email addresses');
-  });
-
-  it('shows what an answer saved, with an Undo', () => {
-    const answer: ChatMessage = { ...msg('a', 'assistant', 'Saved. Main Hindi me jawab dunga.'), memorySaved: [{ id: 'm1', text: 'Prefers answers in Hindi' }] };
-    const html = renderToString(<ChatMessages messages={[answer]} busy={false} onDecide={() => undefined} />);
-    expect(html).toContain('Saved to your memory');
-    expect(html).toContain('Prefers answers in Hindi');
-    expect(html).toContain('Undo');
-  });
-
-  it('names a memory item as the source of an answer that relied on it', () => {
-    const answer: ChatMessage = { ...msg('a', 'assistant', 'Do hot leads hain.'), sources: [{ kind: 'memory', label: 'Your memory: Prefers answers in Hindi' }] };
-    expect(renderToString(<ChatMessages messages={[answer]} busy={false} onDecide={() => undefined} />)).toContain('Your memory: Prefers answers in Hindi');
   });
 });

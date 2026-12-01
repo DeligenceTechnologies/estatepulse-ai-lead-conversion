@@ -6,7 +6,7 @@ import type { StoredBlock } from './providers/model-provider';
  * from the read tools the turn ran and the office facts the answer cites: no extra model call.
  */
 export interface AnswerSource {
-  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office' | 'chats' | 'memory';
+  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office' | 'chats';
   label: string;
 }
 
@@ -61,16 +61,12 @@ export class TurnSources {
     }
   }
 
-  /** The sources so far, plus the office facts and the user's own memory items an answer cites, in the order first used. */
-  list(officeFacts: readonly { title: string }[] = [], memories: readonly { text: string }[] = []): AnswerSource[] {
+  /** The sources so far, plus the office facts an answer cites, in the order first used. */
+  list(officeFacts: readonly { title: string }[] = []): AnswerSource[] {
     const all = new Map(this.found);
     for (const f of officeFacts) {
       const label = `Office knowledge: ${f.title}`;
       if (!all.has(label)) all.set(label, { kind: 'office', label });
-    }
-    for (const m of memories) {
-      const label = `Your memory: ${m.text}`;
-      if (!all.has(label)) all.set(label, { kind: 'memory', label });
     }
     return [...all.values()];
   }

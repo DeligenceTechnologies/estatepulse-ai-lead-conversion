@@ -6,7 +6,6 @@ import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.servic
 import type { StoredBlock, StoredMessage, TokenUsage } from './providers/model-provider';
 import { AssistantRefService } from './assistant-ref.service';
 import { replayed, summaryMessages, type ReplayRow } from './chat-summary';
-import { memoryRefsIn } from './my-memory';
 import { officeFactsIn, type SentContext } from './office-knowledge';
 import { TurnSources, type AnswerSource } from './sources';
 import type { ActionPreview } from './tools/tool';
@@ -65,8 +64,6 @@ export interface MessageView {
   sources?: AnswerSource[];
   /** The messages above this one reach the model only as its notes on them (a long chat). */
   earlierSummarized?: true;
-  /** On an answer: what was saved to the user's memory in that turn, each with an Undo. */
-  memorySaved?: { id: string; text: string }[];
 }
 
 export const toActionView = (a: AssistantAction): ActionView => {
@@ -163,7 +160,7 @@ export class AssistantThreadService {
 
   async view(auth: AuthContext, threadId: string) {
     const thread = await this.require(auth, threadId);
-    const [messages, actions, ratings, sent, memories] = await Promise.all([
+    const [messages, actions, ratings, sent] = await Promise.all([
       this.prisma.assistantMessage.findMany({
         where: { orgId: auth.organizationId, threadId },
         orderBy: { position: 'asc' },
@@ -178,17 +175,9 @@ export class AssistantThreadService {
         where: { id: threadId, orgId: auth.organizationId },
         select: { sentContext: true, summary: true, summaryBefore: true },
       }),
-      // The user's own memory: the items saved in this chat get an Undo, cited ones a source label.
-      this.prisma.assistantMemory.findMany({
-        where: { orgId: auth.organizationId, userId: auth.userId },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { id: true, text: true, threadId: true, createdAt: true },
-      }),
     ]);
     const sentContext = (sent?.sentContext ?? {}) as SentContext;
     const factTitles = sentContext.knowledge?.titles ?? [];
-    const memoryText = new Map(memories.map((m) => [m.id, m.text]));
-    const memoryIds = sentContext.memory?.ids ?? [];
     const summarizedBefore = sent?.summary ? sent.summaryBefore : null;
     const feedback = new Map(ratings.map((r) => [r.messageId, { rating: r.rating, reason: r.reason as FeedbackReason | null, comment: r.comment }]));
     const byMessage = new Map<string, ActionView[]>();
@@ -206,8 +195,7 @@ export class AssistantThreadService {
       const rated = feedback.get(m.id);
       const answer = m.role === AssistantRole.assistant;
       const cited = answer ? officeFactsIn(text).flatMap((n) => (factTitles[n - 1] ? [{ title: factTitles[n - 1] }] : [])) : [];
-      const remembered = answer ? memoryRefsIn(text).flatMap((n) => (memoryText.has(memoryIds[n - 1] ?? '') ? [{ text: memoryText.get(memoryIds[n - 1]!)! }] : [])) : [];
-      const sources = answer && text ? turn.list(cited, remembered) : [];
+      const sources = answer && text ? turn.list(cited) : [];
       views.push({
         id: m.id,
         role: m.role,
@@ -218,11 +206,6 @@ export class AssistantThreadService {
         ...(sources.length ? { sources } : {}),
         ...(m.position === summarizedBefore ? { earlierSummarized: true as const } : {}),
       });
-    }
-    // Each item saved in this chat, under the first answer written after it (the answer of that turn).
-    for (const m of memories.filter((x) => x.threadId === threadId)) {
-      const under = views.find((v) => v.role === AssistantRole.assistant && v.text && v.createdAt >= m.createdAt);
-      if (under) under.memorySaved = [...(under.memorySaved ?? []), { id: m.id, text: m.text }];
     }
     // Links for the leads the answers name; looked up now, so a lead the user can no longer see has none.
     const { links } = await this.refs.inspect(auth, threadId, views.filter((v) => v.role === AssistantRole.assistant).map((v) => v.text));

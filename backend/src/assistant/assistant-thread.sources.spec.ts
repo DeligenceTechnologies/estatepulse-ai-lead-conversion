@@ -28,7 +28,6 @@ function service() {
     assistantMessage: { findMany: vi.fn(async () => messages) },
     assistantAction: { findMany: vi.fn(async () => []) },
     assistantFeedback: { findMany: vi.fn(async () => []) },
-    assistantMemory: { findMany: vi.fn(async () => []) },
   };
   return new AssistantThreadService(prisma as any, { inspect: vi.fn(async () => ({ links: {}, madeUp: [], officeFacts: [] })) } as any);
 }

@@ -68,13 +68,10 @@ function fakeDb(opts: { rows?: Partial<Row>[]; sentContext?: unknown; typed?: st
   return { db, service: new AssistantMemoryService(db as any) };
 }
 
-describe('the Memory tab', () => {
-  it('lists only the signed-in user\'s own items, oldest first, and an owner sees none of theirs', async () => {
+describe("the user's memory", () => {
+  it("reads only the signed-in user's own items, oldest first, and an owner sees none of theirs", async () => {
     const { service, db } = fakeDb({ rows: [{ text: 'Prefers Hindi' }, { text: 'Off on Mondays', threadId: 't1' }] });
-    expect((await service.list(me)).map((i) => [i.text, i.source])).toEqual([
-      ['Prefers Hindi', 'page'],
-      ['Off on Mondays', 'chat'],
-    ]);
+    expect((await service.list(me)).map((i) => i.text)).toEqual(['Prefers Hindi', 'Off on Mondays']);
     expect(await service.list(owner)).toEqual([]);
     expect(db.assistantMemory.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { orgId: 'org-1', userId: 'owner-1' } }));
   });
@@ -103,12 +100,10 @@ describe('the Memory tab', () => {
     await expect(long.service.add(me, 'y'.repeat(100))).rejects.toMatchObject({ code: 'MEMORY_FULL' });
   });
 
-  it("edits and deletes only the user's own items", async () => {
+  it("deletes only the user's own items", async () => {
     const { service, db } = fakeDb({ rows: [{ text: 'Prefers Hindi' }, { text: "The owner's own", userId: 'owner-1' }] });
-    await expect(service.update(me, 'm2', 'Changed')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(service.remove(me, 'm2')).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect((await service.update(me, 'm1', 'Prefers Hinglish')).text).toBe('Prefers Hinglish');
-    expect(await service.removeAll(me)).toBe(1);
+    await service.remove(me, 'm1');
     expect(db.rows.map((r) => r.text)).toEqual(["The owner's own"]);
   });
 });

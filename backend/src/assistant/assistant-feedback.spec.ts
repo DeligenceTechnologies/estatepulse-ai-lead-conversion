@@ -22,7 +22,6 @@ function setup() {
       findMany: vi.fn(async () => messages),
     },
     assistantAction: { findMany: vi.fn(async () => []) },
-    assistantMemory: { findMany: vi.fn(async () => []) },
     assistantFeedback: {
       upsert: vi.fn(async ({ create, update }: any) => (stored = { ...(stored ?? create), ...update })),
       deleteMany: vi.fn(async () => ((stored = null), { count: 1 })),

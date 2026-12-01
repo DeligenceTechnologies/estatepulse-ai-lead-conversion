@@ -7,7 +7,6 @@ import {
   MAX_MEMORY_CHARS,
   MAX_MEMORY_ITEMS,
   MAX_MEMORY_TEXT,
-  MEMORY_SCREEN,
   memoryHash,
   memoryProblem,
   memorySnapshot,
@@ -18,70 +17,42 @@ import {
 } from './my-memory';
 import type { SentContext } from './office-knowledge';
 
-export interface MemoryView {
-  id: string;
-  text: string;
-  /** Saved from a chat (it shows an Undo there), or written on the Memory tab. */
-  source: 'chat' | 'page';
-  createdAt: Date;
-  updatedAt: Date;
-}
-
 const clean = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /**
- * One user's memory, and nobody else's: every query is by the signed-in user's id, and there is no
- * route that takes another user, so an owner cannot read an agent's memory either.
+ * One user's memory, and nobody else's: every query is by the signed-in user's id. There is no screen
+ * or route for it; the user manages it in chat ("remember…", "forget…", "what do you remember about
+ * me?"), so an owner cannot read an agent's memory either.
  */
 @Injectable()
 export class AssistantMemoryService {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: GuardedPrisma) {}
 
   /** Oldest first: the order of the [P1] refs. */
-  async list(auth: AuthContext): Promise<MemoryView[]> {
-    const rows = await this.prisma.assistantMemory.findMany({
+  list(auth: AuthContext): Promise<MemoryItem[]> {
+    return this.prisma.assistantMemory.findMany({
       where: { orgId: auth.organizationId, userId: auth.userId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, text: true, threadId: true, createdAt: true, updatedAt: true },
+      select: { id: true, text: true },
     });
-    return rows.map(({ threadId, ...r }) => ({ ...r, source: threadId ? 'chat' : 'page' }));
   }
 
   /** Adds one item. Saying the same thing again returns the item already there. */
-  async add(auth: AuthContext, text: string, threadId?: string): Promise<MemoryView> {
+  async add(auth: AuthContext, text: string, threadId?: string): Promise<MemoryItem> {
     const value = this.check(text);
     const items = await this.list(auth);
     const same = items.find((i) => i.text.toLowerCase() === value.toLowerCase());
     if (same) return same;
     this.assertRoom(items, value);
-    const row = await this.prisma.assistantMemory.create({
+    return this.prisma.assistantMemory.create({
       data: { orgId: auth.organizationId, userId: auth.userId, text: value, threadId: threadId ?? null },
-      select: { id: true, text: true, threadId: true, createdAt: true, updatedAt: true },
+      select: { id: true, text: true },
     });
-    return { id: row.id, text: row.text, source: row.threadId ? 'chat' : 'page', createdAt: row.createdAt, updatedAt: row.updatedAt };
-  }
-
-  async update(auth: AuthContext, id: string, text: string): Promise<MemoryView> {
-    const value = this.check(text);
-    const items = await this.list(auth);
-    const item = items.find((i) => i.id === id);
-    if (!item) throw new AppError('NOT_FOUND', 'That is not in your memory.');
-    this.assertRoom(
-      items.filter((i) => i.id !== id),
-      value,
-    );
-    await this.prisma.assistantMemory.updateMany({ where: { id, orgId: auth.organizationId, userId: auth.userId }, data: { text: value } });
-    return { ...item, text: value, updatedAt: new Date() };
   }
 
   async remove(auth: AuthContext, id: string): Promise<void> {
     const { count } = await this.prisma.assistantMemory.deleteMany({ where: { id, orgId: auth.organizationId, userId: auth.userId } });
     if (count === 0) throw new AppError('NOT_FOUND', 'That is not in your memory.');
-  }
-
-  async removeAll(auth: AuthContext): Promise<number> {
-    const { count } = await this.prisma.assistantMemory.deleteMany({ where: { orgId: auth.organizationId, userId: auth.userId } });
-    return count;
   }
 
   /**
@@ -159,7 +130,7 @@ export class AssistantMemoryService {
     if (others.length >= MAX_MEMORY_ITEMS || chars > MAX_MEMORY_CHARS) {
       throw new AppError(
         'MEMORY_FULL',
-        `Your memory is full (up to ${MAX_MEMORY_ITEMS} items, ${MAX_MEMORY_CHARS.toLocaleString('en-US')} characters). Remove some on ${MEMORY_SCREEN}.`,
+        `Your memory is full (up to ${MAX_MEMORY_ITEMS} items, ${MAX_MEMORY_CHARS.toLocaleString('en-US')} characters). Ask me to forget something first.`,
         undefined,
         409,
       );

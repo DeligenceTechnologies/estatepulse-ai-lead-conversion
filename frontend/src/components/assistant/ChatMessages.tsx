@@ -5,7 +5,6 @@ import type { Feedback, RefLink } from '../../utils/assistantChatApi';
 import { AnswerFeedback } from './AnswerFeedback';
 import { AnswerSources } from './AnswerSources';
 import { DRAFT_ID, type ChatMessage } from './AssistantProvider';
-import { MemorySaved } from './MemorySaved';
 import { RichText } from './RichText';
 
 interface ChatMessagesProps {
@@ -90,7 +89,6 @@ const Message: React.FC<{
       {message.actions.map((a) => (
         <ApprovalCard key={a.id} action={a} disabled={busy} onDecide={(d, count) => onDecide(a.id, d, count)} />
       ))}
-      {message.memorySaved && message.memorySaved.length > 0 && isSaved(message) && <MemorySaved items={message.memorySaved} />}
       {message.text && isSaved(message) && <AnswerSources sources={message.sources} />}
       {onRate && message.text && isSaved(message) && <AnswerFeedback feedback={message.feedback} onRate={(f) => onRate(message.id, f)} />}
     </div>
