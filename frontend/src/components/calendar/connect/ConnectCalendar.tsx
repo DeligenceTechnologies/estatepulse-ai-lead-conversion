@@ -129,17 +129,6 @@ const ConnectionSummary: React.FC<{
               )}
             </>
           )}
-          {/* Settings only connects; availability and meetings live under Calendar in the sidebar. */}
-          {!broken && !confirming && (
-            <Button
-              size="sm"
-              onClick={() => navigate('/team-availability')}
-              iconRight={<ArrowRight />}
-              className="ml-auto"
-            >
-              Open Calendar
-            </Button>
-          )}
         </div>
       )}
     </div>

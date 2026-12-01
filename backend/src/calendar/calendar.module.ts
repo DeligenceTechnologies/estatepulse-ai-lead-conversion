@@ -10,8 +10,6 @@ import { InCallBookingService } from './booking/in-call-booking.service';
 import { LeadBookingController } from './booking/lead-booking.controller';
 import { LeadBookingService } from './booking/lead-booking.service';
 import { ToolAuthService } from './booking/tool-auth.service';
-import { CalendarAvailabilityController } from './availability/calendar-availability.controller';
-import { CalendarAvailabilityService } from './availability/calendar-availability.service';
 import { CalendarAccessService } from './connection/calendar-access.service';
 import { CalendarConnectionController } from './connection/calendar-connection.controller';
 import { CalendarConnectionService } from './connection/calendar-connection.service';
@@ -23,6 +21,7 @@ import { CalClient } from './providers/cal.client';
 import { CalendlyClient } from './providers/calendly.client';
 import { SchedulingProvider } from './providers/scheduling-provider';
 import { CalendarSyncService } from './sync/calendar-sync.service';
+import { CalendarSyncController } from './sync/calendar-sync.controller';
 import { CalendarWebhookController } from './sync/calendar-webhook.controller';
 
 @Module({
@@ -31,7 +30,7 @@ import { CalendarWebhookController } from './sync/calendar-webhook.controller';
     CalendarConnectionController,
     CalendarMembersController,
     MeetingTypesController,
-    CalendarAvailabilityController,
+    CalendarSyncController,
     CalendarWebhookController,
     AppointmentsController,
     LeadBookingController,
@@ -47,7 +46,6 @@ import { CalendarWebhookController } from './sync/calendar-webhook.controller';
     CalendarSyncService,
     CalendarMembersService,
     MeetingTypesService,
-    CalendarAvailabilityService,
     AppointmentsService,
     LeadBookingService,
     InCallBookingSettingsService,

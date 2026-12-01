@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { BusySource } from '../calendar.types';
 import type {
   BookedMeeting,
   PoolingType,
@@ -113,14 +112,6 @@ interface CalendlyAvailabilitySchedule {
   }[];
 }
 
-interface CalendlyBusyTime {
-  type: string;
-  start_time: string;
-  end_time: string;
-  buffered_start_time?: string | null;
-  buffered_end_time?: string | null;
-}
-
 export interface ScheduleInterval {
   from: string;
   to: string;
@@ -133,14 +124,6 @@ export interface CalendlySchedule {
 }
 
 const WEBHOOK_EVENTS = ['invitee.created', 'invitee.canceled'];
-
-export interface CalendlyBusy {
-  start: number;
-  end: number;
-  blockedStart: number;
-  blockedEnd: number;
-  source: BusySource;
-}
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
@@ -276,25 +259,6 @@ export class CalendlyClient {
       }
     }
     return { timezone: schedule.timezone, weekly, dates };
-  }
-
-  async busyTimes(accessToken: string, userUri: string, start: Date, end: Date): Promise<CalendlyBusy[]> {
-    const query = new URLSearchParams({ user: userUri, start_time: start.toISOString(), end_time: end.toISOString() });
-    const { collection } = await this.get<{ collection: CalendlyBusyTime[] }>(
-      accessToken,
-      `${API_BASE}/user_busy_times?${query}`,
-    );
-    return collection.map((busy) => {
-      const startMs = Date.parse(busy.start_time);
-      const endMs = Date.parse(busy.end_time);
-      return {
-        start: startMs,
-        end: endMs,
-        blockedStart: busy.buffered_start_time ? Date.parse(busy.buffered_start_time) : startMs,
-        blockedEnd: busy.buffered_end_time ? Date.parse(busy.buffered_end_time) : endMs,
-        source: busy.type === 'external' ? 'calendar' : busy.type === 'reserved' ? 'hold' : 'booking',
-      };
-    });
   }
 
   /**

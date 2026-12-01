@@ -26,7 +26,6 @@ import { FollowUpsView } from './components/views/FollowUpsView';
 import { RolesView } from './components/views/RolesView';
 import { SettingsView } from './components/views/SettingsView';
 import { PricingView } from './components/views/PricingView';
-import { CalendarView } from './components/views/CalendarView';
 import { AgentAvailability } from './components/agent/AgentAvailability';
 
 // Modals
@@ -49,7 +48,6 @@ const AppContent: React.FC = () => {
         {activeView === 'followups' && <FollowUpsView />}
         {activeView === 'agents' && <AgentsView />}
         {activeView === 'roles' && <RolesView />}
-        {activeView === 'team_availability' && <CalendarView section="availability" />}
         {/* Meetings moved into Settings → Calendar; old links still land there. */}
         {activeView === 'meetings' && <Navigate to="/settings?tab=calendar" replace />}
         {activeView === 'my_availability' && <AgentAvailability />}

@@ -25,15 +25,6 @@ enum CalendarWorkspaceType {
   @@map("calendar_workspace_type")
 }
 
-enum CalendarBlockKind {
-  free
-  booking
-  calendar
-  hold
-
-  @@map("calendar_block_kind")
-}
-
 /// A booked meeting's state at the provider. pending: Cal.com, awaiting the host's confirmation.
 enum CalendarMeetingStatus {
   scheduled
@@ -89,7 +80,6 @@ model CalendarConnection {
   organization Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
   connectedBy  User?               @relation(fields: [connectedById], references: [id], onDelete: SetNull)
   members      CalendarMember[]
-  blocks       CalendarTimeBlock[]
   meetings     CalendarMeeting[]
 
   @@unique([orgId, provider])
@@ -122,33 +112,10 @@ model CalendarMember {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   connection CalendarConnection  @relation(fields: [connectionId], references: [id], onDelete: Cascade)
-  blocks     CalendarTimeBlock[]
 
   @@unique([connectionId, externalId])
   @@index([orgId])
   @@map("calendar_members")
-}
-
-model CalendarTimeBlock {
-  id              String            @id @default(uuid(7)) @db.Uuid
-  orgId           String            @map("organization_id") @db.Uuid
-  connectionId    String            @map("connection_id") @db.Uuid
-  memberId        String            @map("member_id") @db.Uuid
-  kind            CalendarBlockKind
-  startsAt        DateTime          @map("starts_at") @db.Timestamptz(6)
-  endsAt          DateTime          @map("ends_at") @db.Timestamptz(6)
-  blockedStartsAt DateTime          @map("blocked_starts_at") @db.Timestamptz(6)
-  blockedEndsAt   DateTime          @map("blocked_ends_at") @db.Timestamptz(6)
-  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  connection CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
-  member     CalendarMember     @relation(fields: [memberId], references: [id], onDelete: Cascade)
-
-  @@index([connectionId, startsAt, endsAt])
-  @@index([memberId, endsAt])
-  @@index([endsAt])
-  @@index([orgId])
-  @@map("calendar_time_blocks")
 }
 
 /// Meetings booked on the connection's event types, synced from the provider.

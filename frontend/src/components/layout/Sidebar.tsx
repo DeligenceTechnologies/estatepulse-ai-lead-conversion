@@ -5,7 +5,6 @@ import {
   MessageSquare,
   PhoneCall,
   CalendarCheck,
-  CalendarClock,
   Repeat,
   UserCheck,
   Plug,
@@ -108,11 +107,6 @@ export function useOwnerNav(): NavGroup[] {
       label: 'Scheduling',
       items: [
         { id: 'appointments', label: 'Appointments', icon: CalendarCheck },
-        ...(canReadOrg
-          ? [
-              { id: 'team_availability' as const, label: 'Team Availability', icon: CalendarClock },
-            ]
-          : []),
         // Only for an owner who takes leads: an agent profile is what the screen
         // reads and writes, and an owner without one has no hours to set.
         ...(isOwner && agentProfileId

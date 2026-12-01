@@ -6,9 +6,7 @@ import { resolveAccess, type Access } from '../access-policy';
 import { BillingConfig } from '../billing.config';
 import { BILLING_ERRORS } from '../billing.constants';
 import {
-  FEATURE_LABELS,
   lowestPlanForMembers,
-  lowestPlanWith,
   PLANS,
   type Feature,
   type PlanLimits,
@@ -31,8 +29,8 @@ type Db = Pick<PrismaService, 'subscription' | 'user'> | Prisma.TransactionClien
 /**
  * The single answer to "may this organization do X?". Plan definitions live in
  * billing-plans.ts and the status rules in access-policy.ts; nothing else in
- * the app compares plan names. Routes ask through @RequireFeature(); services
- * with a limit (members) call assert* directly.
+ * the app compares plan names. Services with a limit (members) call
+ * assertCanAddMembers directly.
  *
  * With enforcement off the checks still run and log what they would have
  * blocked, so a rollout can be watched before it is switched on.
@@ -65,15 +63,6 @@ export class EntitlementService {
 
   async hasFeature(orgId: string, feature: Feature): Promise<boolean> {
     return (await this.get(orgId)).features.includes(feature);
-  }
-
-  /** Throws PLAN_UPGRADE_REQUIRED (403) unless the plan includes the feature. */
-  async assertFeature(orgId: string, feature: Feature): Promise<void> {
-    const entitlements = await this.get(orgId);
-    if (entitlements.features.includes(feature)) return;
-    const requiredPlan = lowestPlanWith(feature);
-    const message = `${FEATURE_LABELS[feature]} needs the ${requiredPlan ? PLANS[requiredPlan].name : 'a higher'} plan.`;
-    this.block(orgId, message, BILLING_ERRORS.PLAN_UPGRADE_REQUIRED, { feature, requiredPlan, currentPlan: entitlements.access.plan });
   }
 
   /**

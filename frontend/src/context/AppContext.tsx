@@ -49,11 +49,7 @@ const APP_VIEWS = [
   'my_availability',
   // Live API: the organization's roles and what each may do.
   'roles',
-  // Live API, the Calendar pages, all read from the Calendly or Cal.com
-  // connected once under Settings → Calendar: every member's free and busy
-  // time, and the meetings booked (with the events leads can book). Its
-  // members are seen from Team Members.
-  'team_availability',
+  // Old Calendar page; now redirects to Settings → Calendar.
   'meetings',
   // Live API: org_settings (timezone, business hours) plus the Telnyx and
   // calendar connections, one tab each.
@@ -64,13 +60,15 @@ const APP_VIEWS = [
 
 export type AppView = (typeof APP_VIEWS)[number];
 
-/** `team_availability` <-> `/team-availability`. The URL is the one source of truth for the active view. */
+/** `my_availability` <-> `/my-availability`. The URL is the one source of truth for the active view. */
 export const pathForView = (view: AppView): string => '/' + view.replace(/_/g, '-');
 /** Old URLs that still open their page after a rename (bookmarks, shared links). */
 const RENAMED_VIEWS: Record<string, AppView> = {
   meeting_types: 'meetings',
   // Calendar members moved into Team Members (its "Calendar members" drawer).
   calendar_members: 'agents',
+  // Team Availability was removed; old links land on Appointments.
+  team_availability: 'appointments',
 };
 
 const viewId = (pathname: string): string => pathname.replace(/^\/+|\/+$/g, '').replace(/-/g, '_');

@@ -10,18 +10,17 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Prisma, type CalendarBlockKind, type CalendarMemberSyncStatus } from '@prisma/client';
+import { Prisma, type CalendarMemberSyncStatus } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { isTimeZone } from '@/common/utils/zoned-time';
 import { SecretBoxService } from '@/common/service/secret-box.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
 import { mapLimit } from '@/common/utils/map-limit';
 import { EngineService } from '@/telnyx/engine.service';
-import { merge } from '../availability/intervals';
 import { CalendarAccessService, type UsableConnection } from '../connection/calendar-access.service';
 import { inUse } from '../connection/connection-state';
 import { PROVIDER_LABEL, type BookedMeeting, type SchedulingMember } from '../calendar.types';
-import { CalClient, type CalBookingWindow } from '../providers/cal.client';
+import { CalClient } from '../providers/cal.client';
 import { CalendlyClient } from '../providers/calendly.client';
 import { ProviderHttpError } from '../providers/provider-http';
 import { SchedulingProvider } from '../providers/scheduling-provider';
@@ -39,14 +38,12 @@ const WEBHOOK_RETRY_MS = DAY_MS;
 const WEBHOOK_DEBOUNCE_MS = 5_000;
 const WEBHOOK_BUSY_RETRY_MS = 30_000;
 const SIGNATURE_TOLERANCE_MS = 5 * MINUTE_MS;
-const CALENDLY_BUSY_SPAN_MS = 7 * DAY_MS;
 const CONCURRENCY = 4;
 const CRON_CONCURRENCY = 2;
 const CRON_BATCH = 200;
 /** Booked meetings cost a call per meeting (Calendly invitees), so routine syncs refresh them at most this often. */
 const MEETINGS_TTL_MS = 15 * MINUTE_MS;
 
-export const SYNC_HORIZON_DAYS = 14;
 export const HISTORY_DAYS = 90;
 /** Booked meetings kept in sync: two weeks back covers "Last week", a month ahead covers upcoming. */
 export const MEETINGS_PAST_DAYS = 14;
@@ -94,7 +91,6 @@ interface SyncedMember {
 }
 
 interface MemberPull {
-  blocks: { kind: CalendarBlockKind; start: number; end: number; blockedStart?: number; blockedEnd?: number }[];
   schedule?: SavedSchedule;
   status: CalendarMemberSyncStatus;
   message: string | null;
@@ -114,11 +110,6 @@ interface MeetingLink {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-interface Window {
-  from: number;
-  until: number;
-}
 
 @Injectable()
 export class CalendarSyncService implements OnModuleDestroy {
@@ -175,12 +166,9 @@ export class CalendarSyncService implements OnModuleDestroy {
   @Cron(CronExpression.EVERY_DAY_AT_3AM, { name: 'calendar-availability-prune' })
   async prune(): Promise<void> {
     const before = new Date(Date.now() - HISTORY_DAYS * DAY_MS);
-    const [blocks, meetings] = await Promise.all([
-      this.prisma.calendarTimeBlock.deleteMany({ where: { endsAt: { lt: before } } }),
-      this.prisma.calendarMeeting.deleteMany({ where: { endsAt: { lt: before } } }),
-    ]);
-    if (blocks.count || meetings.count) {
-      this.logger.log(`Pruned ${blocks.count} calendar blocks and ${meetings.count} meetings older than ${HISTORY_DAYS} days.`);
+    const meetings = await this.prisma.calendarMeeting.deleteMany({ where: { endsAt: { lt: before } } });
+    if (meetings.count) {
+      this.logger.log(`Pruned ${meetings.count} calendar meetings older than ${HISTORY_DAYS} days.`);
     }
   }
 
@@ -322,38 +310,26 @@ export class CalendarSyncService implements OnModuleDestroy {
   }
 
   private async pull(connection: UsableConnection, secret: string): Promise<void> {
-    const from = (Math.floor(Date.now() / MINUTE_MS) + 1) * MINUTE_MS;
-    const window: Window = { from, until: from + SYNC_HORIZON_DAYS * DAY_MS };
     const members = await this.saveMembers(connection, await this.provider.members(connection, secret));
     const label = PROVIDER_LABEL[connection.provider];
-
-    let bookings: CalBookingWindow[] = [];
-    if (connection.provider === 'cal') {
-      bookings = await this.cal.bookings(
-        secret,
-        new Date(window.from - DAY_MS),
-        new Date(window.until),
-        connection.workspaceType === 'personal' ? null : connection.workspaceId,
-      );
-    }
 
     await mapLimit(members, CONCURRENCY, async (member) => {
       let result: MemberPull;
       try {
         result =
           connection.provider === 'calendly'
-            ? await this.pullCalendly(secret, member, window)
-            : await this.pullCal(secret, connection, member, window, bookings);
+            ? await this.pullCalendly(secret, member)
+            : await this.pullCal(secret, connection, member);
       } catch (error) {
         if (!(error instanceof ProviderHttpError) || error.credentialRejected) throw error;
-        this.logger.warn(`${label} availability for member ${member.externalId} failed: ${error.message} (HTTP ${error.status})`);
+        this.logger.warn(`${label} schedule for member ${member.externalId} failed: ${error.message} (HTTP ${error.status})`);
         await this.prisma.calendarMember.update({
           where: { id: member.id },
           data: { syncStatus: 'unavailable', syncMessage: memberError(label, member.name, error.status), syncedAt: new Date() },
         });
         return;
       }
-      await this.saveBlocks(connection, member, window, result);
+      await this.saveMemberSync(member, result);
     });
   }
 
@@ -513,16 +489,8 @@ export class CalendarSyncService implements OnModuleDestroy {
     return zones;
   }
 
-  private async pullCalendly(token: string, member: SyncedMember, window: Window): Promise<MemberPull> {
-    const spans: Window[] = [];
-    for (let start = window.from; start < window.until; start += CALENDLY_BUSY_SPAN_MS) {
-      spans.push({ from: start, until: Math.min(start + CALENDLY_BUSY_SPAN_MS, window.until) });
-    }
-
-    const [schedule, ...busy] = await Promise.all([
-      this.readSchedule('Calendly', member, () => this.calendly.defaultSchedule(token, member.externalId)),
-      ...spans.map((span) => this.calendly.busyTimes(token, member.externalId, new Date(span.from), new Date(span.until))),
-    ]);
+  private async pullCalendly(token: string, member: SyncedMember): Promise<MemberPull> {
+    const schedule = await this.readSchedule('Calendly', member, () => this.calendly.defaultSchedule(token, member.externalId));
 
     const current =
       schedule !== undefined
@@ -532,56 +500,18 @@ export class CalendarSyncService implements OnModuleDestroy {
           )?.schedule;
 
     return {
-      blocks: dedupe(busy.flat()).map((entry) => ({
-        kind: entry.source,
-        start: entry.start,
-        end: entry.end,
-        blockedStart: entry.blockedStart,
-        blockedEnd: entry.blockedEnd,
-      })),
       ...(schedule !== undefined ? { schedule } : {}),
       status: current ? 'ok' : 'limited',
       message: current ? null : `${member.name} has no working hours set in Calendly.`,
     };
   }
 
-  private async pullCal(
-    apiKey: string,
-    connection: UsableConnection,
-    member: SyncedMember,
-    window: Window,
-    bookings: CalBookingWindow[],
-  ): Promise<MemberPull> {
-    const own =
-      connection.workspaceType === 'personal'
-        ? bookings
-        : bookings.filter((booking) => booking.hostIds.includes(member.externalId));
-    const busy = merge(own).map(({ start, end }) => ({ kind: 'booking' as const, start, end }));
+  private async pullCal(apiKey: string, connection: UsableConnection, member: SyncedMember): Promise<MemberPull> {
     const schedule =
       member.externalId === connection.accountId
         ? await this.readSchedule('Cal.com', member, () => this.cal.defaultSchedule(apiKey))
         : undefined;
-
-    if (!member.username) {
-      return {
-        blocks: busy,
-        ...(schedule !== undefined ? { schedule } : {}),
-        status: 'limited',
-        message: `${member.name} has no Cal.com username, so free time cannot be read.`,
-      };
-    }
-    const eventType = await this.cal.shortestEventType(apiKey, member.username);
-    if (!eventType) {
-      return {
-        blocks: busy,
-        ...(schedule !== undefined ? { schedule } : {}),
-        status: 'limited',
-        message: null,
-      };
-    }
-    const slots = await this.cal.slots(apiKey, eventType.id, new Date(window.from), new Date(window.until));
-    const free = merge(slots).map(({ start, end }) => ({ kind: 'free' as const, start, end }));
-    return { blocks: [...free, ...busy], ...(schedule !== undefined ? { schedule } : {}), status: 'ok', message: null };
+    return { ...(schedule !== undefined ? { schedule } : {}), status: 'ok', message: null };
   }
 
   /**
@@ -637,40 +567,23 @@ export class CalendarSyncService implements OnModuleDestroy {
     });
   }
 
-  private async saveBlocks(connection: UsableConnection, member: SyncedMember, window: Window, pull: MemberPull): Promise<void> {
+  private async saveMemberSync(member: SyncedMember, pull: MemberPull): Promise<void> {
     const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.calendarTimeBlock.deleteMany({ where: { memberId: member.id, endsAt: { gt: new Date(window.from) } } }),
-      this.prisma.calendarTimeBlock.createMany({
-        data: pull.blocks
-          .filter((block) => block.end > block.start)
-          .map((block) => ({
-            orgId: connection.orgId,
-            connectionId: connection.id,
-            memberId: member.id,
-            kind: block.kind,
-            startsAt: new Date(block.start),
-            endsAt: new Date(block.end),
-            blockedStartsAt: new Date(block.blockedStart ?? block.start),
-            blockedEndsAt: new Date(block.blockedEnd ?? block.end),
-          })),
-      }),
-      this.prisma.calendarMember.update({
-        where: { id: member.id },
-        data: {
-          syncStatus: pull.status,
-          syncMessage: pull.message,
-          syncedAt: now,
-          ...(pull.schedule !== undefined
-            ? {
-                schedule: pull.schedule.hours ?? Prisma.DbNull,
-                scheduleTimezone: pull.schedule.timezone,
-                scheduleSyncedAt: now,
-              }
-            : {}),
-        },
-      }),
-    ]);
+    await this.prisma.calendarMember.update({
+      where: { id: member.id },
+      data: {
+        syncStatus: pull.status,
+        syncMessage: pull.message,
+        syncedAt: now,
+        ...(pull.schedule !== undefined
+          ? {
+              schedule: pull.schedule.hours ?? Prisma.DbNull,
+              scheduleTimezone: pull.schedule.timezone,
+              scheduleSyncedAt: now,
+            }
+          : {}),
+      },
+    });
   }
 
   private async ensureWebhook(connection: UsableConnection, secret: string): Promise<void> {
@@ -783,10 +696,6 @@ export function meetingRow(meeting: BookedMeeting, syncedAt: Date) {
     canceledReason: cut(meeting.canceledReason, 1000),
     syncedAt,
   };
-}
-
-function dedupe<T extends { start: number; end: number; source: string }>(entries: T[]): T[] {
-  return [...new Map(entries.map((entry) => [`${entry.start}|${entry.end}|${entry.source}`, entry])).values()];
 }
 
 function memberError(label: string, name: string, status: number): string {

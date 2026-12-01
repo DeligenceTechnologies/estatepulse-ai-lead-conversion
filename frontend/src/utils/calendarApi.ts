@@ -182,78 +182,15 @@ export interface AddedAgent {
 export const addCalendarMemberAsAgent = (externalId: string): Promise<AddedAgent> =>
   apiFetch<AddedAgent>(`${ORG_CALENDAR}/members/add-agent`, { method: 'POST', body: { externalId }, auth: true });
 
-export type BusySource = 'booking' | 'hold' | 'calendar';
-
-export type AvailabilityStatus = 'ok' | 'limited' | 'unavailable';
-
-export interface TimeRange {
-  start: string;
-  end: string;
-}
-
-export interface MemberAvailability {
-  externalId: string;
-  name: string;
-  email: string;
-  /** Their calendar's timezone; their row is drawn in it. */
-  timezone: string;
-  /** The report's dates as this member's own days, midnight to midnight in `timezone`. */
-  days: AvailabilityReportDay[];
-  userId: string | null;
-  userName: string | null;
-  hours: TimeRange[] | null;
-  free: TimeRange[];
-  busy: (TimeRange & { source: BusySource })[];
-  status: AvailabilityStatus;
-  message: string | null;
-  summary: {
-    freeMinutes: number;
-    busyMinutes: number;
-    freeNow: boolean;
-    busyNow: boolean;
-    nextFreeAt: string | null;
-  };
-}
-
-/** One day of the team availability report, as instants bounding it in the report's timezone. */
-export interface AvailabilityReportDay {
-  date: string;
-  start: string;
-  end: string;
-}
-
-export interface AvailabilityReport {
-  provider: CalendarProviderId;
-  generatedAt: string;
-  /** The calendar dates shown; each member's row shows them in that member's own timezone. */
-  dates: string[];
-  range: { minDate: string; maxDate: string };
-  members: MemberAvailability[];
-  totalMembers: number;
-  sync: AvailabilitySync;
-}
-
-export interface AvailabilitySync {
+export interface CalendarSyncState {
   syncedAt: string | null;
   syncing: boolean;
   error: string | null;
 }
 
-export interface AvailabilityQuery {
-  date?: string;
-  days?: 1 | 7;
-}
+export const syncCalendar = (): Promise<{ outcome: 'synced' | 'busy' | 'skipped'; sync: CalendarSyncState }> =>
+  apiFetch(`${ORG_CALENDAR}/sync`, { method: 'POST', auth: true });
 
-export const getCalendarAvailability = (query: AvailabilityQuery = {}): Promise<AvailabilityReport> => {
-  const params = new URLSearchParams();
-  if (query.date) params.set('date', query.date);
-  if (query.days) params.set('days', String(query.days));
-  const search = params.toString();
-  return apiFetch<AvailabilityReport>(`${ORG_CALENDAR}/availability${search ? `?${search}` : ''}`, { auth: true });
-};
-
-export const syncCalendarAvailability = (): Promise<{ outcome: 'synced' | 'busy' | 'skipped'; sync: AvailabilitySync }> =>
-  apiFetch(`${ORG_CALENDAR}/availability/sync`, { method: 'POST', auth: true });
 
 export const getMeetingTypes = (): Promise<MeetingTypesReport> =>
   apiFetch<MeetingTypesReport>(`${ORG_CALENDAR}/event-types`, { auth: true });
