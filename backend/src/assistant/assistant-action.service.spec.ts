@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AuthContext } from '@/auth/auth.types';
-import { AssistantActionService, SWITCHED_OFF } from './assistant-action.service';
+import { AssistantActionService, NOT_IN_PLAN, NOT_PERMITTED, SWITCHED_OFF } from './assistant-action.service';
 
 const ORG = 'org-1';
 const V1 = new Date('2026-11-25T10:00:00Z');
@@ -110,7 +110,8 @@ function setup() {
   const tools: Record<string, any> = { lead_search: search, lead_update: update };
   const registry = {
     get: (name: string) => tools[name],
-    allows: (a: AuthContext, t: { permissions: string[] }) => t.permissions.every((p) => a.permissions.includes(p)),
+    allows: async (a: AuthContext, t: { permissions: string[] }) => t.permissions.every((p) => a.permissions.includes(p)),
+    denial: vi.fn(async (a: AuthContext, t: { permissions: string[] }): Promise<'role' | 'plan' | null> => (t.permissions.every((p) => a.permissions.includes(p)) ? null : 'role')),
     entityVersion: vi.fn(async () => currentVersion),
     switchedOff: vi.fn((_name: string) => false),
   };
@@ -155,9 +156,17 @@ describe('AssistantActionService.handle', () => {
   it('refuses a tool the user lacks the permission for, without previewing or running it', async () => {
     const s = setup();
     const action = await s.propose(auth([]));
-    expect(action).toMatchObject({ status: 'failed', error: 'This tool is not available to this user.' });
+    expect(action).toMatchObject({ status: 'failed', error: NOT_PERMITTED, tier: 'write' });
     expect(s.update.preview).not.toHaveBeenCalled();
     expect(s.update.run).not.toHaveBeenCalled();
+  });
+
+  it("refuses a tool the office's plan does not include, saying so rather than blaming the role", async () => {
+    const s = setup();
+    s.registry.denial.mockResolvedValueOnce('plan');
+    const action = await s.propose(auth(['lead.update']));
+    expect(action).toMatchObject({ status: 'failed', error: NOT_IN_PLAN, tier: 'write' });
+    expect(s.update.preview).not.toHaveBeenCalled();
   });
 
   it('refuses a tool that does not exist', async () => {
@@ -330,6 +339,16 @@ describe('AssistantActionService.closeOpenCalls', () => {
     expect(await s.service.closeOpenCalls(auth(), 'thread-1', true)).toBe(true);
     expect(s.prisma.rows[0]).toMatchObject({ status: 'failed', error: expect.stringContaining('unknown') });
     expect(await s.service.awaitingResults(ORG, 'thread-1')).toBe(false);
+  });
+
+  it('stamps a result with when it ran, so the model can tell an old one from a fresh one', async () => {
+    const s = setup();
+    await s.propose();
+    Object.assign(s.prisma.rows[0], { status: 'executed', result: { status: 'warm' }, decidedAt: new Date('2026-11-30T09:41:30Z') });
+    expect(await s.service.closeOpenCalls(auth(), 'thread-1', false)).toBe(true);
+    expect(s.threads.messages.at(-1)!.content).toEqual([
+      expect.objectContaining({ type: 'tool_result', tool_use_id: 'tu-1', content: 'As of 2026-11-30T09:41Z: {"status":"warm"}' }),
+    ]);
   });
 
   it('answers a tool call that never got an action row, so the history stays valid', async () => {

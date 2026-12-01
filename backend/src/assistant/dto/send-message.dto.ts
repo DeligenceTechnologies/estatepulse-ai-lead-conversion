@@ -15,10 +15,15 @@ export class SendMessageDto {
   @MaxLength(4000)
   text!: string;
 
-  /** The screen the user is on, e.g. "Leads" or "Lead: Rahul Sharma (id …)", so "this lead" resolves. */
+  /** The page the user is on, e.g. "All Leads", so "these leads" means something. */
   @Transform(trim)
   @IsOptional()
   @IsString()
   @MaxLength(200)
   screen?: string;
+
+  /** The lead open on screen, so "this lead" means it. Ignored when the user cannot see it. */
+  @IsOptional()
+  @IsUUID()
+  leadId?: string;
 }

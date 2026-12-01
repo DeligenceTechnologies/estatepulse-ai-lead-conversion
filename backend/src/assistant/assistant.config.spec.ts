@@ -14,4 +14,9 @@ describe('assistant config', () => {
     expect(AssistantConfig.fromConfigService(config({ ASSISTANT_DISABLED_TOOLS: '' })).disabledTools.size).toBe(0);
     expect(AssistantConfig.fromConfigService(config({})).disabledTools.size).toBe(0);
   });
+
+  it('summarizes a long chat at 60k tokens unless the setting says otherwise', () => {
+    expect(AssistantConfig.fromConfigService(config({})).compactAtTokens).toBe(60_000);
+    expect(AssistantConfig.fromConfigService(config({ ASSISTANT_COMPACT_AT_TOKENS: 20_000 })).compactAtTokens).toBe(20_000);
+  });
 });

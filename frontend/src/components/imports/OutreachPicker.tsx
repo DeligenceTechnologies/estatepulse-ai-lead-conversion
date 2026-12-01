@@ -42,7 +42,7 @@ export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; o
     <Button
       variant="link"
       onClick={() => navigate({ pathname: pathForView('ai_settings'), hash: card })}
-      title={`Change in AI Settings → ${where}`}
+      title={`Change in AI Agent → ${where}`}
     >
       Change
     </Button>

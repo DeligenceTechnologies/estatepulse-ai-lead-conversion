@@ -6,6 +6,7 @@ import { IconButton } from '../common/Button';
 import { useAssistant } from './AssistantProvider';
 import { ChatMessages } from './ChatMessages';
 import { Composer, type ComposerHandle } from './Composer';
+import { ResumeLastChat } from './ResumeLastChat';
 import { starterPrompts, whenShort } from './starterPrompts';
 import { speechSupported } from './useSpeechInput';
 
@@ -187,6 +188,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
                     {screen ? `Ask about ${screen.toLowerCase()}, or anything else.` : 'Ask about your leads, or tell the assistant what to do.'}
                   </p>
                   <p className="text-xs text-slate-500">It asks you to approve before it changes anything.</p>
+                  <ResumeLastChat chat={a.lastChat} onResume={a.resumeLastChat} disabled={a.busy} />
                   <div className="flex flex-col gap-2 pt-2">
                     {starterPrompts(can('lead.read'))
                       .slice(0, 3)
@@ -228,7 +230,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
               ref={composer}
               busy={a.busy}
               disabled={a.overBudget}
-              placeholder={screen ? `Ask about ${screen.toLowerCase()}…` : 'Ask EstatePulse…'}
+              placeholder={a.openLead ? `Ask about ${a.openLead.name}…` : screen ? `Ask about ${screen.toLowerCase()}…` : 'Ask EstatePulse…'}
               onSend={(text) => {
                 setShowHistory(false);
                 a.send(text, screen);

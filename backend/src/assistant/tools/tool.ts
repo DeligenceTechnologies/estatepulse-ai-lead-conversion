@@ -8,6 +8,8 @@ export interface ToolContext {
   auth: AuthContext;
   /** Refs of the chat the tool runs in: inputs arrive as refs, and results show refs, never ids. */
   refs: RefTable;
+  /** The chat the tool runs in. */
+  threadId: string;
   /**
    * The approved action a write runs for; set on confirm, absent for reads. A tool that hands work to a
    * queue uses it as the idempotency key, so one approved card can never queue the work twice.
@@ -50,9 +52,16 @@ interface ToolBase<TSchema extends z.ZodType> {
   /** Shown while the tool runs, e.g. "Searching leads". */
   label: string;
   input: TSchema;
-  /** Every one is required; a user without them never sees the tool. */
+  /**
+   * Every one is required. The model is offered every tool (one cached prompt for everyone); a user
+   * without these is refused when the tool runs, and their context block names it as not theirs.
+   */
   permissions: readonly Permission[];
-  /** The plan feature the office needs. An office without it never sees the tool (ToolRegistry.allows). */
+  /**
+   * The plan feature the office needs. Like permissions, the tool is still offered to everyone (one
+   * cached prompt); an office without the feature is refused when the tool runs, and the context block
+   * names the tool as not in their plan (ToolRegistry.denial).
+   */
   feature?: Feature;
 }
 

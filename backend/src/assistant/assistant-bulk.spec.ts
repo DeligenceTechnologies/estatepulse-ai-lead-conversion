@@ -81,7 +81,12 @@ function store(opts: { total?: number; bulkStatus?: string | null; status?: stri
 
 function worker(db: ReturnType<typeof store>, runOne: (leadId: string) => Promise<unknown>) {
   const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.update'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, bulk: { runOne: vi.fn((_c: unknown, _i: unknown, id: string) => runOne(id)) } };
-  const registry = { get: () => tool, allows: (a: AuthContext, t: any) => t.permissions.every((p: string) => a.permissions.includes(p)), switchedOff: vi.fn(() => false) };
+  const registry = {
+    get: () => tool,
+    allows: async (a: AuthContext, t: any) => t.permissions.every((p: string) => a.permissions.includes(p)),
+    denial: async (a: AuthContext, t: any) => (t.permissions.every((p: string) => a.permissions.includes(p)) ? null : 'role'),
+    switchedOff: vi.fn(() => false),
+  };
   return { tool, registry, w: new AssistantBulkRunner(db as any, {} as any, registry as any, { forThread: () => ({}) } as any) };
 }
 
@@ -171,7 +176,7 @@ describe('the bulk job', () => {
 describe('approving a bulk card', () => {
   function service(db: ReturnType<typeof store>) {
     const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.update'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, bulk: { runOne: vi.fn() } };
-    const registry = { get: () => tool, allows: () => true, switchedOff: () => false };
+    const registry = { get: () => tool, allows: async () => true, denial: async () => null, switchedOff: () => false };
     const runner = { start: vi.fn() };
     const svc = new AssistantActionService(db as any, registry as any, {} as any, { quietly: vi.fn() } as any, { forThread: () => ({}) } as any, runner as any);
     return { svc, runner };
@@ -219,7 +224,7 @@ describe('approving a bulk card', () => {
     const make = (auth: AuthContext) => {
       const db = store({ total: 12, status: 'proposed', bulkStatus: null });
       const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.update'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, preview: vi.fn(async () => ({ title: 'Pause AI outreach to 12 leads', bulk })), bulk: { runOne: vi.fn() } };
-      const svc = new AssistantActionService(db as any, { get: () => tool, allows: () => true, switchedOff: () => false } as any, {} as any, { quietly: vi.fn() } as any, { forThread: () => ({}) } as any, { start: vi.fn() } as any);
+      const svc = new AssistantActionService(db as any, { get: () => tool, allows: async () => true, denial: async () => null, switchedOff: () => false } as any, {} as any, { quietly: vi.fn() } as any, { forThread: () => ({}) } as any, { start: vi.fn() } as any);
       return { db, run: () => svc.handle(auth, 'thread-1', 'msg-1', { id: 'tu-1', name: 'leads_outreach_pause', input: { filter: {} } }) };
     };
     const ok = make(owner);

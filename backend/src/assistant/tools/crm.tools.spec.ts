@@ -84,7 +84,7 @@ describe('CRM tools: definitions', () => {
 describe('crm_contact_update', () => {
   it('previews the change with the CRM spelling of each field, and leaves out values already there', async () => {
     const { update, refs } = setup();
-    const p = await update.preview({ auth: auth(), refs }, { lead: 'L1', fields: { phone: '+15125550199', name: 'Maria Lopez' } });
+    const p = await update.preview({ auth: auth(), refs, threadId: 't1' }, { lead: 'L1', fields: { phone: '+15125550199', name: 'Maria Lopez' } });
     expect(p.title).toBe('Update Maria Lopez in Airtable (Buyers)');
     expect(p.changes).toEqual([{ field: 'Phone', from: '+15125550101', to: '+15125550199' }]);
     expect(p.entity).toMatchObject({ type: 'lead', id: 'lead-1' });
@@ -92,18 +92,18 @@ describe('crm_contact_update', () => {
 
   it('refuses a field EstatePulse owns, naming the ones that can be edited', async () => {
     const { update, refs } = setup();
-    await expect(update.preview({ auth: auth(), refs }, { lead: 'L1', fields: { 'EP Status': 'closed' } })).rejects.toThrow(/cannot be edited.*Editable fields: Name, Phone/);
+    await expect(update.preview({ auth: auth(), refs, threadId: 't1' }, { lead: 'L1', fields: { 'EP Status': 'closed' } })).rejects.toThrow(/cannot be edited.*Editable fields: Name, Phone/);
   });
 
   it("gives NOT_FOUND for a lead the user cannot see (another office's or another agent's)", async () => {
     const { update, refs, crm } = setup();
-    await expect(update.preview({ auth: auth(), refs }, { lead: 'L9', fields: { Phone: '1' } })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(update.preview({ auth: auth(), refs, threadId: 't1' }, { lead: 'L9', fields: { Phone: '1' } })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(crm.linkOf).not.toHaveBeenCalled();
   });
 
   it('queues the change with the approved action as its key, and wakes the outbox', async () => {
     const { update, refs, crm, outbox } = setup();
-    const out = await update.run({ auth: auth(), refs, actionId: 'act-1' }, { lead: 'L1', fields: { phone: '+15125550199' } });
+    const out = await update.run({ auth: auth(), refs, threadId: 't1', actionId: 'act-1' }, { lead: 'L1', fields: { phone: '+15125550199' } });
     expect(out).toMatchObject({ queued: true, crm: 'Airtable (Buyers)', fields: ['Phone'] });
     expect(crm.enqueue).toHaveBeenCalledWith('org-1', expect.objectContaining({ externalId: 'recA', kind: 'set_fields', payload: { fields: { Phone: '+15125550199' } }, idempotencyKey: 'act-1' }));
     expect(outbox.nudge).toHaveBeenCalled();
@@ -112,12 +112,12 @@ describe('crm_contact_update', () => {
   it('updates a record found by search (an R ref) when no lead links to it', async () => {
     const { update, refs, crm, prisma } = setup();
     prisma.lead.findFirst.mockResolvedValueOnce(null as any);
-    const p = await update.preview({ auth: auth(), refs }, { contact: 'R1', fields: { phone: '+15125550199' } });
+    const p = await update.preview({ auth: auth(), refs, threadId: 't1' }, { contact: 'R1', fields: { phone: '+15125550199' } });
     expect(p.title).toBe('Update Maria Lopez in Airtable (Buyers)');
     expect(p.entity).toBeUndefined();
     expect(crm.linkOf).not.toHaveBeenCalled();
     prisma.lead.findFirst.mockResolvedValueOnce(null as any);
-    await update.run({ auth: auth(), refs, actionId: 'act-2' }, { contact: 'R1', fields: { phone: '+15125550199' } });
+    await update.run({ auth: auth(), refs, threadId: 't1', actionId: 'act-2' }, { contact: 'R1', fields: { phone: '+15125550199' } });
     expect(crm.enqueue).toHaveBeenCalledWith('org-1', expect.objectContaining({ leadId: null, externalId: 'recA', idempotencyKey: 'act-2' }));
   });
 
@@ -129,14 +129,14 @@ describe('crm_contact_update', () => {
 
   it('never queues outside an approved card', async () => {
     const { update, refs, crm } = setup();
-    await expect(update.run({ auth: auth(), refs }, { lead: 'L1', fields: { Phone: '1' } })).rejects.toMatchObject({ code: 'INTERNAL' });
+    await expect(update.run({ auth: auth(), refs, threadId: 't1' }, { lead: 'L1', fields: { Phone: '1' } })).rejects.toMatchObject({ code: 'INTERNAL' });
     expect(crm.enqueue).not.toHaveBeenCalled();
   });
 
   it('stops at the capability check before reading the CRM', async () => {
     const { note, refs, crm } = setup();
     crm.assertWritable.mockRejectedValueOnce(new AppError('VALIDATION_ERROR', 'Airtable (Buyers) has no notes, so a note cannot be added there.'));
-    await expect(note.preview({ auth: auth(), refs }, { lead: 'L1', note: 'Called back' })).rejects.toThrow(/no notes/);
+    await expect(note.preview({ auth: auth(), refs, threadId: 't1' }, { lead: 'L1', note: 'Called back' })).rejects.toThrow(/no notes/);
     expect(crm.get).not.toHaveBeenCalled();
   });
 });
@@ -159,22 +159,22 @@ describe('ToolRegistry plan gating', () => {
       ].map((t) => [t.name, t]),
     );
     const r = Object.create(ToolRegistry.prototype) as ToolRegistry;
-    Object.assign(r, {
-      tools,
-      definitions: new Map([...tools.keys()].map((n) => [n, { name: n }])),
-      entitlements: { get: vi.fn(async () => ({ features, enforced })) },
-    });
+    Object.assign(r, { tools, entitlements: { get: vi.fn(async () => ({ features, enforced })) } });
     return r;
   };
 
-  it('an office without Advanced CRM never sees or runs a CRM tool', async () => {
+  it('an office without Advanced CRM cannot run a CRM tool, and its context names the tool as not in the plan', async () => {
     const r = registry([Feature.AI_ASSISTANT]);
-    expect((await r.definitionsFor(auth())).map((d) => d.name)).toEqual(['lead_get']);
     expect(await r.allows(auth(), r.get('crm_contact_get')!)).toBe(false);
+    expect(await r.denial(auth(), r.get('crm_contact_get')!)).toBe('plan');
+    expect(await r.deniedFor(auth())).toEqual({ role: [], plan: ['crm_contact_get'] });
   });
 
-  it('an office with it does, and so does every office while billing is not enforced', async () => {
-    expect((await registry([Feature.ADVANCED_CRM]).definitionsFor(auth())).map((d) => d.name)).toEqual(['crm_contact_get', 'lead_get']);
-    expect(await registry([], false).allows(auth(), registry([], false).get('crm_contact_get')!)).toBe(true);
+  it('an office with it can, and so can every office while billing is not enforced', async () => {
+    const withIt = registry([Feature.ADVANCED_CRM]);
+    expect(await withIt.allows(auth(), withIt.get('crm_contact_get')!)).toBe(true);
+    expect(await withIt.deniedFor(auth())).toEqual({ role: [], plan: [] });
+    const notEnforced = registry([], false);
+    expect(await notEnforced.allows(auth(), notEnforced.get('crm_contact_get')!)).toBe(true);
   });
 });

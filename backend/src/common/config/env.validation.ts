@@ -272,4 +272,7 @@ export const envValidationSchema = Joi.object({
     // Assistant tools to switch off without a deploy, comma-separated (e.g. "text_send,meeting_book").
     // They stay in the model's tool list, so the prompt cache holds, but answer "switched off for now".
     ASSISTANT_DISABLED_TOOLS: Joi.string().empty('').default(''),
+    // A chat whose last request to the model was this many tokens or more is summarized before its
+    // next message: the model gets its own notes on the older messages plus the latest ones.
+    ASSISTANT_COMPACT_AT_TOKENS: Joi.number().integer().min(8000).empty('').default(60000),
 }).and('AWS_SES_ACCESS_KEY_ID', 'AWS_SES_SECRET_ACCESS_KEY');

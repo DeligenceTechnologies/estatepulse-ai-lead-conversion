@@ -187,7 +187,7 @@ export class KnowledgeSourcesService {
   private async requireCreds(orgId: string): Promise<TelnyxCreds> {
     const c = await this.creds.getCreds(orgId);
     if (!c?.apiKey) throw new AppError('CONFLICT', 'Connect Telnyx first (Settings → Telnyx).');
-    if (!c.assistantId) throw new AppError('CONFLICT', 'No AI assistant yet — create one in AI Settings first.');
+    if (!c.assistantId) throw new AppError('CONFLICT', 'No AI assistant yet — create or attach one in Settings → Telnyx first.');
     return c;
   }
 

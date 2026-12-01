@@ -33,20 +33,29 @@ enum AssistantActionStatus {
 
 /// One Ask EstatePulse conversation of one user.
 model AssistantThread {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  orgId         String   @map("organization_id") @db.Uuid
-  userId        String   @map("user_id") @db.Uuid
-  title         String?  @db.VarChar(200)
-  messageCount  Int      @default(0) @map("message_count")
-  lastMessageAt DateTime @default(now()) @map("last_message_at") @db.Timestamptz(6)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id            String    @id @default(uuid(7)) @db.Uuid
+  orgId         String    @map("organization_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  title         String?   @db.VarChar(200)
+  messageCount  Int       @default(0) @map("message_count")
+  lastMessageAt DateTime  @default(now()) @map("last_message_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// What this chat has already been sent once rather than with every message, so it is sent
+  /// again only when it changes: { knowledge: { hash, titles } } for the office's Knowledge facts.
+  sentContext   Json?     @map("sent_context")
+  /// Once a chat grows long, the model's own notes on its messages before position summaryBefore.
+  /// The model is sent these notes in place of those messages; the person still sees every message.
+  summary       String?
+  summaryBefore Int?      @map("summary_before")
+  summarizedAt  DateTime? @map("summarized_at") @db.Timestamptz(6)
 
-  organization Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages     AssistantMessage[]
   actions      AssistantAction[]
   refs         AssistantRef[]
   feedback     AssistantFeedback[]
+  memories     AssistantMemory[]
 
   @@index([orgId, userId, lastMessageAt(sort: Desc)])
   @@map("assistant_threads")
@@ -54,24 +63,29 @@ model AssistantThread {
 
 /// One turn, stored as the exact content blocks sent to or received from the model, so history replays unchanged.
 model AssistantMessage {
-  id              String        @id @default(uuid(7)) @db.Uuid
-  orgId           String        @map("organization_id") @db.Uuid
-  threadId        String        @map("thread_id") @db.Uuid
+  id               String        @id @default(uuid(7)) @db.Uuid
+  orgId            String        @map("organization_id") @db.Uuid
+  threadId         String        @map("thread_id") @db.Uuid
   /// Order within the thread; history is replayed in this order.
-  position        Int
-  role            AssistantRole
-  content         Json
+  position         Int
+  role             AssistantRole
+  content          Json
   /// What the user typed, for display; null on assistant turns and on tool results.
-  text            String?
-  model           String?       @db.VarChar(64)
-  inputTokens     Int           @default(0) @map("input_tokens")
-  outputTokens    Int           @default(0) @map("output_tokens")
-  cacheReadTokens Int           @default(0) @map("cache_read_tokens")
-  stopReason      String?       @map("stop_reason") @db.VarChar(32)
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  text             String?
+  model            String?       @db.VarChar(64)
+  /// Input billed at the full rate. Rows before 2026-11-30 also counted cache writes here.
+  inputTokens      Int           @default(0) @map("input_tokens")
+  outputTokens     Int           @default(0) @map("output_tokens")
+  cacheReadTokens  Int           @default(0) @map("cache_read_tokens")
+  /// Written to the prompt cache (5-minute and 1-hour writes together).
+  cacheWriteTokens Int           @default(0) @map("cache_write_tokens")
+  /// Of outputTokens, spent thinking.
+  thinkingTokens   Int           @default(0) @map("thinking_tokens")
+  stopReason       String?       @map("stop_reason") @db.VarChar(32)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  thread       AssistantThread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  organization Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  thread       AssistantThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
   actions      AssistantAction[]
   feedback     AssistantFeedback?
 
@@ -162,16 +176,23 @@ model AssistantRef {
 
 /// Tokens and cost per organization per calendar month (UTC), checked against the plan's allowance.
 model AssistantUsage {
-  id           String   @id @default(uuid(7)) @db.Uuid
-  orgId        String   @map("organization_id") @db.Uuid
-  period       String   @db.VarChar(7)
-  inputTokens  BigInt   @default(0) @map("input_tokens")
-  outputTokens BigInt   @default(0) @map("output_tokens")
-  costMicros   BigInt   @default(0) @map("cost_micros")
-  requests     Int      @default(0)
+  id               String   @id @default(uuid(7)) @db.Uuid
+  orgId            String   @map("organization_id") @db.Uuid
+  period           String   @db.VarChar(7)
+  /// Every input token: billed fresh, read from the cache or written to it.
+  inputTokens      BigInt   @default(0) @map("input_tokens")
+  outputTokens     BigInt   @default(0) @map("output_tokens")
+  /// Of inputTokens, read from the prompt cache. cacheReadTokens / inputTokens is the hit share; below about 80% something breaks the cache.
+  cacheReadTokens  BigInt   @default(0) @map("cache_read_tokens")
+  /// Of inputTokens, written to the prompt cache (5-minute and 1-hour writes together).
+  cacheWriteTokens BigInt   @default(0) @map("cache_write_tokens")
+  /// Of outputTokens, spent thinking.
+  thinkingTokens   BigInt   @default(0) @map("thinking_tokens")
+  costMicros       BigInt   @default(0) @map("cost_micros")
+  requests         Int      @default(0)
   /// Refs answers named that their chat never issued (made up by the model), a quality alarm.
-  madeUpRefs   Int      @default(0) @map("made_up_refs")
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  madeUpRefs       Int      @default(0) @map("made_up_refs")
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
@@ -201,3 +222,23 @@ model AssistantFeedback {
   @@map("assistant_feedback")
 }
 
+/// Something one user asked the assistant to remember ("yaad rakhna"), or wrote on the Memory tab.
+/// Private to that user: no route reads another user's memory, owners included. It reaches the model
+/// in the user turn (a <my_memory> block), never the system prompt.
+model AssistantMemory {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  orgId     String   @map("organization_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  text      String   @db.VarChar(300)
+  /// The chat it was saved from, for the Undo under that answer; null when written on the Memory tab.
+  threadId  String?  @map("thread_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread       AssistantThread? @relation(fields: [threadId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, userId, createdAt])
+  @@map("assistant_memories")
+}

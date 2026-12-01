@@ -3,6 +3,7 @@ import { Check, CircleAlert, Loader2, Sparkles } from 'lucide-react';
 import { ApprovalCard } from './ApprovalCard';
 import type { Feedback, RefLink } from '../../utils/assistantChatApi';
 import { AnswerFeedback } from './AnswerFeedback';
+import { AnswerSources } from './AnswerSources';
 import { DRAFT_ID, type ChatMessage } from './AssistantProvider';
 import { RichText } from './RichText';
 
@@ -24,8 +25,20 @@ const isSaved = (m: ChatMessage) => !m.pending && m.id !== DRAFT_ID && !m.id.sta
 export const ChatMessages: React.FC<ChatMessagesProps> = ({ messages, busy, onDecide, compact = false, refs = {}, onRate }) => (
   <div className={compact ? 'space-y-3' : 'space-y-5'} aria-live="polite">
     {messages.map((m) => (
-      <Message key={m.id} message={m} busy={busy} onDecide={onDecide} compact={compact} refs={refs} onRate={onRate} />
+      <React.Fragment key={m.id}>
+        {m.earlierSummarized && <SummaryLine />}
+        <Message message={m} busy={busy} onDecide={onDecide} compact={compact} refs={refs} onRate={onRate} />
+      </React.Fragment>
     ))}
+  </div>
+);
+
+/** Where a long chat's summary ends: the assistant remembers the messages above only as its notes on them. */
+const SummaryLine: React.FC = () => (
+  <div role="separator" className="flex items-center gap-2 text-2xs text-slate-500">
+    <span className="h-px flex-1 bg-slate-800" aria-hidden />
+    The assistant keeps a summary of the messages above
+    <span className="h-px flex-1 bg-slate-800" aria-hidden />
   </div>
 );
 
@@ -76,6 +89,7 @@ const Message: React.FC<{
       {message.actions.map((a) => (
         <ApprovalCard key={a.id} action={a} disabled={busy} onDecide={(d, count) => onDecide(a.id, d, count)} />
       ))}
+      {message.text && isSaved(message) && <AnswerSources sources={message.sources} />}
       {onRate && message.text && isSaved(message) && <AnswerFeedback feedback={message.feedback} onRate={(f) => onRate(message.id, f)} />}
     </div>
   );

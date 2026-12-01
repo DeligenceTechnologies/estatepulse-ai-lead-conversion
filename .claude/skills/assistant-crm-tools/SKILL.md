@@ -126,7 +126,7 @@ addNote(accessToken: string, externalId: string, note: { body: string; occurredA
 
 - For each tool:
   - zod refuses a bad value and an extra key;
-  - a user without the permission never sees the tool;
+  - a user without the permission is refused when the tool runs (every tool is still offered to everyone, for the prompt cache);
   - another office's ref or id gives `NOT_FOUND`;
   - an agent cannot reach the contact of another agent's lead;
   - a missing capability gives a clear error;
@@ -159,7 +159,7 @@ Each developer has their own database on the AWS PostgreSQL server. Migrations a
 These replace the open questions this section used to hold. The code is built this way:
 
 - **Permission for CRM writes:** its own permission, `assistant.crm_write`. It is not in the Agent role by default, so an owner grants it per role on the Roles screen. Search needs `integration.read`. `crm_import` needs `lead.import`.
-- **Plan gating:** `ToolBase.feature?: Feature`. `ToolRegistry.allows` and `definitionsFor` are now async and filter by the office's plan. While billing enforcement is off, every feature counts as included.
+- **Plan gating:** `ToolBase.feature?: Feature`. Every tool is still offered to every office and user, so one cached prompt serves everyone (`ToolRegistry.definitions()`). `ToolRegistry.denial` / `allows` (async) refuse at run time, with a plan message (`NOT_IN_PLAN`) rather than the role one, and `deniedFor` lists plan-gated tools in the context block ("Tools this office's plan does not include"). While billing enforcement is off, every feature counts as included.
 - **Delivery:** a database-polled runner, `crm/crm-outbox.runner.ts`, on the `crm_outbox` table (migration `20261130000001_crm_outbox`).
 - **Airtable:** read and write from chat through `crm/airtable/airtable-contacts.ts`. A table set to import only refuses writes. Airtable has no notes.
 

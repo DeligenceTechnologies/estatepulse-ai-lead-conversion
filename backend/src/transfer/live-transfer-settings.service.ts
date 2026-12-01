@@ -44,7 +44,7 @@ export class LiveTransferSettingsService {
     ]);
     const withPhone = agents.filter((a) => normalizePhone(a.phone).length >= 8).length;
     if (!problem && s.enabled) {
-      if (!tools.enabled) problem = 'Turn on "Callbacks and outcomes" in AI Settings: the transfer tool rides with it.';
+      if (!tools.enabled) problem = 'Turn on "Callbacks and outcomes" in AI Agent → Qualification: the transfer tool rides with it.';
       else if (!withPhone) problem = 'No agent takes live transfers yet. On Team, turn on "Live call transfers" for an agent with a phone number.';
       else if (!s.onHotLead && !s.onRequest) problem = 'Choose when to transfer: hot leads, leads who ask for a person, or both.';
     }

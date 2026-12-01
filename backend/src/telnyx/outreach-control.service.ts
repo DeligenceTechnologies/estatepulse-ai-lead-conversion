@@ -209,7 +209,7 @@ export class OutreachControlService {
     const notes: string[] = [];
     if (lead.status === LeadStatus.new && !lead.firstContactAt) {
       lines.push('The outreach strategy starts from its first step');
-      if (!canReach) notes.push('No phone number is connected in AI Settings, so it starts once one is.');
+      if (!canReach) notes.push('No phone number is connected (Settings → Telnyx), so it starts once one is.');
     } else if (await this.engine.canResume(lead.orgId, lead.id)) {
       lines.push(ahead(lead.callbackAt) ? `The outreach strategy goes on after the callback on ${spoken(lead.callbackAt, zone)}` : 'The outreach strategy goes on from its next step');
     } else if (ahead(lead.callbackAt)) {

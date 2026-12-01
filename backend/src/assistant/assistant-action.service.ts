@@ -53,6 +53,14 @@ function reasonOf(error: unknown, logger: Logger, tool: string): string {
 /** What the model hears when a tool is switched off (ASSISTANT_DISABLED_TOOLS). */
 export const SWITCHED_OFF = 'This step is switched off for now while it is being fixed; nothing was done. Tell the user it is temporarily unavailable and suggest doing it from the app or trying later.';
 
+/** What the model hears when the office's plan does not include a tool it called anyway. */
+export const NOT_IN_PLAN =
+  "This office's plan does not include this; nothing was done. Tell the user it needs a plan that includes it, which an owner can change on the Plans & Billing page. Do not try another way.";
+
+/** What the model hears when the user's roles do not allow a tool it called anyway. */
+export const NOT_PERMITTED =
+  "The user's role does not allow this; nothing was done. Tell them an owner or admin can do it, or can give them the permission on the Roles & Permissions page. Do not try another way.";
+
 @Injectable()
 export class AssistantActionService {
   private readonly logger = new Logger(AssistantActionService.name);
@@ -68,7 +76,7 @@ export class AssistantActionService {
 
   /** What a tool runs with: the user, and the refs of the chat the call came from. */
   private context(auth: AuthContext, threadId: string): ToolContext {
-    return { auth, refs: this.refs.forThread(auth, threadId) };
+    return { auth, refs: this.refs.forThread(auth, threadId), threadId };
   }
 
   /** Runs a read at once; turns a write into a proposal the user must confirm. */
@@ -76,10 +84,12 @@ export class AssistantActionService {
     const base = { orgId: auth.organizationId, userId: auth.userId, threadId, messageId, toolUseId: call.id, toolName: call.name, input: json(call.input) };
     const tool = this.registry.get(call.name);
 
-    if (!tool || !(await this.registry.allows(auth, tool))) {
-      return this.prisma.assistantAction.create({
-        data: { ...base, tier: tool?.tier ?? 'read', status: 'failed', error: 'This tool is not available to this user.' },
-      });
+    if (!tool) {
+      return this.prisma.assistantAction.create({ data: { ...base, tier: 'read', status: 'failed', error: 'This tool is not available to this user.' } });
+    }
+    const denied = await this.registry.denial(auth, tool);
+    if (denied) {
+      return this.prisma.assistantAction.create({ data: { ...base, tier: tool.tier, status: 'failed', error: denied === 'plan' ? NOT_IN_PLAN : NOT_PERMITTED } });
     }
 
     if (this.registry.switchedOff(tool.name)) {
@@ -407,9 +417,16 @@ export class AssistantActionService {
   }
 }
 
+/**
+ * "As of 2026-11-30T09:41Z: …": when the data was read (or the write ran). A chat can go on for hours,
+ * and the model must know an old result may be stale before it answers "what is the status now?".
+ */
+export const asOf = (at: Date): string => `As of ${at.toISOString().slice(0, 16)}Z: `;
+
 function toToolResult(toolUseId: string, action: AssistantAction): ToolResult {
   if (action.status === 'executed') {
-    return { type: 'tool_result', tool_use_id: toolUseId, content: truncate(JSON.stringify(action.result ?? null)) };
+    const at = action.decidedAt ?? action.createdAt;
+    return { type: 'tool_result', tool_use_id: toolUseId, content: asOf(at) + truncate(JSON.stringify(action.result ?? null)) };
   }
   return { type: 'tool_result', tool_use_id: toolUseId, is_error: true, content: action.error ?? 'This step did not complete.' };
 }

@@ -26,14 +26,18 @@ import { SmsService } from '@/telnyx/sms.service';
 import { SmsConversationService } from '@/telnyx/sms/sms-conversation.service';
 import { StrategyStoreService } from '@/telnyx/strategy-store.service';
 import { AssistantActivityService } from '../assistant-activity.service';
+import { AssistantMemoryService } from '../assistant-memory.service';
 import { activityTools } from './activity.tools';
 import { appTools } from './app.tools';
 import { bulkTools } from './bulk.tools';
 import { calendarTools } from './calendar.tools';
+import { chatTools } from './chats.tools';
 import { crmTools } from './crm.tools';
+import { helpTools } from './help.tools';
 import { historyTools } from './history.tools';
 import type { LeadTextDeps } from './lead-text';
 import { leadTools, leadVersion } from './lead.tools';
+import { memoryTools } from './memory.tools';
 import { outreachTools } from './outreach.tools';
 import type { ToolSpec } from '../providers/model-provider';
 import type { AssistantTool } from './tool';
@@ -43,7 +47,7 @@ import { AssistantConfig } from '../assistant.config';
 @Injectable()
 export class ToolRegistry {
   private readonly tools: ReadonlyMap<string, AssistantTool>;
-  private readonly definitions: ReadonlyMap<string, ToolSpec>;
+  private readonly specs: readonly ToolSpec[];
 
   constructor(
     @Inject(TENANT_PRISMA) private readonly prisma: GuardedPrisma,
@@ -68,6 +72,7 @@ export class ToolRegistry {
     connectedApps: ConnectedAppsService,
     activity: AssistantActivityService,
     private readonly config: AssistantConfig,
+    memory: AssistantMemoryService,
     private readonly entitlements: EntitlementService,
     crm: CrmContactsService,
     crmOutbox: CrmOutboxRunner,
@@ -79,12 +84,15 @@ export class ToolRegistry {
       ...calendarTools({ prisma, appointments, booking, bookingSettings, leadBooking, text }),
       ...outreachTools({ prisma, engine, strategies, followup, control, text }),
       ...appTools(connectedApps),
+      ...helpTools(),
+      ...chatTools(prisma),
+      ...memoryTools(memory),
       ...activityTools(activity),
       ...bulkTools({ prisma, assignments, engine, followup, control }),
       ...crmTools({ prisma, crm, outbox: crmOutbox }),
-    ].sort((a, b) => a.name.localeCompare(b.name));
-    this.tools = new Map(all.map((t) => [t.name, t]));
-    this.definitions = new Map(all.map((t) => [t.name, toDefinition(t)]));
+    ];
+    this.tools = new Map(byName(all).map((t) => [t.name, t]));
+    this.specs = toolSpecs(all);
   }
 
   get(name: string): AssistantTool | undefined {
@@ -104,18 +112,38 @@ export class ToolRegistry {
     return this.config.disabledTools.has(name);
   }
 
-  /** The user holds every permission the tool needs, and the office's plan includes its feature. */
-  async allows(auth: AuthContext, tool: AssistantTool): Promise<boolean> {
-    if (!tool.permissions.every((p) => auth.permissions.includes(p))) return false;
-    return !tool.feature || (await this.planFeatures(auth.organizationId)).has(tool.feature);
+  /** Why this user may not run the tool: their role lacks a permission, or the office's plan lacks its feature. Null when they may. */
+  async denial(auth: AuthContext, tool: AssistantTool): Promise<'role' | 'plan' | null> {
+    if (!hasPermissions(auth, tool)) return 'role';
+    if (tool.feature && !(await this.planFeatures(auth.organizationId)).has(tool.feature)) return 'plan';
+    return null;
   }
 
-  /** Only the tools this user may run, in a stable order so the cached prompt prefix stays the same. */
-  async definitionsFor(auth: AuthContext): Promise<ToolSpec[]> {
+  /** The user holds every permission the tool needs, and the office's plan includes its feature. */
+  async allows(auth: AuthContext, tool: AssistantTool): Promise<boolean> {
+    return (await this.denial(auth, tool)) === null;
+  }
+
+  /**
+   * Every tool, for every user. The tools and the system prompt are the start of every request, so
+   * when they are the same bytes for everyone, one cached copy serves every user of every office, and
+   * a role change mid-chat does not change the history the model's earlier thinking is tied to.
+   * Permissions and plan features are enforced when a tool runs (AssistantActionService.handle), and
+   * the context block tells the model which tools this user may not use (deniedFor).
+   */
+  definitions(): readonly ToolSpec[] {
+    return this.specs;
+  }
+
+  /** The tools this user may not run, in the order of definitions(): for their role, or for the office's plan. */
+  async deniedFor(auth: AuthContext): Promise<{ role: string[]; plan: string[] }> {
     const features = await this.planFeatures(auth.organizationId);
-    return [...this.tools.values()]
-      .filter((t) => t.permissions.every((p) => auth.permissions.includes(p)) && (!t.feature || features.has(t.feature)))
-      .map((t) => this.definitions.get(t.name)!);
+    const denied = { role: [] as string[], plan: [] as string[] };
+    for (const t of this.tools.values()) {
+      if (!hasPermissions(auth, t)) denied.role.push(t.name);
+      else if (t.feature && !features.has(t.feature)) denied.plan.push(t.name);
+    }
+    return denied;
   }
 
   /**
@@ -132,6 +160,18 @@ export class ToolRegistry {
     return leadVersion(this.prisma, orgId, entity.id);
   }
 }
+
+/**
+ * The tool list sent to the model: sorted by code point, not localeCompare, so every server sends the
+ * same bytes whatever its locale (a different order is a different cache prefix).
+ */
+export function toolSpecs(tools: readonly AssistantTool[]): ToolSpec[] {
+  return byName(tools).map(toDefinition);
+}
+
+const hasPermissions = (auth: AuthContext, tool: AssistantTool): boolean => tool.permissions.every((p) => auth.permissions.includes(p));
+
+const byName = (tools: readonly AssistantTool[]): AssistantTool[] => [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 function toDefinition(tool: AssistantTool): ToolSpec {
   const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.input, { io: 'input' }) as Record<string, unknown>;

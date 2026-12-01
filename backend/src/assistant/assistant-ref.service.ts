@@ -4,6 +4,8 @@ import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
 import { fullName, visibleLeads } from '@/lead/lead-scope';
 import { PERMISSIONS } from '@/role/permissions';
+import { memoryRefsIn } from './my-memory';
+import { officeFactsIn, type SentContext } from './office-knowledge';
 import { formatRef, parseCrmContactId, parseRef, refsInAnswer, type RefKind, type RefTable } from './tools/refs';
 
 /** Two turns of one chat never run at once, so a clash on a number is rare; a few retries settle it. */
@@ -33,9 +35,15 @@ export class AssistantRefService {
    * (the app turns its name into a link and hides the ref), and the refs this chat never issued,
    * which the model made up. A lead the user can no longer see gets no link and is not made up.
    */
-  async inspect(auth: AuthContext, threadId: string, texts: string | readonly string[]): Promise<{ links: Record<string, RefLink>; madeUp: string[] }> {
-    const named = refsInAnswer(typeof texts === 'string' ? texts : texts.join('\n'));
-    if (named.length === 0) return { links: {}, madeUp: [] };
+  async inspect(
+    auth: AuthContext,
+    threadId: string,
+    texts: string | readonly string[],
+  ): Promise<{ links: Record<string, RefLink>; madeUp: string[]; officeFacts: OfficeFact[] }> {
+    const text = typeof texts === 'string' ? texts : texts.join('\n');
+    const facts = await this.officeFacts(threadId, text);
+    const named = refsInAnswer(text);
+    if (named.length === 0) return { links: {}, madeUp: facts.madeUp, officeFacts: facts.cited };
     const rows = await this.db.assistantRef.findMany({
       where: { threadId, OR: named.map(({ kind, number }) => ({ entityType: kind, number })) },
       select: { entityType: true, number: true, entityId: true },
@@ -56,8 +64,39 @@ export class AssistantRefService {
       const lead = byId.get(issued.get(n.ref)!.entityId);
       if (lead) links[n.ref] = { kind: 'lead', id: lead.id, name: fullName(lead.firstName, lead.lastName) || lead.email || lead.phone || 'Lead' };
     }
-    return { links, madeUp };
+    return { links, madeUp: [...madeUp, ...facts.madeUp], officeFacts: facts.cited };
   }
+
+  /**
+   * The office facts an answer cites as [O2], checked against the list this chat was last sent. A
+   * number past the end of that list was made up. (A list changed mid-chat renumbers, so an older
+   * answer's citation is read against the newest list.)
+   */
+  private async officeFacts(threadId: string, text: string): Promise<{ cited: OfficeFact[]; madeUp: string[] }> {
+    const numbers = officeFactsIn(text);
+    const mine = memoryRefsIn(text);
+    if (numbers.length === 0 && mine.length === 0) return { cited: [], madeUp: [] };
+    const thread = await this.db.assistantThread.findFirst({ where: { id: threadId }, select: { sentContext: true } });
+    const sent = (thread?.sentContext ?? {}) as SentContext;
+    const titles = sent.knowledge?.titles ?? [];
+    const cited: OfficeFact[] = [];
+    const madeUp: string[] = [];
+    for (const n of numbers) {
+      const title = titles[n - 1];
+      if (title) cited.push({ ref: `O${n}`, title });
+      else madeUp.push(`O${n}`);
+    }
+    // The user's memory: a number past the list this chat knows was made up (one forgotten since was not).
+    const known = sent.memory?.ids.length ?? 0;
+    for (const n of mine) if (n > known) madeUp.push(`P${n}`);
+    return { cited, madeUp };
+  }
+}
+
+/** An office Knowledge fact an answer cited. */
+export interface OfficeFact {
+  ref: string;
+  title: string;
 }
 
 /** A record an answer names, for the app to link to. Only leads for now. */
