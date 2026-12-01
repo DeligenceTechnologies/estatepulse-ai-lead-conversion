@@ -5,6 +5,7 @@ import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { leadZone } from '@/common/utils/lead-timezone';
+import { mayContact } from '@/lead/consent';
 import { LeadOutcomeDto, LeadQualifiedDto, SetLeadStatusDto } from '@/lead/dto/lead-status.dto';
 import { OUTCOME_STATUSES } from '@/lead/lead-status';
 import { OUTSIDE_CONSENT_REVIEW, visibleLeads } from '@/lead/lead-scope';
@@ -19,6 +20,7 @@ import { DEFAULT_POINTS } from './lead-scoring';
 import { LeadScoringService } from './lead-scoring.service';
 import { QualificationQuestionsService } from './qualification-questions.service';
 import { StrategyStoreService, type Strategy } from './strategy-store.service';
+import { VoiceCatalogService } from './voices/voice-catalog.service';
 
 export const ASSISTANT_NOT_UPDATED = 'Saved, but the AI assistant could not be updated yet. It will be updated before the next call.';
 
@@ -117,7 +119,10 @@ function toPortalLead(r: PortalLeadRow) {
 
 @Controller('assistant')
 export class AssistantController {
-  constructor(private readonly assistant: AssistantService) {}
+  constructor(
+    private readonly assistant: AssistantService,
+    private readonly voiceCatalog: VoiceCatalogService,
+  ) {}
 
   @Get()
   @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
@@ -132,6 +137,20 @@ export class AssistantController {
   @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
   async update(@CurrentAuth() auth: AuthContext, @Body() body: Record<string, unknown>) {
     return { assistant: await this.assistant.updateAssistant(auth.organizationId, body ?? {}) };
+  }
+
+  /** The voices an admin can pick from; any other voice id is a custom voice. */
+  @Get('voices')
+  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  async voices(@CurrentAuth() auth: AuthContext) {
+    return { voices: await this.voiceCatalog.catalog(auth.organizationId) };
+  }
+
+  /** A short English sample of one card's voice, as base64 audio (made once, then cached). */
+  @Get('voices/:key/preview')
+  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  async voicePreview(@CurrentAuth() auth: AuthContext, @Param('key') key: string) {
+    return this.voiceCatalog.preview(auth.organizationId, key);
   }
 
   @Get('models')
@@ -290,11 +309,13 @@ export class PortalLeadsController {
   @HttpCode(HttpStatus.ACCEPTED)
   @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
   async enroll(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    const lead = await this.prisma.lead.findFirst({ where: { id, orgId: auth.organizationId }, select: { id: true } });
-    if (!lead) throw new AppError('NOT_FOUND', 'No such lead in this organization');
+    // An agent only on their own leads, an admin on any: the same rule as viewing the lead.
+    await this.requireVisible(auth, id);
     // Started by hand, so the person is told why nothing would happen, rather than the lead quietly waiting.
+    const consent = await this.prisma.lead.findFirst({ where: { id, orgId: auth.organizationId }, select: { consentStatus: true } });
+    if (consent && !mayContact(consent)) throw new AppError('CONFLICT', 'This lead withdrew consent to be contacted.');
     if (!(await this.engine.canReachLeads(auth.organizationId))) {
-      throw new AppError('CONFLICT', 'Connect a phone number in AI Settings before starting outreach.');
+      throw new AppError('CONFLICT', 'Connect a phone number in Settings → Telnyx before starting outreach.');
     }
     await this.engine.enroll(auth.organizationId, id);
     return { ok: true };
@@ -391,6 +412,7 @@ export class PortalLeadsController {
   @Patch(':id/status')
   @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
   async setStatus(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: SetLeadStatusDto) {
+    await this.requireVisible(auth, id);
     await this.engine.setStatus(auth.organizationId, id, body.status, body.reason, {
       followUpReason: body.followUpReason,
       actor: { type: 'user', id: auth.userId },
@@ -402,6 +424,7 @@ export class PortalLeadsController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
   async outcome(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: LeadOutcomeDto) {
+    await this.requireVisible(auth, id);
     const optOut = body.outcome === 'dnc';
     await this.engine.setStatus(auth.organizationId, id, optOut ? LeadStatus.not_interested : (body.outcome as LeadStatus), body.summary, {
       followUpReason: body.followUpReason ?? FollowUpReason.callback_requested,
@@ -415,6 +438,7 @@ export class PortalLeadsController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
   async qualified(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: LeadQualifiedDto) {
+    await this.requireVisible(auth, id);
     await this.engine.qualified(auth.organizationId, id, body.temperature, body.summary, { actor: { type: 'user', id: auth.userId } });
     return { ok: true };
   }

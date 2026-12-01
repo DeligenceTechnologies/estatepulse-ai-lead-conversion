@@ -23,6 +23,16 @@ export const PERMISSIONS = {
   AUTOMATION_READ: 'automation.read',
   AUTOMATION_UPDATE: 'automation.update',
 
+  /** Use Ask EstatePulse at all: the home page chat, the bar on other pages and the Activity panel. */
+  ASSISTANT_USE: 'assistant.use',
+  /** Approve one Ask EstatePulse action on more than 10 leads at once. */
+  ASSISTANT_BULK: 'assistant.bulk',
+  /**
+   * Change a CRM contact (HubSpot, Airtable and the others) from Ask EstatePulse. Never in the Agent
+   * role by default: an owner turns it on per role.
+   */
+  ASSISTANT_CRM_WRITE: 'assistant.crm_write',
+
   BILLING_READ: 'billing.read',
   BILLING_MANAGE: 'billing.manage',
 } as const;
@@ -93,6 +103,17 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     ],
   },
   {
+    // assistant.use is this module's base permission, as .read is for the others: the Roles screen
+    // adds it with assistant.bulk, and taking it away takes assistant.bulk too.
+    module: 'assistant',
+    label: 'Ask EstatePulse',
+    permissions: [
+      { key: PERMISSIONS.ASSISTANT_USE, label: 'Use Ask EstatePulse (chat, the bar on every page, Activity panel)' },
+      { key: PERMISSIONS.ASSISTANT_BULK, label: 'Approve an Ask EstatePulse action on more than 10 leads at once' },
+      { key: PERMISSIONS.ASSISTANT_CRM_WRITE, label: 'Edit CRM contacts and add CRM notes from Ask EstatePulse (HubSpot, Airtable)' },
+    ],
+  },
+  {
     module: 'billing',
     label: 'Billing',
     permissions: [
@@ -113,7 +134,7 @@ export const DEFAULT_ROLES = {
     name: 'Agent',
     description: 'Works leads assigned to them.',
     isSystem: false,
-    permissions: [] as Permission[],
+    permissions: [PERMISSIONS.ASSISTANT_USE] as Permission[],
   },
 } as const;
 

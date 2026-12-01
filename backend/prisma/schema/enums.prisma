@@ -158,6 +158,9 @@ enum LeadSourceProvider {
   /// A Google Form. An Apps Script on the form posts each response to our
   /// webhook; backend polling of forms.responses.list recovers what it missed.
   GOOGLE_FORMS
+  /// Legacy: added by master-staging's BoldTrail migration, so the database type has it.
+  /// No new source uses it; kept so rows that have it still load.
+  BOLDTRAIL
   /// A Jotform form, read through Nango with the account's API key.
   JOTFORM
 
@@ -190,6 +193,7 @@ enum SequenceTrigger {
   follow_up_callback_requested
   follow_up_needs_time
   follow_up_other
+  follow_up_appointment_canceled
 
   @@map("sequence_trigger")
 }

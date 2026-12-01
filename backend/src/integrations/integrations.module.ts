@@ -12,6 +12,8 @@ import { JotformAdapter } from './adapters/jotform/jotform.adapter';
 import { HubSpotAdapter } from './adapters/hubspot/hubspot.adapter';
 import { TallyAdapter } from './adapters/tally/tally.adapter';
 import { TypeformAdapter } from './adapters/typeform/typeform.adapter';
+import { ConnectedAppsController } from './connected-apps/connected-apps.controller';
+import { ConnectedAppsService } from './connected-apps/connected-apps.service';
 import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
 import { INTEGRATION_ADAPTERS } from './integrations.constants';
@@ -44,7 +46,7 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, TallyAdapter, TypeformAdapter
  */
 @Module({
   imports: [EventsModule, NangoModule, CalendarModule],
-  controllers: [ProvidersController, ConnectionsController, SyncController, NangoWebhooksController, NangoAdminController],
+  controllers: [ConnectedAppsController, ProvidersController, ConnectionsController, SyncController, NangoWebhooksController, NangoAdminController],
   providers: [
     ...ADAPTERS,
     {
@@ -63,7 +65,8 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, TallyAdapter, TypeformAdapter
     NangoWebhooksService,
     NangoAdminService,
     OAuthEnvCredentials,
+    ConnectedAppsService,
   ],
-  exports: [NangoModule, ConnectionsService],
+  exports: [NangoModule, ConnectionsService, ConnectedAppsService],
 })
 export class IntegrationsModule {}

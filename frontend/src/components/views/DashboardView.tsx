@@ -741,7 +741,7 @@ export const DashboardContent: React.FC<ReturnType<typeof useDashboardData>> = (
                 </div>
               )
             ) : agents.length === 0 ? (
-              <Empty>No active agents yet. Add one from Agent Team &amp; Routing.</Empty>
+              <Empty>No active agents yet. Add one from Team Members.</Empty>
             ) : (
               <AgentWorkload agents={agents} />
             )}

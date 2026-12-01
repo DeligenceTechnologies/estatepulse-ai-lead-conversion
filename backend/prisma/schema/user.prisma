@@ -39,6 +39,8 @@ model User {
   enrollments         SequenceEnrollment[]
   hostedMeetings      CalendarMeeting[]
   transferAttempts    TransferAttempt[]
+  assistantThreads    AssistantThread[]
+  assistantMemories   AssistantMemory[]
 
   @@index([orgId])
   @@map("users")

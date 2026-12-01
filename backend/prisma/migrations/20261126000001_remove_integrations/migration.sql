@@ -3,6 +3,11 @@
 -- Leads, lead sources and Telnyx accounts stay.
 
 -- Only Telnyx accounts stay in integrations.
+-- master-staging's BoldTrail migration put partial indexes on this column whose
+-- predicate names the old enum; they would stop the type swap below. Gone with BoldTrail.
+DROP INDEX IF EXISTS "integrations_one_live_boldtrail";
+DROP INDEX IF EXISTS "integrations_boldtrail_account_live";
+
 DELETE FROM "integrations" WHERE "provider"::text <> 'telnyx';
 
 

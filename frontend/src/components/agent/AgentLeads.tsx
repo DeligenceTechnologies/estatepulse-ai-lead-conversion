@@ -16,6 +16,7 @@ import { MessageThread } from '../conversations/MessageThread';
 import { statusLabel, statusTone } from '../../lib/leadStatus';
 import { formatDate as formatDay } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
+import { useAssistantOpenLead } from '../assistant/AssistantProvider';
 
 /** Same tones the owner's pipeline uses, so one lead reads the same on both screens. */
 const TEMPERATURE_TONE: Record<string, string> = {
@@ -74,6 +75,9 @@ const LeadDetailModal: React.FC<{ leadId: string; onClose: () => void }> = ({ le
       cancelled = true;
     };
   }, [leadId]);
+
+  // While this lead is open, "this lead" in Ask EstatePulse means it.
+  useAssistantOpenLead(lead ? { id: lead.id, name: leadName(lead) } : null);
 
   return (
     <div className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center p-0 sm:p-4 bg-scrim backdrop-blur-[2px] animate-in fade-in duration-150">

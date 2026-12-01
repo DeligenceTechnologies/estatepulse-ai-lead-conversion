@@ -6,6 +6,8 @@ describe('view <-> path', () => {
     expect(pathForView('my_availability')).toBe('/my-availability');
     expect(viewForPath('/my-availability')).toBe('my_availability');
     expect(viewForPath('/leads/')).toBe('leads');
+    expect(pathForView('assistant')).toBe('/assistant');
+    expect(viewForPath('/assistant')).toBe('assistant');
   });
 
   it('rejects paths that are not a view', () => {

@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { FollowupModule } from '@/followup/followup.module';
 import { ActivityService } from './activity.service';
 import { AssistantService } from './assistant.service';
+import { VoiceCatalogService } from './voices/voice-catalog.service';
 import { CallCapacityService } from './calls/call-capacity.service';
 import { CallSlots } from './calls/call-slots';
 import { CallQueue } from './calls/call.queue';
@@ -39,6 +40,8 @@ import { CallbackService } from './tools/callback.service';
 import { MeetingToolService } from './tools/meeting-tool.service';
 import { OutcomeService } from './tools/outcome.service';
 import { TextBackService } from './tools/text-back.service';
+import { OutreachControlController } from './outreach-control.controller';
+import { OutreachControlService } from './outreach-control.service';
 import { TextBackWorker } from './tools/text-back.worker';
 import { VoicemailController } from './voicemail/voicemail.controller';
 import { VoicemailService } from './voicemail/voicemail.service';
@@ -52,6 +55,7 @@ import { VoicemailService } from './voicemail/voicemail.service';
     LeadScoringController,
     QualificationQuestionsController,
     PortalLeadsController,
+    OutreachControlController,
     TelnyxWebhookController,
     SmsConversationController,
     VoicemailController,
@@ -61,6 +65,8 @@ import { VoicemailService } from './voicemail/voicemail.service';
     CallToolsSettingsController,
   ],
   providers: [
+    OutreachControlService,
+    VoiceCatalogService,
     TelnyxCredentialsService,
     ActivityService,
     AssistantService,
@@ -97,6 +103,7 @@ import { VoicemailService } from './voicemail/voicemail.service';
     TransferLegs,
   ],
   exports: [
+    OutreachControlService,
     CallQueue,
     OptOutService,
     CallSlots,

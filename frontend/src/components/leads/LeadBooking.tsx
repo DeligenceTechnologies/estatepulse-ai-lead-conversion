@@ -50,9 +50,9 @@ function blockerText(o: LeadBookingOptions): string {
     case "no_agent":
       return "Assign an agent first — meetings are booked with the lead’s assigned agent.";
     case "no_calendar":
-      return "No scheduling account is connected. Connect Calendly or Cal.com in Settings → Calendly.";
+      return "No scheduling account is connected. Connect Calendly or Cal.com in Settings → Calendar.";
     case "agent_not_linked":
-      return `${agent} is not linked to a ${provider} team member. On Integrations, open ${provider} and press Sync agents — their ${provider} email must match their EstatePulse email.`;
+      return `${agent} is not linked to a ${provider} team member. In Settings → Calendar, press Sync — their ${provider} email must match their EstatePulse email.`;
     case "no_event_types":
       return `${agent} does not host any event type in ${provider}. Create one there or add them as a host on a shared one, then reopen this lead.`;
     default:

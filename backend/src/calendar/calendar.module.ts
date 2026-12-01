@@ -52,6 +52,14 @@ import { CalendarWebhookController } from './sync/calendar-webhook.controller';
     InCallBookingService,
     ToolAuthService,
   ],
-  exports: [AppointmentsService, CalendarConnectionService, CalClient, CalendlyClient],
+  exports: [
+    AppointmentsService,
+    CalendarConnectionService,
+    CalClient,
+    CalendlyClient,
+    InCallBookingService,
+    InCallBookingSettingsService,
+    LeadBookingService,
+  ],
 })
 export class CalendarModule {}

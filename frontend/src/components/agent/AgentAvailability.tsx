@@ -188,13 +188,13 @@ export const AgentAvailability: React.FC = () => {
         {!status.organizationConnected ? (
           <p className="text-xs text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-lg p-3 leading-relaxed">
             {isOwner
-              ? 'No scheduling account is connected yet. Connect Calendly or Cal.com in Settings → Calendly, then press Sync agents — your bookings appear here once you are matched.'
+              ? 'No scheduling account is connected yet. An owner connects Calendly or Cal.com in Settings → Calendar and presses Sync — your bookings appear here once you are matched.'
               : 'Your office has not connected a scheduling account yet. Once the owner connects Calendly or Cal.com in Settings and invites you, your bookings appear here.'}
           </p>
         ) : !status.schedulingUserId ? (
           <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 leading-relaxed">
             {isOwner
-              ? `You are not matched to a ${providerLabel} member yet, so bookings cannot be attributed to you. Make sure your ${providerLabel} email matches your agent profile email, then press Sync agents in Settings → Calendly.`
+              ? `You are not matched to a ${providerLabel} member yet, so bookings cannot be attributed to you. Make sure your ${providerLabel} email matches your agent profile email, then ask an owner to press Sync in Settings → Calendar.`
               : `You are not on your office's ${providerLabel} yet, so bookings cannot be attributed to you. Ask your owner to invite you in ${providerLabel} using this account's email address.`}
           </p>
         ) : (
