@@ -89,9 +89,7 @@ export const ProviderDetailsModal: React.FC<{
       {detail && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
-              {detail.description ?? 'Available in the Nango catalog.'}
-            </p>
+            <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">{detail.description}</p>
             <ProviderStatusBadge provider={detail} />
           </div>
 
@@ -99,8 +97,7 @@ export const ProviderDetailsModal: React.FC<{
             <Notice tone="info">
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="w-3 h-3" /> {detail.readinessMessage}
-              </span>{' '}
-              It is listed because Nango supports it; EstatePulse will enable it once the lead import for it is built.
+              </span>
             </Notice>
           )}
           {detail.readiness === 'configuration_required' && (
@@ -117,7 +114,7 @@ export const ProviderDetailsModal: React.FC<{
 
           {detail.features.length > 0 && (
             <section>
-              <h4 className="text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-2">What it does in EstatePulse</h4>
+              <h4 className="text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-2">What it does</h4>
               <ul className="grid gap-1.5 sm:grid-cols-2">
                 {detail.features.map((f) => (
                   <li key={f} className="flex items-start gap-2 text-xs text-slate-300">
@@ -143,16 +140,14 @@ export const ProviderDetailsModal: React.FC<{
                     loading={connecting}
                     disabled={busyKey !== null && !connecting}
                   >
-                    {connecting ? 'Connecting…' : connected.length ? 'Connect another account' : 'Connect account'}
+                    {connecting ? 'Connecting…' : connected.length ? 'Add account' : 'Connect'}
                   </Button>
                 )}
               </div>
 
               {connected.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-800 px-4 py-6 text-center text-xs text-slate-500">
-                  {canConnect
-                    ? `No ${detail.name} account connected yet. You can connect as many accounts as you need.`
-                    : `No ${detail.name} account connected.`}
+                  No account connected yet.
                 </div>
               ) : (
                 <ul className="space-y-2">
@@ -172,7 +167,7 @@ export const ProviderDetailsModal: React.FC<{
               )}
               {!canEdit && (
                 <p className="text-2xs text-slate-500 flex items-center gap-1.5">
-                  <Settings2 className="w-3 h-3" /> Connecting and managing accounts needs the “Connect and manage lead sources and accounts” permission.
+                  <Settings2 className="w-3 h-3" /> You don’t have permission to manage integrations.
                 </p>
               )}
             </section>
@@ -185,7 +180,7 @@ export const ProviderDetailsModal: React.FC<{
               rel="noreferrer noopener"
               className="inline-flex items-center gap-1.5 text-2xs text-slate-500 hover:text-slate-300"
             >
-              <BookOpen className="w-3 h-3" /> {detail.name} documentation on Nango
+              <BookOpen className="w-3 h-3" /> Docs
             </a>
           )}
         </div>

@@ -31,6 +31,8 @@ or **Needs attention**.
 | Tally (`tally`) | ✓ | **Supported: form submissions, one-way** | The customer pastes a Tally API key in Nango's Connect UI, picks a form, and checks which question holds the name, email, phone, budget etc. Completed submissions are imported as leads; answers to other questions become custom fields. Read-only: nothing is written back to Tally. |
 | Typeform (`typeform`) | ✓ | **Supported: form responses, one-way** | The customer signs in with Typeform (OAuth through Nango), picks a form, and checks which field holds the name, email, phone, budget etc. Contact-info blocks and hidden fields can be mapped too. Completed responses are imported as leads; other answers become custom fields. Read-only: nothing is written back to Typeform. |
 | Google Sheets (`google-sheet`) | ✓ | **Supported: sheet rows, one-way** | The customer signs in with Google (OAuth through Nango), pastes the sheet link, picks the tab, and checks which column holds the name, email, phone, budget etc. Rows with an email or phone are imported as leads; other columns become custom fields. Read-only: nothing is written back to the sheet. |
+| Google Forms (`google-forms`) | ✓ | **Supported: form responses, one-way** | The customer signs in with Google (OAuth through Nango), pastes the form's editor link, and checks which question holds the name, email, phone, budget etc. The email Google collects can be mapped too. Responses are imported as leads; other answers become custom fields. Read-only: nothing is written back to the form. |
+| Jotform (`jotform`) | ✓ | **Supported: form submissions, one-way** | The customer connects with their Jotform API key (Nango Connect UI), picks a form, and checks which field holds the name, email, phone, budget etc. Full Name, Phone and Address blocks are understood. US, EU and HIPAA accounts are detected automatically. Read-only: nothing is written back to Jotform. |
 | Cal.com (`cal-com-v2`) | ✓ | **Supported: scheduling calendar** | The customer enters their Cal.com API key in Nango's Connect UI, then picks their own calendar or a team. That account becomes the organization's calendar: availability, booking links, the AI assistant booking on live calls, and meeting sync all use it. |
 | Calendly (`calendly`) | ✓ | **Supported: scheduling calendar** | The customer signs in with Calendly (OAuth through Nango) and confirms their Calendly organization. They must be an owner or admin of it. It then works exactly like Cal.com: availability, booking links, AI booking on live calls, and meeting sync. Nango refreshes the 2-hour tokens. |
 | Cal.com (v1 / OAuth) | ✓ | Not supported | Use **Cal.com (v2)**. |
@@ -60,6 +62,8 @@ page shows it live.
    | Tally | API key (template **"Tally"**, provider `tally`) | None. Each customer creates a key at tally.so → Settings → API keys (`tly-…`) and pastes it into Connect UI. The key can see what its Tally user can see. Tally allows 100 requests/minute per key; a sync reads 500 submissions per request. |
    | Typeform | OAuth 2 (template **"Typeform"**, provider `typeform`) | `accounts:read forms:read responses:read offline`. Register an app at admin.typeform.com → Developer apps with Nango's callback as its redirect URL. `offline` is required: without it Typeform issues no refresh token, so Nango cannot renew the access token. Typeform allows 2 requests/second per account; a sync reads 1000 responses per request. |
    | Google Sheets | OAuth 2 (template **"Google Sheets"**, provider `google-sheet`) | `https://www.googleapis.com/auth/spreadsheets.readonly openid email`. Create an OAuth client (Web application) in Google Cloud Console with Nango's callback as its redirect URL, and enable the **Google Sheets API** on the project. `spreadsheets.readonly` is a *sensitive* scope: Google's app verification is needed before customers outside your organization can connect. No Drive scope is requested (the owner pastes the link instead of browsing files). Google allows 60 reads/minute per user; a sync reads 2000 rows per request. |
+   | Google Forms | OAuth 2 (template **"Google Forms"**, provider `google-forms`) | `https://www.googleapis.com/auth/forms.body.readonly https://www.googleapis.com/auth/forms.responses.readonly openid email`. Use a Google Cloud OAuth client (Web application) with Nango's callback as its redirect URL (it can be the same client as Google Sheets), and enable the **Google Forms API** on the project: without it every call is a 403. Both Forms scopes are *sensitive*: Google's app verification is needed before customers outside your organization can connect. No Drive scope is requested (the owner pastes the link instead of browsing forms). |
+   | Jotform | API key (template **"Jotform"**, provider `jotform`) | Nothing to register: no OAuth app. Add the integration (Manage Nango or the dashboard); each customer pastes their own key from jotform.com → Settings → API (a **Read Access** key is enough). Jotform limits API calls per account per **day** by plan (1,000 on Starter): a sync run costs 2 calls + 1 per 1,000 submissions, so keep `INTEGRATION_SYNC_INTERVAL_SECONDS` at 600 or more for free accounts. |
 | Cal.com | API key (template **"Cal.com (v2)"**, provider `cal-com-v2`) | None. No OAuth app: each customer pastes their own Cal.com API key into Connect UI. To book for a team, the key's owner must be an owner or admin of that team. |
 
    For each OAuth provider, create an OAuth app in that provider's developer
@@ -131,6 +135,8 @@ owner switches it on; accounts connected after it is applied start with it on.
    - Tally waits for the form and question-map setup, then imports.
    - Typeform waits for the form and field-map setup, then imports.
    - Google Sheets waits for the sheet, tab and column-map setup, then imports.
+   - Google Forms waits for the form link and question-map setup, then imports.
+   - Jotform waits for the form and field-map setup, then imports.
 
 Connecting another account repeats this flow and never touches the existing accounts.
 
@@ -259,6 +265,45 @@ Airtable and HubSpot sync both ways. It is controlled per account by the **Two-w
 - **What is imported.** Values as the owner sees them (`FORMATTED_VALUE`), so a phone typed as text keeps its "+". Pages of 2000 rows until the tab's row count; blank rows mid-sheet do not end the run. Budget ranges are not guessed as a number.
 - **Errors.** 404: "check the link". 403: "share the sheet with this Google account". A deleted tab, or email and phone headers both renamed, fails the run with "check the mapping". A revoked grant marks the account `reauth_required`.
 - **Not done yet.** No write-back (it would need finding the row by its email/phone on every write, and the `spreadsheets` write scope). No real-time import: rows arrive with **Sync** or the `INTEGRATION_SYNC_INTERVAL_SECONDS` timer.
+
+## Managing Nango from the app (Manage Nango)
+
+Platform operators can add, edit and delete the integrations of our Nango environment from **Integrations → Manage Nango**, without opening the Nango dashboard (`backend/src/integrations/nango-admin`, `NangoAdminModal.tsx`).
+
+- **Who.** A Nango integration is shared by every organization, so this is never granted by an organization role. The caller needs `integration.update` **and** an email listed in `NANGO_ADMIN_EMAILS` (comma-separated; unset = nobody). The button is hidden for everyone else, and every API call checks again.
+- **Add.** Search Nango's catalog ("google sheet" finds `google-sheet`), pick a provider, copy the OAuth callback URL into the provider's OAuth app, paste its client ID/secret, and **Add to Nango**. The key defaults to the provider name (the one the marketplace prefers). Scopes are pre-filled with the adapter's `requiredScopes` for providers EstatePulse supports. GitHub-App style providers take app ID / link / private key; API-key and basic-auth providers take nothing (customers enter their own key when connecting).
+- **Edit.** Display name, client ID, scopes, app fields. Secrets are write-only: the API never returns a client secret or private key; leaving it blank keeps the stored one (the server reads it from Nango and sends it back with the change).
+- **Delete.** Confirmed by typing the key. Nango deletes every connection made through the integration, so when organizations still use it the server refuses unless `force=true` (the UI asks for this explicitly and shows how many accounts are affected); those accounts are then flagged `reauth_required` with an explanation.
+- **Audit.** `nango.integration_created`, `nango.integration_updated` (which fields changed, never values of secrets), `nango.integration_deleted`.
+
+### OAuth keys from the .env
+
+Put each OAuth app's keys in the backend `.env` once: `<PROVIDER>_CLIENT_ID` / `<PROVIDER>_CLIENT_SECRET` (optional `<PROVIDER>_SCOPES`), PROVIDER being the Nango provider name in capitals with `-` → `_` (`google-sheet` → `GOOGLE_SHEET`). Every Google provider falls back to `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
+
+- **Only OAuth providers** (Google, HubSpot, Calendly, Airtable, Typeform…) need keys in the .env. API-key providers (Tally, Jotform, Cal.com…) need none: each customer types their own key in Nango's Connect window.
+- **At startup** Nango is made to match the .env for every supported provider: a missing integration is created (key = provider name, scopes = the adapter's; API-key providers with no credentials), and an OAuth integration whose stored client ID or secret differs from the .env is updated. The .env always wins, so rotating a secret is "edit .env, restart". The log lists what is ready and which variables are still missing. `NANGO_AUTO_SETUP=false` turns this off.
+- **Manage Nango → Add** hides the credential fields when the .env has them; typed values still win.
+- **Edit → Use .env keys** pushes the .env keys to an existing integration (flagged ".env differs" when the stored client ID is not the .env one).
+- The values never reach a browser; only whether they exist and the variable names.
+
+## Jotform
+
+- **Connect.** API-key auth: the customer pastes their Jotform API key in Nango's Connect UI. Nango sends it as the `APIKEY` header; this server never sees it.
+- **Regions.** Nango's `jotform` provider always calls `api.jotform.com`, but EU and HIPAA accounts only answer at `eu-api.jotform.com` / `hipaa-api.jotform.com`. The adapter tries `/user` on US, then EU, then HIPAA, and uses the first host that accepts the key (through Nango's `baseUrlOverride`, same key). The region is remembered per connection and saved with the settings. A key no host accepts is treated as revoked (`reauth_required`).
+- **Setup.** Shared form setup screen (`TallySetup.tsx` → `JotformSetup`). Forms in the trash are hidden. Mapping uses Jotform's question id (`qid`), so renaming a field keeps it mapped. Email, Phone, Full Name and Address blocks are matched automatically; others are guessed from labels (HTML in labels is stripped). Email or phone must be mapped.
+- **Answers.** Full Name fills first and last name directly from its parts. Phone uses `answer.full` (keeps the country code) before `prettyFormat`. Address becomes "line 1, city, state, postal, country". Checkboxes are joined with ", ". Budget ranges are not guessed as a number. File uploads, signatures and payment fields are not kept. Hidden fields (`utm_source`…) are offered like any field.
+- **What is imported.** Submissions with status `ACTIVE` or `OVERQUOTA`; trashed (`DELETED`) ones are skipped. Each is one record (`jotform:<formId>`, external id = submission id). Pages of 1000, newest first, by `offset` until a short page. Jotform's `limit-left` is logged when under 100 calls.
+- **Errors.** Jotform sometimes answers HTTP 200 with an error in `responseCode`; it is treated like the HTTP status (401/403 → reauth, 429 → rate limited, 404 → "choose another form").
+- **Not done yet.** No real-time import: Jotform webhooks (`POST /form/{id}/webhooks`) could be added later.
+
+## Google Forms
+
+- **Setup.** Paste the form's **editor** link (`docs.google.com/forms/d/<id>/edit`) or its id, then map questions to lead fields. The responder link (`/forms/d/e/…/viewform`, `forms.gle/…`) carries a different id the Forms API rejects; it is refused with a hint, in the browser and again on the server. Mapping uses the Forms API `questionId`, so renaming a question keeps it mapped. A grid's rows are offered one per row ("Grid · Row"). When the form collects email addresses, Google's collected email is offered as `respondent:email` and is the email fallback suggestion. Email or phone must be mapped.
+- **Access.** Google returns responses only to the form's owner and editors, so the connected account must be one of them (403 → "add this account as an editor").
+- **What is imported.** Every response (`forms.responses.list`, 5000 per page, `nextPageToken` until none). Each response is one record (`google-forms:<formId>`, external id = `responseId`). Google has no ordering guarantee and an edited response keeps its id, so every run reads all responses; unchanged ones cost no writes, edited ones update the lead. The quiz score and the original submission time (`createTime`) are kept as custom fields.
+- **Answers.** All answers are text (`textAnswers.answers[].value`); checkbox answers are joined with ", ". Budget ranges are not guessed as a number. File uploads are not kept (they are Drive file ids).
+- **Errors.** 400/404: "check the link". 403: not an editor, or the Forms API is not enabled on the Google Cloud project. Mapped email and phone questions both deleted fails the run with "check the mapping"; other deleted questions just leave that lead field empty (logged). A revoked grant marks the account `reauth_required`.
+- **Not done yet.** No real-time import (Forms API watches need a Cloud Pub/Sub topic): responses arrive with **Sync** or the `INTEGRATION_SYNC_INTERVAL_SECONDS` timer.
 
 ## Cal.com, Calendly and the calendar module
 

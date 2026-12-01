@@ -1,6 +1,8 @@
 import type { NangoService } from '../nango/nango.service';
 
 type Params = Record<string, string | number | string[] | number[]>;
+/** Extra request headers a provider asks every integration to send (never a credential: Nango adds those). */
+type Headers = Record<string, string>;
 
 /**
  * One connection's provider API, through Nango's proxy. Nango adds and
@@ -19,7 +21,7 @@ export class ProviderClient {
    * `baseUrlOverride` calls another host of the same provider with the same
    * grant (Google's userinfo for a Sheets connection). Never a host of another provider.
    */
-  get<T>(endpoint: string, params?: Params, opts: { baseUrlOverride?: string } = {}): Promise<T> {
+  get<T>(endpoint: string, params?: Params, opts: { baseUrlOverride?: string; headers?: Headers } = {}): Promise<T> {
     return this.nango.proxy<T>({
       method: 'GET',
       endpoint,
@@ -27,6 +29,20 @@ export class ProviderClient {
       connectionId: this.nangoConnectionId,
       ...(params ? { params } : {}),
       ...(opts.baseUrlOverride ? { baseUrlOverride: opts.baseUrlOverride } : {}),
+      ...(opts.headers ? { headers: opts.headers } : {}),
+      retries: 3,
+    });
+  }
+
+  /** A full-record update (Follow Up Boss). Idempotent like PATCH, so retried. */
+  put<T>(endpoint: string, data: unknown, headers?: Headers): Promise<T> {
+    return this.nango.proxy<T>({
+      method: 'PUT',
+      endpoint,
+      providerConfigKey: this.providerConfigKey,
+      connectionId: this.nangoConnectionId,
+      data,
+      ...(headers ? { headers } : {}),
       retries: 3,
     });
   }

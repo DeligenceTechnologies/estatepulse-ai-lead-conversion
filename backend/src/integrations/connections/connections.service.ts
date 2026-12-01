@@ -29,6 +29,9 @@ const CONNECTION_INCLUDE = {
   syncRuns: { orderBy: { queuedAt: 'desc' }, take: 1 },
 } as const satisfies Prisma.IntegrationConnectionInclude;
 
+/** How often an organization's accounts are checked against Nango (on page load). */
+const RECONCILE_EVERY_MS = 15_000;
+
 type ConnectionRow = Prisma.IntegrationConnectionGetPayload<{ include: typeof CONNECTION_INCLUDE }>;
 
 /**
@@ -44,6 +47,7 @@ type ConnectionRow = Prisma.IntegrationConnectionGetPayload<{ include: typeof CO
 @Injectable()
 export class ConnectionsService {
   private readonly logger = new Logger(ConnectionsService.name);
+  private readonly reconciledAt = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -365,9 +369,76 @@ export class ConnectionsService {
 
   /** Deleted in Nango (dashboard or API) without going through EstatePulse. */
   async markDeletedRemotely(nangoConnectionId: string): Promise<void> {
+    await this.markRemoved(nangoConnectionId, 'This account was removed from Nango. Connect it again to resume.');
+  }
+
+  /**
+   * The connection no longer exists in Nango (it, or its whole integration, was
+   * deleted there). Nothing can reconnect it in place, so it is closed exactly
+   * like a disconnect: syncs cancelled, lead source archived, leads kept.
+   */
+  async markRemoved(nangoConnectionId: string, reason: string): Promise<void> {
     const row = await this.prisma.integrationConnection.findUnique({ where: { nangoConnectionId } });
     if (!row || row.status === 'disconnected') return;
-    await this.markReauthRequired(nangoConnectionId, 'This account was removed from Nango. Reconnect it, or disconnect it here.');
+    this.nango.forgetApiKey(row.providerConfigKey, row.nangoConnectionId);
+    await this.sync.cancelActive(row.id, reason);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.integrationConnection.update({
+        where: { id: row.id },
+        data: { status: 'disconnected', disconnectedAt: new Date(), lastErrorCode: 'REMOVED_IN_NANGO', lastErrorMessage: reason.slice(0, 500), lastErrorAt: new Date() },
+      });
+      if (row.leadSourceId) {
+        await tx.leadSource.update({ where: { id: row.leadSourceId }, data: { isActive: false, archivedAt: new Date() } });
+      }
+      await this.audit.record(
+        {
+          orgId: row.orgId,
+          actorType: 'system',
+          action: 'integration.removed_remotely',
+          entityType: 'integration_connection',
+          entityId: row.id,
+          payload: { provider: row.provider, account: row.accountName },
+        },
+        tx,
+      );
+    });
+    await this.lifecycle(row, 'disconnected');
+  }
+
+  /**
+   * Brings the organization's accounts in line with Nango: any whose connection
+   * or integration was deleted there (e.g. in the Nango dashboard, where no
+   * webhook reached us) is closed. Throttled per organization; never throws, and
+   * never closes an account when Nango's answer is uncertain.
+   */
+  async reconcile(orgId: string): Promise<void> {
+    if (!this.nango.configured) return;
+    const last = this.reconciledAt.get(orgId);
+    if (last && Date.now() - last < RECONCILE_EVERY_MS) return;
+    this.reconciledAt.set(orgId, Date.now());
+    try {
+      const rows = await this.prisma.integrationConnection.findMany({
+        where: { orgId, status: { not: 'disconnected' } },
+        select: { nangoConnectionId: true, providerConfigKey: true },
+      });
+      if (!rows.length) return;
+      const keys = new Set((await this.nango.listConfigured(true)).map((c) => c.unique_key));
+      await Promise.all(
+        rows.map(async (r) => {
+          const exists = keys.has(r.providerConfigKey) ? await this.nango.connectionExists(r.providerConfigKey, r.nangoConnectionId) : false;
+          if (exists === false) {
+            await this.markRemoved(
+              r.nangoConnectionId,
+              keys.has(r.providerConfigKey) ? 'This account was removed from Nango. Connect it again to resume.' : 'This integration was removed from Nango. Connect again once it is set up.',
+            );
+          }
+        }),
+      );
+    } catch (error) {
+      // Try again on the next look rather than waiting out the throttle.
+      this.reconciledAt.delete(orgId);
+      this.logger.warn(`Could not reconcile connections of organization ${orgId} with Nango: ${(error as Error).message}`);
+    }
   }
 
   private async view(row: ConnectionRow): Promise<ConnectionView> {

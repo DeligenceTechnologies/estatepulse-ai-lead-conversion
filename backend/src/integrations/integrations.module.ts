@@ -6,7 +6,9 @@ import type { IntegrationAdapter } from './adapters/adapter.interface';
 import { AirtableAdapter } from './adapters/airtable/airtable.adapter';
 import { CalComAdapter } from './adapters/cal-com/cal-com.adapter';
 import { CalendlyAdapter } from './adapters/calendly/calendly.adapter';
+import { GoogleFormsAdapter } from './adapters/google-forms/google-forms.adapter';
 import { GoogleSheetsAdapter } from './adapters/google-sheets/google-sheets.adapter';
+import { JotformAdapter } from './adapters/jotform/jotform.adapter';
 import { HubSpotAdapter } from './adapters/hubspot/hubspot.adapter';
 import { TallyAdapter } from './adapters/tally/tally.adapter';
 import { TypeformAdapter } from './adapters/typeform/typeform.adapter';
@@ -14,6 +16,9 @@ import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
 import { INTEGRATION_ADAPTERS } from './integrations.constants';
 import { NangoModule } from './nango/nango.module';
+import { NangoAdminController } from './nango-admin/nango-admin.controller';
+import { NangoAdminService } from './nango-admin/nango-admin.service';
+import { OAuthEnvCredentials } from './nango/oauth-env';
 import { ProvidersController } from './providers/providers.controller';
 import { ProvidersService } from './providers/providers.service';
 import { LeadImporterService } from './sync/lead-importer.service';
@@ -30,7 +35,7 @@ import { NangoWebhooksService } from './webhooks/webhooks.service';
  * (adapters/<provider>/) and list it here; the marketplace, connect flow,
  * sync queue and webhooks pick it up unchanged.
  */
-const ADAPTERS = [AirtableAdapter, HubSpotAdapter, TallyAdapter, TypeformAdapter, GoogleSheetsAdapter, CalComAdapter, CalendlyAdapter];
+const ADAPTERS = [AirtableAdapter, HubSpotAdapter, TallyAdapter, TypeformAdapter, GoogleSheetsAdapter, GoogleFormsAdapter, JotformAdapter, CalComAdapter, CalendlyAdapter];
 
 /**
  * The Integration Marketplace on Nango: catalog, connections, syncs and
@@ -39,7 +44,7 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, TallyAdapter, TypeformAdapter
  */
 @Module({
   imports: [EventsModule, NangoModule, CalendarModule],
-  controllers: [ProvidersController, ConnectionsController, SyncController, NangoWebhooksController],
+  controllers: [ProvidersController, ConnectionsController, SyncController, NangoWebhooksController, NangoAdminController],
   providers: [
     ...ADAPTERS,
     {
@@ -56,6 +61,8 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, TallyAdapter, TypeformAdapter
     SyncScheduler,
     IntegrationSyncWorker,
     NangoWebhooksService,
+    NangoAdminService,
+    OAuthEnvCredentials,
   ],
   exports: [NangoModule, ConnectionsService],
 })

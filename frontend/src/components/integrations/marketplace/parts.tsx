@@ -93,14 +93,14 @@ export const ProviderStatusBadge: React.FC<{ provider: MarketplaceProvider }> = 
   if (provider.readiness === 'ready') {
     return (
       <Badge tone="brand" icon={<CircleDashed className={ico} />}>
-        Ready to connect
+        Ready
       </Badge>
     );
   }
   if (provider.readiness === 'configuration_required') {
     return (
       <Badge tone="neutral" icon={<Settings2 className={ico} />} title={provider.readinessMessage ?? undefined}>
-        Configuration required
+        Not set up
       </Badge>
     );
   }

@@ -38,8 +38,11 @@ export type LeadSource =
   // webhook URL the customer pasted somewhere we cannot see.
   | 'tally'
   | 'typeform'
+  | 'jotform'
   // Imported from a connected Google spreadsheet (provider GOOGLE_SHEETS).
   | 'google sheets'
+  // Imported from a connected Google Form (provider GOOGLE_FORMS).
+  | 'google forms'
   // Imported from an uploaded CSV / XLSX (provider FILE_UPLOAD).
   | 'file upload'
   // Imported from a connected HubSpot account (provider HUBSPOT).

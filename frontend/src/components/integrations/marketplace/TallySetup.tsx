@@ -7,7 +7,7 @@ import { Button } from '../../common/Button';
 import { Select } from '../../common/Select';
 import { Notice } from '../../calendar/shared/ui';
 
-/** Lead fields a form question can fill, in the order the form shows them. Mirrors tally.mapping.ts and typeform.mapping.ts. */
+/** Lead fields a form question can fill, in the order the form shows them. Mirrors tally, typeform, jotform and google-forms mapping.ts. */
 export const LEAD_FIELDS: { key: string; label: string; hint?: string }[] = [
   { key: 'fullName', label: 'Full name', hint: 'Split into first and last name' },
   { key: 'firstName', label: 'First name' },
@@ -58,7 +58,7 @@ type SetupProps = {
 };
 
 /**
- * A form provider's setup (Tally, Typeform): choose a form, check which
+ * A form provider's setup (Tally, Typeform, Jotform): choose a form, check which
  * question fills which lead field, save. Both adapters expose the same
  * resources ('forms', 'questions') and settings ({ formId, fieldMap }).
  * Every choice is re-validated by the server against the provider before it is stored.
@@ -227,3 +227,4 @@ const FormSetup: React.FC<SetupProps & { providerName: string }> = ({ connection
 
 export const TallySetup: React.FC<SetupProps> = (props) => <FormSetup {...props} providerName="Tally" />;
 export const TypeformSetup: React.FC<SetupProps> = (props) => <FormSetup {...props} providerName="Typeform" />;
+export const JotformSetup: React.FC<SetupProps> = (props) => <FormSetup {...props} providerName="Jotform" />;

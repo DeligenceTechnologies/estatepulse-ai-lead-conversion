@@ -19,7 +19,9 @@ export class ProvidersController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
-  list(@CurrentAuth() auth: AuthContext, @Query() query: ListProvidersQueryDto): Promise<MarketplaceList> {
+  async list(@CurrentAuth() auth: AuthContext, @Query() query: ListProvidersQueryDto): Promise<MarketplaceList> {
+    // Accounts deleted in Nango's dashboard (no webhook) must not show as connected.
+    await this.connections.reconcile(auth.organizationId);
     return this.providers.list(auth.organizationId, query);
   }
 

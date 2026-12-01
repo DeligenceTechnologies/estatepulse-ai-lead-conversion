@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpRight, Plus, Settings2 } from 'lucide-react';
+import { ArrowUpRight, Plus, Server, Settings2 } from 'lucide-react';
 import { Button } from '../../common/Button';
 import type { MarketplaceProvider } from '../../../utils/integrationsApi';
 import { ProviderLogo, ProviderStatusBadge } from './parts';
@@ -14,17 +14,14 @@ export const ProviderCard: React.FC<{
   connectBlocked: boolean;
   onOpen: () => void;
   onConnect: () => void;
-}> = ({ provider, categoryLabel, canConnect, connecting, connectBlocked, onOpen, onConnect }) => {
+  /** Nango operators only: add this provider's integration to Nango. */
+  onSetup?: () => void;
+}> = ({ provider, categoryLabel, canConnect, connecting, connectBlocked, onOpen, onConnect, onSetup }) => {
   const connected = provider.connectionCount > 0;
-  const description =
-    provider.description ??
-    (provider.readiness === 'unsupported'
-      ? 'Available through Nango. EstatePulse does not support it yet.'
-      : 'Available through Nango.');
 
   return (
     <article
-      className={`group relative h-full min-h-[13.5rem] flex flex-col rounded-2xl border bg-slate-900/80 p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:border-slate-700 focus-within:border-slate-700 ${
+      className={`group relative h-full min-h-[11.5rem] flex flex-col rounded-2xl border bg-slate-900/80 p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:border-slate-700 focus-within:border-slate-700 ${
         provider.connectionSummary === 'attention'
           ? 'border-amber-500/30'
           : connected
@@ -50,7 +47,7 @@ export const ProviderCard: React.FC<{
         <div className="mt-0.5 text-2xs text-slate-500 truncate">
           {provider.categories.slice(0, 2).map(categoryLabel).join(' · ')}
         </div>
-        <p className="mt-2 text-xs text-slate-400 leading-relaxed line-clamp-2">{description}</p>
+        {provider.description && <p className="mt-2 text-xs text-slate-400 leading-relaxed line-clamp-2">{provider.description}</p>}
       </div>
 
       <div className="relative mt-auto pt-4 flex items-center justify-between gap-2">
@@ -65,9 +62,13 @@ export const ProviderCard: React.FC<{
           <Button size="sm" icon={<Plus />} onClick={onConnect} loading={connecting} disabled={connectBlocked && !connecting}>
             {connecting ? 'Connecting…' : 'Connect'}
           </Button>
+        ) : provider.readiness === 'configuration_required' && onSetup ? (
+          <Button size="sm" variant="outline" icon={<Server />} onClick={onSetup}>
+            Set up
+          </Button>
         ) : (
           <Button size="sm" variant="ghost" iconRight={<ArrowUpRight />} onClick={onOpen}>
-            Details
+            View
           </Button>
         )}
       </div>
@@ -76,7 +77,7 @@ export const ProviderCard: React.FC<{
 };
 
 export const ProviderCardSkeleton: React.FC = () => (
-  <div className="h-full min-h-[13.5rem] rounded-2xl border border-slate-800 bg-slate-900/60 p-4 animate-pulse" aria-hidden>
+  <div className="h-full min-h-[11.5rem] rounded-2xl border border-slate-800 bg-slate-900/60 p-4 animate-pulse" aria-hidden>
     <div className="flex items-start justify-between">
       <div className="w-11 h-11 rounded-xl bg-slate-800" />
       <div className="w-20 h-5 rounded-full bg-slate-800" />

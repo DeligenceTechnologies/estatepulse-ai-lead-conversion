@@ -154,9 +154,9 @@ export class NangoService implements OnModuleInit {
    * The integrations configured in OUR Nango environment (dashboard → Integrations),
    * cached for a minute. `missing_fields` lists what still has to be filled in there.
    */
-  async listConfigured(): Promise<ApiPublicIntegration[]> {
+  async listConfigured(fresh = false): Promise<ApiPublicIntegration[]> {
     const client = this.require();
-    if (this.integrations && Date.now() - this.integrations.at < INTEGRATIONS_TTL_MS) return this.integrations.configs;
+    if (!fresh && this.integrations && Date.now() - this.integrations.at < INTEGRATIONS_TTL_MS) return this.integrations.configs;
     try {
       const res = await client.listIntegrations();
       this.integrations = { at: Date.now(), configs: res.configs };
@@ -170,6 +170,101 @@ export class NangoService implements OnModuleInit {
   /** Drops the cached environment, e.g. after Nango said an integration key does not exist. */
   forgetConfigured(): void {
     this.integrations = null;
+  }
+
+  /**
+   * The redirect URL to register in a provider's OAuth app. Nango Cloud's, or
+   * `<NANGO_HOST>/oauth/callback` for a self-hosted Nango.
+   */
+  get oauthCallbackUrl(): string {
+    return `${(this.ui.apiURL ?? 'https://api.nango.dev').replace(/\/+$/, '')}/oauth/callback`;
+  }
+
+  /**
+   * One integration of our environment, with its stored OAuth credentials when
+   * `withCredentials`. The client secret read here is only ever used to fill an
+   * update the operator did not change; it is never returned to a browser.
+   */
+  async getIntegration(uniqueKey: string, withCredentials = false): Promise<ApiPublicIntegration> {
+    const client = this.require();
+    try {
+      const res = await client.getIntegration({ uniqueKey }, withCredentials ? { include: ['credentials', 'webhook'] } : { include: ['webhook'] });
+      return res.data;
+    } catch (error) {
+      throw this.adminError(error, 'read the integration');
+    }
+  }
+
+  /** Creates an integration in our Nango environment (dashboard → Integrations → Set up). */
+  async createIntegration(body: Parameters<Nango['createIntegration']>[0]): Promise<ApiPublicIntegration> {
+    const client = this.require();
+    try {
+      const res = await client.createIntegration(body);
+      return res.data;
+    } catch (error) {
+      throw this.adminError(error, 'create the integration');
+    } finally {
+      this.forgetConfigured();
+    }
+  }
+
+  async updateIntegration(uniqueKey: string, body: Parameters<Nango['updateIntegration']>[1]): Promise<ApiPublicIntegration> {
+    const client = this.require();
+    try {
+      const res = await client.updateIntegration({ uniqueKey }, body);
+      return res.data;
+    } catch (error) {
+      throw this.adminError(error, 'update the integration');
+    } finally {
+      this.forgetConfigured();
+    }
+  }
+
+  /** Deletes the integration AND every connection made through it, in Nango. Already gone counts as done. */
+  async deleteIntegration(uniqueKey: string): Promise<void> {
+    const client = this.require();
+    try {
+      await client.deleteIntegration(uniqueKey);
+    } catch (error) {
+      const e = this.classify(error, 'delete the integration');
+      if (e.status !== 404) throw this.adminError(error, 'delete the integration');
+    } finally {
+      this.forgetConfigured();
+      this.apiKeys.clear();
+    }
+  }
+
+  /**
+   * A failed management call as an error the operator can act on. Nango's own
+   * message is passed through for a 4xx (it names the bad field: "unique_key
+   * already exists", "invalid provider"…): it describes our request, never
+   * provider data or a credential.
+   */
+  private adminError(error: unknown, action: string): unknown {
+    const e = this.classify(error, action);
+    const res = (error as { response?: { data?: unknown } } | null)?.response;
+    const data = res?.data as { error?: { message?: unknown; code?: unknown; errors?: unknown } | string } | undefined;
+    const detail = data && typeof data === 'object' && typeof data.error === 'object' ? data.error : null;
+    const raw = typeof detail?.message === 'string' ? detail.message : typeof detail?.code === 'string' ? detail.code : '';
+    const fieldErrors = Array.isArray(detail?.errors)
+      ? (detail.errors as { path?: unknown; message?: unknown }[])
+          .map((f) => [Array.isArray(f?.path) ? f.path.join('.') : '', typeof f?.message === 'string' ? f.message : ''].filter(Boolean).join(': '))
+          .filter(Boolean)
+          .join('; ')
+      : '';
+    const message = [raw, fieldErrors].filter(Boolean).join(' — ').slice(0, 300);
+    if (e.status === 404) return httpError(404, 'NANGO_INTEGRATION_NOT_FOUND', 'That integration does not exist in Nango (it may have been deleted from the dashboard).');
+    if (e.status === 409 || /already exists|duplicate/i.test(message)) {
+      return httpError(409, 'NANGO_INTEGRATION_EXISTS', 'An integration with this key already exists in Nango. Pick another key, or edit the existing one.');
+    }
+    if (e.kind === 'REJECTED' || (e.kind === 'MISCONFIGURED' && e.status === 400)) {
+      return httpError(422, 'NANGO_REJECTED', message ? `Nango refused this: ${message}` : `Nango refused this request (HTTP ${e.status}).`);
+    }
+    if (e.kind === 'MISCONFIGURED' || e.kind === 'REAUTH') {
+      this.logger.error(e.message);
+      return httpError(503, 'NANGO_NOT_AUTHORIZED', 'Nango refused the server’s secret key. Check NANGO_SECRET_KEY (it must be the key of the environment you manage).');
+    }
+    return this.toHttp(e, 'Nango');
   }
 
   /**
@@ -268,6 +363,28 @@ export class NangoService implements OnModuleInit {
 
   forgetApiKey(providerConfigKey: string, nangoConnectionId: string): void {
     this.apiKeys.delete(`${providerConfigKey}\u0000${nangoConnectionId}`);
+  }
+
+  /**
+   * Whether Nango still holds this connection: false only when Nango says it (or its
+   * integration) does not exist; null when that could not be determined (Nango down,
+   * rate limited…), so a caller never closes an account on a guess.
+   */
+  async connectionExists(providerConfigKey: string, nangoConnectionId: string): Promise<boolean | null> {
+    const client = this.require();
+    try {
+      await client.getConnection(providerConfigKey, nangoConnectionId);
+      return true;
+    } catch (error) {
+      const res = (error as { response?: { status?: unknown; data?: unknown } } | null)?.response;
+      const status = typeof res?.status === 'number' ? res.status : 0;
+      const data = res?.data as { error?: { code?: unknown } | string } | undefined;
+      const code = data && typeof data === 'object' ? (typeof data.error === 'object' ? data.error?.code : data.error) : undefined;
+      if (status === 404 || code === 'unknown_connection' || code === 'unknown_provider_config') return false;
+      // Exists but its grant is broken (refresh failed…): that is the reauth flow's business, not a deletion.
+      if (status >= 400 && status < 500 && status !== 429) return true;
+      return null;
+    }
   }
 
   /** The organization a connection was tagged for when our server created its session. */

@@ -94,6 +94,12 @@ export const envValidationSchema = Joi.object({
     NANGO_CONNECT_UI_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
     // Environment Settings → Webhooks → signing key (not the API key). Without it every webhook is refused.
     NANGO_WEBHOOK_SIGNING_KEY: Joi.string().empty('').optional(),
+    // Comma-separated emails of the platform operators allowed to add, edit and delete Nango
+    // integrations from the app (Integrations → Manage Nango). A Nango integration is shared by
+    // every organization, so this is never granted by an organization role. Unset = nobody.
+    NANGO_ADMIN_EMAILS: Joi.string().empty('').optional(),
+    // Add missing Nango integrations from the OAuth apps in this .env at startup (<PROVIDER>_CLIENT_ID / _CLIENT_SECRET).
+    NANGO_AUTO_SETUP: Joi.boolean().default(true),
     INTEGRATION_WORKER_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
     INTEGRATION_WORKER_CONCURRENCY: Joi.number().integer().min(1).max(20).default(2),
     // Upper bound on records read in one sync, so one huge table cannot hold a worker for hours.
