@@ -2,7 +2,18 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 import { BOLDTRAIL_PROVIDER, CRM_PROVIDER_LABELS, type CrmContact } from '../crm-records';
-import { CrmApiError, type ApiTokenCrmAdapter, type CrmChangedPage, type CrmContactPage, type CrmContactUpdate, type CrmTokenAccount } from '../types';
+import {
+  CrmApiError,
+  type ApiTokenCrmAdapter,
+  type CrmCapabilities,
+  type CrmChangedPage,
+  type CrmContactPage,
+  type CrmContactUpdate,
+  type CrmContactView,
+  type CrmContactsApi,
+  type CrmScope,
+  type CrmTokenAccount,
+} from '../types';
 import { boldTrailTimeMs, isLiveBoldTrailContact, toCrmContact, type BoldTrailContact } from './boldtrail-contacts';
 
 /**
@@ -54,7 +65,7 @@ type Paginated<T> = {
 };
 
 @Injectable()
-export class BoldTrailClient implements ApiTokenCrmAdapter {
+export class BoldTrailClient implements ApiTokenCrmAdapter, CrmContactsApi {
   readonly auth = 'api_token' as const;
   readonly provider = BOLDTRAIL_PROVIDER;
   readonly label = CRM_PROVIDER_LABELS[BOLDTRAIL_PROVIDER];
@@ -166,6 +177,50 @@ export class BoldTrailClient implements ApiTokenCrmAdapter {
    */
   async updateContact(_token: string, _externalId: string, _fields: CrmContactUpdate): Promise<CrmContact> {
     throw new CrmApiError('BAD_REQUEST', 'Editing BoldTrail contacts from EstatePulse is not supported yet', 0);
+  }
+
+  // -------------------------------------------------------------------------
+  // Ask EstatePulse (CrmContactsApi)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Reading a linked contact only. The V2 API's search parameters and write
+   * endpoints are not verified against a real account yet, so they are refused
+   * plainly rather than guessed at (see updateContact).
+   */
+  capabilities(): CrmCapabilities {
+    return { search: false, searchByPhone: false, write: false, notes: false };
+  }
+
+  async searchContacts(): Promise<CrmContactView[]> {
+    throw new CrmApiError('BAD_REQUEST', 'Searching BoldTrail contacts from EstatePulse is not supported yet', 0);
+  }
+
+  async getContact(token: string, _scope: CrmScope, externalId: string): Promise<CrmContactView | null> {
+    const raw = await this.contact(token, externalId);
+    if (!raw || !isLiveBoldTrailContact(raw)) return null;
+    const c = toCrmContact(raw);
+    return {
+      externalId: c.externalId,
+      name: [c.firstName, c.lastName].filter(Boolean).join(' ') || null,
+      email: c.email,
+      phone: c.phone,
+      fields: [
+        { label: 'First name', value: c.firstName, editable: false },
+        { label: 'Last name', value: c.lastName, editable: false },
+        { label: 'Email', value: c.email, editable: false },
+        { label: 'Phone', value: c.phone, editable: false },
+        ...Object.entries(c.extra).map(([label, value]) => ({ label: label.replace(this.label.customPrefix, ''), value, editable: false })),
+      ],
+    };
+  }
+
+  async setFields(): Promise<CrmContactView> {
+    throw new CrmApiError('BAD_REQUEST', 'Editing BoldTrail contacts from EstatePulse is not supported yet', 0);
+  }
+
+  async addNote(): Promise<{ id: string }> {
+    throw new CrmApiError('BAD_REQUEST', 'Adding BoldTrail notes from EstatePulse is not supported yet', 0);
   }
 
   // -------------------------------------------------------------------------

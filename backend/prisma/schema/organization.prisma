@@ -20,6 +20,7 @@ model Organization {
   enrollments         SequenceEnrollment[]
   sheetImportRows     SheetImportRow[]
   crmSyncRuns         CrmSyncRun[]
+  crmOutbox           CrmOutbox[]
   auditLogs           AuditLog[]
   outreachBatches     OutreachBatch[]
   leadEvents          LeadEvent[]

@@ -3,7 +3,8 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
 import { fullName, visibleLeads } from '@/lead/lead-scope';
-import { formatRef, parseRef, refsInAnswer, type RefKind, type RefTable } from './tools/refs';
+import { PERMISSIONS } from '@/role/permissions';
+import { formatRef, parseCrmContactId, parseRef, refsInAnswer, type RefKind, type RefTable } from './tools/refs';
 
 /** Two turns of one chat never run at once, so a clash on a number is rare; a few retries settle it. */
 const MAX_ATTEMPTS = 3;
@@ -15,6 +16,7 @@ const NOT_FOUND: Record<RefKind, string> = {
   meeting: 'is not a meeting from this chat that this user can see. Find it with meeting_list first.',
   sequence: 'is not a sequence from this chat. Look it up with sequence_list first.',
   slot: 'is not a time offered in this chat. Get open times with meeting_slots first.',
+  crm_contact: 'is not a CRM contact from this chat that this user can see. Find it with crm_contact_search first.',
 };
 
 @Injectable()
@@ -149,6 +151,14 @@ class ThreadRefs implements RefTable {
       case 'slot':
         // A start time, not a record: the booking tool checks it is still ahead and still open.
         return true;
+      case 'crm_contact': {
+        // The contact of a lead they can see; or, for a user who may view the office's integrations,
+        // any contact of a CRM still connected to this office.
+        const { sourceId, externalId } = parseCrmContactId(id);
+        if ((await this.db.lead.count({ where: { leadSourceId: sourceId, externalLeadId: externalId, ...visibleLeads(this.auth) } })) > 0) return true;
+        if (!this.auth.permissions.includes(PERMISSIONS.INTEGRATION_READ)) return false;
+        return (await this.db.leadSource.count({ where: { id: sourceId, orgId, archivedAt: null } })) > 0;
+      }
     }
   }
 }

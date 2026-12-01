@@ -76,7 +76,7 @@ export class AssistantActionService {
     const base = { orgId: auth.organizationId, userId: auth.userId, threadId, messageId, toolUseId: call.id, toolName: call.name, input: json(call.input) };
     const tool = this.registry.get(call.name);
 
-    if (!tool || !this.registry.allows(auth, tool)) {
+    if (!tool || !(await this.registry.allows(auth, tool))) {
       return this.prisma.assistantAction.create({
         data: { ...base, tier: tool?.tier ?? 'read', status: 'failed', error: 'This tool is not available to this user.' },
       });
@@ -161,7 +161,7 @@ export class AssistantActionService {
     }
 
     const tool = this.registry.get(action.toolName);
-    if (!tool || tool.tier !== 'write' || !this.registry.allows(auth, tool)) {
+    if (!tool || tool.tier !== 'write' || !(await this.registry.allows(auth, tool))) {
       await this.close(action.id, 'failed', 'This tool is no longer available to this user.');
       throw new AppError('FORBIDDEN', 'You no longer have permission for this action.');
     }
@@ -176,7 +176,7 @@ export class AssistantActionService {
       throw new AppError('ACTION_STALE', 'This card is out of date. Ask the assistant again.', undefined, 409);
     }
     const input = parsed.data;
-    const ctx = this.context(auth, action.threadId);
+    const ctx: ToolContext = { ...this.context(auth, action.threadId), actionId: action.id };
 
     if (action.bulkTotal !== null && tool.bulk) return this.startBulk(auth, action, tool.name, opts.count);
 

@@ -7,8 +7,11 @@ import { z } from 'zod';
  *
  * A slot is not a record: its ref stands for a start time a free-times look-up offered, so a booking
  * can only use a time that was actually open.
+ *
+ * A CRM contact's ref stands for `${leadSourceId}:${externalId}`, the record in one connected CRM
+ * (crmContactId). The CRM's own id never reaches the model either.
  */
-export const REF_LETTER = { lead: 'L', user: 'U', call: 'C', meeting: 'M', sequence: 'S', slot: 'T' } as const;
+export const REF_LETTER = { lead: 'L', user: 'U', call: 'C', meeting: 'M', sequence: 'S', slot: 'T', crm_contact: 'R' } as const;
 
 export type RefKind = keyof typeof REF_LETTER;
 
@@ -40,10 +43,18 @@ export const userRef = refInput('user', 'team member', 'from team_list or anothe
 export const callRef = refInput('call', 'call', 'from call_list');
 export const sequenceRef = refInput('sequence', 'sequence', 'from sequence_list');
 export const slotRef = refInput('slot', 'time slot', 'from meeting_slots');
+export const crmContactRef = refInput('crm_contact', 'CRM contact', 'from crm_contact_search');
+
+/** The ref entity id of a CRM record: the lead source (which CRM, which Airtable table) and the provider's record id. */
+export const crmContactId = (sourceId: string, externalId: string): string => `${sourceId}:${externalId}`;
+export function parseCrmContactId(id: string): { sourceId: string; externalId: string } {
+  const at = id.indexOf(':');
+  return { sourceId: id.slice(0, at), externalId: id.slice(at + 1) };
+}
 
 const KIND_OF_LETTER = Object.fromEntries(Object.entries(REF_LETTER).map(([kind, letter]) => [letter, kind])) as Record<string, RefKind>;
 /** A ref in square brackets, the way an answer writes it after a record's name: "Maria Lopez [L1]". */
-const IN_ANSWER = /\[([LUCMST])([1-9]\d{0,5})\]/g;
+const IN_ANSWER = /\[([LUCMSTR])([1-9]\d{0,5})\]/g;
 
 /** The refs an answer names in brackets, each once, in the order written. */
 export function refsInAnswer(text: string): { ref: string; kind: RefKind; number: number }[] {

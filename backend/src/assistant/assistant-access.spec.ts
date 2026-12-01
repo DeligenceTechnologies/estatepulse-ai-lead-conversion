@@ -50,7 +50,9 @@ describe('assistant.use', () => {
   it('new offices give it to the Agent role, and it sits with assistant.bulk in its own Roles group', () => {
     expect(DEFAULT_ROLES.AGENT.permissions).toContain(PERMISSIONS.ASSISTANT_USE);
     const group = PERMISSION_GROUPS.find((g) => g.module === 'assistant');
-    expect(group?.permissions.map((p) => p.key)).toEqual([PERMISSIONS.ASSISTANT_USE, PERMISSIONS.ASSISTANT_BULK]);
+    expect(group?.permissions.map((p) => p.key)).toEqual([PERMISSIONS.ASSISTANT_USE, PERMISSIONS.ASSISTANT_BULK, PERMISSIONS.ASSISTANT_CRM_WRITE]);
+    // CRM edits from chat are the owner's to grant: never in the Agent role by default.
+    expect(DEFAULT_ROLES.AGENT.permissions).not.toContain(PERMISSIONS.ASSISTANT_CRM_WRITE);
     // Not under AI and automation, where ticking it would also tick automation.read.
     expect(PERMISSION_GROUPS.find((g) => g.module === 'automation')?.permissions.map((p) => p.key)).not.toContain(PERMISSIONS.ASSISTANT_BULK);
   });
