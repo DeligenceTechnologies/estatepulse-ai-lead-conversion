@@ -252,6 +252,7 @@ export const IntegrationsView: React.FC = () => {
         toast.error(outcome.message);
         break;
       case 'cancelled':
+        if (outcome.hint) toast.info(outcome.hint);
         break;
     }
     refreshAll();

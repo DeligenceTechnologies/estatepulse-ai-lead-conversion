@@ -66,7 +66,13 @@ export type ErrorCode =
   | 'PAYMENT_FAILED'
   | 'SUBSCRIPTION_EXISTS'
   | 'SUBSCRIPTION_PENDING'
-  | 'ASSISTANT_UNAVAILABLE';
+  | 'ASSISTANT_UNAVAILABLE'
+  // Integrations (Nango). 5xx ones carry words written for people ("Calendly has not been set up yet").
+  | 'INTEGRATION_NOT_CONFIGURED'
+  | 'INTEGRATION_UNAVAILABLE'
+  | 'INTEGRATION_REQUEST_REJECTED'
+  | 'INTEGRATION_UNSUPPORTED'
+  | 'NANGO_NOT_CONFIGURED';
 
 /**
  * Which application shell a user gets. The backend has free-form roles; the
@@ -212,6 +218,11 @@ const MESSAGES: Record<ErrorCode, string> = {
   SUBSCRIPTION_EXISTS: 'Your organization already has a subscription.',
   SUBSCRIPTION_PENDING: 'Your payment is still being confirmed.',
   ASSISTANT_UNAVAILABLE: 'The assistant is briefly unavailable. Try again in a minute.',
+  INTEGRATION_NOT_CONFIGURED: 'This integration is not set up on the server yet. Ask your administrator.',
+  INTEGRATION_UNAVAILABLE: 'The app did not respond. Please try again in a moment.',
+  INTEGRATION_REQUEST_REJECTED: 'The app refused the request. Reconnect the account and try again.',
+  INTEGRATION_UNSUPPORTED: 'EstatePulse does not support this integration yet.',
+  NANGO_NOT_CONFIGURED: 'Integrations are not set up on this server yet. Ask your administrator.',
 };
 
 /** Codes whose server message is written for people and beats our generic one. */
@@ -227,6 +238,11 @@ const SERVER_WORDED: ErrorCode[] = [
   'SUBSCRIPTION_PENDING',
   // A 503 whose words are written for the person ("try again in a minute").
   'ASSISTANT_UNAVAILABLE',
+  'INTEGRATION_NOT_CONFIGURED',
+  'INTEGRATION_UNAVAILABLE',
+  'INTEGRATION_REQUEST_REJECTED',
+  'INTEGRATION_UNSUPPORTED',
+  'NANGO_NOT_CONFIGURED',
 ];
 
 /**

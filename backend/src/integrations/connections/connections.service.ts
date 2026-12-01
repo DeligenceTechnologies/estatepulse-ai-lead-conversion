@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConnectionMethod, Prisma, type IntegrationConnection, type IntegrationConnectionStatus } from '@prisma/client';
 import type { ApiPublicConnectionFull } from '@nangohq/node';
 import { AuditService } from '@/audit/audit.service';
@@ -10,6 +10,7 @@ import { AdapterRegistry } from '../adapters/adapter.registry';
 import type { AccountIdentity, AdapterContext, IntegrationAdapter, SetupResource } from '../adapters/adapter.interface';
 import { ProviderClient } from '../adapters/provider-client';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
+import { NangoEnvCredentialsSync } from '../nango/env-credentials-sync.service';
 import { NangoError, NangoService, type SessionOwner } from '../nango/nango.service';
 import { ProviderNotReadyError, ProvidersService } from '../providers/providers.service';
 import { SyncService, runView } from '../sync/sync.service';
@@ -48,6 +49,8 @@ type ConnectionRow = Prisma.IntegrationConnectionGetPayload<{ include: typeof CO
 export class ConnectionsService {
   private readonly logger = new Logger(ConnectionsService.name);
   private readonly reconciledAt = new Map<string, number>();
+  /** Nango connection ids this process is disconnecting: Nango's own `deletion` webhook for them is our echo, not a remote removal. */
+  private readonly disconnecting = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -57,10 +60,13 @@ export class ConnectionsService {
     private readonly sync: SyncService,
     private readonly audit: AuditService,
     private readonly writeBack: WriteBackService,
+    private readonly envSync: NangoEnvCredentialsSync,
   ) {}
 
   /** A Nango Connect session for a NEW account of `providerId`. Existing accounts are untouched. */
   async startConnect(auth: AuthContext, providerId: string): Promise<ConnectSessionView> {
+    // The session must open on the OAuth app in the .env, not on keys Nango kept from before.
+    await this.envSync.ensure(providerId);
     let integrationKey: string;
     try {
       ({ integration: { unique_key: integrationKey } } = await this.providers.connectable(providerId));
@@ -86,7 +92,18 @@ export class ConnectionsService {
   async startReconnect(auth: AuthContext, id: string): Promise<ConnectSessionView> {
     const connection = await this.owned(auth.organizationId, id);
     if (connection.status === 'disconnected') throw new ConflictException('This account was disconnected. Connect it again as a new account.');
-    const session = await this.nango.createReconnectSession(connection.providerConfigKey, connection.nangoConnectionId, await this.owner(auth));
+    await this.envSync.ensure(connection.provider);
+    let session: Awaited<ReturnType<NangoService['createReconnectSession']>>;
+    try {
+      session = await this.nango.createReconnectSession(connection.providerConfigKey, connection.nangoConnectionId, await this.owner(auth));
+    } catch (error) {
+      // Deleted at Nango (dashboard, integration removed): reconnecting can never work, so close it and say what will.
+      if ((await this.nango.connectionExists(connection.providerConfigKey, connection.nangoConnectionId)) === false) {
+        await this.markRemoved(connection.nangoConnectionId, 'This account no longer exists in Nango. Connect it again as a new account.');
+        throw new ConflictException('This account no longer exists at the integration service. Connect it again as a new account.');
+      }
+      throw error;
+    }
     return { ...session, providerConfigKey: connection.providerConfigKey, ...this.nango.connectUi };
   }
 
@@ -106,7 +123,7 @@ export class ConnectionsService {
 
   private async link(providerConfigKey: string, nangoConnectionId: string, origin: LinkOrigin): Promise<ConnectionRow> {
     const known = await this.providers.integrationByKey(providerConfigKey);
-    if (!known) throw new NotFoundException('That integration is not available.');
+    if (!known) throw httpError(404, 'INTEGRATION_NOT_AVAILABLE', 'That integration is not available.');
     const { adapter } = known;
 
     let remote: ApiPublicConnectionFull;
@@ -114,7 +131,7 @@ export class ConnectionsService {
       remote = await this.nango.getConnection(providerConfigKey, nangoConnectionId);
     } catch (error) {
       if (error instanceof NangoError && (error.kind === 'REAUTH' || error.kind === 'REJECTED')) {
-        throw new NotFoundException('That connection was not found. Start the connection again.');
+        throw httpError(404, 'INTEGRATION_CONNECTION_NOT_FOUND', 'That connection was not found. Start the connection again.');
       }
       throw this.nango.toHttp(error, adapter.displayName);
     }
@@ -123,7 +140,7 @@ export class ConnectionsService {
     const orgId = origin.kind === 'browser' ? origin.auth.organizationId : owner.organizationId;
     if (!orgId || owner.organizationId !== orgId || remote.provider_config_key !== providerConfigKey) {
       this.logger.warn(`Refused to link ${providerConfigKey} connection ${nangoConnectionId}: not tagged for organization ${orgId ?? '(none)'}`);
-      throw new NotFoundException('That connection was not found. Start the connection again.');
+      throw httpError(404, 'INTEGRATION_CONNECTION_NOT_FOUND', 'That connection was not found. Start the connection again.');
     }
     const actorId = origin.kind === 'browser' ? origin.auth.userId : owner.userId;
 
@@ -131,7 +148,7 @@ export class ConnectionsService {
     if (existing && existing.orgId !== orgId) {
       // Cannot happen with server-written tags; refuse loudly rather than move a row between tenants.
       this.logger.error(`Connection ${nangoConnectionId} belongs to organization ${existing.orgId}, not ${orgId}`);
-      throw new NotFoundException('That connection was not found.');
+      throw httpError(404, 'INTEGRATION_CONNECTION_NOT_FOUND', 'That connection was not found. Start the connection again.');
     }
 
     const ctx = this.context({ id: existing?.id ?? 'new', orgId, providerConfigKey, nangoConnectionId, settings: existing?.settings ?? {} });
@@ -240,7 +257,7 @@ export class ConnectionsService {
 
   async get(orgId: string, id: string): Promise<ConnectionView> {
     const row = await this.prisma.integrationConnection.findFirst({ where: { id, orgId }, include: CONNECTION_INCLUDE });
-    if (!row) throw new NotFoundException('That connection was not found.');
+    if (!row) throw httpError(404, 'INTEGRATION_CONNECTION_NOT_FOUND', 'That connected account no longer exists. Refresh the page.');
     return this.view(row);
   }
 
@@ -298,13 +315,24 @@ export class ConnectionsService {
     const connection = await this.owned(auth.organizationId, id);
     if (connection.status === 'disconnected') return this.get(auth.organizationId, id);
     await this.lifecycle(connection, 'beforeDisconnect');
+    this.disconnecting.add(connection.nangoConnectionId);
     try {
       await this.nango.deleteConnection(connection.providerConfigKey, connection.nangoConnectionId);
     } catch (error) {
+      this.disconnecting.delete(connection.nangoConnectionId);
       // Not deleted at Nango = the grant still works. Say so instead of pretending.
       throw this.nango.toHttp(error, this.adapters.get(connection.provider)?.displayName ?? connection.provider);
     }
+    try {
+      await this.closeDisconnected(auth, connection);
+    } finally {
+      this.disconnecting.delete(connection.nangoConnectionId);
+    }
+    return this.get(auth.organizationId, id);
+  }
 
+  /** The row's side of a disconnect, once Nango has deleted the grant. */
+  private async closeDisconnected(auth: AuthContext, connection: IntegrationConnection): Promise<void> {
     await this.sync.cancelActive(connection.id, 'The account was disconnected.');
     await this.prisma.$transaction(async (tx) => {
       await tx.integrationConnection.update({
@@ -328,7 +356,6 @@ export class ConnectionsService {
       );
     });
     await this.lifecycle(connection, 'disconnected');
-    return this.get(auth.organizationId, id);
   }
 
   /** Nango could not refresh the grant, or it was deleted in the dashboard. */
@@ -378,6 +405,8 @@ export class ConnectionsService {
    * like a disconnect: syncs cancelled, lead source archived, leads kept.
    */
   async markRemoved(nangoConnectionId: string, reason: string): Promise<void> {
+    // Our own disconnect is closing it right now: Nango's deletion webhook is its echo.
+    if (this.disconnecting.has(nangoConnectionId)) return;
     const row = await this.prisma.integrationConnection.findUnique({ where: { nangoConnectionId } });
     if (!row || row.status === 'disconnected') return;
     this.nango.forgetApiKey(row.providerConfigKey, row.nangoConnectionId);
@@ -473,7 +502,7 @@ export class ConnectionsService {
 
   private async owned(orgId: string, id: string): Promise<IntegrationConnection> {
     const row = await this.prisma.integrationConnection.findFirst({ where: { id, orgId } });
-    if (!row) throw new NotFoundException('That connection was not found.');
+    if (!row) throw httpError(404, 'INTEGRATION_CONNECTION_NOT_FOUND', 'That connected account no longer exists. Refresh the page.');
     return row;
   }
 

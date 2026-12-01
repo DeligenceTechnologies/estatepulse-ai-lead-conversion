@@ -22,6 +22,7 @@ import { NangoModule } from './nango/nango.module';
 import { NangoAdminController } from './nango-admin/nango-admin.controller';
 import { NangoAdminService } from './nango-admin/nango-admin.service';
 import { OAuthEnvCredentials } from './nango/oauth-env';
+import { NangoEnvCredentialsSync } from './nango/env-credentials-sync.service';
 import { ProvidersController } from './providers/providers.controller';
 import { ProvidersService } from './providers/providers.service';
 import { LeadImporterService } from './sync/lead-importer.service';
@@ -66,6 +67,7 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     NangoWebhooksService,
     NangoAdminService,
     OAuthEnvCredentials,
+    NangoEnvCredentialsSync,
     ConnectedAppsService,
   ],
   exports: [NangoModule, ConnectionsService, ConnectedAppsService],

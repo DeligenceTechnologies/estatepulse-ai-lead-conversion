@@ -9,31 +9,19 @@ import type { NangoEnv } from '@/common/utils/interface';
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { ConnectionsService } from '../connections/connections.service';
 import { NangoService } from '../nango/nango.service';
+import { NangoEnvCredentialsSync } from '../nango/env-credentials-sync.service';
+import { pickIntegration } from '../providers/providers.service';
 import { OAuthEnvCredentials, type EnvOAuthApp } from '../nango/oauth-env';
+import { clientIdProblem, credentialKindOf, isGoogleOAuth, parseScopes, scopesOf, type CredentialKind } from '../nango/credentials';
 import type { CatalogQueryDto, CreateNangoIntegrationDto, DeleteNangoIntegrationQueryDto, UpdateNangoIntegrationDto } from './nango-admin.dto';
 
 /** Nango's integration credentials (`@nangohq/types` is not a direct dependency). */
 type ApiPublicIntegrationCredentials = NonNullable<Parameters<Nango['updateIntegration']>[1]['credentials']>;
 
+// Kept importable from here for existing callers.
+export { clientIdProblem, credentialKindOf, isGoogleOAuth, parseScopes };
+
 /** Which credential fields a provider's auth mode takes. Anything else (API key, basic, none…) is entered per connection. */
-type CredentialKind = 'oauth' | 'app' | 'custom' | 'none';
-
-export function credentialKindOf(authMode: string | null | undefined): CredentialKind {
-  switch (authMode) {
-    case 'OAUTH2':
-    case 'OAUTH1':
-    case 'TBA':
-    case 'MCP_OAUTH2':
-      return 'oauth';
-    case 'APP':
-      return 'app';
-    case 'CUSTOM':
-      return 'custom';
-    default:
-      return 'none';
-  }
-}
-
 export interface NangoAccess {
   allowed: boolean;
   /** Why not, in a sentence, when not allowed. */
@@ -105,36 +93,6 @@ export interface ManagedIntegrationDetail extends ManagedIntegration {
 }
 
 /** Google's OAuth client ids: "<project number>-<id>.apps.googleusercontent.com". */
-const GOOGLE_CLIENT_ID = /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i;
-
-/** Whether a catalog provider signs in through Google's OAuth (Sheets, Forms, Calendar, Drive…). */
-export const isGoogleOAuth = (p: ApiProvider | null | undefined): boolean =>
-  Boolean(p && typeof (p as { authorization_url?: unknown }).authorization_url === 'string' && (p as { authorization_url: string }).authorization_url.includes('accounts.google.com'));
-
-/**
- * What is wrong with an OAuth client id, in a sentence, or null. Catches the
- * mistakes that otherwise only surface as "invalid_client" in the customer's
- * consent popup: an email pasted as the id, or a non-Google id on a Google provider.
- */
-export function clientIdProblem(clientId: string | null | undefined, google: boolean): string | null {
-  const id = (clientId ?? '').trim();
-  if (!id) return null;
-  if (id.includes('@')) return 'The client ID looks like an email address. Paste the OAuth client ID from the provider’s developer console instead.';
-  if (/\s/.test(id)) return 'The client ID contains spaces. Copy it again without extra characters.';
-  if (google && !GOOGLE_CLIENT_ID.test(id)) {
-    return 'That is not a Google OAuth client ID. In Google Cloud Console → APIs & Services → Credentials, copy the ID of a "Web application" OAuth client; it ends in .apps.googleusercontent.com.';
-  }
-  return null;
-}
-
-/** "a b,c\nd" -> ['a','b','c','d'], deduplicated, order kept. */
-export function parseScopes(raw: string | undefined | null): string[] {
-  if (!raw) return [];
-  return [...new Set(raw.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
-}
-
-const scopesOf = (value: unknown): string[] => (typeof value === 'string' ? parseScopes(value) : Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
-
 /**
  * Manages the integrations of OUR Nango environment from inside the app, so
  * nobody has to open the Nango dashboard to add Google Sheets, rotate a
@@ -160,6 +118,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
     private readonly audit: AuditService,
     private readonly connections: ConnectionsService,
     private readonly envApps: OAuthEnvCredentials,
+    private readonly envSync: NangoEnvCredentialsSync,
   ) {
     this.autoSetup = config.get('NANGO_AUTO_SETUP', { infer: true }) !== false;
     const raw = config.get('NANGO_ADMIN_EMAILS', { infer: true }) ?? '';
@@ -207,39 +166,11 @@ export class NangoAdminService implements OnApplicationBootstrap {
       }
       if (kind !== 'oauth') continue; // GitHub-App style providers stay manual (Manage Nango).
 
-      const half = this.envApps.halfSet(provider.name, google);
-      if (half) this.logger.warn(`${half} is set but its pair is empty: ${provider.name} cannot use it.`);
-      const env = this.envApps.for(provider.name, google);
-      if (!env) {
-        if (!existing.length) needsKeys.push(`${provider.name} (${this.envApps.names(provider.name, google).join(', ')})`);
-        else ready.push(`${provider.name} (keys stored in Nango)`);
-        continue;
-      }
-      const problem = clientIdProblem(env.clientId, google);
-      if (problem) {
-        this.logger.error(`${env.source}_CLIENT_ID in the .env is invalid for ${provider.name}: ${problem}`);
-        continue;
-      }
-
-      if (!existing.length) {
-        const credentials = this.credentialsFor('oauth', provider.auth_mode, {}, null, google, env, provider.name);
-        if (await this.tryCreate(provider.name, credentials, `keys from ${env.source}_*`)) ready.push(provider.name);
-        continue;
-      }
-      for (const integration of existing) {
-        try {
-          const current = await this.nango.getIntegration(integration.unique_key, true);
-          const stored = (current.credentials ?? {}) as { client_id?: string | null; client_secret?: string | null };
-          if (stored.client_id !== env.clientId || stored.client_secret !== env.clientSecret) {
-            const credentials = this.credentialsFor('oauth', provider.auth_mode, { fromEnv: true }, current, google, env, provider.name);
-            await this.nango.updateIntegration(integration.unique_key, credentials ? { credentials } : {});
-            this.logger.log(`Nango integration "${integration.unique_key}" updated to the keys in ${env.source}_*`);
-          }
-          ready.push(integration.unique_key);
-        } catch (error) {
-          this.logger.warn(`Could not sync Nango integration "${integration.unique_key}" with the .env: ${(error as Error).message}`);
-        }
-      }
+      const outcome = await this.envSync.sync(provider.name, provider);
+      if (outcome === 'no_env') {
+        if (existing.length) ready.push(`${provider.name} (keys stored in Nango)`);
+        else needsKeys.push(`${provider.name} (${this.envApps.names(provider.name, google).join(', ')})`);
+      } else if (outcome === 'created' || outcome === 'updated' || outcome === 'in_sync') ready.push(provider.name);
     }
 
     if (ready.length) this.logger.log(`Nango ready: ${ready.join(', ')}`);
@@ -329,6 +260,9 @@ export class NangoAdminService implements OnApplicationBootstrap {
 
     const kind = credentialKindOf(provider.auth_mode);
     const google = isGoogleOAuth(provider);
+    // The integration Connect will use takes its keys from the .env when the .env has them.
+    const wouldBeUsed = uniqueKey === provider.name || !existing.some((c) => c.provider === provider.name);
+    if (kind === 'oauth' && wouldBeUsed) this.assertKeysNotFromEnv(provider.name, google, input);
     const credentials = this.credentialsFor(kind, provider.auth_mode, input, null, google, this.envApps.for(provider.name, google), provider.name);
     await this.nango.createIntegration({
       provider: input.provider,
@@ -346,6 +280,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
       payload: { uniqueKey, provider: input.provider, scopes: parseScopes(input.scopes) },
     });
     this.logger.log(`Nango integration "${uniqueKey}" (${input.provider}) created by user ${auth.userId}`);
+    this.envSync.forget(input.provider);
     return this.detailOf(uniqueKey);
   }
 
@@ -357,6 +292,10 @@ export class NangoAdminService implements OnApplicationBootstrap {
     const kind = credentialKindOf(authMode);
 
     const google = isGoogleOAuth(provider);
+    if (kind === 'oauth' && !input.fromEnv) {
+      const usedByConnect = pickIntegration(current.provider, await this.freshConfigured())?.unique_key === uniqueKey;
+      if (usedByConnect) this.assertKeysNotFromEnv(current.provider, google, input);
+    }
     const env = input.fromEnv ? this.envApps.for(current.provider, google) : null;
     if (input.fromEnv && !env) throw httpError(422, 'VALIDATION_ERROR', `No OAuth app for ${current.provider} in the server's .env (${this.envApps.names(current.provider, google).join(', ')}).`);
     const touchesCredentials =
@@ -386,6 +325,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
         scopes: input.scopes !== undefined ? parseScopes(input.scopes) : null,
       },
     });
+    this.envSync.forget(current.provider);
     return this.detailOf(uniqueKey);
   }
 
@@ -408,6 +348,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
 
     // Nango deletes the integration's connections with it; the organizations' rows are closed to match, with the reason.
     await this.nango.deleteIntegration(uniqueKey);
+    this.envSync.forget();
     for (const row of live) {
       try {
         await this.connections.markRemoved(row.nangoConnectionId, 'This integration was removed by the EstatePulse team. Connect again once it is available.');
@@ -426,6 +367,22 @@ export class NangoAdminService implements OnApplicationBootstrap {
     });
     this.logger.warn(`Nango integration "${uniqueKey}" deleted by user ${auth.userId} (${live.length} connection(s) affected)`);
     return { deleted: true, connectionsAffected: live.length };
+  }
+
+  /**
+   * Client ID / secret typed for a provider whose OAuth app is in the .env would
+   * be put back from the .env on the next Connect (NangoEnvCredentialsSync), so
+   * the operator is told where to change them instead of seeing "saved".
+   */
+  private assertKeysNotFromEnv(provider: string, google: boolean, input: { clientId?: string; clientSecret?: string }): void {
+    if (!input.clientId && !input.clientSecret) return;
+    if (!this.envApps.for(provider, google)) return;
+    const vars = this.envApps.names(provider, google).join(', ');
+    throw httpError(
+      422,
+      'NANGO_KEYS_FROM_ENV',
+      `The ${provider} OAuth app comes from the server's .env (${vars}). Change it there and restart the server; the next Connect uses it.`,
+    );
   }
 
   /**

@@ -12,7 +12,9 @@ import type {
   ProviderConnectionSummary,
   ProviderReadiness,
 } from '../integrations.types';
+import { clientIdProblem, credentialKindOf, isGoogleOAuth } from '../nango/credentials';
 import { NangoService } from '../nango/nango.service';
+import { OAuthEnvCredentials } from '../nango/oauth-env';
 
 export interface ProviderQuery {
   search?: string;
@@ -59,6 +61,7 @@ export class ProvidersService {
     private readonly nango: NangoService,
     private readonly adapters: AdapterRegistry,
     private readonly prisma: PrismaService,
+    private readonly envApps: OAuthEnvCredentials,
   ) {}
 
   async list(orgId: string, query: ProviderQuery): Promise<MarketplaceList> {
@@ -121,9 +124,13 @@ export class ProvidersService {
    */
   async connectable(providerId: string): Promise<{ adapter: IntegrationAdapter; integration: ApiPublicIntegration }> {
     const facts = await this.factsFor(providerId);
-    const { readiness, message } = readinessOf(facts, this.nango.configured);
-    if (readiness !== 'ready' || !facts.adapter || !facts.integration) {
+    const { readiness, message } = readinessOf(facts, this.nango.configured, this.envKeys(facts));
+    if (readiness !== 'ready' || !facts.adapter) {
       throw new ProviderNotReadyError(message ?? 'This integration cannot be connected yet.', readiness);
+    }
+    if (!facts.integration || facts.integration.missing_fields?.length) {
+      // Ready on the strength of the .env keys, but writing them to Nango just failed.
+      throw new ProviderNotReadyError(`${facts.adapter.displayName} could not be set up just now. Please try again in a minute.`, 'configuration_required');
     }
     return { adapter: facts.adapter, integration: facts.integration };
   }
@@ -190,12 +197,24 @@ export class ProvidersService {
     return { facts, catalogAvailable };
   }
 
+  /**
+   * The server's .env holds a usable OAuth app for this provider. Connect then
+   * writes it to Nango first (NangoEnvCredentialsSync), so a missing or
+   * incomplete Nango integration does not stop anyone connecting.
+   */
+  private envKeys(f: ProviderFacts): boolean {
+    if (!f.catalog || !f.adapter || credentialKindOf(f.catalog.auth_mode) !== 'oauth') return false;
+    const google = isGoogleOAuth(f.catalog);
+    const env = this.envApps.for(f.catalog.name, google);
+    return Boolean(env && !clientIdProblem(env.clientId, google));
+  }
+
   private idOf(f: ProviderFacts): string {
     return f.catalog?.name ?? f.adapter!.provider;
   }
 
   private view(f: ProviderFacts, count: { live: number; attention: number }): MarketplaceProvider {
-    const { readiness, message } = readinessOf(f, this.nango.configured);
+    const { readiness, message } = readinessOf(f, this.nango.configured, this.envKeys(f));
     const summary: ProviderConnectionSummary = count.attention > 0 ? 'attention' : count.live > 0 ? 'connected' : 'not_connected';
     return {
       id: this.idOf(f),
@@ -251,7 +270,7 @@ export class ProviderNotReadyError extends Error {
   }
 }
 
-function readinessOf(f: ProviderFacts, nangoConfigured: boolean): { readiness: ProviderReadiness; message: string | null } {
+function readinessOf(f: ProviderFacts, nangoConfigured: boolean, envKeys = false): { readiness: ProviderReadiness; message: string | null } {
   if (!f.adapter) {
     return {
       readiness: 'unsupported',
@@ -263,6 +282,8 @@ function readinessOf(f: ProviderFacts, nangoConfigured: boolean): { readiness: P
   if (!nangoConfigured) {
     return { readiness: 'configuration_required', message: 'Integrations are not available yet. Please contact support.' };
   }
+  // The .env's OAuth app is written to Nango when someone clicks Connect.
+  if (envKeys) return { readiness: 'ready', message: null };
   if (!f.integration) {
     return { readiness: 'configuration_required', message: `${f.adapter.displayName} has not been set up in Nango yet. Ask your administrator to add it.` };
   }
