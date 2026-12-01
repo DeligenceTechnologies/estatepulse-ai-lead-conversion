@@ -12,6 +12,7 @@ import { AssistantBulkRunner } from './assistant-bulk.runner';
 import { AssistantCompactor } from './assistant-compaction.service';
 import { AssistantRetentionService } from './assistant-retention.service';
 import { AssistantLimitsService } from './assistant-limits.service';
+import { AssistantMemoryService } from './assistant-memory.service';
 import { AssistantOrchestrator } from './assistant-orchestrator.service';
 import { AssistantRefService } from './assistant-ref.service';
 import { AssistantSettingsService } from './assistant-settings.service';
@@ -33,6 +34,7 @@ import { ToolRegistry } from './tools/tool-registry.service';
     AssistantRefService,
     AssistantSettingsService,
     AssistantActivityService,
+    AssistantMemoryService,
     AssistantBulkRunner,
     AssistantRetentionService,
     AssistantUsageService,

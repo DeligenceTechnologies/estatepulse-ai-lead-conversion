@@ -88,6 +88,7 @@ describe('a summarized chat', () => {
       assistantMessage: { findMany: vi.fn(async ({ where }: any) => rows.filter((r) => r.position >= (where.position?.gte ?? 0))) },
       assistantAction: { findMany: vi.fn(async () => []) },
       assistantFeedback: { findMany: vi.fn(async () => []) },
+      assistantMemory: { findMany: vi.fn(async () => []) },
     };
     const threads = new AssistantThreadService(prisma as any, { inspect: vi.fn(async () => ({ links: {}, madeUp: [], officeFacts: [] })) } as any);
     return { threads, prisma };

@@ -55,11 +55,23 @@ export interface AssistantMessage {
   sources?: AnswerSource[];
   /** The messages above this one reach the assistant only as its summary of them (a long chat). */
   earlierSummarized?: boolean;
+  /** On an answer: what was saved to the user's memory in that turn, each with an Undo. */
+  memorySaved?: { id: string; text: string }[];
+}
+
+/** One thing the user asked the assistant to remember, on the Memory tab. */
+export interface MemoryItem {
+  id: string;
+  text: string;
+  /** Saved from a chat, or written on the Memory tab. */
+  source: 'chat' | 'page';
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** One place an answer came from, shown under it. */
 export interface AnswerSource {
-  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office' | 'chats';
+  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office' | 'chats' | 'memory';
   label: string;
 }
 
@@ -110,6 +122,14 @@ export const assistantChatApi = {
   /** null takes the rating back. */
   rate: (messageId: string, feedback: Feedback | null) =>
     apiFetch<{ feedback: Feedback | null }>(`/v1/assistant/messages/${messageId}/feedback`, { method: 'PUT', auth: true, body: feedback ?? { rating: null } }),
+
+  /** The signed-in user's own memory; nobody else's is ever readable. */
+  memory: () => apiFetch<{ items: MemoryItem[]; limits: { items: number; chars: number } }>('/v1/assistant/memory', { auth: true }),
+  addMemory: (text: string) => apiFetch<MemoryItem>('/v1/assistant/memory', { method: 'POST', auth: true, body: { text } }),
+  updateMemory: (id: string, text: string) => apiFetch<MemoryItem>(`/v1/assistant/memory/${id}`, { method: 'PATCH', auth: true, body: { text } }),
+  /** One item: the Undo under an answer, or Delete on the Memory tab. */
+  removeMemory: (id: string) => apiFetch<void>(`/v1/assistant/memory/${id}`, { method: 'DELETE', auth: true }),
+  removeAllMemory: () => apiFetch<{ removed: number }>('/v1/assistant/memory', { method: 'DELETE', auth: true }),
 
   /** `leadId`: the lead open on screen, so "this lead" means it; the server ignores one the user cannot see. */
   send: (body: { threadId?: string; text: string; screen?: string; leadId?: string }, onEvent: (e: AssistantEvent) => void, signal: AbortSignal) =>

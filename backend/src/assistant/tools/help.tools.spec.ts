@@ -65,6 +65,7 @@ describe('the real help articles', () => {
     ['lead replied stop', 'lead-opted-out-stop'],
     ['import csv', 'import-file'],
     ['take over chat', 'take-over-chat'],
+    ['make you forget something', 'assistant-memory'],
   ])('"%s" finds %s first', (query, id) => {
     expect(searchHelp(query)[0]?.id).toBe(id);
   });

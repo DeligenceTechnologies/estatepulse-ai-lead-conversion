@@ -311,7 +311,15 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['ask estatepulse', 'assistant', 'chat', 'ai helper', 'missing assistant', 'full chat', 'past chats', 'new chat'],
     who: 'Users whose role has Use Ask EstatePulse (assistant.use).',
     where: 'Overview > Ask EstatePulse; Ask EstatePulse button in the top bar; chat icon in the corner',
-    body: 'Ask EstatePulse is the home page (first in the sidebar). On other pages, open it with the Ask EstatePulse button in the top bar or the chat icon in the corner; there you have Past chats, New chat and Open in full chat. Every change it makes needs your approval. It is hidden when it is switched off for the office, your role lacks the Use Ask EstatePulse permission, or your plan does not include it.',
+    body: 'Ask EstatePulse is the home page (first in the sidebar). On other pages, open it with the Ask EstatePulse button in the top bar or the chat icon in the corner; there you have Past chats, New chat and Open in full chat. Every change it makes needs your approval. A chat left for 8 hours starts fresh: click Continue your last chat, or open it from Past chats. It is hidden when it is switched off for the office, your role lacks the Use Ask EstatePulse permission, or your plan does not include it.',
+  },
+  {
+    id: 'assistant-memory',
+    title: 'How do I make Ask EstatePulse remember or forget something about me?',
+    keywords: ['memory', 'remember', 'forget', 'yaad', 'preferences', 'my preferences', 'delete memory', 'what do you know about me'],
+    who: 'Anyone who uses Ask EstatePulse. Your memory is yours alone; nobody else, an owner included, can see it.',
+    where: 'Ask EstatePulse > Memory tab (the panel on the right of the home page)',
+    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once; click Undo under the answer to take it back. Say "forget…" to remove something. Every chat after that knows it. To see, add, edit or delete everything, open the Memory tab on the right of the Ask EstatePulse page; Delete all clears it. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead belong on that lead.',
   },
   {
     id: 'daily-summary-email',

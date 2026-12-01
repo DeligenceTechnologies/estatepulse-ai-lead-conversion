@@ -22,6 +22,7 @@ import { SmsService } from '@/telnyx/sms.service';
 import { SmsConversationService } from '@/telnyx/sms/sms-conversation.service';
 import { StrategyStoreService } from '@/telnyx/strategy-store.service';
 import { AssistantActivityService } from '../assistant-activity.service';
+import { AssistantMemoryService } from '../assistant-memory.service';
 import { activityTools } from './activity.tools';
 import { appTools } from './app.tools';
 import { bulkTools } from './bulk.tools';
@@ -31,6 +32,7 @@ import { helpTools } from './help.tools';
 import { historyTools } from './history.tools';
 import type { LeadTextDeps } from './lead-text';
 import { leadTools, leadVersion } from './lead.tools';
+import { memoryTools } from './memory.tools';
 import { outreachTools } from './outreach.tools';
 import type { ToolSpec } from '../providers/model-provider';
 import type { AssistantTool } from './tool';
@@ -65,6 +67,7 @@ export class ToolRegistry {
     connectedApps: ConnectedAppsService,
     activity: AssistantActivityService,
     private readonly config: AssistantConfig,
+    memory: AssistantMemoryService,
   ) {
     const text: LeadTextDeps = { prisma, sms, conversations, optOuts, followup, state, events };
     const all = [
@@ -75,6 +78,7 @@ export class ToolRegistry {
       ...appTools(connectedApps),
       ...helpTools(),
       ...chatTools(prisma),
+      ...memoryTools(memory),
       ...activityTools(activity),
       ...bulkTools({ prisma, assignments, engine, followup, control }),
     ];

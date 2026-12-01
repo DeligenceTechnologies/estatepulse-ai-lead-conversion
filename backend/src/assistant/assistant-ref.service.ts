@@ -3,6 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
 import { fullName, visibleLeads } from '@/lead/lead-scope';
+import { memoryRefsIn } from './my-memory';
 import { officeFactsIn, type SentContext } from './office-knowledge';
 import { formatRef, parseRef, refsInAnswer, type RefKind, type RefTable } from './tools/refs';
 
@@ -71,9 +72,11 @@ export class AssistantRefService {
    */
   private async officeFacts(threadId: string, text: string): Promise<{ cited: OfficeFact[]; madeUp: string[] }> {
     const numbers = officeFactsIn(text);
-    if (numbers.length === 0) return { cited: [], madeUp: [] };
+    const mine = memoryRefsIn(text);
+    if (numbers.length === 0 && mine.length === 0) return { cited: [], madeUp: [] };
     const thread = await this.db.assistantThread.findFirst({ where: { id: threadId }, select: { sentContext: true } });
-    const titles = ((thread?.sentContext ?? {}) as SentContext).knowledge?.titles ?? [];
+    const sent = (thread?.sentContext ?? {}) as SentContext;
+    const titles = sent.knowledge?.titles ?? [];
     const cited: OfficeFact[] = [];
     const madeUp: string[] = [];
     for (const n of numbers) {
@@ -81,6 +84,9 @@ export class AssistantRefService {
       if (title) cited.push({ ref: `O${n}`, title });
       else madeUp.push(`O${n}`);
     }
+    // The user's memory: a number past the list this chat knows was made up (one forgotten since was not).
+    const known = sent.memory?.ids.length ?? 0;
+    for (const n of mine) if (n > known) madeUp.push(`P${n}`);
     return { cited, madeUp };
   }
 }

@@ -17,6 +17,8 @@ function setup(
     sentContext?: unknown;
     /** The chat is past the size where it is summarized first; whether the notes get written. */
     summarize?: boolean;
+    /** The user's memory block this chat has not had yet. */
+    memoryBlock?: string;
   } = {},
 ) {
   const controller = new AbortController();
@@ -79,6 +81,11 @@ function setup(
     { get: vi.fn(async () => ({ enabled: opts.officeEnabled ?? true, monthlyLimitUsd: null, voiceEnabled: true })) } as any,
     { deniedFor: vi.fn(() => opts.denied ?? []) } as any,
     compactor as any,
+    {
+      forChat: vi.fn(async (_auth: unknown, sent: unknown) =>
+        opts.memoryBlock && !sent ? { block: opts.memoryBlock, sent: { hash: 'm1', ids: ['mem-1'] } } : null,
+      ),
+    } as any,
   );
   const events: AssistantEvent[] = [];
   const stream = { send: (e: AssistantEvent) => events.push(e) };
@@ -180,6 +187,16 @@ describe('AssistantService.send', () => {
     const block = (changed.threads.append.mock.calls[0] as any[])[2].content[1].text;
     expect(block).toContain('This list replaces the earlier one in this chat.');
     expect(block).toContain('Yes, from January.');
+  });
+
+  it("sends the user's own memory once, after the office facts, and records it with them", async () => {
+    const facts = [{ title: 'Do you handle rentals?', body: 'No.' }];
+    const s = setup({ knowledge: facts, memoryBlock: '<my_memory>\nP1. Prefers answers in Hindi\n</my_memory>' });
+    await s.service.send(auth, { text: 'Rentals?', threadId: 'thread-1' } as any, s.stream as any);
+    const content = (s.threads.append.mock.calls[0] as any[])[2].content;
+    expect(content.map((b: { text: string }) => b.text.split('\n')[0])).toEqual([expect.stringContaining('<context>'), '<office_knowledge>', '<my_memory>', 'Rentals?']);
+    const saved = (s.prisma.assistantThread.update.mock.calls[0] as any[])[0].data.sentContext;
+    expect(saved).toMatchObject({ knowledge: { titles: ['Do you handle rentals?'] }, memory: { hash: 'm1', ids: ['mem-1'] } });
   });
 
   it('says nothing about an open lead the user cannot see', async () => {

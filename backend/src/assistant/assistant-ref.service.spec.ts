@@ -64,7 +64,11 @@ function fakePrisma(opts: { gone?: string[] } = {}) {
     calendarMeeting: { count: vi.fn(async ({ where }: any) => (where.id === 'meeting-mine' ? 1 : 0)) },
     sequence: { count: vi.fn(async ({ where }: any) => (where.id === 'seq-1' && where.orgId === ORG ? 1 : 0)) },
     // The chat was sent two office facts.
-    assistantThread: { findFirst: vi.fn(async () => ({ sentContext: { knowledge: { hash: 'h', titles: ['Do you handle rentals?', 'Areas served'] } } })) },
+    assistantThread: {
+      findFirst: vi.fn(async () => ({
+        sentContext: { knowledge: { hash: 'h', titles: ['Do you handle rentals?', 'Areas served'] }, memory: { hash: 'm', ids: [null, 'mem-2'] } },
+      })),
+    },
   };
 }
 
@@ -222,6 +226,12 @@ describe('refs named in answers', () => {
     ]);
     expect(got.madeUp).toEqual(['O7']);
     expect(got.links).toEqual({});
+  });
+
+  it("counts a memory ref past the user's list as made up, but not one forgotten since", async () => {
+    const s = setup();
+    const got = await s.service.inspect(owner, 'thread-1', 'In Hindi [P1], short [P2], and something else [P3].');
+    expect(got.madeUp).toEqual(['P3']);
   });
 });
 

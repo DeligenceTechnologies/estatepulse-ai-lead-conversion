@@ -48,7 +48,7 @@ export function blocksOf(text: string): TextBlock[] {
 }
 
 /** A ref the assistant writes in brackets after a record's name, with the space before it. */
-const REF_TOKEN = /\s?\[([LUCMSTO][1-9]\d{0,5})\]/g;
+const REF_TOKEN = /\s?\[([LUCMSTOP][1-9]\d{0,5})\]/g;
 
 export type Piece = string | { link: RefLink; label: string; bold: boolean } | { icon: RefLink };
 

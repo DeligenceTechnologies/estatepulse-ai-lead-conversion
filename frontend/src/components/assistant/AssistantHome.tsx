@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { Activity, CircleAlert, Loader2, MessageSquare, SquarePen, Trash2, X } from 'lucide-react';
+import { Activity, Brain, CircleAlert, Loader2, MessageSquare, SquarePen, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { IconButton } from '../common/Button';
 import { ActivityPanel } from './ActivityPanel';
 import { useAssistant } from './AssistantProvider';
 import { ChatMessages } from './ChatMessages';
+import { MemoryPanel } from './MemoryPanel';
 import { Composer, type ComposerHandle } from './Composer';
 import { ResumeLastChat } from './ResumeLastChat';
 import { greeting, starterPrompts, whenShort } from './starterPrompts';
@@ -18,6 +19,9 @@ const isShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLow
  * fills the middle, and past chats sit on the right. The open chat is in the URL (`?chat=`), so a
  * refresh or a shared link reopens it.
  */
+/** The side panel's tabs; short, so all three and New chat fit in its 300px. */
+const PANEL_LABEL = { activity: 'Activity', chats: 'Chats', memory: 'Memory' } as const;
+
 export const AssistantHome: React.FC = () => {
   const a = useAssistant();
   const { user, can } = useAuth();
@@ -25,8 +29,8 @@ export const AssistantHome: React.FC = () => {
   const chat = params.get('chat');
   const inputRef = useRef<ComposerHandle>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  // The right-hand panel: the office's activity (with cards waiting on the user first), or past chats.
-  const [panel, setPanel] = useState<'activity' | 'chats'>('activity');
+  // The right-hand panel: the office's activity (with cards waiting on the user first), past chats, or the user's memory.
+  const [panel, setPanel] = useState<'activity' | 'chats' | 'memory'>('activity');
 
   // The URL names a chat: open it.
   useEffect(() => {
@@ -180,11 +184,12 @@ export const AssistantHome: React.FC = () => {
         )}
       </section>
 
-      <aside className="hidden xl:flex w-[300px] shrink-0 flex-col border-l border-slate-800 bg-slate-900/60" aria-label={panel === 'activity' ? 'Activity' : 'Your chats'}>
+      <aside className="hidden xl:flex w-[300px] shrink-0 flex-col border-l border-slate-800 bg-slate-900/60" aria-label={PANEL_LABEL[panel]}>
         <div className="h-12 shrink-0 flex items-center gap-1 px-2 border-b border-slate-800" role="tablist">
           {([
-            ['activity', 'Activity', Activity],
-            ['chats', 'Your chats', MessageSquare],
+            ['activity', PANEL_LABEL.activity, Activity],
+            ['chats', PANEL_LABEL.chats, MessageSquare],
+            ['memory', PANEL_LABEL.memory, Brain],
           ] as const).map(([id, label, Icon]) => (
             <button
               key={id}
@@ -192,7 +197,7 @@ export const AssistantHome: React.FC = () => {
               role="tab"
               aria-selected={panel === id}
               onClick={() => setPanel(id)}
-              className={`cursor-pointer inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-bold transition-colors ${
+              className={`cursor-pointer inline-flex items-center gap-1 h-8 px-2 rounded-lg text-xs font-bold transition-colors ${
                 panel === id ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -206,6 +211,11 @@ export const AssistantHome: React.FC = () => {
         {panel === 'activity' && (
           <div className="flex-1 overflow-y-auto custom-scrollbar">
             <ActivityPanel onOpenChat={(id) => setParams({ chat: id })} refreshKey={a.busy} />
+          </div>
+        )}
+        {panel === 'memory' && (
+          <div className="flex-1 overflow-y-auto custom-scrollbar">
+            <MemoryPanel refreshKey={a.busy} />
           </div>
         )}
         <div className={`flex-1 overflow-y-auto custom-scrollbar p-2 ${panel === 'chats' ? '' : 'hidden'}`}>

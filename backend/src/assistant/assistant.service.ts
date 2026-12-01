@@ -11,6 +11,7 @@ import { PERMISSIONS } from '@/role/permissions';
 import { AssistantActionService } from './assistant-action.service';
 import { AssistantCompactor } from './assistant-compaction.service';
 import { AssistantLimitsService, type TurnAbortReason } from './assistant-limits.service';
+import { AssistantMemoryService } from './assistant-memory.service';
 import { AssistantOrchestrator, type Emit } from './assistant-orchestrator.service';
 import { AssistantRefService } from './assistant-ref.service';
 import { AssistantConfig } from './assistant.config';
@@ -49,6 +50,7 @@ export class AssistantService {
     private readonly settings: AssistantSettingsService,
     private readonly registry: ToolRegistry,
     private readonly compactor: AssistantCompactor,
+    private readonly memory: AssistantMemoryService,
   ) {}
 
   async status(auth: AuthContext) {
@@ -103,16 +105,16 @@ export class AssistantService {
         screen: input.screen,
         deniedTools: this.registry.deniedFor(auth),
       });
-      const office = await this.officeKnowledge(auth.organizationId, thread.id);
+      const once = await this.sentOnce(auth, thread.id);
       await this.threads.append(auth.organizationId, thread.id, {
         role: AssistantRole.user,
-        content: [{ type: 'text', text: context }, ...(office ? [{ type: 'text', text: office.block }] : []), { type: 'text', text: input.text }],
+        content: [{ type: 'text', text: context }, ...once.blocks.map((text) => ({ type: 'text', text })), { type: 'text', text: input.text }],
         text: input.text,
       });
-      if (office) {
+      if (once.sentContext) {
         await this.prisma.assistantThread.update({
           where: { id: thread.id, orgId: auth.organizationId },
-          data: { sentContext: office.sentContext as unknown as Prisma.InputJsonValue },
+          data: { sentContext: once.sentContext as unknown as Prisma.InputJsonValue },
         });
       }
       stream.send({ type: 'thread', threadId: thread.id, title: thread.title });
@@ -181,19 +183,32 @@ export class AssistantService {
   }
 
   /**
-   * The office's Knowledge facts, when this chat has not had them yet or the owner has changed them
-   * since; null when the chat already has the current list. Never edits an earlier turn: a changed
-   * list is a new block that replaces the old one from here on.
+   * What a chat is sent once rather than with every message: the office's Knowledge facts and the
+   * user's own memory, each when this chat has not had it yet or it has changed since. Never edits
+   * an earlier turn: a changed list is a new block that replaces the old one from here on.
+   * `sentContext` is the chat's new record of what it has, when anything was sent.
    */
-  private async officeKnowledge(orgId: string, threadId: string): Promise<{ block: string; sentContext: SentContext } | null> {
+  private async sentOnce(auth: AuthContext, threadId: string): Promise<{ blocks: string[]; sentContext?: SentContext }> {
+    const orgId = auth.organizationId;
     const [settings, thread] = await Promise.all([
       this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { knowledge: true } }),
       this.prisma.assistantThread.findFirst({ where: { id: threadId, orgId }, select: { sentContext: true } }),
     ]);
-    const { entries, sent } = knowledgeSnapshot(settings?.knowledge ?? null);
     const before = (thread?.sentContext ?? {}) as SentContext;
-    if (before.knowledge?.hash === sent.hash) return null;
-    return { block: officeKnowledgeBlock(entries, !!before.knowledge), sentContext: { ...before, knowledge: sent } };
+    const blocks: string[] = [];
+    const after: SentContext = { ...before };
+
+    const { entries, sent } = knowledgeSnapshot(settings?.knowledge ?? null);
+    if (before.knowledge?.hash !== sent.hash) {
+      blocks.push(officeKnowledgeBlock(entries, !!before.knowledge));
+      after.knowledge = sent;
+    }
+    const mine = await this.memory.forChat(auth, before.memory);
+    if (mine) {
+      blocks.push(mine.block);
+      after.memory = mine.sent;
+    }
+    return blocks.length ? { blocks, sentContext: after } : { blocks };
   }
 
   /**

@@ -39,6 +39,7 @@ model Organization {
   assistantRefs       AssistantRef[]
   assistantActionItems AssistantActionItem[]
   assistantFeedback   AssistantFeedback[]
+  assistantMemories   AssistantMemory[]
 
   @@map("organizations")
 }

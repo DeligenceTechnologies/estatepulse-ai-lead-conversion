@@ -1,9 +1,12 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { AssistantActionService } from './assistant-action.service';
 import { AssistantActivityService } from './assistant-activity.service';
+import { AssistantMemoryService } from './assistant-memory.service';
+import { MemoryTextDto } from './dto/memory-text.dto';
+import { MAX_MEMORY_CHARS, MAX_MEMORY_ITEMS } from './my-memory';
 import { ConfirmActionDto } from './dto/confirm-action.dto';
 import { RateAnswerDto } from './dto/rate-answer.dto';
 import { AssistantOrchestrator } from './assistant-orchestrator.service';
@@ -39,6 +42,7 @@ export class AssistantController {
     private readonly config: AssistantConfig,
     private readonly registry: ToolRegistry,
     private readonly actions: AssistantActionService,
+    private readonly memory: AssistantMemoryService,
   ) {}
 
   /** Settings > Ask EstatePulse: the office's switch, monthly limit and microphone, with this month's spend. */
@@ -104,6 +108,34 @@ export class AssistantController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async stop(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.assistant.stop(auth, id);
+  }
+
+  /** The Memory tab: what the signed-in user asked the assistant to remember. Only ever their own. */
+  @Get('memory')
+  async listMemory(@CurrentAuth() auth: AuthContext) {
+    return { items: await this.memory.list(auth), limits: { items: MAX_MEMORY_ITEMS, chars: MAX_MEMORY_CHARS } };
+  }
+
+  @Post('memory')
+  addMemory(@CurrentAuth() auth: AuthContext, @Body() body: MemoryTextDto) {
+    return this.memory.add(auth, body.text);
+  }
+
+  @Patch('memory/:id')
+  updateMemory(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: MemoryTextDto) {
+    return this.memory.update(auth, id, body.text);
+  }
+
+  /** One item: the Undo under an answer, or Delete on the Memory tab. */
+  @Delete('memory/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async removeMemory(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    await this.memory.remove(auth, id);
+  }
+
+  @Delete('memory')
+  async removeAllMemory(@CurrentAuth() auth: AuthContext) {
+    return { removed: await this.memory.removeAll(auth) };
   }
 
   @Post('messages')

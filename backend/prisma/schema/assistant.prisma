@@ -55,6 +55,7 @@ model AssistantThread {
   actions      AssistantAction[]
   refs         AssistantRef[]
   feedback     AssistantFeedback[]
+  memories     AssistantMemory[]
 
   @@index([orgId, userId, lastMessageAt(sort: Desc)])
   @@map("assistant_threads")
@@ -219,4 +220,25 @@ model AssistantFeedback {
 
   @@index([orgId, rating, createdAt])
   @@map("assistant_feedback")
+}
+
+/// Something one user asked the assistant to remember ("yaad rakhna"), or wrote on the Memory tab.
+/// Private to that user: no route reads another user's memory, owners included. It reaches the model
+/// in the user turn (a <my_memory> block), never the system prompt.
+model AssistantMemory {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  orgId     String   @map("organization_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  text      String   @db.VarChar(300)
+  /// The chat it was saved from, for the Undo under that answer; null when written on the Memory tab.
+  threadId  String?  @map("thread_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread       AssistantThread? @relation(fields: [threadId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, userId, createdAt])
+  @@map("assistant_memories")
 }
