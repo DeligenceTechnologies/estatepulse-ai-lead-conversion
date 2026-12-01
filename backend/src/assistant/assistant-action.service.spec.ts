@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AuthContext } from '@/auth/auth.types';
-import { AssistantActionService, NOT_PERMITTED, SWITCHED_OFF } from './assistant-action.service';
+import { AssistantActionService, NOT_IN_PLAN, NOT_PERMITTED, SWITCHED_OFF } from './assistant-action.service';
 
 const ORG = 'org-1';
 const V1 = new Date('2026-11-25T10:00:00Z');
@@ -110,7 +110,8 @@ function setup() {
   const tools: Record<string, any> = { lead_search: search, lead_update: update };
   const registry = {
     get: (name: string) => tools[name],
-    allows: (a: AuthContext, t: { permissions: string[] }) => t.permissions.every((p) => a.permissions.includes(p)),
+    allows: async (a: AuthContext, t: { permissions: string[] }) => t.permissions.every((p) => a.permissions.includes(p)),
+    denial: vi.fn(async (a: AuthContext, t: { permissions: string[] }): Promise<'role' | 'plan' | null> => (t.permissions.every((p) => a.permissions.includes(p)) ? null : 'role')),
     entityVersion: vi.fn(async () => currentVersion),
     switchedOff: vi.fn((_name: string) => false),
   };
@@ -158,6 +159,14 @@ describe('AssistantActionService.handle', () => {
     expect(action).toMatchObject({ status: 'failed', error: NOT_PERMITTED, tier: 'write' });
     expect(s.update.preview).not.toHaveBeenCalled();
     expect(s.update.run).not.toHaveBeenCalled();
+  });
+
+  it("refuses a tool the office's plan does not include, saying so rather than blaming the role", async () => {
+    const s = setup();
+    s.registry.denial.mockResolvedValueOnce('plan');
+    const action = await s.propose(auth(['lead.update']));
+    expect(action).toMatchObject({ status: 'failed', error: NOT_IN_PLAN, tier: 'write' });
+    expect(s.update.preview).not.toHaveBeenCalled();
   });
 
   it('refuses a tool that does not exist', async () => {

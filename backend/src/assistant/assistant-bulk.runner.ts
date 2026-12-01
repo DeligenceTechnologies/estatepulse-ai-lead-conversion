@@ -133,7 +133,7 @@ export class AssistantBulkRunner implements OnApplicationBootstrap, OnModuleDest
       if (now?.bulkStatus === 'cancelled') return this.closeRest(actionId, 'Stopped by the user before this lead');
       if (this.registry.switchedOff(tool.name)) return this.giveUp(actionId, 'This step was switched off while it is being fixed');
       const auth = await this.approver(orgId, action.userId);
-      if (!auth || !this.mayRun(auth, tool, action.bulkTotal)) return this.giveUp(actionId, 'The person who approved it can no longer do this');
+      if (!auth || !(await this.mayRun(auth, tool, action.bulkTotal))) return this.giveUp(actionId, 'The person who approved it can no longer do this');
 
       const items = await this.db.assistantActionItem.findMany({ where: { actionId, status: 'pending' }, orderBy: { position: 'asc' }, take: BULK_CHUNK });
       if (items.length === 0) break;
@@ -151,10 +151,10 @@ export class AssistantBulkRunner implements OnApplicationBootstrap, OnModuleDest
     await this.db.assistantAction.updateMany({ where: { id: actionId, bulkStatus: 'running' }, data: { bulkStatus: 'done' } });
   }
 
-  private mayRun(auth: AuthContext, tool: AssistantTool, total: number): boolean {
+  private async mayRun(auth: AuthContext, tool: AssistantTool, total: number): Promise<boolean> {
     return (
       auth.permissions.includes(PERMISSIONS.ASSISTANT_USE) &&
-      this.registry.allows(auth, tool) &&
+      (await this.registry.allows(auth, tool)) &&
       (total <= TYPED_CONFIRM_ABOVE || auth.permissions.includes(PERMISSIONS.ASSISTANT_BULK))
     );
   }

@@ -71,6 +71,7 @@ model LeadSource {
   sheetImportRows SheetImportRow[]
   submissions     LeadSubmission[]
   crmSyncRuns     CrmSyncRun[]
+  crmOutbox       CrmOutbox[]
 
   @@unique([orgId, code])
   @@index([orgId])

@@ -19,6 +19,8 @@ function setup(
     summarize?: boolean;
     /** The user's memory block this chat has not had yet. */
     memoryBlock?: string;
+    /** Tools the office's plan does not include. */
+    plan?: string[];
   } = {},
 ) {
   const controller = new AbortController();
@@ -79,7 +81,7 @@ function setup(
     orchestrator as any,
     { forThread: () => ({ issue: vi.fn(async (kind: string, ids: string[]) => new Map(ids.map((id) => [id, kind === 'lead' ? 'L3' : 'U1']))) }) } as any,
     { get: vi.fn(async () => ({ enabled: opts.officeEnabled ?? true, monthlyLimitUsd: null, voiceEnabled: true })) } as any,
-    { deniedFor: vi.fn(() => opts.denied ?? []) } as any,
+    { deniedFor: vi.fn(async () => ({ role: opts.denied ?? [], plan: opts.plan ?? [] })) } as any,
     compactor as any,
     {
       forChat: vi.fn(async (_auth: unknown, sent: unknown) =>
@@ -216,6 +218,15 @@ describe('AssistantService.send', () => {
     const owner = setup();
     await owner.service.send(auth, { text: 'Give Kevin to Beth', threadId: 'thread-1' } as any, owner.stream as any);
     expect((owner.threads.append.mock.calls[0] as any[])[2].content[0].text).not.toContain('does not allow');
+    expect((owner.threads.append.mock.calls[0] as any[])[2].content[0].text).not.toContain('plan does not include');
+  });
+
+  it("names the tools the office's plan does not include, apart from the role's", async () => {
+    const s = setup({ plan: ['crm_contact_get', 'crm_contact_search'] });
+    await s.service.send(auth, { text: 'Show the HubSpot record', threadId: 'thread-1' } as any, s.stream as any);
+    const context = (s.threads.append.mock.calls[0] as any[])[2].content[0].text;
+    expect(context).toContain("Tools this office's plan does not include: crm_contact_get, crm_contact_search");
+    expect(context).not.toContain('role does not allow');
   });
 
   it('refuses a new message while the chat still ends in a step with no result, instead of breaking the history', async () => {

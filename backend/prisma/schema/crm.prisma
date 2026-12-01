@@ -59,3 +59,63 @@ enum CrmSyncRunStatus {
 
   @@map("crm_sync_run_status")
 }
+
+/// A change Ask EstatePulse was approved to make in a CRM (HubSpot, Airtable and
+/// the others), waiting to be delivered. The tool only writes this row; the
+/// outbox runner (crm/crm-outbox.runner.ts) calls the CRM, retries with backoff,
+/// and records the outcome. The row is the truth: a restart loses nothing.
+///
+/// idempotency_key is the assistant action's id, unique per office, so one
+/// approved card can never queue two writes.
+model CrmOutbox {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  orgId          String          @map("organization_id") @db.Uuid
+  leadSourceId   String          @map("lead_source_id") @db.Uuid
+  /// The lead whose linked contact this changes. Kept as an id only: the CRM write stands if the lead is later deleted.
+  leadId         String?         @map("lead_id") @db.Uuid
+  provider       LeadSourceProvider
+  /// The provider's record id (HubSpot contact id, Airtable rec…).
+  externalId     String          @map("external_id") @db.VarChar(100)
+  kind           CrmOutboxKind
+  /// set_fields: { fields: { "<label>": "<value>" | null } }. add_note: { body, occurredAt }.
+  payload        Json
+  idempotencyKey String          @map("idempotency_key") @db.VarChar(100)
+  status         CrmOutboxStatus @default(pending)
+  requestedBy    String?         @map("requested_by") @db.Uuid
+  attempts       Int             @default(0)
+  availableAt    DateTime        @default(now()) @map("available_at") @db.Timestamptz(6)
+  lockedAt       DateTime?       @map("locked_at") @db.Timestamptz(6)
+  errorCode      String?         @map("error_code") @db.VarChar(50)
+  errorMessage   String?         @map("error_message") @db.VarChar(500)
+  /// What the provider returned (a note's id). Never a token or a raw body.
+  result         Json?
+  deliveredAt    DateTime?       @map("delivered_at") @db.Timestamptz(6)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  leadSource   LeadSource   @relation(fields: [leadSourceId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, idempotencyKey])
+  @@index([status, availableAt])
+  @@index([leadSourceId, externalId, status])
+  @@map("crm_outbox")
+}
+
+enum CrmOutboxKind {
+  set_fields
+  add_note
+
+  @@map("crm_outbox_kind")
+}
+
+enum CrmOutboxStatus {
+  pending
+  sending
+  delivered
+  /// A newer pending change to the same contact took this one's fields over.
+  superseded
+  failed
+
+  @@map("crm_outbox_status")
+}

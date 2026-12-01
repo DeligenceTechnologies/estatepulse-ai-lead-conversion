@@ -53,6 +53,10 @@ function reasonOf(error: unknown, logger: Logger, tool: string): string {
 /** What the model hears when a tool is switched off (ASSISTANT_DISABLED_TOOLS). */
 export const SWITCHED_OFF = 'This step is switched off for now while it is being fixed; nothing was done. Tell the user it is temporarily unavailable and suggest doing it from the app or trying later.';
 
+/** What the model hears when the office's plan does not include a tool it called anyway. */
+export const NOT_IN_PLAN =
+  "This office's plan does not include this; nothing was done. Tell the user it needs a plan that includes it, which an owner can change on the Plans & Billing page. Do not try another way.";
+
 /** What the model hears when the user's roles do not allow a tool it called anyway. */
 export const NOT_PERMITTED =
   "The user's role does not allow this; nothing was done. Tell them an owner or admin can do it, or can give them the permission on the Roles & Permissions page. Do not try another way.";
@@ -83,8 +87,9 @@ export class AssistantActionService {
     if (!tool) {
       return this.prisma.assistantAction.create({ data: { ...base, tier: 'read', status: 'failed', error: 'This tool is not available to this user.' } });
     }
-    if (!this.registry.allows(auth, tool)) {
-      return this.prisma.assistantAction.create({ data: { ...base, tier: tool.tier, status: 'failed', error: NOT_PERMITTED } });
+    const denied = await this.registry.denial(auth, tool);
+    if (denied) {
+      return this.prisma.assistantAction.create({ data: { ...base, tier: tool.tier, status: 'failed', error: denied === 'plan' ? NOT_IN_PLAN : NOT_PERMITTED } });
     }
 
     if (this.registry.switchedOff(tool.name)) {
@@ -166,7 +171,7 @@ export class AssistantActionService {
     }
 
     const tool = this.registry.get(action.toolName);
-    if (!tool || tool.tier !== 'write' || !this.registry.allows(auth, tool)) {
+    if (!tool || tool.tier !== 'write' || !(await this.registry.allows(auth, tool))) {
       await this.close(action.id, 'failed', 'This tool is no longer available to this user.');
       throw new AppError('FORBIDDEN', 'You no longer have permission for this action.');
     }
@@ -181,7 +186,7 @@ export class AssistantActionService {
       throw new AppError('ACTION_STALE', 'This card is out of date. Ask the assistant again.', undefined, 409);
     }
     const input = parsed.data;
-    const ctx = this.context(auth, action.threadId);
+    const ctx: ToolContext = { ...this.context(auth, action.threadId), actionId: action.id };
 
     if (action.bulkTotal !== null && tool.bulk) return this.startBulk(auth, action, tool.name, opts.count);
 

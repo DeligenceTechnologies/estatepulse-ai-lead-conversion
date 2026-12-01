@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { AuthContext } from '@/auth/auth.types';
+import type { Feature } from '@/billing/billing-plans';
 import type { Permission } from '@/role/permissions';
 import type { RefTable } from './refs';
 
@@ -9,6 +10,11 @@ export interface ToolContext {
   refs: RefTable;
   /** The chat the tool runs in. */
   threadId: string;
+  /**
+   * The approved action a write runs for; set on confirm, absent for reads. A tool that hands work to a
+   * queue uses it as the idempotency key, so one approved card can never queue the work twice.
+   */
+  actionId?: string;
 }
 
 export interface PreviewChange {
@@ -51,6 +57,12 @@ interface ToolBase<TSchema extends z.ZodType> {
    * without these is refused when the tool runs, and their context block names it as not theirs.
    */
   permissions: readonly Permission[];
+  /**
+   * The plan feature the office needs. Like permissions, the tool is still offered to everyone (one
+   * cached prompt); an office without the feature is refused when the tool runs, and the context block
+   * names the tool as not in their plan (ToolRegistry.denial).
+   */
+  feature?: Feature;
 }
 
 export interface ReadTool<TSchema extends z.ZodType = z.ZodType> extends ToolBase<TSchema> {

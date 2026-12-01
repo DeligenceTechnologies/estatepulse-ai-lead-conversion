@@ -1,11 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import type { AuthContext } from '@/auth/auth.types';
+import { EntitlementService } from '@/billing/entitlements/entitlement.service';
+import type { Feature } from '@/billing/billing-plans';
 import { AppointmentsService } from '@/calendar/appointments/appointments.service';
 import { InCallBookingSettingsService } from '@/calendar/booking/in-call-booking-settings.service';
 import { InCallBookingService } from '@/calendar/booking/in-call-booking.service';
 import { LeadBookingService } from '@/calendar/booking/lead-booking.service';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
+import { CrmContactsService } from '@/crm/crm-contacts.service';
+import { CrmOutboxRunner } from '@/crm/crm-outbox.runner';
 import { EventsBus } from '@/events/events.bus';
 import { FollowupService } from '@/followup/followup.service';
 import { HistoryService } from '@/history/history.service';
@@ -28,6 +32,7 @@ import { appTools } from './app.tools';
 import { bulkTools } from './bulk.tools';
 import { calendarTools } from './calendar.tools';
 import { chatTools } from './chats.tools';
+import { crmTools } from './crm.tools';
 import { helpTools } from './help.tools';
 import { historyTools } from './history.tools';
 import type { LeadTextDeps } from './lead-text';
@@ -68,6 +73,9 @@ export class ToolRegistry {
     activity: AssistantActivityService,
     private readonly config: AssistantConfig,
     memory: AssistantMemoryService,
+    private readonly entitlements: EntitlementService,
+    crm: CrmContactsService,
+    crmOutbox: CrmOutboxRunner,
   ) {
     const text: LeadTextDeps = { prisma, sms, conversations, optOuts, followup, state, events };
     const all = [
@@ -81,6 +89,7 @@ export class ToolRegistry {
       ...memoryTools(memory),
       ...activityTools(activity),
       ...bulkTools({ prisma, assignments, engine, followup, control }),
+      ...crmTools({ prisma, crm, outbox: crmOutbox }),
     ];
     this.tools = new Map(byName(all).map((t) => [t.name, t]));
     this.specs = toolSpecs(all);
@@ -103,24 +112,47 @@ export class ToolRegistry {
     return this.config.disabledTools.has(name);
   }
 
-  allows(auth: AuthContext, tool: AssistantTool): boolean {
-    return tool.permissions.every((p) => auth.permissions.includes(p));
+  /** Why this user may not run the tool: their role lacks a permission, or the office's plan lacks its feature. Null when they may. */
+  async denial(auth: AuthContext, tool: AssistantTool): Promise<'role' | 'plan' | null> {
+    if (!hasPermissions(auth, tool)) return 'role';
+    if (tool.feature && !(await this.planFeatures(auth.organizationId)).has(tool.feature)) return 'plan';
+    return null;
+  }
+
+  /** The user holds every permission the tool needs, and the office's plan includes its feature. */
+  async allows(auth: AuthContext, tool: AssistantTool): Promise<boolean> {
+    return (await this.denial(auth, tool)) === null;
   }
 
   /**
    * Every tool, for every user. The tools and the system prompt are the start of every request, so
    * when they are the same bytes for everyone, one cached copy serves every user of every office, and
    * a role change mid-chat does not change the history the model's earlier thinking is tied to.
-   * Permissions are enforced when a tool runs (AssistantActionService.handle), and the context block
-   * tells the model which tools this user may not use (deniedFor).
+   * Permissions and plan features are enforced when a tool runs (AssistantActionService.handle), and
+   * the context block tells the model which tools this user may not use (deniedFor).
    */
   definitions(): readonly ToolSpec[] {
     return this.specs;
   }
 
-  /** Names of the tools this user lacks a permission for, in the same order as definitions(). */
-  deniedFor(auth: AuthContext): string[] {
-    return [...this.tools.values()].filter((t) => !this.allows(auth, t)).map((t) => t.name);
+  /** The tools this user may not run, in the order of definitions(): for their role, or for the office's plan. */
+  async deniedFor(auth: AuthContext): Promise<{ role: string[]; plan: string[] }> {
+    const features = await this.planFeatures(auth.organizationId);
+    const denied = { role: [] as string[], plan: [] as string[] };
+    for (const t of this.tools.values()) {
+      if (!hasPermissions(auth, t)) denied.role.push(t.name);
+      else if (t.feature && !features.has(t.feature)) denied.plan.push(t.name);
+    }
+    return denied;
+  }
+
+  /**
+   * The features the office's plan includes. While billing enforcement is off (BILLING_ENFORCEMENT_ENABLED),
+   * every feature counts as included, as EntitlementService.assertFeature only logs then.
+   */
+  private async planFeatures(orgId: string): Promise<{ has(f: Feature): boolean }> {
+    const e = await this.entitlements.get(orgId);
+    return { has: (f) => !e.enforced || e.features.includes(f) };
   }
 
   /** The current version of the entity a proposal was built against, to catch edits made in between. */
@@ -136,6 +168,8 @@ export class ToolRegistry {
 export function toolSpecs(tools: readonly AssistantTool[]): ToolSpec[] {
   return byName(tools).map(toDefinition);
 }
+
+const hasPermissions = (auth: AuthContext, tool: AssistantTool): boolean => tool.permissions.every((p) => auth.permissions.includes(p));
 
 const byName = (tools: readonly AssistantTool[]): AssistantTool[] => [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 

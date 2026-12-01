@@ -94,6 +94,7 @@ export class AssistantService {
         select: { firstName: true, lastName: true, email: true, timezone: true },
       });
       const refs = this.refs.forThread(auth, thread.id);
+      const denied = await this.registry.deniedFor(auth);
       const context = contextBlock({
         jobs: await this.finishedJobs(auth, thread.id),
         now: new Date(),
@@ -103,7 +104,8 @@ export class AssistantService {
         userName: fullName(user?.firstName, user?.lastName, user?.email ?? 'User'),
         timezone: user?.timezone ?? null,
         screen: input.screen,
-        deniedTools: this.registry.deniedFor(auth),
+        deniedTools: denied.role,
+        planTools: denied.plan,
       });
       const once = await this.sentOnce(auth, thread.id);
       await this.threads.append(auth.organizationId, thread.id, {

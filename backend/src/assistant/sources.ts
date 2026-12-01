@@ -26,6 +26,8 @@ const TOOL_SOURCE: Record<string, AnswerSource> = {
   activity_feed: { kind: 'activity', label: 'Office activity' },
   integration_status: { kind: 'apps', label: 'Connected apps' },
   recent_chats: { kind: 'chats', label: 'Your earlier chats' },
+  crm_contact_search: { kind: 'apps', label: 'CRM records' },
+  crm_contact_get: { kind: 'apps', label: 'CRM records' },
 };
 
 const AS_OF = /^As of \S+: /;
