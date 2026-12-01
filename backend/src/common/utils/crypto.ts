@@ -13,6 +13,8 @@ export function safeEqual(a: string, b: string): boolean {
 /** AAD values that bind a sealed secret to its row. */
 export const aad = {
   integration: (orgId: string, integrationId: string) => `${orgId}:${integrationId}:integration`,
+  customWebhookToken: (orgId: string, webhookId: string) => `${orgId}:${webhookId}:custom_webhook_token`,
+  customWebhookSecret: (orgId: string, webhookId: string) => `${orgId}:${webhookId}:custom_webhook_secret`,
 };
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');

@@ -4,6 +4,15 @@ import { Button } from '../../common/Button';
 import type { MarketplaceProvider } from '../../../utils/integrationsApi';
 import { ProviderLogo, ProviderStatusBadge } from './parts';
 
+/** What each adapter capability means to an office, as a short chip. */
+const CAPABILITY: Record<string, string> = {
+  lead_import: 'Imports leads',
+  contacts: 'Syncs contacts',
+  tables: 'Reads tables',
+  calendar: 'Availability',
+  booking: 'Books meetings',
+};
+
 /** Fixed-height card, so the grid stays even whatever the copy length. */
 export const ProviderCard: React.FC<{
   provider: MarketplaceProvider;
@@ -44,10 +53,24 @@ export const ProviderCard: React.FC<{
 
       <div className="mt-3 min-w-0">
         <h3 className="text-sm font-bold text-white truncate">{provider.name}</h3>
-        <div className="mt-0.5 text-2xs text-slate-500 truncate">
-          {provider.categories.slice(0, 2).map(categoryLabel).join(' · ')}
-        </div>
-        {provider.description && <p className="mt-2 text-xs text-slate-400 leading-relaxed line-clamp-2">{provider.description}</p>}
+        {provider.description ? (
+          <p className="mt-1 text-xs text-slate-400 leading-relaxed line-clamp-2">{provider.description}</p>
+        ) : (
+          <div className="mt-0.5 text-2xs text-slate-500 truncate">{provider.categories.slice(0, 2).map(categoryLabel).join(' · ')}</div>
+        )}
+        {/* What it does for you, rather than the catalog's category. */}
+        {provider.capabilities.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1">
+            {provider.capabilities
+              .filter((c) => CAPABILITY[c])
+              .slice(0, 3)
+              .map((c) => (
+                <span key={c} className="text-2xs font-medium px-1.5 py-0.5 rounded-md bg-slate-800/80 text-slate-400">
+                  {CAPABILITY[c]}
+                </span>
+              ))}
+          </div>
+        )}
       </div>
 
       <div className="relative mt-auto pt-4 flex items-center justify-between gap-2">

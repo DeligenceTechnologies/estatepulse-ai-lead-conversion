@@ -1,6 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Blocks, CheckCircle2, PlugZap, RefreshCw, SearchX, Server } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import {
+  AlertTriangle,
+  Blocks,
+  CalendarDays,
+  CheckCircle2,
+  Contact,
+  LayoutGrid,
+  PlugZap,
+  RefreshCw,
+  SearchX,
+  Server,
+  Shapes,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { messageFor } from '../../lib/api';
@@ -9,17 +24,63 @@ import { Button } from '../common/Button';
 import { Notice, SearchField } from '../calendar/shared/ui';
 import { ProviderCard, ProviderCardSkeleton } from '../integrations/marketplace/ProviderCard';
 import { NangoAdminModal } from '../integrations/marketplace/NangoAdminModal';
+import { ComingSoonCard, type CustomIntegration } from '../integrations/marketplace/ComingSoonCard';
 import { ProviderDetailsModal } from '../integrations/marketplace/ProviderDetailsModal';
+import { CustomWebhookCard } from '../integrations/customwebhook/CustomWebhookCard';
+import { CustomWebhooksModal } from '../integrations/customwebhook/CustomWebhooksModal';
+import { CustomWebhookWizard } from '../integrations/customwebhook/CustomWebhookWizard';
+import { customWebhookApi, type CustomWebhook } from '../../utils/customWebhookApi';
 import { nangoAdminApi, type NangoAccess } from '../../utils/nangoAdminApi';
 import { useNangoConnect, type ConnectOutcome } from '../integrations/marketplace/useNangoConnect';
 
 /** The backend's page cap; EstatePulse supports far fewer providers than this. */
 const LIMIT = 200;
 
-const chip = (active: boolean) =>
-  `h-8 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ${
-    active ? 'bg-brand-500/15 text-brand-200 border-brand-500/40' : 'bg-slate-900/60 text-slate-400 border-slate-800 hover:text-slate-200 hover:border-slate-700'
-  }`;
+type Tab = 'all' | 'calendar' | 'crm' | 'other' | 'custom';
+
+/** Used as a CRM by offices (two-way record sync) though the catalog files it elsewhere. */
+const CRM_IDS = new Set(['airtable']);
+
+/** Which tab a provider lives under: what it does, not the catalog's category list. */
+const tabOf = (p: MarketplaceProvider): Exclude<Tab, 'all' | 'custom'> =>
+  p.capabilities.includes('calendar') || p.categories.includes('calendar') || p.categories.includes('scheduling')
+    ? 'calendar'
+    : p.categories.includes('crm') || p.capabilities.includes('contacts') || CRM_IDS.has(p.id)
+      ? 'crm'
+      : 'other';
+
+const TABS: { id: Tab; label: string; icon: LucideIcon; blurb: string }[] = [
+  { id: 'all', label: 'All', icon: LayoutGrid, blurb: 'Every app EstatePulse connects to.' },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays, blurb: 'Let the AI agent book meetings into your calendar, with availability kept in sync.' },
+  { id: 'crm', label: 'CRM', icon: Contact, blurb: 'Import contacts from your CRM and keep lead status in sync both ways.' },
+  { id: 'other', label: 'Other', icon: Shapes, blurb: 'Forms, sheets and tables that send new leads straight to EstatePulse.' },
+  { id: 'custom', label: 'Custom', icon: Wrench, blurb: 'Integrations built by EstatePulse for apps outside the marketplace.' },
+];
+const isTab = (v: string | null): v is Tab => TABS.some((t) => t.id === v);
+
+/** Built in-house rather than through Nango and not on this build yet. */
+const CUSTOM: CustomIntegration[] = [
+  {
+    id: 'boldtrail',
+    name: 'BoldTrail',
+    tagline: 'Bring your BoldTrail (kvCORE) contacts in as leads and keep them up to date.',
+    icon: Zap,
+    features: ['Imports contacts as leads', 'Keeps lead status in sync'],
+  },
+];
+
+/** Built in-house and available: the Custom Webhook card (its own API, not the marketplace). */
+const CUSTOM_WEBHOOK = { name: 'Custom Webhook', keywords: ['webhook', 'zapier', 'make', 'json', 'api', 'custom'] };
+
+const Stat: React.FC<{ icon: React.ReactNode; label: string; value: number; tone: string }> = ({ icon, label, value, tone }) => (
+  <div className="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3">
+    <span className={`w-9 h-9 rounded-xl grid place-items-center shrink-0 ${tone}`}>{icon}</span>
+    <div className="min-w-0">
+      <div className="text-lg font-bold text-white tabular-nums leading-none">{value}</div>
+      <div className="mt-1 text-2xs text-slate-400 truncate">{label}</div>
+    </div>
+  </div>
+);
 
 const GRID = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
 
@@ -44,7 +105,15 @@ export const IntegrationsView: React.FC = () => {
   const openId = params.get('integration');
 
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('all');
+  const tabParam = params.get('tab');
+  const tab: Tab = isTab(tabParam) ? tabParam : 'all';
+  const setTab = (next: Tab) =>
+    setParams((p) => {
+      const q = new URLSearchParams(p);
+      if (next === 'all') q.delete('tab');
+      else q.set('tab', next);
+      return q;
+    });
 
   const [data, setData] = useState<MarketplaceList | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,6 +126,21 @@ export const IntegrationsView: React.FC = () => {
   const requestId = useRef(0);
 
   const { connect, reconnect, busyKey } = useNangoConnect();
+
+  // Custom webhooks: the card's summary, the manage list and the setup wizard.
+  const [webhooks, setWebhooks] = useState<CustomWebhook[] | null>(null);
+  const [managingWebhooks, setManagingWebhooks] = useState(false);
+  /** undefined = closed; null = a new webhook; an id = that webhook's mapper. */
+  const [wizardFor, setWizardFor] = useState<string | null | undefined>(undefined);
+  const [webhooksRefresh, setWebhooksRefresh] = useState(0);
+  const loadWebhooks = useCallback(() => {
+    customWebhookApi.list().then(setWebhooks, () => setWebhooks(null));
+  }, []);
+  useEffect(loadWebhooks, [loadWebhooks]);
+  const webhooksChanged = useCallback(() => {
+    loadWebhooks();
+    setWebhooksRefresh((n) => n + 1);
+  }, [loadWebhooks]);
 
   useEffect(() => {
     if (!canEdit) return;
@@ -95,27 +179,40 @@ export const IntegrationsView: React.FC = () => {
     [labels],
   );
 
-  // The list is small, so search and category filter here, instantly.
-  const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter(
-      (p) =>
-        (category === 'all' || p.categories.includes(category)) &&
-        (!q || p.name.toLowerCase().includes(q) || p.id.includes(q) || p.categories.some((c) => categoryLabel(c).toLowerCase().includes(q))),
-    );
-  }, [items, search, category, categoryLabel]);
+  const q = search.trim().toLowerCase();
+  const matches = useCallback(
+    (name: string, extra: string[]) => !q || name.toLowerCase().includes(q) || extra.some((x) => x.toLowerCase().includes(q)),
+    [q],
+  );
+
+  // The list is small, so search and tab filter here, instantly.
+  const searched = useMemo(
+    () => items.filter((p) => matches(p.name, [p.id, ...p.categories.map(categoryLabel)])),
+    [items, matches, categoryLabel],
+  );
+  const visible = useMemo(
+    () => (tab === 'all' ? searched : tab === 'custom' ? [] : searched.filter((p) => tabOf(p) === tab)),
+    [searched, tab],
+  );
+  const inCustomTab = tab === 'all' || tab === 'custom';
+  const webhookVisible = inCustomTab && matches(CUSTOM_WEBHOOK.name, CUSTOM_WEBHOOK.keywords);
+  const customVisible = inCustomTab ? CUSTOM.filter((c) => matches(c.name, [c.tagline])) : [];
+  const customCount = CUSTOM.length + 1;
+  const tabCount = (t: Tab): number =>
+    t === 'custom' ? customCount : t === 'all' ? items.length + customCount : items.filter((p) => tabOf(p) === t).length;
 
   const isConnected = (p: MarketplaceProvider) => p.connectionCount > 0 || p.connectionSummary === 'attention';
   const connectedItems = visible.filter(isConnected);
   const readyItems = visible.filter((p) => !isConnected(p) && p.readiness === 'ready');
   const setupItems = visible.filter((p) => !isConnected(p) && p.readiness !== 'ready');
+  const attention = items.filter((p) => p.connectionSummary === 'attention').length;
   const isNangoAdmin = Boolean(nangoAccess?.allowed);
   const openNango = (provider: string | null) => {
     setSetupProvider(provider);
     setManagingNango(true);
   };
-  const categories = data?.categories ?? [];
-  const filtered = Boolean(search.trim()) || category !== 'all';
+  const filtered = Boolean(search.trim()) || tab !== 'all';
+  const activeTab = TABS.find((t) => t.id === tab)!;
 
   const open = (providerId: string) =>
     setParams((p) => {
@@ -132,6 +229,7 @@ export const IntegrationsView: React.FC = () => {
 
   const refreshAll = () => {
     void load();
+    loadWebhooks();
     setDetailRefresh((n) => n + 1);
   };
 
@@ -185,49 +283,85 @@ export const IntegrationsView: React.FC = () => {
   );
 
   return (
-    <div className="p-6 max-w-7xl mx-auto text-slate-100 space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="w-11 h-11 rounded-2xl bg-brand-500/10 border border-brand-500/20 text-brand-300 flex items-center justify-center shrink-0">
-            <Blocks className="w-5 h-5" />
-          </span>
-          <div>
-            <h2 className="text-xl font-bold text-white tracking-tight">Integrations</h2>
-            {data && (
-              <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                {data.counts.connectedAccounts} connected · {data.counts.ready} ready to connect
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto text-slate-100 space-y-6">
+      <header className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-5 sm:p-6">
+        <div aria-hidden className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-brand-500/10 blur-3xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <span className="w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-on-accent grid place-items-center shrink-0 shadow-lg shadow-brand-500/25">
+              <Blocks className="w-6 h-6" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">Integrations</h2>
+              <p className="mt-1 text-sm text-slate-400 max-w-xl">
+                Connect the apps your leads come from and the calendar they book into. New leads flow in automatically and the AI agent takes it from there.
               </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" icon={<RefreshCw className={loading ? 'animate-spin' : ''} />} onClick={refreshAll} aria-label="Refresh" />
+            {isNangoAdmin && (
+              <Button variant="secondary" size="sm" icon={<Server />} onClick={() => openNango(null)}>
+                Manage Nango
+              </Button>
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" icon={<RefreshCw className={loading ? 'animate-spin' : ''} />} onClick={refreshAll} aria-label="Refresh" />
-          {isNangoAdmin && (
-            <Button variant="secondary" size="sm" icon={<Server />} onClick={() => openNango(null)}>
-              Manage Nango
-            </Button>
-          )}
-        </div>
+        {data && (
+          <div className="relative mt-5 grid gap-3 grid-cols-1 sm:grid-cols-3">
+            <Stat
+              icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+              tone="bg-emerald-500/10 text-emerald-300"
+              label="Accounts connected"
+              value={data.counts.connectedAccounts}
+            />
+            <Stat icon={<PlugZap className="w-[18px] h-[18px]" />} tone="bg-sky-500/10 text-sky-300" label="Ready to connect" value={data.counts.ready} />
+            <Stat
+              icon={<AlertTriangle className="w-[18px] h-[18px]" />}
+              tone={attention ? 'bg-amber-500/10 text-amber-300' : 'bg-slate-800 text-slate-500'}
+              label="Need attention"
+              value={attention}
+            />
+          </div>
+        )}
       </header>
 
       {data && !data.nango.configured && <Notice tone="warning">Integrations aren’t available yet. Please contact support.</Notice>}
 
-      {items.length > 0 && (
-        <div className="flex flex-col md:flex-row md:items-center gap-3">
-          <SearchField value={search} onChange={setSearch} placeholder="Search integrations" />
-          {categories.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2" aria-label="Categories">
-              <button type="button" className={chip(category === 'all')} onClick={() => setCategory('all')}>
-                All
-              </button>
-              {categories.map((c) => (
-                <button key={c.id} type="button" className={chip(category === c.id)} onClick={() => setCategory(c.id)}>
-                  {c.label}
-                </button>
-              ))}
+      {(items.length > 0 || !loading) && (
+        <div className="space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+            <div role="tablist" aria-label="Integration types" className="flex gap-1 p-1 rounded-2xl border border-slate-800 bg-slate-900/70 overflow-x-auto custom-scrollbar">
+              {TABS.map((t) => {
+                const Icon = t.icon;
+                const active = t.id === tab;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTab(t.id)}
+                    className={`shrink-0 inline-flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ${
+                      active ? 'bg-brand-600 text-on-accent shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" aria-hidden />
+                    {t.label}
+                    <span
+                      className={`text-2xs font-bold tabular-nums px-1.5 rounded-full ${active ? 'bg-black/20 text-on-accent' : 'bg-slate-800 text-slate-400'}`}
+                    >
+                      {tabCount(t.id)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          )}
+            <div className="lg:ml-auto lg:w-72">
+              <SearchField value={search} onChange={setSearch} placeholder="Search integrations" />
+            </div>
+          </div>
+          <p className="text-xs text-slate-400 px-1">{activeTab.blurb}</p>
         </div>
       )}
 
@@ -246,7 +380,7 @@ export const IntegrationsView: React.FC = () => {
             <ProviderCardSkeleton key={i} />
           ))}
         </div>
-      ) : visible.length === 0 ? (
+      ) : visible.length === 0 && customVisible.length === 0 && !webhookVisible ? (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-10 text-center space-y-3">
           {filtered ? <SearchX className="w-6 h-6 text-slate-500 mx-auto" /> : <PlugZap className="w-6 h-6 text-slate-500 mx-auto" />}
           <div className="text-sm font-semibold text-slate-200">{filtered ? 'No matches' : 'No integrations yet'}</div>
@@ -256,7 +390,7 @@ export const IntegrationsView: React.FC = () => {
               size="sm"
               onClick={() => {
                 setSearch('');
-                setCategory('all');
+                setTab('all');
               }}
             >
               Clear filters
@@ -280,6 +414,21 @@ export const IntegrationsView: React.FC = () => {
               {setupItems.map(card)}
             </Section>
           )}
+          {(webhookVisible || customVisible.length > 0) && (
+            <Section title={tab === 'custom' ? 'Built by EstatePulse' : 'Custom'} count={customVisible.length + (webhookVisible ? 1 : 0)}>
+              {webhookVisible && (
+                <CustomWebhookCard
+                  webhooks={webhooks}
+                  canEdit={canEdit}
+                  onOpen={() => setManagingWebhooks(true)}
+                  onCreate={() => setWizardFor(null)}
+                />
+              )}
+              {customVisible.map((c) => (
+                <ComingSoonCard key={c.id} integration={c} />
+              ))}
+            </Section>
+          )}
         </div>
       )}
 
@@ -289,6 +438,25 @@ export const IntegrationsView: React.FC = () => {
           initialProvider={setupProvider}
           onClose={() => setManagingNango(false)}
           onChanged={refreshAll}
+        />
+      )}
+
+      {managingWebhooks && wizardFor === undefined && (
+        <CustomWebhooksModal
+          canEdit={canEdit}
+          refreshKey={webhooksRefresh}
+          onClose={() => setManagingWebhooks(false)}
+          onOpenWizard={(id) => setWizardFor(id)}
+          onChanged={loadWebhooks}
+        />
+      )}
+
+      {wizardFor !== undefined && (
+        <CustomWebhookWizard
+          key={wizardFor ?? 'new'}
+          webhookId={wizardFor}
+          onClose={() => setWizardFor(undefined)}
+          onChanged={webhooksChanged}
         />
       )}
 

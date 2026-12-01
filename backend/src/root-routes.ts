@@ -21,4 +21,6 @@ export const ROOT_ROUTES = [
   'billing/webhook',
   // Registered in the Nango dashboard (Environment Settings → Webhooks).
   'webhooks/nango',
+  // Pasted by owners into their own apps and forms (custom webhooks).
+  'webhooks/custom/:token',
 ];

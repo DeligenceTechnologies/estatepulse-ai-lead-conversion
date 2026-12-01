@@ -72,9 +72,14 @@ export const ConnectedAppsView: React.FC<{ data: ConnectedAppsDTO; collapsed: bo
   if (data.apps.length === 0) return null;
   const broken = data.apps.filter(isBroken);
 
+  const healthy = data.apps.length - broken.length;
+
   return (
-    <div className="mt-5">
-      <p className={`px-2.5 mb-1.5 text-2xs font-bold uppercase tracking-wider text-slate-500 ${collapsed ? 'lg:sr-only' : ''}`}>Connected apps</p>
+    <div className="mt-4">
+      <div className={`flex items-center gap-2 px-2.5 mb-1.5 ${collapsed ? 'lg:sr-only' : ''}`}>
+        <p className="text-2xs font-bold uppercase tracking-wider text-slate-500">Connected apps</p>
+        <span aria-hidden className="flex-1 h-px bg-slate-800/80" />
+      </div>
       {collapsed && <div aria-hidden className="hidden lg:block mx-3 mb-2 border-t border-slate-800" />}
 
       {/* The icon rail: one plug, red when anything needs attention. */}
@@ -84,33 +89,52 @@ export const ConnectedAppsView: React.FC<{ data: ConnectedAppsDTO; collapsed: bo
           onClick={() => open(data.canReconnect && broken[0] ? broken[0].reconnectPath : '/integrations')}
           title={broken.length ? broken.map((a) => `${a.label}: ${STATE_TEXT[a.state]}`).join('\n') : 'All apps connected'}
           aria-label={broken.length ? `${broken.length} connected app${broken.length === 1 ? '' : 's'} need attention` : 'All apps connected'}
-          className="hidden lg:flex relative w-full h-10 items-center justify-center rounded-xl text-slate-500 hover:text-emerald-300 hover:bg-emerald-500/5 cursor-pointer"
+          className="hidden lg:flex relative w-full h-11 items-center justify-center rounded-xl cursor-pointer group"
         >
-          <Plug className="w-[19px] h-[19px]" aria-hidden />
-          <span aria-hidden className={`absolute top-2 right-4 w-2 h-2 rounded-full ${broken.length ? 'bg-rose-500' : 'bg-emerald-400'}`} />
+          <span className="grid place-items-center w-8 h-8 rounded-lg bg-slate-800/70 text-slate-400 group-hover:text-emerald-300 transition-colors">
+            <Plug className="w-4 h-4" aria-hidden />
+          </span>
+          <span aria-hidden className={`absolute top-1.5 right-2.5 w-2 h-2 rounded-full ring-2 ring-slate-900 ${broken.length ? 'bg-rose-500' : 'bg-emerald-400'}`} />
         </button>
       )}
 
-      <ul className={`flex flex-col gap-0.5 list-none ${collapsed ? 'lg:hidden' : ''}`}>
-        {data.apps.map((app) => (
-          <li key={app.id} className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl" title={app.message ?? undefined}>
-            <span aria-hidden className={`shrink-0 w-2 h-2 rounded-full ${DOT[app.state]}`} />
-            <span className="flex-1 min-w-0 leading-tight">
-              <span className="block text-sm font-semibold text-slate-300 truncate">{app.label}</span>
-              <span className={`block text-2xs truncate ${isBroken(app) ? 'text-rose-300' : 'text-slate-500'}`}>{subline(app)}</span>
-            </span>
-            {isBroken(app) && data.canReconnect && (
-              <button
-                type="button"
-                onClick={() => open(app.reconnectPath)}
-                className="shrink-0 text-2xs font-bold text-emerald-300 hover:text-emerald-200 cursor-pointer"
-              >
-                Reconnect
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
+      <div className={`mx-0.5 rounded-xl border bg-slate-950/40 ${broken.length ? 'border-rose-500/30' : 'border-slate-800'} ${collapsed ? 'lg:hidden' : ''}`}>
+        {/* Health summary: how many of the office's apps are working right now. */}
+        <div className="flex items-center gap-2 px-2.5 pt-2 pb-1.5">
+          <span className="relative flex w-2 h-2" aria-hidden>
+            {broken.length === 0 && <span className="absolute inset-0 rounded-full bg-emerald-400 opacity-60 animate-ping" />}
+            <span className={`relative w-2 h-2 rounded-full ${broken.length ? 'bg-rose-500' : 'bg-emerald-400'}`} />
+          </span>
+          <span className={`text-2xs font-semibold ${broken.length ? 'text-rose-300' : 'text-slate-400'}`}>
+            {broken.length
+              ? `${broken.length} need${broken.length === 1 ? 's' : ''} attention`
+              : 'All systems running'}
+          </span>
+          <span className="ml-auto text-2xs font-bold tabular-nums text-slate-500">
+            {healthy}/{data.apps.length}
+          </span>
+        </div>
+        <ul className="flex flex-col list-none border-t border-slate-800/70 py-1">
+          {data.apps.map((app) => (
+            <li key={app.id} className="flex items-center gap-2.5 px-2.5 py-1.5" title={app.message ?? undefined}>
+              <span aria-hidden className={`shrink-0 w-2 h-2 rounded-full ${DOT[app.state]}`} />
+              <span className="flex-1 min-w-0 leading-tight">
+                <span className="block text-sm font-semibold text-slate-300 truncate">{app.label}</span>
+                <span className={`block text-2xs truncate ${isBroken(app) ? 'text-rose-300' : 'text-slate-500'}`}>{subline(app)}</span>
+              </span>
+              {isBroken(app) && data.canReconnect && (
+                <button
+                  type="button"
+                  onClick={() => open(app.reconnectPath)}
+                  className="shrink-0 text-2xs font-bold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                >
+                  Reconnect
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 };

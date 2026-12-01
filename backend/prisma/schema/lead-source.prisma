@@ -16,6 +16,7 @@ model LeadSource {
   leads                  Lead[]
   submissions            LeadSubmission[]
   integrationConnections IntegrationConnection[]
+  customWebhook          CustomWebhook?
 
   @@unique([orgId, code])
   @@index([orgId])

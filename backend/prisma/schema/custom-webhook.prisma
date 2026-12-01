@@ -1,0 +1,114 @@
+/// listening: created, deliveries are held until the owner maps the first payload and switches it on.
+/// active: every delivery becomes a lead (or is attached to the lead it matches).
+/// paused: deliveries are held; resuming processes them.
+enum CustomWebhookStatus {
+  listening
+  active
+  paused
+
+  @@map("custom_webhook_status")
+}
+
+/// held: stored, waiting for a mapping or a resume (see heldReason).
+/// processed: turned into a lead or attached to one (see outcome, leadId).
+/// skipped: read under the mapping but carried neither a phone nor an email.
+/// failed: processing threw; a retry of the same delivery processes it again.
+enum CustomWebhookDeliveryStatus {
+  held
+  processed
+  skipped
+  failed
+
+  @@map("custom_webhook_delivery_status")
+}
+
+/// A URL any app, form or website can post a lead to (POST /webhooks/custom/:token).
+/// Built by EstatePulse, not through Nango: there is no third-party account. Leads it
+/// creates are attributed to its own lead source (provider CUSTOM).
+model CustomWebhook {
+  id           String              @id @default(uuid(7)) @db.Uuid
+  orgId        String              @map("organization_id") @db.Uuid
+  leadSourceId String              @unique @map("lead_source_id") @db.Uuid
+  status       CustomWebhookStatus @default(listening)
+
+  /// sha256 of the URL token: the lookup key on every delivery.
+  tokenHash   String @unique @map("token_hash") @db.VarChar(64)
+  /// The token's first characters, for support ("cwh_AbCd…").
+  tokenPrefix String @map("token_prefix") @db.VarChar(16)
+  /// The token itself, sealed (SecretBoxService), so the URL can be shown again.
+  tokenEnc    String @map("token_enc")
+
+  /// How a delivery proves itself: { mode: none | header_secret | hmac | basic, ... }. Never a secret.
+  auth             Json    @default("{\"mode\":\"none\"}")
+  /// Lowercase header carrying the sender's delivery id, for idempotent retries.
+  deliveryIdHeader String? @map("delivery_id_header") @db.VarChar(64)
+
+  /// The shared secret, HMAC key or basic-auth password, sealed. Null when auth.mode is none.
+  secretEnc                String?   @map("secret_enc")
+  secretLast4              String?   @map("secret_last4") @db.VarChar(4)
+  secretSetAt              DateTime? @map("secret_set_at") @db.Timestamptz(6)
+  /// The replaced secret keeps verifying until previousSecretValidUntil, so a rotation drops nothing.
+  previousSecretEnc        String?   @map("previous_secret_enc")
+  previousSecretValidUntil DateTime? @map("previous_secret_valid_until") @db.Timestamptz(6)
+
+  /// { fields: [{ path, target, customName? }] }: JSON path in the payload -> lead field. Null until saved.
+  mapping          Json?
+  mappingVersion   Int       @default(0) @map("mapping_version")
+  mappingUpdatedAt DateTime? @map("mapping_updated_at") @db.Timestamptz(6)
+
+  /// Deliveries acknowledged but not stored because the held backlog was full.
+  droppedCount       Int       @default(0) @map("dropped_count")
+  lastDeliveryAt     DateTime? @map("last_delivery_at") @db.Timestamptz(6)
+  lastLeadAt         DateTime? @map("last_lead_at") @db.Timestamptz(6)
+  /// The last request refused for its authentication, and why (invalid_signature, signature_required).
+  lastRejectedAt     DateTime? @map("last_rejected_at") @db.Timestamptz(6)
+  lastRejectedReason String?   @map("last_rejected_reason") @db.VarChar(64)
+  activatedAt        DateTime? @map("activated_at") @db.Timestamptz(6)
+  createdById        String?   @map("created_by_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization            @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  leadSource   LeadSource              @relation(fields: [leadSourceId], references: [id], onDelete: Cascade)
+  deliveries   CustomWebhookDelivery[]
+
+  @@index([orgId, createdAt])
+  @@map("custom_webhooks")
+}
+
+/// One request a custom webhook accepted. Kept so the owner can map the first payload,
+/// try a mapping on the latest one, and see what happened to each delivery.
+model CustomWebhookDelivery {
+  id                 String                      @id @default(uuid(7)) @db.Uuid
+  orgId              String                      @map("organization_id") @db.Uuid
+  webhookId          String                      @map("webhook_id") @db.Uuid
+  /// The sender's delivery id ("id:<value>") or the body's sha256 ("sha256:<hex>"): a retry is a no-op.
+  dedupeKey          String                      @map("dedupe_key") @db.VarChar(128)
+  status             CustomWebhookDeliveryStatus
+  /// Why it is held: awaiting_mapping (captured during setup) or paused.
+  heldReason         String?                     @map("held_reason") @db.VarChar(32)
+  payload            Json
+  payloadHash        String                      @map("payload_hash") @db.VarChar(64)
+  /// Support-safe headers only; the auth header is stored as a marker, never its value.
+  headers            Json                        @default("{}")
+  contentLength      Int                         @map("content_length")
+  usedPreviousSecret Boolean                     @default(false) @map("used_previous_secret")
+  /// created | attached | no_contact
+  outcome            String?                     @db.VarChar(32)
+  leadId             String?                     @map("lead_id") @db.Uuid
+  errorMessage       String?                     @map("error_message") @db.VarChar(500)
+  attempts           Int                         @default(0)
+  receivedAt         DateTime                    @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt        DateTime?                   @map("processed_at") @db.Timestamptz(6)
+
+  organization Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  webhook      CustomWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  lead         Lead?         @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@unique([webhookId, dedupeKey])
+  @@index([webhookId, receivedAt(sort: Desc)])
+  @@index([webhookId, status, receivedAt])
+  @@index([leadId])
+  @@map("custom_webhook_deliveries")
+}

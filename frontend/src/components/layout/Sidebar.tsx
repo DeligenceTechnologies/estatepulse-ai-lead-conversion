@@ -86,8 +86,8 @@ export function useOwnerNav(): NavGroup[] {
       label: 'Overview',
       items: [
         // The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard.
-        ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask EstatePulse', icon: Sparkles }] : []),
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask EstatePulse', icon: Sparkles, hint: 'Ask questions about your leads, calls and team in plain English' }] : []),
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Today at a glance: new leads, calls, bookings and conversion' },
       ],
     },
     {
@@ -95,13 +95,13 @@ export function useOwnerNav(): NavGroup[] {
       // arrives, the AI messages and calls it, then nurtures it.
       label: 'Leads',
       items: [
-        { id: 'leads', label: 'All Leads', icon: Users, badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
-        { id: 'conversations', label: 'Conversations', icon: MessageSquare },
-        { id: 'calls', label: 'AI Calls', icon: PhoneCall },
-        { id: 'followups', label: 'Follow-ups', icon: Repeat },
-        ...(consentOn ? [{ id: 'consent_review' as const, label: 'Consent Review', icon: ClipboardCheck }] : []),
+        { id: 'leads', label: 'All Leads', icon: Users, hint: 'Every lead from every source, with status and next step', badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
+        { id: 'conversations', label: 'Conversations', icon: MessageSquare, hint: 'Every SMS and email thread with your leads' },
+        { id: 'calls', label: 'AI Calls', icon: PhoneCall, hint: 'Calls the AI agent made, with recordings, transcripts and outcomes' },
+        { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
+        ...(consentOn ? [{ id: 'consent_review' as const, label: 'Consent Review', icon: ClipboardCheck, hint: 'Leads added by hand that need consent before the AI contacts them' }] : []),
         ...(canMerge
-          ? [{ id: 'duplicates' as const, label: 'Duplicates', icon: Copy, badge: duplicates, badgeTitle: `${duplicates} possible duplicate${duplicates === 1 ? '' : 's'} to review` }]
+          ? [{ id: 'duplicates' as const, label: 'Duplicates', icon: Copy, hint: 'Possible duplicate leads to review and merge', badgeTone: 'warning' as const, badge: duplicates, badgeTitle: `${duplicates} possible duplicate${duplicates === 1 ? '' : 's'} to review` }]
           : []),
       ],
     },
@@ -111,11 +111,11 @@ export function useOwnerNav(): NavGroup[] {
       // Its members are added from Team Members.
       label: 'Scheduling',
       items: [
-        { id: 'appointments', label: 'Appointments', icon: CalendarCheck },
+        { id: 'appointments', label: 'Appointments', icon: CalendarCheck, hint: 'Meetings booked with leads, by you or the AI agent' },
         // Only for an owner who takes leads: an agent profile is what the screen
         // reads and writes, and an owner without one has no hours to set.
         ...(isOwner && agentProfileId
-          ? [{ id: 'my_availability' as const, label: 'My Availability', icon: Clock }]
+          ? [{ id: 'my_availability' as const, label: 'My Availability', icon: Clock, hint: 'The hours leads can book you' }]
           : []),
       ],
     },
@@ -125,22 +125,22 @@ export function useOwnerNav(): NavGroup[] {
         // Every user in the organization (owners, agents, custom roles), not
         // only agents — hence "Team Members". The view id stays `agents` so
         // existing /agents links keep working.
-        ...(can('user.read') ? [{ id: 'agents' as const, label: 'Team Members', icon: UserCheck }] : []),
-        ...(can('role.read') ? [{ id: 'roles' as const, label: 'Roles & Permissions', icon: ShieldCheck }] : []),
+        ...(can('user.read') ? [{ id: 'agents' as const, label: 'Team Members', icon: UserCheck, hint: 'Owners, agents and their lead assignments' }] : []),
+        ...(can('role.read') ? [{ id: 'roles' as const, label: 'Roles & Permissions', icon: ShieldCheck, hint: 'Who can see and do what' }] : []),
       ],
     },
     {
-      label: 'Lead Intake',
-      items: [{ id: 'integrations', label: 'Integrations', icon: Plug }],
+      label: 'Lead Sources',
+      items: [{ id: 'integrations', label: 'Integrations', icon: Plug, hint: 'Connect lead sources, CRMs and calendars' }],
     },
     {
       label: 'Setup',
       items: [
-        // "AI Agent" is the AI that calls and texts leads. The label changed so it is not mixed up with
+        // "AI Call Agent" is the AI that calls and texts leads. The label changed so it is not mixed up with
         // Ask EstatePulse, the assistant for staff; the view id stays so /ai-settings links keep working.
-        { id: 'ai_settings', label: 'AI Agent', icon: Bot },
-        ...(can('billing.read') ? [{ id: 'pricing' as const, label: 'Plans & Billing', icon: CreditCard }] : []),
-        ...(canReadOrg ? [{ id: 'settings' as const, label: 'Settings', icon: Settings }] : []),
+        { id: 'ai_settings', label: 'AI Call Agent', icon: Bot, hint: 'Voice, script and rules for the AI that calls and texts leads' },
+        ...(can('billing.read') ? [{ id: 'pricing' as const, label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' }] : []),
+        ...(canReadOrg ? [{ id: 'settings' as const, label: 'Settings', icon: Settings, hint: 'Organization, calendar, phone numbers and appearance' }] : []),
       ],
     },
   ];

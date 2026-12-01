@@ -16,6 +16,8 @@ model Organization {
   integrationConnections IntegrationConnection[]
   integrationSyncRuns    IntegrationSyncRun[]
   integrationRecords     IntegrationRecord[]
+  customWebhooks         CustomWebhook[]
+  customWebhookDeliveries CustomWebhookDelivery[]
   messages               Message[]
   calls                  Call[]
   sequences              Sequence[]

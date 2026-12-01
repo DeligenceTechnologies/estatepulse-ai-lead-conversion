@@ -89,6 +89,7 @@ model Lead {
   submissions   LeadSubmission[]
   duplicatesAsA DuplicateCandidate[] @relation("DuplicateLeadA")
   duplicatesAsB DuplicateCandidate[] @relation("DuplicateLeadB")
+  customWebhookDeliveries CustomWebhookDelivery[]
 
   @@index([orgId, createdAt(sort: Desc)])
   @@index([orgId, status])

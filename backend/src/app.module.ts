@@ -20,6 +20,7 @@ import { DailySummaryModule } from './daily-summary/daily-summary.module';
 import { BillingModule } from './billing/billing.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { AssistantModule } from './assistant/assistant.module';
+import { CustomWebhookModule } from './custom-webhook/custom-webhook.module';
 import { HealthController } from './health.controller';
 import {QueueModule} from "@/queue/queue.module";
 
@@ -45,6 +46,7 @@ import {QueueModule} from "@/queue/queue.module";
     DailySummaryModule,
     BillingModule,
     IntegrationsModule,
+    CustomWebhookModule,
     AssistantModule,
     QueueModule,
   ],

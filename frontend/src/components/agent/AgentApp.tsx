@@ -14,15 +14,15 @@ import { AgentLeads } from './AgentLeads';
 type AgentView = 'assistant' | 'dashboard' | 'leads' | 'conversations' | 'appointments' | 'availability';
 
 const NAV_ITEMS: Array<NavItem & { id: AgentView }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'leads', label: 'My Leads', icon: Users },
-  { id: 'conversations', label: 'Conversations', icon: MessageSquare },
-  { id: 'appointments', label: 'Appointments', icon: CalendarCheck },
-  { id: 'availability', label: 'My Availability', icon: Clock },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Your day at a glance: new leads, calls and meetings' },
+  { id: 'leads', label: 'My Leads', icon: Users, hint: 'Leads assigned to you, with status and next step' },
+  { id: 'conversations', label: 'Conversations', icon: MessageSquare, hint: 'SMS and email threads with your leads' },
+  { id: 'appointments', label: 'Appointments', icon: CalendarCheck, hint: 'Meetings booked with your leads' },
+  { id: 'availability', label: 'My Availability', icon: Clock, hint: 'The hours leads can book you' },
 ];
 
 /** The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard. */
-const ASSISTANT_ITEM: NavItem & { id: AgentView } = { id: 'assistant', label: 'Ask EstatePulse', icon: Sparkles };
+const ASSISTANT_ITEM: NavItem & { id: AgentView } = { id: 'assistant', label: 'Ask EstatePulse', icon: Sparkles, hint: 'Ask questions about your leads in plain English' };
 const ROUTES = [ASSISTANT_ITEM, ...NAV_ITEMS];
 
 /**
