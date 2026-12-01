@@ -7,7 +7,17 @@ import { AssistantService } from './assistant.service';
 const auth: AuthContext = { userId: 'user-1', organizationId: 'org-1', sessionId: 's', roleIds: [], permissions: [] };
 
 function setup(
-  opts: { awaitingResults?: boolean; abortWith?: 'timeout' | 'stopped'; officeEnabled?: boolean; endedJobs?: object[]; denied?: string[]; knowledge?: unknown; sentContext?: unknown } = {},
+  opts: {
+    awaitingResults?: boolean;
+    abortWith?: 'timeout' | 'stopped';
+    officeEnabled?: boolean;
+    endedJobs?: object[];
+    denied?: string[];
+    knowledge?: unknown;
+    sentContext?: unknown;
+    /** The chat is past the size where it is summarized first; whether the notes get written. */
+    summarize?: boolean;
+  } = {},
 ) {
   const controller = new AbortController();
   const lock = { release: vi.fn(async () => undefined) };
@@ -44,6 +54,18 @@ function setup(
       if (opts.abortWith) controller.abort(opts.abortWith);
     }),
   };
+  const order: string[] = [];
+  const compactor = {
+    due: vi.fn(async () => opts.summarize !== undefined),
+    compact: vi.fn(async () => {
+      order.push('summarized');
+      return opts.summarize ?? false;
+    }),
+  };
+  threads.append.mockImplementation(async () => {
+    order.push('message saved');
+    return { id: 'msg-1' };
+  });
   const service = new AssistantService(
     { enabled: true } as any,
     prisma as any,
@@ -56,10 +78,11 @@ function setup(
     { forThread: () => ({ issue: vi.fn(async (kind: string, ids: string[]) => new Map(ids.map((id) => [id, kind === 'lead' ? 'L3' : 'U1']))) }) } as any,
     { get: vi.fn(async () => ({ enabled: opts.officeEnabled ?? true, monthlyLimitUsd: null, voiceEnabled: true })) } as any,
     { deniedFor: vi.fn(() => opts.denied ?? []) } as any,
+    compactor as any,
   );
   const events: AssistantEvent[] = [];
   const stream = { send: (e: AssistantEvent) => events.push(e) };
-  return { service, limits, lock, turn, threads, actions, orchestrator, events, stream, prisma };
+  return { service, limits, lock, turn, threads, actions, orchestrator, events, stream, prisma, compactor, order };
 }
 
 describe('AssistantService: the office switch', () => {
@@ -77,6 +100,37 @@ describe('AssistantService: finished bulk jobs', () => {
     const context = (s.threads.append.mock.calls[0] as any[])[2].content[0].text;
     expect(context).toContain('Finished in the background: Assign 12 leads to Priya Shah: finished. 10 done, 1 skipped, 1 failed.');
     expect(s.prisma.assistantAction.update).toHaveBeenCalledWith({ where: { id: 'a1' }, data: { result: { started: true, reported: true } } });
+  });
+});
+
+describe('AssistantService: a long chat', () => {
+  it('writes its notes first, as a step the dock shows, then saves the new message after them', async () => {
+    const s = setup({ summarize: true });
+    await s.service.send(auth, { text: 'And the second one?', threadId: 'thread-1' } as any, s.stream as any);
+    expect(s.compactor.compact).toHaveBeenCalledWith(auth, 'thread-1', s.turn.signal);
+    expect(s.order).toEqual(['summarized', 'message saved']);
+    expect(s.events.slice(0, 2)).toEqual([
+      { type: 'tool.started', toolUseId: 'chat_summary', tool: 'chat_summary', label: 'Summarizing the earlier messages' },
+      { type: 'tool.finished', toolUseId: 'chat_summary', tool: 'chat_summary', ok: true },
+    ]);
+    expect(s.orchestrator.run).toHaveBeenCalled();
+  });
+
+  it('carries on with the whole chat when the notes cannot be written', async () => {
+    const s = setup({ summarize: false });
+    await s.service.send(auth, { text: 'And the second one?', threadId: 'thread-1' } as any, s.stream as any);
+    expect(s.events[1]).toMatchObject({ type: 'tool.finished', ok: false });
+    expect(s.threads.append).toHaveBeenCalled();
+    expect(s.orchestrator.run).toHaveBeenCalled();
+  });
+
+  it('does nothing extra for a chat that is not long, or a new one', async () => {
+    const s = setup();
+    await s.service.send(auth, { text: 'Hi', threadId: 'thread-1' } as any, s.stream as any);
+    await s.service.send(auth, { text: 'Hi' } as any, s.stream as any);
+    expect(s.compactor.due).toHaveBeenCalledTimes(1);
+    expect(s.compactor.compact).not.toHaveBeenCalled();
+    expect(s.events.some((e) => e.type === 'tool.started')).toBe(false);
   });
 });
 

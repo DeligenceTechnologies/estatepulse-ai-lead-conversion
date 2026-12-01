@@ -9,6 +9,7 @@ import { TelnyxModule } from '@/telnyx/telnyx.module';
 import { AssistantActionService } from './assistant-action.service';
 import { AssistantActivityService } from './assistant-activity.service';
 import { AssistantBulkRunner } from './assistant-bulk.runner';
+import { AssistantCompactor } from './assistant-compaction.service';
 import { AssistantRetentionService } from './assistant-retention.service';
 import { AssistantLimitsService } from './assistant-limits.service';
 import { AssistantOrchestrator } from './assistant-orchestrator.service';
@@ -39,6 +40,7 @@ import { ToolRegistry } from './tools/tool-registry.service';
     AssistantThreadService,
     AssistantActionService,
     AssistantOrchestrator,
+    AssistantCompactor,
     AssistantService,
   ],
 })

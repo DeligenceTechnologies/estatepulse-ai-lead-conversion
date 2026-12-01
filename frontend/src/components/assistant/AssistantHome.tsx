@@ -7,6 +7,7 @@ import { ActivityPanel } from './ActivityPanel';
 import { useAssistant } from './AssistantProvider';
 import { ChatMessages } from './ChatMessages';
 import { Composer, type ComposerHandle } from './Composer';
+import { ResumeLastChat } from './ResumeLastChat';
 import { greeting, starterPrompts, whenShort } from './starterPrompts';
 
 const SCREEN = 'Home';
@@ -134,6 +135,11 @@ export const AssistantHome: React.FC = () => {
               </p>
               <h1 className="mt-1.5 mb-6 text-center text-3xl font-bold tracking-tight text-white">What can I help you with today?</h1>
               {composer}
+              {a.lastChat && (
+                <div className="mt-3 flex justify-center">
+                  <ResumeLastChat chat={a.lastChat} onResume={a.resumeLastChat} disabled={a.busy} />
+                </div>
+              )}
               <div className="mt-7 grid gap-2.5 sm:grid-cols-2">
                 {starterPrompts(can('lead.read')).map((p) => (
                   <button

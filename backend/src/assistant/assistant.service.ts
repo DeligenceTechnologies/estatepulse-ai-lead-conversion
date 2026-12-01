@@ -9,6 +9,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { fullName } from '@/lead/lead-scope';
 import { PERMISSIONS } from '@/role/permissions';
 import { AssistantActionService } from './assistant-action.service';
+import { AssistantCompactor } from './assistant-compaction.service';
 import { AssistantLimitsService, type TurnAbortReason } from './assistant-limits.service';
 import { AssistantOrchestrator, type Emit } from './assistant-orchestrator.service';
 import { AssistantRefService } from './assistant-ref.service';
@@ -25,6 +26,9 @@ import { ToolRegistry } from './tools/tool-registry.service';
 
 /** Room left for the model's steps after the user's message. */
 const TURN_HEADROOM = 20;
+
+/** The id of the step the dock shows while a long chat is summarized. */
+const SUMMARY_STEP = 'chat_summary';
 
 /**
  * The three ways a turn starts: a new message, a confirmation, a decline.
@@ -44,6 +48,7 @@ export class AssistantService {
     private readonly refs: AssistantRefService,
     private readonly settings: AssistantSettingsService,
     private readonly registry: ToolRegistry,
+    private readonly compactor: AssistantCompactor,
   ) {}
 
   async status(auth: AuthContext) {
@@ -77,6 +82,10 @@ export class AssistantService {
       await this.actions.closeOpenCalls(auth, thread.id, true);
       if (await this.actions.awaitingResults(auth.organizationId, thread.id)) {
         throw new AppError('ASSISTANT_BUSY', 'The last step in this chat is still finishing. Try again in a minute.', undefined, 409);
+      }
+      // Before the new message, so the notes cover the chat up to here and the message goes after them.
+      if (input.threadId && (await this.compactor.due(auth.organizationId, thread.id))) {
+        await this.summarize(auth, thread.id, stream, turn.signal);
       }
       const user = await this.prisma.user.findFirst({
         where: { id: auth.userId, orgId: auth.organizationId },
@@ -138,6 +147,14 @@ export class AssistantService {
       turn.dispose();
       await lock.release();
     }
+  }
+
+  /** A long chat's notes, shown as a step while they are written. When they fail, the chat simply carries on whole. */
+  private async summarize(auth: AuthContext, threadId: string, stream: EventStream, signal: AbortSignal): Promise<void> {
+    const step = { toolUseId: SUMMARY_STEP, tool: SUMMARY_STEP };
+    stream.send({ type: 'tool.started', ...step, label: 'Summarizing the earlier messages' });
+    const ok = await this.compactor.compact(auth, threadId, signal);
+    stream.send({ type: 'tool.finished', ...step, ok });
   }
 
   /**

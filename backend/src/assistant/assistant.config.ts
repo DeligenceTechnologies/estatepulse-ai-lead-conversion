@@ -5,6 +5,12 @@ import { OpenAIProvider } from './providers/openai.provider';
 
 export type AiProvider = 'claude' | 'openai';
 
+/**
+ * About 50k tokens of conversation on top of the 10k-token fixed prompt. Past that, every step pays
+ * to re-read old turns and answers get less sharp; the dev chats of November 2026 peaked near 11k.
+ */
+export const DEFAULT_COMPACT_AT_TOKENS = 60_000;
+
 export class AssistantConfig {
   private constructor(
     readonly enabled: boolean,
@@ -13,6 +19,8 @@ export class AssistantConfig {
     readonly apiKey: string | undefined,
     /** Tools switched off without a deploy (ASSISTANT_DISABLED_TOOLS). */
     readonly disabledTools: ReadonlySet<string> = new Set(),
+    /** A chat whose last model request reached this many tokens is summarized before its next message. */
+    readonly compactAtTokens: number = DEFAULT_COMPACT_AT_TOKENS,
   ) {}
 
   static fromConfigService(config: ConfigService): AssistantConfig {
@@ -28,6 +36,7 @@ export class AssistantConfig {
           .map((name) => name.trim())
           .filter(Boolean),
       ),
+      Number(config.get('ASSISTANT_COMPACT_AT_TOKENS')) || DEFAULT_COMPACT_AT_TOKENS,
     );
   }
 }

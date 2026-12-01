@@ -6,7 +6,7 @@ import type { StoredBlock } from './providers/model-provider';
  * from the read tools the turn ran and the office facts the answer cites: no extra model call.
  */
 export interface AnswerSource {
-  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office';
+  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office' | 'chats';
   label: string;
 }
 
@@ -25,6 +25,7 @@ const TOOL_SOURCE: Record<string, AnswerSource> = {
   team_list: { kind: 'team', label: 'Team' },
   activity_feed: { kind: 'activity', label: 'Office activity' },
   integration_status: { kind: 'apps', label: 'Connected apps' },
+  recent_chats: { kind: 'chats', label: 'Your earlier chats' },
 };
 
 const AS_OF = /^As of \S+: /;

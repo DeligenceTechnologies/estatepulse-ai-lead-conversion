@@ -7,6 +7,8 @@ export interface ToolContext {
   auth: AuthContext;
   /** Refs of the chat the tool runs in: inputs arrive as refs, and results show refs, never ids. */
   refs: RefTable;
+  /** The chat the tool runs in. */
+  threadId: string;
 }
 
 export interface PreviewChange {

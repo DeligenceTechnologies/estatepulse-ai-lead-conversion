@@ -53,11 +53,13 @@ export interface AssistantMessage {
   feedback?: Feedback;
   /** On an answer: where it came from (records it read, help articles, office facts). */
   sources?: AnswerSource[];
+  /** The messages above this one reach the assistant only as its summary of them (a long chat). */
+  earlierSummarized?: boolean;
 }
 
 /** One place an answer came from, shown under it. */
 export interface AnswerSource {
-  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office';
+  kind: 'records' | 'calendar' | 'team' | 'activity' | 'apps' | 'help' | 'office' | 'chats';
   label: string;
 }
 

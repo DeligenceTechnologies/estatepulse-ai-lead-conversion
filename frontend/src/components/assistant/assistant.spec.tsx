@@ -4,7 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AssistantAction } from '../../utils/assistantChatApi';
 import { AssistantDock, dockHint } from './AssistantDock';
 import { ApprovalCard, minutesLeft } from './ApprovalCard';
-import { availabilityOf, chatStoreKey, readRememberedChat, rememberChat, upsertAction, type ChatMessage } from './AssistantProvider';
+import {
+  availabilityOf,
+  chatStoreKey,
+  IDLE_NEW_CHAT_MS,
+  lastUsedAt,
+  leftIdle,
+  readRememberedChat,
+  rememberChat,
+  upsertAction,
+  type ChatMessage,
+} from './AssistantProvider';
 import { blocksOf, linkRefs, RichText } from './RichText';
 import { ChatMessages } from './ChatMessages';
 import { greeting, starterPrompts, whenShort } from './starterPrompts';
@@ -158,14 +168,33 @@ describe('the same chat everywhere', () => {
     return data;
   };
 
-  it('remembers the open chat per user, and forgets it on New chat', () => {
+  it('remembers the open chat per user, with when it was last used, and forgets it on New chat', () => {
     const data = store();
-    rememberChat(chatStoreKey('user-1'), 't-1');
-    expect(readRememberedChat(chatStoreKey('user-1'))).toBe('t-1');
+    rememberChat(chatStoreKey('user-1'), { id: 't-1', at: 1_700_000_000_000 });
+    expect(readRememberedChat(chatStoreKey('user-1'))).toEqual({ id: 't-1', at: 1_700_000_000_000 });
     expect(readRememberedChat(chatStoreKey('user-2'))).toBeNull();
     rememberChat(chatStoreKey('user-1'), null);
     expect(data.size).toBe(0);
     vi.unstubAllGlobals();
+  });
+
+  it('still reads a chat remembered the old way, as just its id', () => {
+    const data = store();
+    data.set(chatStoreKey('user-1'), '0190a000-0000-7000-8000-000000000001');
+    expect(readRememberedChat(chatStoreKey('user-1'))).toEqual({ id: '0190a000-0000-7000-8000-000000000001', at: 0 });
+    data.set(chatStoreKey('user-1'), '{broken');
+    expect(readRememberedChat(chatStoreKey('user-1'))).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('starts a new chat once the open one has been left for 8 hours', () => {
+    const now = Date.parse('2026-12-01T18:00:00Z');
+    expect(IDLE_NEW_CHAT_MS).toBe(8 * 3_600_000);
+    expect(leftIdle(now - 7.9 * 3_600_000, now)).toBe(false);
+    expect(leftIdle(now - 8.1 * 3_600_000, now)).toBe(true);
+    // Last used is the later of the user's last use here and the chat's last message.
+    expect(lastUsedAt({ id: 't', at: 0 }, '2026-12-01T12:00:00Z')).toBe(Date.parse('2026-12-01T12:00:00Z'));
+    expect(lastUsedAt({ id: 't', at: Date.parse('2026-12-01T15:00:00Z') }, '2026-12-01T12:00:00Z')).toBe(Date.parse('2026-12-01T15:00:00Z'));
   });
 
   it('works without browser storage, it just does not remember', () => {
@@ -180,7 +209,7 @@ describe('the same chat everywhere', () => {
         throw new Error('blocked');
       },
     });
-    expect(() => rememberChat(chatStoreKey('user-1'), 't-1')).not.toThrow();
+    expect(() => rememberChat(chatStoreKey('user-1'), { id: 't-1', at: 1 })).not.toThrow();
     expect(readRememberedChat(chatStoreKey('user-1'))).toBeNull();
     vi.unstubAllGlobals();
   });
@@ -291,6 +320,13 @@ describe('AssistantHome', () => {
     expect(html).not.toContain('What can I help you with today?');
   });
 
+  it('offers to continue the chat that was left idle', async () => {
+    assistant.current = { ...base, availability: 'ready', lastChat: { id: 't-9', title: 'Pause Maria for a week' }, resumeLastChat: () => undefined };
+    expect(await render()).toContain('Continue your last chat: Pause Maria for a week');
+    assistant.current = { ...base, availability: 'ready', lastChat: null };
+    expect(await render()).not.toContain('Continue your last chat');
+  });
+
   it('tells the user when this month\'s limit is used up', async () => {
     assistant.current = { ...base, availability: 'ready', overBudget: true };
     expect(await render()).toContain('limit for your plan is used up');
@@ -317,5 +353,21 @@ describe('where an answer came from', () => {
     expect(renderToString(<ChatMessages messages={[answer()]} busy={false} onDecide={() => undefined} />)).not.toContain('Where this answer came from');
     const writing = { ...answer([{ kind: 'records', label: 'Lead records' }]), pending: true };
     expect(renderToString(<ChatMessages messages={[writing]} busy={false} onDecide={() => undefined} />)).not.toContain('Lead records');
+  });
+});
+
+describe('a long chat', () => {
+  it('marks where the summary ends, above the first message the assistant still has word for word', () => {
+    const messages: ChatMessage[] = [msg('1', 'user', 'Find Maria'), msg('2', 'assistant', 'Found her.'), { ...msg('3', 'user', 'Pause her'), earlierSummarized: true }];
+    const html = renderToString(<ChatMessages messages={messages} busy={false} onDecide={() => undefined} />);
+    expect(html).toContain('The assistant keeps a summary of the messages above');
+    expect(html.indexOf('Found her.')).toBeLessThan(html.indexOf('keeps a summary'));
+    expect(html.indexOf('keeps a summary')).toBeLessThan(html.indexOf('Pause her'));
+    expect(renderToString(<ChatMessages messages={messages.slice(0, 2)} busy={false} onDecide={() => undefined} />)).not.toContain('keeps a summary');
+  });
+
+  it('names earlier chats as a source', () => {
+    const answer: ChatMessage = { ...msg('a', 'assistant', 'Yesterday you paused Maria.'), sources: [{ kind: 'chats', label: 'Your earlier chats' }] };
+    expect(renderToString(<ChatMessages messages={[answer]} busy={false} onDecide={() => undefined} />)).toContain('Your earlier chats');
   });
 });

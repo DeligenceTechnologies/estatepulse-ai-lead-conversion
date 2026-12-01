@@ -137,7 +137,7 @@ export class AssistantBulkRunner implements OnApplicationBootstrap, OnModuleDest
 
       const items = await this.db.assistantActionItem.findMany({ where: { actionId, status: 'pending' }, orderBy: { position: 'asc' }, take: BULK_CHUNK });
       if (items.length === 0) break;
-      const ctx: ToolContext = { auth, refs: this.refs.forThread(auth, action.threadId) };
+      const ctx: ToolContext = { auth, refs: this.refs.forThread(auth, action.threadId), threadId: action.threadId };
       for (const item of items) {
         const outcome = await this.runOne(ctx, tool, parsed.data, item.leadId);
         upstreamInARow = outcome.upstream ? upstreamInARow + 1 : 0;

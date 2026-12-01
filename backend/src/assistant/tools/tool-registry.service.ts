@@ -26,6 +26,7 @@ import { activityTools } from './activity.tools';
 import { appTools } from './app.tools';
 import { bulkTools } from './bulk.tools';
 import { calendarTools } from './calendar.tools';
+import { chatTools } from './chats.tools';
 import { helpTools } from './help.tools';
 import { historyTools } from './history.tools';
 import type { LeadTextDeps } from './lead-text';
@@ -73,6 +74,7 @@ export class ToolRegistry {
       ...outreachTools({ prisma, engine, strategies, followup, control, text }),
       ...appTools(connectedApps),
       ...helpTools(),
+      ...chatTools(prisma),
       ...activityTools(activity),
       ...bulkTools({ prisma, assignments, engine, followup, control }),
     ];

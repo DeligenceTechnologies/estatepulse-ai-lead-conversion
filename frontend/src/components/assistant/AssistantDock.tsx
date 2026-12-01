@@ -6,6 +6,7 @@ import { IconButton } from '../common/Button';
 import { useAssistant } from './AssistantProvider';
 import { ChatMessages } from './ChatMessages';
 import { Composer, type ComposerHandle } from './Composer';
+import { ResumeLastChat } from './ResumeLastChat';
 import { starterPrompts, whenShort } from './starterPrompts';
 import { speechSupported } from './useSpeechInput';
 
@@ -187,6 +188,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
                     {screen ? `Ask about ${screen.toLowerCase()}, or anything else.` : 'Ask about your leads, or tell the assistant what to do.'}
                   </p>
                   <p className="text-xs text-slate-500">It asks you to approve before it changes anything.</p>
+                  <ResumeLastChat chat={a.lastChat} onResume={a.resumeLastChat} disabled={a.busy} />
                   <div className="flex flex-col gap-2 pt-2">
                     {starterPrompts(can('lead.read'))
                       .slice(0, 3)

@@ -5,12 +5,16 @@ import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
 import type { StoredBlock, StoredMessage, TokenUsage } from './providers/model-provider';
 import { AssistantRefService } from './assistant-ref.service';
+import { replayed, summaryMessages, type ReplayRow } from './chat-summary';
 import { officeFactsIn, type SentContext } from './office-knowledge';
 import { TurnSources, type AnswerSource } from './sources';
 import type { ActionPreview } from './tools/tool';
 
-/** Long enough for real work; past it a fresh chat is cheaper and sharper than replaying everything. */
-export const MAX_THREAD_MESSAGES = 200;
+/**
+ * A long chat is summarized for the model long before this (AssistantCompactor), so this only stops
+ * a runaway one; the chat stays readable and a new one starts fresh.
+ */
+export const MAX_THREAD_MESSAGES = 1000;
 const LIST_LIMIT = 30;
 const TITLE_CHARS = 80;
 
@@ -58,6 +62,8 @@ export interface MessageView {
   feedback?: FeedbackView;
   /** On an answer: where it came from (the records it read, help articles, office facts). */
   sources?: AnswerSource[];
+  /** The messages above this one reach the model only as its notes on them (a long chat). */
+  earlierSummarized?: true;
 }
 
 export const toActionView = (a: AssistantAction): ActionView => {
@@ -158,16 +164,20 @@ export class AssistantThreadService {
       this.prisma.assistantMessage.findMany({
         where: { orgId: auth.organizationId, threadId },
         orderBy: { position: 'asc' },
-        select: { id: true, role: true, content: true, text: true, createdAt: true },
+        select: { id: true, position: true, role: true, content: true, text: true, createdAt: true },
       }),
       this.prisma.assistantAction.findMany({
         where: { orgId: auth.organizationId, threadId, tier: 'write' },
         orderBy: { createdAt: 'asc' },
       }),
       this.prisma.assistantFeedback.findMany({ where: { threadId }, select: { messageId: true, rating: true, reason: true, comment: true } }),
-      this.prisma.assistantThread.findFirst({ where: { id: threadId, orgId: auth.organizationId }, select: { sentContext: true } }),
+      this.prisma.assistantThread.findFirst({
+        where: { id: threadId, orgId: auth.organizationId },
+        select: { sentContext: true, summary: true, summaryBefore: true },
+      }),
     ]);
     const factTitles = ((sent?.sentContext ?? {}) as SentContext).knowledge?.titles ?? [];
+    const summarizedBefore = sent?.summary ? sent.summaryBefore : null;
     const feedback = new Map(ratings.map((r) => [r.messageId, { rating: r.rating, reason: r.reason as FeedbackReason | null, comment: r.comment }]));
     const byMessage = new Map<string, ActionView[]>();
     for (const a of actions) byMessage.set(a.messageId, [...(byMessage.get(a.messageId) ?? []), toActionView(a)]);
@@ -192,6 +202,7 @@ export class AssistantThreadService {
         actions: own,
         ...(rated ? { feedback: rated } : {}),
         ...(sources.length ? { sources } : {}),
+        ...(m.position === summarizedBefore ? { earlierSummarized: true as const } : {}),
       });
     }
     // Links for the leads the answers name; looked up now, so a lead the user can no longer see has none.
@@ -199,13 +210,60 @@ export class AssistantThreadService {
     return { thread, messages: views, refs: links };
   }
 
+  /** What the model is sent: the whole chat, or for a long one its notes on the older part and the messages after. */
   async history(orgId: string, threadId: string): Promise<StoredMessage[]> {
-    const rows = await this.prisma.assistantMessage.findMany({
-      where: { orgId, threadId },
-      orderBy: { position: 'asc' },
-      select: { role: true, content: true },
+    const { notes, rows } = await this.replay(orgId, threadId);
+    return replayed(notes, rows);
+  }
+
+  /** The replayed part of a chat: the notes standing in for older messages (if any), then the messages sent word for word. */
+  async replay(orgId: string, threadId: string): Promise<{ notes: StoredMessage[]; rows: ReplayRow[] }> {
+    const thread = await this.prisma.assistantThread.findFirst({
+      where: { id: threadId, orgId },
+      select: { summary: true, summaryBefore: true, summarizedAt: true },
     });
-    return rows.map((r) => ({ role: r.role, content: r.content as unknown as StoredBlock[] }));
+    const from = thread?.summary && thread.summaryBefore !== null ? thread.summaryBefore : null;
+    const rows = await this.prisma.assistantMessage.findMany({
+      where: { orgId, threadId, ...(from !== null ? { position: { gte: from } } : {}) },
+      orderBy: { position: 'asc' },
+      select: { position: true, role: true, text: true, content: true },
+    });
+    return {
+      notes: from !== null ? summaryMessages(thread!.summary!, thread!.summarizedAt ?? new Date(0)) : [],
+      rows: rows.map((r) => ({ position: r.position, role: r.role, text: r.text, content: r.content })),
+    };
+  }
+
+  /**
+   * How big this chat's last request to the model was (everything it read, plus what it wrote, which
+   * the next request reads too), and when. Nothing yet for a chat with no answer.
+   */
+  async lastRequest(orgId: string, threadId: string): Promise<{ tokens: number; at: Date } | null> {
+    const last = await this.prisma.assistantMessage.findFirst({
+      where: { orgId, threadId, role: AssistantRole.assistant },
+      orderBy: { position: 'desc' },
+      select: { inputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, outputTokens: true, createdAt: true },
+    });
+    if (!last) return null;
+    return { tokens: last.inputTokens + last.cacheReadTokens + last.cacheWriteTokens + last.outputTokens, at: last.createdAt };
+  }
+
+  async summarizedAt(orgId: string, threadId: string): Promise<Date | null> {
+    const thread = await this.prisma.assistantThread.findFirst({ where: { id: threadId, orgId }, select: { summarizedAt: true } });
+    return thread?.summarizedAt ?? null;
+  }
+
+  /**
+   * Saves the model's notes on every message before `before`. The office Knowledge list may have
+   * been in those messages, so it is marked as not sent and goes with the next message again.
+   */
+  async saveSummary(orgId: string, threadId: string, input: { summary: string; before: number; at: Date }): Promise<void> {
+    const thread = await this.prisma.assistantThread.findFirst({ where: { id: threadId, orgId }, select: { sentContext: true } });
+    const { knowledge: _sent, ...rest } = (thread?.sentContext ?? {}) as SentContext;
+    await this.prisma.assistantThread.update({
+      where: { id: threadId, orgId },
+      data: { summary: input.summary, summaryBefore: input.before, summarizedAt: input.at, sentContext: rest as Prisma.InputJsonValue },
+    });
   }
 
   async lastMessage(orgId: string, threadId: string) {

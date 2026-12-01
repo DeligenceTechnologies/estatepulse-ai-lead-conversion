@@ -32,6 +32,13 @@ describe('TurnSources', () => {
     expect(t.list().map((s) => s.label)).toEqual(['Help: How do I connect a calendar?', 'Help: How do I change the AI voice?']);
   });
 
+  it('names earlier chats when the answer came from them', () => {
+    const t = new TurnSources();
+    t.add([use('a', 'recent_chats')]);
+    t.add([result('a', 'As of 2026-12-01T09:41Z: {"chats":[]}')]);
+    expect(t.list()).toEqual([{ kind: 'chats', label: 'Your earlier chats' }]);
+  });
+
   it('adds the office facts the answer cites', () => {
     const t = new TurnSources();
     expect(t.list([{ title: 'Areas served' }, { title: 'Areas served' }])).toEqual([{ kind: 'office', label: 'Office knowledge: Areas served' }]);

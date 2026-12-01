@@ -46,25 +46,55 @@ export const upsertAction = (messages: ChatMessage[], action: AssistantAction): 
 /** Where the open chat is remembered, per user, so a reload or another page shows the same one until "New chat". */
 export const chatStoreKey = (userId: string) => `ep_assistant_chat:${userId}`;
 
+/**
+ * A chat left alone this long is not picked up again by itself: the next question starts a new
+ * chat, and the old one stays under past chats with a link to continue it. A fresh chat keeps
+ * the model's input small, and the assistant finds earlier chats on its own when asked about them.
+ */
+export const IDLE_NEW_CHAT_MS = 8 * 60 * 60 * 1000;
+
+/** The open chat, and when the user last used it (opened it, asked or approved something), in ms. */
+export interface RememberedChat {
+  id: string;
+  at: number;
+}
+
+/** A chat the user had open before it was left idle, offered on the empty chat. */
+export interface LastChat {
+  id: string;
+  title: string | null;
+}
+
 /** Browser storage can be off or full; the chat then simply is not remembered across reloads. */
-export const readRememberedChat = (key: string | null): string | null => {
+export const readRememberedChat = (key: string | null): RememberedChat | null => {
   if (!key) return null;
   try {
-    return localStorage.getItem(key);
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    // Until December 2026 only the id was kept; its last use then comes from the chat itself.
+    if (!raw.startsWith('{')) return { id: raw, at: 0 };
+    const saved = JSON.parse(raw) as Partial<RememberedChat>;
+    return typeof saved.id === 'string' ? { id: saved.id, at: Number(saved.at) || 0 } : null;
   } catch {
     return null;
   }
 };
 
-export const rememberChat = (key: string | null, threadId: string | null): void => {
+export const rememberChat = (key: string | null, chat: RememberedChat | null): void => {
   if (!key) return;
   try {
-    if (threadId) localStorage.setItem(key, threadId);
+    if (chat) localStorage.setItem(key, JSON.stringify(chat));
     else localStorage.removeItem(key);
   } catch {
     /* not remembered, nothing else breaks */
   }
 };
+
+/** Whether a chat last used at `lastUsed` (ms) has been left long enough that the next question starts a new one. */
+export const leftIdle = (lastUsed: number, now: number = Date.now()): boolean => now - lastUsed > IDLE_NEW_CHAT_MS;
+
+/** When a remembered chat was last used: the later of the user's last use here and its last message. */
+export const lastUsedAt = (remembered: RememberedChat, lastMessageAt: string): number => Math.max(remembered.at, Date.parse(lastMessageAt) || 0);
 
 export const availabilityOf = (status: AssistantStatus | null): Availability =>
   !status ? 'loading' : !status.enabled ? 'off' : status.allowed === false ? 'no_access' : !status.included ? 'not_in_plan' : 'ready';
@@ -108,6 +138,9 @@ export interface AssistantContextValue {
   /** The lead open on screen right now, sent with each question so "this lead" means it. */
   openLead: OpenLead | null;
   setOpenLead: (lead: OpenLead | null) => void;
+  /** The chat that was open before it was left idle and a new one started, until the user moves on. */
+  lastChat: LastChat | null;
+  resumeLastChat: () => void;
 }
 
 export interface OpenLead {
@@ -138,6 +171,8 @@ const OFF: AssistantContextValue = {
   setDockOpen: noop,
   openLead: null,
   setOpenLead: noop,
+  lastChat: null,
+  resumeLastChat: noop,
 };
 
 const AssistantContext = createContext<AssistantContextValue | null>(null);
@@ -169,7 +204,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const { user } = useAuth();
   const storeKey = user?.id ? chatStoreKey(user.id) : null;
   // Read once, before the effect below starts writing the (still empty) current chat.
-  const [restoreId] = useState(() => readRememberedChat(storeKey));
+  const [restore] = useState(() => readRememberedChat(storeKey));
   const [dockOpen, setDockOpen] = useState(false);
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
@@ -185,6 +220,15 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [openLead, setOpenLead] = useState<OpenLead | null>(null);
   const openLeadRef = useRef<OpenLead | null>(null);
   openLeadRef.current = openLead;
+  const [lastChat, setLastChat] = useState<LastChat | null>(null);
+  // When the user last used the open chat (ms), for starting a new one after IDLE_NEW_CHAT_MS.
+  const usedAt = useRef(0);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  const threadsRef = useRef<AssistantThreadSummary[]>([]);
+  threadsRef.current = threads;
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
 
   const availability: Availability = statusFailed ? 'error' : availabilityOf(status);
   const ready = availability === 'ready';
@@ -211,30 +255,32 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => () => abort.current?.abort(), []);
 
   // The open chat is the same on every page and after a reload, until the user starts a new one.
-  useEffect(() => rememberChat(storeKey, threadId), [storeKey, threadId]);
+  const remember = useCallback((id: string | null) => rememberChat(storeKey, id ? { id, at: usedAt.current } : null), [storeKey]);
+  useEffect(() => remember(threadId), [remember, threadId]);
 
-  // Reopen the remembered chat, unless a page (the home page's ?chat=) already opened one.
+  // Reopen the remembered chat, unless a page (the home page's ?chat=) already opened one, or the
+  // chat was left idle: then the user starts fresh, with a link to continue it.
   useEffect(() => {
-    if (!ready || !restoreId || threadRef.current) return;
-    const id = restoreId;
-    setThreadId(id);
-    threadRef.current = id;
+    if (!ready || !restore) return;
+    const { id } = restore;
     assistantChatApi
       .thread(id)
       .then((view) => {
-        if (threadRef.current !== id) return;
+        if (threadRef.current) return;
+        const lastUsed = lastUsedAt(restore, view.thread.lastMessageAt);
+        if (leftIdle(lastUsed)) {
+          setLastChat({ id, title: view.thread.title });
+          return;
+        }
+        usedAt.current = lastUsed;
+        setThreadId(id);
+        threadRef.current = id;
         setMessages(view.messages);
         setRefs(view.refs ?? {});
       })
-      .catch(() => {
-        // Deleted, or another user's on a shared browser: start fresh without an error.
-        if (threadRef.current !== id) return;
-        setThreadId(null);
-        threadRef.current = null;
-        setMessages([]);
-        setRefs({});
-      });
-  }, [ready, restoreId]);
+      // Deleted, or another user's on a shared browser: start fresh without an error.
+      .catch(() => undefined);
+  }, [ready, restore]);
 
   const reload = useCallback(async (id: string) => {
     const view = await assistantChatApi.thread(id);
@@ -285,6 +331,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       abort.current = controller;
       setBusy(true);
       setError(null);
+      usedAt.current = Date.now();
       try {
         await start(controller.signal);
       } catch (e) {
@@ -293,6 +340,8 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (abort.current === controller) {
           setBusy(false);
           const id = threadRef.current;
+          usedAt.current = Date.now();
+          remember(id);
           // The saved chat is the truth: it replaces the streamed draft with what the server stored.
           if (id) await reload(id).catch(() => undefined);
           loadThreads();
@@ -300,22 +349,37 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
     },
-    [reload, loadThreads, loadStatus],
+    [reload, loadThreads, loadStatus, remember],
+  );
+
+  /** The chat title for the "continue" link: from the list, else the first question. */
+  const titleOf = useCallback(
+    (id: string): string | null =>
+      threadsRef.current.find((t) => t.id === id)?.title ?? messagesRef.current.find((m) => m.role === 'user')?.text.slice(0, 80) ?? null,
+    [],
   );
 
   const send = useCallback(
     (text: string, screen?: string) => {
       const trimmed = text.trim();
       if (!trimmed || busy || !ready || overBudget) return;
-      setMessages((ms) => [
-        ...ms.filter((m) => m.id !== DRAFT_ID),
-        { id: `local-${Date.now()}`, role: 'user', text: trimmed, createdAt: new Date().toISOString(), actions: [] },
-        draft(),
-      ]);
+      const question: ChatMessage = { id: `local-${Date.now()}`, role: 'user', text: trimmed, createdAt: new Date().toISOString(), actions: [] };
+      const idle = threadRef.current !== null && usedAt.current > 0 && leftIdle(usedAt.current);
+      if (idle) {
+        // Left open past the idle time with no return to the tab noticed (a laptop that slept): this question starts a new chat.
+        setLastChat({ id: threadRef.current!, title: titleOf(threadRef.current!) });
+        threadRef.current = null;
+        setThreadId(null);
+        setRefs({});
+        setMessages([question, draft()]);
+      } else {
+        setLastChat(null);
+        setMessages((ms) => [...ms.filter((m) => m.id !== DRAFT_ID), question, draft()]);
+      }
       const leadId = openLeadRef.current?.id;
       void run((signal) => assistantChatApi.send({ threadId: threadRef.current ?? undefined, text: trimmed, screen, leadId }, onEvent, signal));
     },
-    [busy, ready, overBudget, run, onEvent],
+    [busy, ready, overBudget, run, onEvent, titleOf],
   );
 
   const decide = useCallback(
@@ -356,6 +420,9 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       abort.current?.abort();
       setBusy(false);
       setError(null);
+      setLastChat(null);
+      // Opening a chat is using it: an old one picked from the list stays open.
+      usedAt.current = Date.now();
       setThreadId(id);
       threadRef.current = id;
       setMessages([]);
@@ -369,11 +436,33 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     abort.current?.abort();
     setBusy(false);
     setError(null);
+    setLastChat(null);
     setThreadId(null);
     threadRef.current = null;
     setMessages([]);
     setRefs({});
   }, []);
+
+  const resumeLastChat = useCallback(() => {
+    if (lastChat) void openThread(lastChat.id);
+  }, [lastChat, openThread]);
+
+  // Back at the tab after the chat was left idle: start a new one, with a link to continue the old.
+  useEffect(() => {
+    const check = () => {
+      const id = threadRef.current;
+      if (document.visibilityState !== 'visible' || !id || busyRef.current || usedAt.current === 0 || !leftIdle(usedAt.current)) return;
+      const title = titleOf(id);
+      newChat();
+      setLastChat({ id, title });
+    };
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    return () => {
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+    };
+  }, [newChat, titleOf]);
 
   const removeThread = useCallback(
     async (id: string) => {
@@ -417,8 +506,31 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setDockOpen,
       openLead,
       setOpenLead,
+      lastChat,
+      resumeLastChat,
     }),
-    [availability, status, overBudget, threads, threadId, messages, refs, busy, error, send, decide, rate, openThread, newChat, removeThread, stop, dockOpen, openLead],
+    [
+      availability,
+      status,
+      overBudget,
+      threads,
+      threadId,
+      messages,
+      refs,
+      busy,
+      error,
+      send,
+      decide,
+      rate,
+      openThread,
+      newChat,
+      removeThread,
+      stop,
+      dockOpen,
+      openLead,
+      lastChat,
+      resumeLastChat,
+    ],
   );
 
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;

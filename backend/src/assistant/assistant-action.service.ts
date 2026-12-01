@@ -72,7 +72,7 @@ export class AssistantActionService {
 
   /** What a tool runs with: the user, and the refs of the chat the call came from. */
   private context(auth: AuthContext, threadId: string): ToolContext {
-    return { auth, refs: this.refs.forThread(auth, threadId) };
+    return { auth, refs: this.refs.forThread(auth, threadId), threadId };
   }
 
   /** Runs a read at once; turns a write into a proposal the user must confirm. */
