@@ -44,7 +44,7 @@ export class AssistantOrchestrator {
     const provider = this.provider;
     if (!provider) throw new AppError('ASSISTANT_DISABLED', 'The assistant is not switched on for this server.', undefined, 503);
     const orgId = auth.organizationId;
-    const tools = this.registry.definitionsFor(auth);
+    const tools = await this.registry.definitionsFor(auth);
 
     for (let step = 0; step < MAX_STEPS; step++) {
       if (signal.aborted) return;

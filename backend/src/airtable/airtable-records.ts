@@ -300,7 +300,7 @@ export function toAirtableFields(
 }
 
 /** One lead value in the shape the field's Airtable type accepts. */
-function coerce(value: string | number | boolean | null, fieldType: string): unknown {
+export function coerce(value: string | number | boolean | null, fieldType: string): unknown {
   if (value === null || value === '') return null;
   switch (kindOf(fieldType)) {
     case 'number': {

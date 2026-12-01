@@ -1,4 +1,5 @@
 import type { CrmContact } from '../crm-records';
+import type { CrmContactView } from '../types';
 
 /**
  * HubSpot contact properties -> the provider-neutral CrmContact. Pure.
@@ -90,4 +91,39 @@ export function modifiedAtMs(o: HubSpotObject): number {
   const asNumber = Number(raw);
   const ms = Number.isFinite(asNumber) && /^\d+$/.test(raw) ? asNumber : Date.parse(raw);
   return Number.isFinite(ms) ? ms : 0;
+}
+
+// ---------------------------------------------------------------------------
+// The contact as Ask EstatePulse shows and edits it
+// ---------------------------------------------------------------------------
+
+/**
+ * The contact properties the assistant may change, by the label HubSpot shows.
+ * Only the person's own details: lifecycle stage and lead status are HubSpot's
+ * pipeline, and EstatePulse's status reaches them through the office's stage
+ * mapping, never through a chat edit.
+ */
+export const HUBSPOT_EDITABLE: Readonly<Record<string, string>> = {
+  'First name': 'firstname',
+  'Last name': 'lastname',
+  Email: 'email',
+  'Phone number': 'phone',
+  'Mobile phone number': 'mobilephone',
+};
+
+export function toContactView(o: HubSpotObject): CrmContactView {
+  const c = toCrmContact(o);
+  const p = o.properties ?? {};
+  const name = [c.firstName, c.lastName].filter(Boolean).join(' ') || null;
+  return {
+    externalId: c.externalId,
+    name,
+    email: c.email,
+    phone: c.phone,
+    fields: [
+      ...Object.entries(HUBSPOT_EDITABLE).map(([label, prop]) => ({ label, value: text(p[prop]), editable: true })),
+      { label: 'Lifecycle stage', value: c.extra[LIFECYCLE_LABEL] ?? null, editable: false },
+      { label: 'Lead status', value: c.extra[LEAD_STATUS_LABEL] ?? null, editable: false },
+    ],
+  };
 }

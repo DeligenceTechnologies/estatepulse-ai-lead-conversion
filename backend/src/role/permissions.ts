@@ -27,6 +27,11 @@ export const PERMISSIONS = {
   ASSISTANT_USE: 'assistant.use',
   /** Approve one Ask EstatePulse action on more than 10 leads at once. */
   ASSISTANT_BULK: 'assistant.bulk',
+  /**
+   * Change a CRM contact (HubSpot, Airtable and the others) from Ask EstatePulse. Never in the Agent
+   * role by default: an owner turns it on per role.
+   */
+  ASSISTANT_CRM_WRITE: 'assistant.crm_write',
 
   BILLING_READ: 'billing.read',
   BILLING_MANAGE: 'billing.manage',
@@ -105,6 +110,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     permissions: [
       { key: PERMISSIONS.ASSISTANT_USE, label: 'Use Ask EstatePulse (chat, the bar on every page, Activity panel)' },
       { key: PERMISSIONS.ASSISTANT_BULK, label: 'Approve an Ask EstatePulse action on more than 10 leads at once' },
+      { key: PERMISSIONS.ASSISTANT_CRM_WRITE, label: 'Edit CRM contacts and add CRM notes from Ask EstatePulse (HubSpot, Airtable)' },
     ],
   },
   {

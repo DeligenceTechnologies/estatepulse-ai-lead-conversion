@@ -154,9 +154,18 @@ Nothing in `backend/src/assistant` changes.
 
 Each developer has their own database on the AWS PostgreSQL server. Migrations are additive. Never run `prisma db pull`. Check a new migration against your own database before merge.
 
-## Open decisions (ask before building)
+## Decisions taken (2026-11-30, branch `airtable-ai`)
 
-- **Permission for CRM writes:** `lead.update` (agents on their own leads) or `integration.update` (owners only)? The architecture doc lists `integration.update`. `lead.update` matches how agents already work their own leads.
-- **Plan gating per tool:** add an optional `feature?: Feature` to `ToolBase` and filter in `ToolRegistry.definitionsFor`, or check `EntitlementService` inside each tool? The first keeps it in one place.
-- **Delivery:** BullMQ, or a database-polled runner?
-- **Airtable:** stays sync-only in v1. A status change made by the assistant already reaches Airtable through write-back. If record edits are wanted later, an Airtable adapter implements the same contract.
+These replace the open questions this section used to hold. The code is built this way:
+
+- **Permission for CRM writes:** its own permission, `assistant.crm_write`. It is not in the Agent role by default, so an owner grants it per role on the Roles screen. Search needs `integration.read`. `crm_import` needs `lead.import`.
+- **Plan gating:** `ToolBase.feature?: Feature`. `ToolRegistry.allows` and `definitionsFor` are now async and filter by the office's plan. While billing enforcement is off, every feature counts as included.
+- **Delivery:** a database-polled runner, `crm/crm-outbox.runner.ts`, on the `crm_outbox` table (migration `20261130000001_crm_outbox`).
+- **Airtable:** read and write from chat through `crm/airtable/airtable-contacts.ts`. A table set to import only refuses writes. Airtable has no notes.
+
+How the contract came out, which differs from the sketch above:
+- It is a separate interface, `CrmContactsApi` in `crm/types.ts`, that takes a `CrmScope`. `CrmAdapterBase` was not extended, because Airtable is scoped to a base and a table and cannot implement the sync methods. HubSpot and BoldTrail implement both interfaces.
+- `CrmContactsService` (`crm/crm-contacts.service.ts`) is the only thing the tools call.
+- BoldTrail can only read a linked contact. Its search and write endpoints are not verified yet.
+- The ref entity id is `${leadSourceId}:${externalId}`, not `${provider}:…`. One office can sync several Airtable tables, so the provider alone does not say which table.
+- There is no `pushedHash` in the outbox. Our write comes back through the CRM or Airtable sync like any other edit, and neither sync pushes back a value it just read, so no loop forms.
