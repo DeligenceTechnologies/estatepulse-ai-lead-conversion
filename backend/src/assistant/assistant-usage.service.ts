@@ -131,6 +131,17 @@ export class AssistantUsageService {
     });
   }
 
+  /** Claims in answers the grounding check found nothing to support (grounding.ts). */
+  async countUngroundedClaims(orgId: string, count: number): Promise<void> {
+    if (count <= 0) return;
+    const period = currentPeriod();
+    await this.prisma.assistantUsage.upsert({
+      where: { orgId_period: { orgId, period } },
+      create: { orgId, period, ungroundedClaims: count },
+      update: { ungroundedClaims: { increment: count } },
+    });
+  }
+
   async record(orgId: string, model: string, usage: TokenUsage): Promise<void> {
     const period = currentPeriod();
     // inputTokens is every input token; the cache columns say how much of it came from or went to
