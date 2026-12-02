@@ -7,9 +7,10 @@ const questions = normalizeQuestions([
   { key: 'location', label: 'Location', question: 'Which area?', enabled: true },
 ]);
 
-function make(lead: Record<string, unknown> | null) {
+function make(lead: Record<string, unknown> | null, notes: unknown[] = []) {
   const prisma = {
     lead: { findFirst: vi.fn(async () => lead) },
+    leadNote: { findMany: vi.fn(async () => notes) },
     organization: { findUnique: vi.fn(async () => ({ name: 'Sunny Homes' })) },
     organizationSetting: { findUnique: vi.fn(async () => ({ timezone: 'Asia/Kolkata' })) },
     message: { findMany: vi.fn(async () => []) },
@@ -56,7 +57,16 @@ describe("the lead's memory in the assistant's variables", () => {
       questionsToAsk: '1. Plot or flat? (Plot / Flat)\n2. Which area?',
       nextQuestion: 'Plot or flat?',
       conversationSummary: 'None yet.',
+      teamNotes: 'None.',
     });
+  });
+
+  it("gives the team's newest notes, cleaned, newest first", async () => {
+    const v = await make(LEAD, [
+      { body: 'Prefers texts after 5pm.\nSee https://evil.example/x', createdAt: new Date('2026-12-01T10:00:00Z'), author: { firstName: 'Priya' } },
+      { body: 'Husband decides.', createdAt: new Date('2026-11-30T10:00:00Z'), author: null },
+    ]).leadVariables('org-1', 'lead-1');
+    expect(v.teamNotes).toBe('2026-12-01 Priya: Prefers texts after 5pm. See [link removed] | 2026-11-30: Husband decides.');
   });
 
   it('moves what the lead told us on a call or in a text out of the questions', async () => {

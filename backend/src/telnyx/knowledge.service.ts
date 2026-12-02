@@ -8,7 +8,9 @@ import {
   TITLE_MAX_CHARS,
   TOTAL_MAX_CHARS,
   knowledgeEntries,
+  knowledgeEntry,
   knowledgeSize,
+  withEntry,
   type KnowledgeEntry,
 } from './knowledge';
 
@@ -75,5 +77,26 @@ export class KnowledgeService {
     const data = { knowledge: (entries.length ? entries : null) as unknown as Prisma.InputJsonValue };
     await this.prisma.organizationSetting.upsert({ where: { orgId }, create: { orgId, ...data }, update: data });
     return { entries, size: knowledgeSize(entries), limits: KNOWLEDGE_LIMITS };
+  }
+
+  /**
+   * What adding one fact would do, without saving: the cleaned fact, and the old answer it replaces
+   * (same title). Throws when the fact is empty or the list cannot take it.
+   */
+  async check(orgId: string, raw: { title: string; body: string }): Promise<{ entry: KnowledgeEntry; replaced: string | null; next: KnowledgeEntry[] }> {
+    const entry = knowledgeEntry(raw);
+    if (!entry) throw new AppError('VALIDATION_ERROR', 'A fact needs a title and an answer.');
+    const result = withEntry(await this.get(orgId), entry);
+    if (!result.next) throw new AppError('CONFLICT', `${result.reason} Edit the list in AI Agent > Tools & data > Knowledge.`);
+    return { entry, replaced: result.replaced, next: result.next };
+  }
+
+  /**
+   * Adds one fact, or replaces the answer of the fact with the same title. For Ask EstatePulse and for
+   * approving a suggestion; the editor saves the whole list with set(). Same last-write-wins caveat.
+   */
+  async upsert(orgId: string, raw: { title: string; body: string }): Promise<{ status: KnowledgeStatus; entry: KnowledgeEntry; replaced: string | null }> {
+    const { entry, replaced, next } = await this.check(orgId, raw);
+    return { status: await this.set(orgId, next), entry, replaced };
   }
 }
