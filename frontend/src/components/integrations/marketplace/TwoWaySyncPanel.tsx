@@ -36,12 +36,12 @@ export const TwoWaySyncPanel: React.FC<{ connection: IntegrationConnection; canE
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/40 px-3 py-2.5 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-2xs text-slate-400 min-w-0">
+        <div className="flex items-center gap-2 text-2xs text-slate-400 min-w-0" title="If a field changed in both places, EstatePulse wins.">
           <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
           <span>
             {tw.enabled
-              ? `Changes made in EstatePulse are written back to ${c.providerName}.${tw.lastPushedAt ? ` Last write ${relativeTime(tw.lastPushedAt)}.` : ''}`
-              : `Only ${c.providerName} → EstatePulse. Turn on to write lead changes back.`}
+              ? `Lead edits go back to ${c.providerName}${tw.lastPushedAt ? ` · last ${relativeTime(tw.lastPushedAt)}` : ''}`
+              : `${c.providerName} → EstatePulse only`}
           </span>
         </div>
         {canEdit ? (
@@ -54,20 +54,15 @@ export const TwoWaySyncPanel: React.FC<{ connection: IntegrationConnection; canE
       {tw.enabled && tw.error && (
         <div className="flex items-start gap-2 text-2xs text-amber-200">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>
-            Paused: {tw.error}
-            {canEdit && ' After reconnecting, it resumes on its own (or switch it on again).'}
-          </span>
+          <span>Paused: {tw.error}</span>
         </div>
       )}
 
       {tw.enabled && !tw.error && tw.failedRecords > 0 && (
-        <p className="text-2xs text-amber-200/90">
-          {tw.failedRecords} lead{tw.failedRecords === 1 ? '' : 's'} could not be written back (record deleted, or a value {c.providerName} refused). Those
-          changes stay in EstatePulse and are retried when the lead changes again.
+        <p className="text-2xs text-amber-200/90" title={`Row deleted, or a value ${c.providerName} refused. Retried when the lead changes.`}>
+          {tw.failedRecords} lead{tw.failedRecords === 1 ? '' : 's'} not written back · retried on next change
         </p>
       )}
-      {tw.enabled && <p className="text-2xs text-slate-500">If a field changed in both places, the EstatePulse value is kept.</p>}
     </div>
   );
 };

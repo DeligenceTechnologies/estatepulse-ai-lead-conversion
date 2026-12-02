@@ -10,6 +10,7 @@ import { GoogleFormsSetup } from './GoogleFormsSetup';
 import { GoogleSheetsSetup } from './GoogleSheetsSetup';
 import { HubSpotSetup } from './HubSpotSetup';
 import { JotformSetup, TallySetup, TypeformSetup } from './TallySetup';
+import { LeadPushPanel } from './LeadPushPanel';
 import { TwoWaySyncPanel } from './TwoWaySyncPanel';
 import { ConnectionStatusBadge, describeRun, relativeTime } from './parts';
 
@@ -67,7 +68,7 @@ export const ConnectionRow: React.FC<{
     setDisconnecting(true);
     try {
       await integrationsApi.disconnect(c.id);
-      toast.success(`${title} disconnected. Leads already imported stay in EstatePulse.`);
+      toast.success(`${title} disconnected. Leads stay.`);
       onChanged();
     } catch (e) {
       toast.error(messageFor(e));
@@ -142,7 +143,7 @@ export const ConnectionRow: React.FC<{
 
       {confirming && (
         <p className="text-2xs text-slate-400">
-          Disconnect {title}? EstatePulse stops syncing it and Nango deletes its access. Leads already imported are kept.
+          Stop syncing {title}? Imported leads stay.
         </p>
       )}
 
@@ -158,6 +159,8 @@ export const ConnectionRow: React.FC<{
       {runLine && <p className={`text-2xs ${runLine.tone}`}>{runLine.text}</p>}
 
       {!needsSetup && <TwoWaySyncPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
+
+      {c.status === 'connected' && c.provider === 'airtable' && <LeadPushPanel connection={c} canEdit={canEdit} />}
 
       {Setup && settingUp && canEdit && c.status === 'connected' && (
         <Setup

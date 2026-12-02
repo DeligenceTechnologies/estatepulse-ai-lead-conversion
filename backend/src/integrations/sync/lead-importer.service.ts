@@ -85,7 +85,7 @@ export interface ImportTarget {
 /** The fields whose change means "import this record again". Order-stable, so the hash is too. */
 function contentHash(record: ImportedRecord): string {
   // `meta` is bookkeeping for write-back, not content: it must not make every record look changed.
-  const { objectType: _o, externalId: _e, customFields, meta: _m, ...values } = record;
+  const { objectType: _o, externalId: _e, customFields, meta: _m, blankFields: _b, exported: _x, ...values } = record;
   const sortedCustom = Object.fromEntries(Object.entries(customFields ?? {}).sort(([a], [b]) => a.localeCompare(b)));
   const sortedValues = Object.fromEntries(Object.entries(values).sort(([a], [b]) => a.localeCompare(b)));
   return createHash('sha256').update(JSON.stringify([sortedValues, sortedCustom])).digest('hex');
@@ -260,7 +260,7 @@ export class LeadImporterService {
 
         const state = readState(row.syncState);
         const localNow = leadValues(lead, twoWay.fields);
-        const merge = mergeInbound(twoWay.fields, recordValues(record, twoWay.fields), localNow, state, record.meta ?? {});
+        const merge = mergeInbound(twoWay.fields, recordValues(record, twoWay.fields), localNow, state, record.meta ?? {}, record.blankFields);
         const changed = Object.keys(merge.apply) as SyncField[];
 
         const data = await this.leadUpdate(tx, lead.orgId, merge.apply, lead.dncStatus);
@@ -320,7 +320,15 @@ export class LeadImporterService {
     const { next } = mergeInbound(fields, recordValues(record, fields), localNow, empty, record.meta ?? {});
     // Values that already differ stay as they are on both sides until one of them changes.
     next.local = { ...localNow };
-    await this.remember(target, record, hash, leadId, { syncState: stateJson(next), localCheckedAt: lead.updatedAt });
+    // An empty column EstatePulse added starts empty on both sides, so the lead's value is written to it.
+    let fill = false;
+    for (const f of record.blankFields ?? []) {
+      if (!fields.includes(f) || next.remote[f] !== null) continue;
+      next.local[f] = null;
+      if (localNow[f] !== null && localNow[f] !== undefined) fill = true;
+    }
+    // Something to fill: leave the record unchecked so the write-back sweep pushes it.
+    await this.remember(target, record, hash, leadId, { syncState: stateJson(next), localCheckedAt: fill ? null : lead.updatedAt });
   }
 
   /** The lead columns for provider values being applied, with the identity columns derived from them. */
@@ -354,7 +362,7 @@ export class LeadImporterService {
     record: ImportedRecord,
     hash: string,
     leadId: string | null,
-    twoWay: { syncState: Prisma.InputJsonValue; localCheckedAt: Date } | null = null,
+    twoWay: { syncState: Prisma.InputJsonValue; localCheckedAt: Date | null } | null = null,
   ): Promise<void> {
     const now = new Date();
     await this.prisma.integrationRecord.upsert({

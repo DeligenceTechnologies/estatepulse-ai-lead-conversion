@@ -114,9 +114,10 @@ export class NangoEnvCredentialsSync {
     const current = await this.nango.getIntegration(integration.unique_key, true);
     const stored = (current.credentials ?? {}) as { type?: string; client_id?: string | null; client_secret?: string | null; scopes?: unknown };
     // The scopes chosen in Nango stay; a scope list in the .env (<PROVIDER>_SCOPES) wins over them.
+    // Either way the scopes EstatePulse needs for this provider are added, so a connect always asks for them.
     const storedScopes = scopesOf(stored.scopes);
-    const keep = env.scopes ? parseScopes(env.scopes) : storedScopes;
-    const scopesDiffer = Boolean(env.scopes) && [...keep].sort().join(',') !== [...storedScopes].sort().join(',');
+    const keep = this.withRequired(provider, env.scopes ? parseScopes(env.scopes) : storedScopes);
+    const scopesDiffer = [...keep].sort().join(',') !== [...storedScopes].sort().join(',');
     const missing = Boolean(current.missing_fields?.length);
     if (stored.client_id === env.clientId && stored.client_secret === env.clientSecret && !scopesDiffer && !missing) return false;
 
@@ -134,8 +135,23 @@ export class NangoEnvCredentialsSync {
     return true;
   }
 
+  /**
+   * `scopes` plus the adapter's required scopes it lacks. A broader Google
+   * scope covers its read-only form ("spreadsheets" covers "spreadsheets.readonly").
+   * An empty list stays empty: Nango then asks for the provider's own defaults.
+   */
+  private withRequired(provider: string, scopes: string[]): string[] {
+    if (!scopes.length) return scopes;
+    const have = new Set(scopes);
+    const missing = (this.adapters.get(provider)?.requiredScopes ?? []).filter(
+      (s) => !have.has(s) && !(s.endsWith('.readonly') && have.has(s.slice(0, -'.readonly'.length))),
+    );
+    if (missing.length) this.logger.log(`Adding the scopes ${provider} needs to its Nango integration: ${missing.join(', ')}`);
+    return [...scopes, ...missing];
+  }
+
   private credentials(authMode: string | null | undefined, env: EnvOAuthApp, scopes: string[], provider: string): IntegrationCredentials {
-    const list = scopes.length ? scopes : env.scopes ? parseScopes(env.scopes) : [...(this.adapters.get(provider)?.requiredScopes ?? [])];
+    const list = scopes.length ? scopes : env.scopes ? this.withRequired(provider, parseScopes(env.scopes)) : [...(this.adapters.get(provider)?.requiredScopes ?? [])];
     const type = (authMode === 'OAUTH1' || authMode === 'TBA' || authMode === 'MCP_OAUTH2' ? authMode : 'OAUTH2') as 'OAUTH2';
     return { type, client_id: env.clientId, client_secret: env.clientSecret, ...(list.length ? { scopes: list.join(',') } : {}) };
   }

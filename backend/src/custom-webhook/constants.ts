@@ -26,7 +26,7 @@ export const HELD_CAP = 500;
 export const SECRET_GRACE_MINUTES = 60;
 
 /** On a lead made from a delivery held while the webhook was being set up: nobody has checked the mapping on it yet. */
-export const CAPTURED_DURING_SETUP_REASON = 'Received while the custom webhook was being set up — review before contacting';
+export const CAPTURED_DURING_SETUP_REASON = 'Received while the webhook was being set up — review before contacting';
 
 /** Mapping rows carry a JSON path of at most this many characters. */
 export const MAX_PATH_CHARS = 255;

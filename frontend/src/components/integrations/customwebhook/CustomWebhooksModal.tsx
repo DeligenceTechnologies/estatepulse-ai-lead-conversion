@@ -237,7 +237,7 @@ export const CustomWebhooksModal: React.FC<{
 
   return (
     <SheetModal
-      title="Custom webhooks"
+      title="Webhooks"
       subtitle="One URL per app, form or website. Map its fields once and every new entry becomes a lead."
       icon={<Webhook className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />}
       onClose={onClose}

@@ -25,7 +25,10 @@ import { OAuthEnvCredentials } from './nango/oauth-env';
 import { NangoEnvCredentialsSync } from './nango/env-credentials-sync.service';
 import { ProvidersController } from './providers/providers.controller';
 import { ProvidersService } from './providers/providers.service';
+import { ColumnFillService } from './sync/column-fill.service';
+import { LeadExportService } from './sync/lead-export.service';
 import { LeadImporterService } from './sync/lead-importer.service';
+import { LeadMirrorService } from './sync/lead-mirror.service';
 import { SyncController } from './sync/sync.controller';
 import { SyncService } from './sync/sync.service';
 import { SyncScheduler } from './sync/sync.scheduler';
@@ -61,6 +64,9 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     ConnectionsService,
     SyncService,
     LeadImporterService,
+    ColumnFillService,
+    LeadExportService,
+    LeadMirrorService,
     WriteBackService,
     SyncScheduler,
     IntegrationSyncWorker,

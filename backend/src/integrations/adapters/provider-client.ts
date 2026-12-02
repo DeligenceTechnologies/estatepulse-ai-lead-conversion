@@ -59,14 +59,18 @@ export class ProviderClient {
     });
   }
 
-  post<T>(endpoint: string, data: unknown): Promise<T> {
+  /**
+   * `retries: 0` for a create that must not run twice (a retried POST after a
+   * lost response would add a second row); the caller's queue retries instead.
+   */
+  post<T>(endpoint: string, data: unknown, opts: { retries?: number } = {}): Promise<T> {
     return this.nango.proxy<T>({
       method: 'POST',
       endpoint,
       providerConfigKey: this.providerConfigKey,
       connectionId: this.nangoConnectionId,
       data,
-      retries: 3,
+      retries: opts.retries ?? 3,
     });
   }
 }

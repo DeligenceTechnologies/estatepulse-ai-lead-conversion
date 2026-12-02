@@ -15,6 +15,21 @@ import { NANGO_TAG } from '../integrations.constants';
  */
 export type NangoErrorKind = 'REAUTH' | 'RATE_LIMITED' | 'UNAVAILABLE' | 'MISCONFIGURED' | 'REJECTED';
 
+/**
+ * The provider's reason from a proxied error body, e.g. Airtable's
+ * { error: { type, message } } or { error: "NOT_FOUND" }. Capped: it is shown
+ * on screen and stored with the record.
+ */
+function providerDetail(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const e = (data as { error?: unknown }).error;
+  if (typeof e === 'string') return e.slice(0, 200);
+  if (!e || typeof e !== 'object') return null;
+  const { type, message } = e as { type?: unknown; message?: unknown };
+  const parts = [typeof type === 'string' ? type : null, typeof message === 'string' ? message : null].filter(Boolean);
+  return parts.length ? parts.join(': ').slice(0, 300) : null;
+}
+
 export class NangoError extends Error {
   constructor(
     readonly kind: NangoErrorKind,
@@ -22,6 +37,8 @@ export class NangoError extends Error {
     readonly status: number,
     /** Seconds the provider asked us to wait, when it said (Retry-After). */
     readonly retryAfterSeconds: number | null = null,
+    /** The provider's own reason, when it gave one (Airtable: "INVALID_VALUE_FOR_COLUMN: ..."). Short, for the owner. */
+    readonly detail: string | null = null,
   ) {
     super(message);
     this.name = 'NangoError';
@@ -460,6 +477,7 @@ export class NangoService implements OnModuleInit {
     const rawCode = data && typeof data === 'object' ? (typeof data.error === 'object' ? data.error?.code : data.error) : undefined;
     const code = typeof rawCode === 'string' ? rawCode.slice(0, 64) : '';
     const message = `Nango could not ${action} (HTTP ${status || 'none'}${code ? `, ${code}` : ''})`;
+    const detail = providerDetail(res?.data);
     const retryAfter = Number(res?.headers?.['retry-after']);
     const retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 3600) : null;
 
@@ -471,7 +489,7 @@ export class NangoService implements OnModuleInit {
     // The connection is gone, or there is no usable credential behind it (Nango could not
     // refresh it, or the provider answered 401 to a freshly refreshed token).
     if (status === 401 || REAUTH_CODES.has(code)) return new NangoError('REAUTH', message, status);
-    return new NangoError('REJECTED', message, status);
+    return new NangoError('REJECTED', detail ? `${message}: ${detail}` : message, status, null, detail);
   }
 
   private tags(providerConfigKey: string, owner: SessionOwner): Record<string, string> {

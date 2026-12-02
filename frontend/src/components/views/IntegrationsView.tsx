@@ -70,19 +70,18 @@ const CUSTOM: CustomIntegration[] = [
 ];
 
 /** Built in-house and available: the Custom Webhook card (its own API, not the marketplace). */
-const CUSTOM_WEBHOOK = { name: 'Custom Webhook', keywords: ['webhook', 'zapier', 'make', 'json', 'api', 'custom'] };
+const CUSTOM_WEBHOOK = { name: 'Webhook', keywords: ['webhook', 'zapier', 'make', 'json', 'api', 'custom'] };
 
+/** A small count pill in the header ("3 connected"). */
 const Stat: React.FC<{ icon: React.ReactNode; label: string; value: number; tone: string }> = ({ icon, label, value, tone }) => (
-  <div className="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3">
-    <span className={`w-9 h-9 rounded-xl grid place-items-center shrink-0 ${tone}`}>{icon}</span>
-    <div className="min-w-0">
-      <div className="text-lg font-bold text-white tabular-nums leading-none">{value}</div>
-      <div className="mt-1 text-2xs text-slate-400 truncate">{label}</div>
-    </div>
-  </div>
+  <span className="inline-flex items-center gap-1.5 h-8 rounded-full border border-slate-800 bg-slate-900/70 px-3 text-xs text-slate-400 whitespace-nowrap">
+    <span className={tone}>{icon}</span>
+    <span className="font-semibold text-white tabular-nums">{value}</span>
+    {label}
+  </span>
 );
 
-const GRID = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+const GRID = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
 
 const Section: React.FC<{ title: string; count: number; children: React.ReactNode }> = ({ title, count, children }) => (
   <section className="space-y-3">
@@ -212,7 +211,6 @@ export const IntegrationsView: React.FC = () => {
     setManagingNango(true);
   };
   const filtered = Boolean(search.trim()) || tab !== 'all';
-  const activeTab = TABS.find((t) => t.id === tab)!;
 
   const open = (providerId: string) =>
     setParams((p) => {
@@ -284,47 +282,32 @@ export const IntegrationsView: React.FC = () => {
   );
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto text-slate-100 space-y-6">
-      <header className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-5 sm:p-6">
-        <div aria-hidden className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-brand-500/10 blur-3xl" />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <span className="w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-on-accent grid place-items-center shrink-0 shadow-lg shadow-brand-500/25">
-              <Blocks className="w-6 h-6" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">Integrations</h2>
-              <p className="mt-1 text-sm text-slate-400 max-w-xl">
-                Connect the apps your leads come from and the calendar they book into. New leads flow in automatically and the AI agent takes it from there.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" icon={<RefreshCw className={loading ? 'animate-spin' : ''} />} onClick={refreshAll} aria-label="Refresh" />
-            {isNangoAdmin && (
-              <Button variant="secondary" size="sm" icon={<Server />} onClick={() => openNango(null)}>
-                Manage Nango
-              </Button>
-            )}
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto text-slate-100 space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-on-accent grid place-items-center shrink-0 shadow-md shadow-brand-500/20">
+            <Blocks className="w-[18px] h-[18px]" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-white tracking-tight leading-tight">Integrations</h2>
+            <p className="text-xs text-slate-400 truncate">Connect lead sources and calendars.</p>
           </div>
         </div>
-        {data && (
-          <div className="relative mt-5 grid gap-3 grid-cols-1 sm:grid-cols-3">
-            <Stat
-              icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
-              tone="bg-emerald-500/10 text-emerald-300"
-              label="Accounts connected"
-              value={data.counts.connectedAccounts}
-            />
-            <Stat icon={<PlugZap className="w-[18px] h-[18px]" />} tone="bg-sky-500/10 text-sky-300" label="Ready to connect" value={data.counts.ready} />
-            <Stat
-              icon={<AlertTriangle className="w-[18px] h-[18px]" />}
-              tone={attention ? 'bg-amber-500/10 text-amber-300' : 'bg-slate-800 text-slate-500'}
-              label="Need attention"
-              value={attention}
-            />
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {data && (
+            <>
+              <Stat icon={<CheckCircle2 className="w-3.5 h-3.5" />} tone="text-emerald-300" label="connected" value={data.counts.connectedAccounts} />
+              <Stat icon={<PlugZap className="w-3.5 h-3.5" />} tone="text-sky-300" label="ready" value={data.counts.ready} />
+              {attention > 0 && <Stat icon={<AlertTriangle className="w-3.5 h-3.5" />} tone="text-amber-300" label="need attention" value={attention} />}
+            </>
+          )}
+          <Button variant="ghost" size="sm" icon={<RefreshCw className={loading ? 'animate-spin' : ''} />} onClick={refreshAll} aria-label="Refresh" title="Refresh" />
+          {isNangoAdmin && (
+            <Button variant="secondary" size="sm" icon={<Server />} onClick={() => openNango(null)}>
+              Manage Nango
+            </Button>
+          )}
+        </div>
       </header>
 
       {data && !data.nango.configured && <Notice tone="warning">Integrations aren’t available yet. Please contact support.</Notice>}
@@ -332,7 +315,7 @@ export const IntegrationsView: React.FC = () => {
       {(items.length > 0 || !loading) && (
         <div className="space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-            <div role="tablist" aria-label="Integration types" className="flex gap-1 p-1 rounded-2xl border border-slate-800 bg-slate-900/70 overflow-x-auto custom-scrollbar">
+            <div role="tablist" aria-label="Integration types" className="flex gap-1 p-1 rounded-xl border border-slate-800 bg-slate-900/70 overflow-x-auto custom-scrollbar">
               {TABS.map((t) => {
                 const Icon = t.icon;
                 const active = t.id === tab;
@@ -343,11 +326,12 @@ export const IntegrationsView: React.FC = () => {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setTab(t.id)}
-                    className={`shrink-0 inline-flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ${
+                    title={t.blurb}
+                    className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ${
                       active ? 'bg-brand-600 text-on-accent shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
                     }`}
                   >
-                    <Icon className="w-4 h-4" aria-hidden />
+                    <Icon className="w-3.5 h-3.5" aria-hidden />
                     {t.label}
                     <span
                       className={`text-2xs font-bold tabular-nums px-1.5 rounded-full ${active ? 'bg-black/20 text-on-accent' : 'bg-slate-800 text-slate-400'}`}
@@ -362,7 +346,6 @@ export const IntegrationsView: React.FC = () => {
               <SearchField value={search} onChange={setSearch} placeholder="Search integrations" />
             </div>
           </div>
-          <p className="text-xs text-slate-400 px-1">{activeTab.blurb}</p>
         </div>
       )}
 

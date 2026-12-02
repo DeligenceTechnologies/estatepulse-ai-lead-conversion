@@ -56,7 +56,7 @@ page shows it live.
 
    | Provider | Auth | Scopes the integration must request |
    |---|---|---|
-   | Airtable | OAuth 2 | `schema.bases:read data.records:read user.email:read`, plus **`data.records:write`** for two-way sync |
+   | Airtable | OAuth 2 | `schema.bases:read schema.bases:write data.records:read data.records:write user.email:read`. The write scopes are for two-way sync, adding columns from the mapping screen and filling them. They must all be enabled in the Airtable OAuth app; EstatePulse adds any missing one to the Nango integration before each connect. |
    | HubSpot | OAuth 2 | `oauth crm.objects.contacts.read`, plus **`crm.objects.contacts.write`** for two-way sync and **`crm.schemas.contacts.read`** for the optional field mapping |
    | Calendly | OAuth 2 (template **"Calendly"**, provider `calendly`) | No Nango scopes. Register an OAuth app in Calendly's developer portal with Nango's callback as its redirect URL, then paste its client id and secret into Nango. Webhooks for booking updates need a paid Calendly plan; without one, meetings sync every 5 minutes. |
    | Tally | API key (template **"Tally"**, provider `tally`) | None. Each customer creates a key at tally.so → Settings → API keys (`tly-…`) and pastes it into Connect UI. The key can see what its Tally user can see. Tally allows 100 requests/minute per key; a sync reads 500 submissions per request. |
@@ -176,6 +176,7 @@ session's organization.
 | POST | `/integrations/connections/:id/reconnect` | Reconnect session |
 | POST | `/integrations/connections/:id/disconnect` | Disconnect |
 | GET | `/integrations/connections/:id/resources?kind=&parentId=` | Setup choices (Airtable: `bases`, `tables`) |
+| POST | `/integrations/connections/:id/resources` | Creates something in the provider from setup. Airtable: `{ kind: "columns", input: { baseId, tableId, columns: [{ target, name, type?, defaultValue?, currencySymbol? }] } }` adds columns and returns the refreshed table. `{ kind: "export_columns", input: { baseId, tableId, keys } }` adds columns for extra lead fields (see below) |
 | PATCH | `/integrations/connections/:id/settings` | Save setup `{ settings }`, validated against the provider |
 | POST | `/integrations/connections/:id/sync` | Queue a sync (202). Returns the active run if one is already queued or running. |
 | GET | `/integrations/connections/:id/sync-runs` | Recent runs |
@@ -213,6 +214,9 @@ Airtable and HubSpot sync both ways. It is controlled per account by the **Two-w
   - Formatting-only differences are not changes: email case, phone punctuation, and money below a cent.
 - **Fields.**
   - Airtable: every mapped column. Formula, lookup, rollup, date and other read-only column types are never written. A full-name column is rebuilt from first + last name.
+  - **Send leads to Airtable** (`sync/lead-mirror.service.ts`): every EstatePulse lead, from any source or the sources picked, becomes a row in a chosen table (the mapped one or another), and the row follows the lead. Set up per account under "Send leads": where, which leads (all or picked sources, with or without existing leads), and which fields (core fields + extra fields; missing columns are added on save). Links are `integration_records` with object type `airtable-out:<table>`. Leads that came from that same table are never sent back. A job per connection (`IntegrationSyncJob.Mirror`) is queued by lead events and by a sweep every minute. It creates rows in batches of 10 (never retried blindly, so no duplicate rows) and rewrites rows whose lead changed. A refused row is marked and retried after an hour; no write access pauses sending with the reason. API: `GET/PATCH /integrations/connections/:id/lead-push`.
+  - Airtable can also receive **extra lead fields** one way (status, temperature, score, AI summary, agent, source, dates, UTM, EstatePulse link; `sync/lead-export.ts`). "More lead fields" on the mapping screen adds their columns in one click. Every sync compares each linked row with its lead and writes only the cells that differ (`sync/lead-export.service.ts`, batches of 10). These columns are never imported back.
+  - Airtable columns added from the mapping screen start empty. After the save, the next sync ends by filling them once (`settings.pendingFill`, `sync/column-fill.service.ts`): each empty cell gets the linked lead's value, else the column's default value. Cells that hold something are never touched. Rows linked later count an empty cell there as "not set yet", so two-way sync fills it from the lead.
   - HubSpot: first and last name, email, phone (written to `mobilephone` if the number came from there, otherwise `phone`), and Message as motivation. Optionally, budget, bedrooms, timeline, location and motivation can be mapped to the portal's own writable properties ("Map fields").
 - **When EstatePulse writes.** Writes are push jobs on the `integration-sync` queue. Each record has one pending job at a time, and edits within 5 s are coalesced. Jobs are queued two ways:
   - A `lead.updated` event (an edit in the app, a merge) queues within seconds.

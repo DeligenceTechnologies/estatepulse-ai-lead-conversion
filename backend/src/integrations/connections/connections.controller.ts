@@ -6,6 +6,8 @@ import { PERMISSIONS } from '@/role/permissions';
 import type { SetupResource } from '../adapters/adapter.interface';
 import {
   ConfirmConnectionDto,
+  CreateResourceDto,
+  UpdateLeadPushDto,
   ListConnectionsQueryDto,
   ListResourcesQueryDto,
   PROVIDER_ID,
@@ -14,6 +16,7 @@ import {
 } from '../dto/integrations.dto';
 import { INTEGRATIONS_ROUTE } from '../integrations.constants';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
+import { LeadMirrorService, type LeadPushView } from '../sync/lead-mirror.service';
 import { WriteBackService } from '../sync/write-back.service';
 import { ConnectionsService } from './connections.service';
 
@@ -27,6 +30,7 @@ export class ConnectionsController {
   constructor(
     private readonly connections: ConnectionsService,
     private readonly writeBack: WriteBackService,
+    private readonly mirror: LeadMirrorService,
   ) {}
 
   /** A Nango Connect session for one more account of this provider. */
@@ -84,6 +88,18 @@ export class ConnectionsController {
     return this.connections.listResources(auth.organizationId, id, query.kind, query.parentId ?? null);
   }
 
+  /** Creates something in the provider from setup, e.g. Airtable columns (kind=columns). Returns the refreshed resource. */
+  @Post('connections/:id/resources')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  createResource(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: CreateResourceDto,
+  ): Promise<SetupResource> {
+    return this.connections.createResource(auth, id, body.kind, body.input);
+  }
+
   @Patch('connections/:id/settings')
   @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
   updateSettings(
@@ -92,6 +108,19 @@ export class ConnectionsController {
     @Body() body: UpdateSettingsDto,
   ): Promise<ConnectionView> {
     return this.connections.updateSettings(auth, id, body.settings);
+  }
+
+  /** "Send leads to <provider>": where, which leads and which fields, with how many were sent. */
+  @Get('connections/:id/lead-push')
+  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  leadPush(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<LeadPushView> {
+    return this.mirror.view(auth.organizationId, id);
+  }
+
+  @Patch('connections/:id/lead-push')
+  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  updateLeadPush(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateLeadPushDto): Promise<LeadPushView> {
+    return this.mirror.update(auth, id, body);
   }
 
   /** Two-way sync on or off for one account. */

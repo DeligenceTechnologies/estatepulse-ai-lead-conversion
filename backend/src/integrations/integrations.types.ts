@@ -142,6 +142,10 @@ export interface PushJobData {
   recordId: string;
 }
 
+export interface MirrorJobData {
+  connectionId: string;
+}
+
 export interface SyncJobData {
   runId: string;
 }

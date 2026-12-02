@@ -299,7 +299,7 @@ export const CustomWebhookWizard: React.FC<{
   }, [sample, filter]);
   const activated = sample ? sample.status !== 'listening' : false;
   const savedFields = sample?.mapping.fields.length ?? 0;
-  const title = step === 'setup' ? 'Add a custom webhook' : step === 'done' ? 'Switched on' : (sample?.name ?? 'Custom webhook');
+  const title = step === 'setup' ? 'Add a webhook' : step === 'done' ? 'Switched on' : (sample?.name ?? 'Webhook');
 
   return (
     <SheetModal

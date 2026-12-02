@@ -108,9 +108,9 @@ export class WriteBackService implements OnModuleInit, OnModuleDestroy {
     const writeBack = this.adapters.get(connection.provider)?.writeBack;
     if (!writeBack) return null;
     const [failedRecords, last] = await Promise.all([
-      this.prisma.integrationRecord.count({ where: { connectionId: connection.id, pushErrorAt: { not: null } } }),
+      this.prisma.integrationRecord.count({ where: { connectionId: connection.id, pushErrorAt: { not: null }, NOT: { objectType: { contains: '-out:' } } } }),
       this.prisma.integrationRecord.findFirst({
-        where: { connectionId: connection.id, pushedAt: { not: null } },
+        where: { connectionId: connection.id, pushedAt: { not: null }, NOT: { objectType: { contains: '-out:' } } },
         orderBy: { pushedAt: 'desc' },
         select: { pushedAt: true },
       }),
@@ -159,7 +159,7 @@ export class WriteBackService implements OnModuleInit, OnModuleDestroy {
   /** Queues the records of one lead on accounts with write-back on. */
   async queueForLead(orgId: string, leadId: string): Promise<void> {
     const records = await this.prisma.integrationRecord.findMany({
-      where: { orgId, leadId, connection: { writeBackEnabled: true, writeBackError: null, status: 'connected' } },
+      where: { orgId, leadId, NOT: { objectType: { contains: '-out:' } }, connection: { writeBackEnabled: true, writeBackError: null, status: 'connected' } },
       select: { id: true },
       take: 50,
     });
@@ -192,6 +192,8 @@ export class WriteBackService implements OnModuleInit, OnModuleDestroy {
           AND c.status = 'connected'
           AND (r.local_checked_at IS NULL OR l.updated_at > r.local_checked_at)
           AND (r.push_error_at IS NULL OR r.push_error_at < ${retryBefore})
+          -- Rows sent by "Send leads" ("<provider>-out:<table>") are written by LeadMirrorService.
+          AND r.object_type NOT LIKE '%-out:%'
         ORDER BY l.updated_at
         LIMIT ${SWEEP_BATCH}`;
       for (const r of due) await this.queuePush(r.id, 0);

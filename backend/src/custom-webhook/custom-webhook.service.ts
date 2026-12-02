@@ -102,7 +102,7 @@ export class CustomWebhookService {
   /** Creates the webhook listening. The URL can be copied again later; the secret is returned only now. */
   async create(who: Identity, body: CreateBody): Promise<CustomWebhookView & { newSecret: string | null }> {
     if (!this.secrets.enabled) {
-      throw new AppError('CONFLICT', 'Custom webhooks need INTEGRATION_ENCRYPTION_KEY to be set on the server.');
+      throw new AppError('CONFLICT', 'Webhooks need INTEGRATION_ENCRYPTION_KEY to be set on the server.');
     }
     await this.assertNameFree(who.organizationId, body.name);
 
@@ -345,7 +345,7 @@ export class CustomWebhookService {
       where: { id, orgId: organizationId },
       include: { leadSource: { select: { name: true } } },
     });
-    if (!row) throw new AppError('NOT_FOUND', 'No such custom webhook');
+    if (!row) throw new AppError('NOT_FOUND', 'No such webhook');
     return row;
   }
 

@@ -136,7 +136,7 @@ const MAX_CUSTOM_FIELDS = 30;
 const MAX_CUSTOM_VALUE = 1_000;
 
 /** One Airtable record as lead fields. Unmapped readable columns are kept as custom fields. */
-export function toImportedRecord(record: AirtableRecord, table: AirtableTable, map: FieldMap): ImportedRecord {
+export function toImportedRecord(record: AirtableRecord, table: AirtableTable, map: FieldMap, skip: ReadonlySet<string> = new Set()): ImportedRecord {
   const read = (target: MappableField) => (map[target] ? record.fields[map[target]!] : undefined);
   const text = (target: MappableField) => cellText(read(target));
   const number = (target: MappableField) => cellNumber(read(target));
@@ -153,7 +153,7 @@ export function toImportedRecord(record: AirtableRecord, table: AirtableTable, m
   const mapped = new Set(Object.values(map));
   const customFields: Record<string, string> = {};
   for (const field of table.fields) {
-    if (mapped.has(field.id) || Object.keys(customFields).length >= MAX_CUSTOM_FIELDS) continue;
+    if (mapped.has(field.id) || skip.has(field.id) || Object.keys(customFields).length >= MAX_CUSTOM_FIELDS) continue;
     const value = cellText(record.fields[field.id]);
     if (value) customFields[field.name.slice(0, 100)] = value.slice(0, MAX_CUSTOM_VALUE);
   }

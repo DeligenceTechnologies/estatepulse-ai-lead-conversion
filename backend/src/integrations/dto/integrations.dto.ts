@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import { IntegrationConnectionStatus } from '@prisma/client';
 
 /** Nango provider names and integration keys: lowercase slugs, digits, dashes, underscores, dots. */
@@ -83,6 +83,47 @@ export class ListResourcesQueryDto {
   @IsString()
   @Matches(/^[A-Za-z0-9._-]{1,100}$/)
   parentId?: string;
+}
+
+export class UpdateLeadPushDto {
+  @IsBoolean()
+  enabled!: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9]{3,32}$/)
+  baseId?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9]{3,32}$/)
+  tableId?: string;
+
+  /** Push field key -> provider column id; checked against the provider by the adapter. */
+  @IsOptional()
+  @IsObject()
+  columns?: Record<string, string>;
+
+  /** Null or absent = every source. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  sourceIds?: string[] | null;
+
+  @IsOptional()
+  @IsBoolean()
+  includeExisting?: boolean;
+}
+
+export class CreateResourceDto {
+  @IsString()
+  @Matches(/^[a-z_]{1,30}$/)
+  kind!: string;
+
+  /** Provider-specific; the adapter validates it against the provider. */
+  @IsObject()
+  input!: Record<string, unknown>;
 }
 
 export class ListRunsQueryDto {

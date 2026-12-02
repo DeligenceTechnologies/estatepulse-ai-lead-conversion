@@ -9,10 +9,13 @@ import { EventsBus } from '@/events/events.bus';
 import { INTEGRATION_SYNC_QUEUE, IntegrationSyncJob } from '@/queue/queue.constants';
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { ProviderClient } from '../adapters/provider-client';
-import { EMPTY_STATS, type PushJobData, type SyncJobData, type SyncStats } from '../integrations.types';
+import { EMPTY_STATS, type MirrorJobData, type PushJobData, type SyncJobData, type SyncStats } from '../integrations.types';
 import { NangoError, NangoService } from '../nango/nango.service';
 import { ProvidersService } from '../providers/providers.service';
 import { LeadImporterService, type TwoWayImport } from './lead-importer.service';
+import { ColumnFillService } from './column-fill.service';
+import { LeadExportService } from './lead-export.service';
+import { LeadMirrorService } from './lead-mirror.service';
 import { WriteBackService, type PushOutcome } from './write-back.service';
 
 /** Stats are written back every this many pages, so a long run shows progress. */
@@ -47,6 +50,9 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     private readonly events: EventsBus,
     private readonly config: ConfigService<NangoEnv, true>,
     private readonly writeBack: WriteBackService,
+    private readonly columnFill: ColumnFillService,
+    private readonly leadExport: LeadExportService,
+    private readonly mirror: LeadMirrorService,
   ) {
     super();
   }
@@ -61,10 +67,25 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     this.logger.log(`Integration sync worker started (concurrency ${this.worker.concurrency})`);
   }
 
-  async process(job: Job<SyncJobData | PushJobData>, token?: string): Promise<SyncStats | PushOutcome> {
+  async process(job: Job<SyncJobData | PushJobData | MirrorJobData>, token?: string): Promise<SyncStats | PushOutcome | object> {
     if (job.name === IntegrationSyncJob.Push) return this.processPush(job as Job<PushJobData>, token);
+    if (job.name === IntegrationSyncJob.Mirror) return this.processMirror(job as Job<MirrorJobData>, token);
     if (job.name !== IntegrationSyncJob.Sync) throw new UnrecoverableError(`Unknown integration job "${job.name}"`);
     return this.processSync(job as Job<SyncJobData>, token);
+  }
+
+  /** "Send leads" for one connection. Rate limits wait without spending an attempt; outages retry with backoff. */
+  private async processMirror(job: Job<MirrorJobData>, token?: string): Promise<object> {
+    if (!this.nango.configured) throw new UnrecoverableError('Nango is not configured on this server.');
+    try {
+      return await this.mirror.run(job.data.connectionId);
+    } catch (error) {
+      if (error instanceof NangoError && error.kind === 'RATE_LIMITED' && token) {
+        await job.moveToDelayed(Date.now() + (error.retryAfterSeconds ?? 30) * 1000, token);
+        throw new DelayedError();
+      }
+      throw error;
+    }
   }
 
   /** Two-way write-back of one record. Rate limits wait without spending an attempt; outages retry with backoff. */
@@ -121,6 +142,8 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     const max = this.config.get('INTEGRATION_SYNC_MAX_RECORDS', { infer: true });
     const twoWayFields = connection.writeBackEnabled && adapter.writeBack ? adapter.writeBack.fields(settings) : null;
     const toPush = new Set<string>();
+    // Extra lead fields go out with each page; a refusal stops them for this run only, never the import.
+    let exporting = Boolean(adapter.writeBack?.exportRows);
     const stats: SyncStats = { ...EMPTY_STATS };
 
     try {
@@ -141,6 +164,14 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
             // One bad record never sinks the run; it is counted and the rest go on.
             stats.failed++;
             this.logger.warn(`Sync ${run.id}: record ${record.externalId} failed: ${safeMessage(error)}`);
+          }
+        }
+        if (exporting) {
+          try {
+            await this.leadExport.exportPage(adapter, ctx, page.records);
+          } catch (error) {
+            exporting = false;
+            this.logger.warn(`Sync ${run.id}: could not send lead fields to ${providerName}: ${safeMessage(error)}`);
           }
         }
         cursor = page.next;
@@ -203,6 +234,8 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     if (stats.created || stats.attached) {
       this.events.publish({ organizationId: connection.orgId, type: 'lead.created', leadSourceId: connection.leadSourceId });
     }
+    // Columns EstatePulse just added: fill them now that the rows are linked to leads.
+    await this.columnFill.runPending(connection, adapter, ctx);
     // EstatePulse won a conflict during this run: write its values back now rather than at the next sweep.
     for (const recordId of toPush) {
       await this.writeBack.queuePush(recordId).catch((error) => this.logger.warn(`Could not queue write-back of ${recordId}: ${safeMessage(error)}`));
@@ -211,9 +244,9 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
   }
 
   @OnWorkerEvent('completed')
-  onCompleted(job: Job<SyncJobData | PushJobData>, result: SyncStats | PushOutcome): void {
+  onCompleted(job: Job<SyncJobData | PushJobData | MirrorJobData>, result: SyncStats | PushOutcome | object): void {
     if (job.name !== IntegrationSyncJob.Sync || typeof result !== 'object') return;
-    const stats = result;
+    const stats = result as SyncStats;
     const data = job.data as SyncJobData;
     // Quiet when nothing happened, so a short automatic interval does not flood the log.
     if (this.quietRuns.delete(data.runId)) return;
@@ -223,10 +256,15 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
   }
 
   @OnWorkerEvent('failed')
-  async onFailed(anyJob: Job<SyncJobData | PushJobData> | undefined, error: Error): Promise<void> {
+  async onFailed(anyJob: Job<SyncJobData | PushJobData | MirrorJobData> | undefined, error: Error): Promise<void> {
     if (!anyJob || error instanceof DelayedError || error.name === 'DelayedError') return;
     const final = error instanceof UnrecoverableError || error.name === 'UnrecoverableError' || anyJob.attemptsMade >= (anyJob.opts.attempts ?? 1);
     const message = safeMessage(error);
+    if (anyJob.name === IntegrationSyncJob.Mirror) {
+      // The next lead change or the minute sweep starts a fresh job; nothing is lost.
+      this.logger.warn(`Sending leads for connection ${(anyJob.data as MirrorJobData).connectionId} failed: ${message}`);
+      return;
+    }
     if (anyJob.name === IntegrationSyncJob.Push) {
       const { recordId } = anyJob.data as PushJobData;
       if (final) {

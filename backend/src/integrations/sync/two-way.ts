@@ -145,13 +145,18 @@ export interface InboundMerge {
   next: SyncState;
 }
 
-/** A provider record arrived (new content): what the lead takes, and the new bases. */
+/**
+ * A provider record arrived (new content): what the lead takes, and the new bases.
+ * `blank` lists fields whose provider column EstatePulse created empty: on first
+ * sight an empty cell there gets an empty base, so the lead's value is written to it.
+ */
 export function mergeInbound(
   fields: readonly SyncField[],
   remoteNow: SyncValues,
   localNow: SyncValues,
   state: SyncState,
   meta: Record<string, string> = {},
+  blank: readonly SyncField[] = [],
 ): InboundMerge {
   const next: SyncState = { v: 1, local: { ...state.local }, remote: { ...state.remote }, meta: { ...state.meta, ...meta } };
   const apply: SyncValues = {};
@@ -161,6 +166,13 @@ export function mergeInbound(
     const r = remoteNow[f] ?? null;
     const l = localNow[f] ?? null;
     const hasBase = f in state.remote && f in state.local;
+
+    if (!hasBase && r === null && blank.includes(f)) {
+      // A column EstatePulse added: empty is its starting point, so the lead's value counts as a change to write.
+      next.local[f] = null;
+      next.remote[f] = null;
+      continue;
+    }
 
     if (!hasBase) {
       // First sight: fill a blank, never overwrite; both sides become the base.

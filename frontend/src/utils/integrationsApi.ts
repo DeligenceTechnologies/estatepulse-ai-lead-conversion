@@ -108,6 +108,33 @@ export interface TwoWaySync {
   lastPushedAt: string | null;
 }
 
+/** "Send leads to <provider>": every lead, from any source, as a row in a chosen table. */
+export interface LeadPush {
+  available: boolean;
+  enabled: boolean;
+  summary: string | null;
+  target: { baseId?: string; baseName?: string; tableId?: string; tableName?: string; columns?: Record<string, string> } | null;
+  sourceIds: string[] | null;
+  includeExisting: boolean;
+  error: string | null;
+  errorAt: string | null;
+  sent: number;
+  failed: number;
+  waiting: number;
+  lastSentAt: string | null;
+  sources: { id: string; name: string; leads: number }[];
+  fields: { key: string; label: string; core: boolean }[];
+}
+
+export interface LeadPushInput {
+  enabled: boolean;
+  baseId?: string;
+  tableId?: string;
+  columns?: Record<string, string>;
+  sourceIds?: string[] | null;
+  includeExisting?: boolean;
+}
+
 export interface MarketplaceProviderDetail extends MarketplaceProvider {
   requiredScopes: string[];
   missingFields: string[];
@@ -172,8 +199,14 @@ export const integrationsApi = {
     const q = new URLSearchParams({ kind, ...(parentId ? { parentId } : {}) }).toString();
     return apiFetch<SetupResource[]>(`${BASE}/connections/${id(connectionId)}/resources?${q}`, { auth: true });
   },
+  /** Creates something in the provider from setup (Airtable columns: kind=columns). Returns the refreshed resource. */
+  createResource: (connectionId: string, kind: string, input: Record<string, unknown>) =>
+    apiFetch<SetupResource>(`${BASE}/connections/${id(connectionId)}/resources`, { method: 'POST', body: { kind, input }, auth: true }),
   updateSettings: (connectionId: string, settings: Record<string, unknown>) =>
     apiFetch<IntegrationConnection>(`${BASE}/connections/${id(connectionId)}/settings`, { method: 'PATCH', body: { settings }, auth: true }),
+  leadPush: (connectionId: string) => apiFetch<LeadPush>(`${BASE}/connections/${id(connectionId)}/lead-push`, { auth: true }),
+  setLeadPush: (connectionId: string, input: LeadPushInput) =>
+    apiFetch<LeadPush>(`${BASE}/connections/${id(connectionId)}/lead-push`, { method: 'PATCH', body: input, auth: true }),
   setWriteBack: (connectionId: string, enabled: boolean) =>
     apiFetch<IntegrationConnection>(`${BASE}/connections/${id(connectionId)}/write-back`, { method: 'PATCH', body: { enabled }, auth: true }),
 };

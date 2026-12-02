@@ -24,4 +24,6 @@ export const IntegrationSyncJob = {
   Sync: 'sync',
   /** Writes one linked record's lead changes back to the provider (two-way sync). */
   Push: 'push',
+  /** Sends one connection's new and changed leads to the table the owner picked ("Send leads"). */
+  Mirror: 'mirror',
 } as const;

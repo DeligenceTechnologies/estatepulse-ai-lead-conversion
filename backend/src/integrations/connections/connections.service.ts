@@ -270,11 +270,35 @@ export class ConnectionsService {
     return this.callProvider(connection, adapter, () => adapter.setup!.listResources(this.context(connection), kind, parentId));
   }
 
+  /** Creates something in the provider from the setup screen, e.g. Airtable columns (kind=columns). */
+  async createResource(auth: AuthContext, id: string, kind: string, input: Record<string, unknown>): Promise<SetupResource> {
+    const connection = await this.usable(auth.organizationId, id);
+    const adapter = this.adapterOf(connection);
+    if (!adapter.setup?.createResource) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} cannot create anything from EstatePulse.`);
+    const out = await this.callProvider(connection, adapter, () => adapter.setup!.createResource!(this.context(connection, auth.userId), kind, input));
+    await this.prisma.integrationConnection.update({ where: { id: connection.id }, data: { settings: out.settings as Prisma.InputJsonValue } });
+    this.audit.quietly({
+      orgId: auth.organizationId,
+      actorType: 'user',
+      actorId: auth.userId,
+      action: 'integration.resource_created',
+      entityType: 'integration_connection',
+      entityId: connection.id,
+      payload: { provider: adapter.provider, kind },
+    });
+    // Set up already: sync now, so new columns fill without waiting for the timer.
+    if (adapter.import && adapter.setup.state(out.settings).complete) await this.queueQuietly(auth.organizationId, connection.id, 'manual', auth.userId);
+    return out.resource;
+  }
+
   async updateSettings(auth: AuthContext, id: string, input: Record<string, unknown>): Promise<ConnectionView> {
     const connection = await this.usable(auth.organizationId, id);
     const adapter = this.adapterOf(connection);
     if (!adapter.setup) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} has nothing to set up.`);
-    const settings = await this.callProvider(connection, adapter, () => adapter.setup!.saveSettings(this.context(connection, auth.userId), input));
+    const saved = await this.callProvider(connection, adapter, () => adapter.setup!.saveSettings(this.context(connection, auth.userId), input));
+    // "Send leads" has its own screen and is kept as it is.
+    const leadPush = (connection.settings as Record<string, unknown> | null)?.leadPush;
+    const settings = leadPush === undefined ? saved : { ...saved, leadPush };
     const sourceName = adapter.import?.sourceName(settings);
 
     const row = await this.prisma.$transaction(async (tx) => {
