@@ -37,6 +37,7 @@ const leadRow = {
   financingStatus: null,
   needsReview: false,
   reviewReasons: [],
+  notes: [] as { body: string; createdAt: Date; author: { firstName: string | null; lastName: string | null } | null }[],
 };
 
 /** A chat's refs kept in memory: numbered per kind in the order issued; anything else is NOT_FOUND. */

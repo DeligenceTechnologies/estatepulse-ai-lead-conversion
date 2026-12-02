@@ -7,11 +7,13 @@ import {
   MAX_MEMORY_CHARS,
   MAX_MEMORY_ITEMS,
   MAX_MEMORY_TEXT,
+  MAX_OFFERS_PER_CHAT,
   memoryHash,
   memoryProblem,
   memorySnapshot,
   myMemoryBlock,
   parseMemoryRef,
+  saysYes,
   type MemoryItem,
   type SentMemory,
 } from './my-memory';
@@ -69,12 +71,52 @@ export class AssistantMemoryService {
 
   /** What the user last typed in this chat: memory_save and memory_forget act only on their own words. */
   async lastTyped(auth: AuthContext, threadId: string): Promise<string> {
+    return (await this.lastTypedRow(auth, threadId))?.text ?? '';
+  }
+
+  /**
+   * Records an offer to remember something the user said without asking (memory_offer), so their
+   * next message can say yes to exactly these words. Refuses what is already remembered, what memory
+   * may not hold or has no room for, and more than MAX_OFFERS_PER_CHAT offers in one chat.
+   */
+  async offerFromChat(auth: AuthContext, threadId: string, text: string): Promise<{ text: string }> {
+    const value = this.check(text);
+    const [items, context, typed] = await Promise.all([this.list(auth), this.sentContext(auth, threadId), this.lastTypedRow(auth, threadId)]);
+    if (items.some((i) => i.text.toLowerCase() === value.toLowerCase())) {
+      throw new AppError('MEMORY_ALREADY_SAVED', 'That is already in their memory. Do not offer it.', undefined, 409);
+    }
+    const made = context.memoryOffers ?? 0;
+    if (made >= MAX_OFFERS_PER_CHAT) {
+      throw new AppError('MEMORY_OFFER_LIMIT', 'You have offered to remember enough in this chat. Do not offer more.', undefined, 409);
+    }
+    this.assertRoom(items, value);
+    await this.saveContext(auth, threadId, { ...context, memoryOffer: { text: value, afterUser: typed?.position ?? -1 }, memoryOffers: made + 1 });
+    return { text: value };
+  }
+
+  /**
+   * The words of the chat's offer when the user's very next message said yes to it, else null. A
+   * yes later on, or to anything else, does not count: an offer lasts one answer.
+   */
+  async acceptedOffer(auth: AuthContext, threadId: string): Promise<string | null> {
+    const offer = (await this.sentContext(auth, threadId)).memoryOffer;
+    if (!offer) return null;
+    const since = await this.prisma.assistantMessage.findMany({
+      where: { orgId: auth.organizationId, threadId, role: AssistantRole.user, text: { not: null }, position: { gt: offer.afterUser } },
+      orderBy: { position: 'asc' },
+      take: 2,
+      select: { text: true },
+    });
+    return since.length === 1 && saysYes(since[0].text ?? '') ? offer.text : null;
+  }
+
+  private async lastTypedRow(auth: AuthContext, threadId: string): Promise<{ text: string; position: number } | null> {
     const last = await this.prisma.assistantMessage.findFirst({
       where: { orgId: auth.organizationId, threadId, role: AssistantRole.user, text: { not: null } },
       orderBy: { position: 'desc' },
-      select: { text: true },
+      select: { text: true, position: true },
     });
-    return last?.text ?? '';
+    return last ? { text: last.text ?? '', position: last.position } : null;
   }
 
   /**
@@ -82,7 +124,7 @@ export class AssistantMemoryService {
    * date, its list stays valid and is not sent again; when the memory had also changed elsewhere,
    * the next message carries the whole new list instead.
    */
-  async saveFromChat(auth: AuthContext, threadId: string, text: string): Promise<{ ref: string; text: string }> {
+  async saveFromChat(auth: AuthContext, threadId: string, text: string, opts: { fromOffer?: boolean } = {}): Promise<{ ref: string; text: string }> {
     const before = await this.list(auth);
     const item = await this.add(auth, text, threadId);
     const context = await this.sentContext(auth, threadId);
@@ -95,7 +137,8 @@ export class AssistantMemoryService {
     }
     const upToDate = sent.hash === memoryHash(before);
     const after = upToDate ? await this.list(auth) : null;
-    await this.saveSent(auth, threadId, context, { hash: after ? memoryHash(after) : sent.hash, ids });
+    const answered = opts.fromOffer ? { memoryOffer: undefined } : {};
+    await this.saveSent(auth, threadId, { ...context, ...answered }, { hash: after ? memoryHash(after) : sent.hash, ids });
     return { ref: `P${index + 1}`, text: item.text };
   }
 
@@ -145,10 +188,14 @@ export class AssistantMemoryService {
     return (thread?.sentContext ?? {}) as SentContext;
   }
 
-  private async saveSent(auth: AuthContext, threadId: string, context: SentContext, memory: SentMemory): Promise<void> {
+  private saveSent(auth: AuthContext, threadId: string, context: SentContext, memory: SentMemory): Promise<void> {
+    return this.saveContext(auth, threadId, { ...context, memory });
+  }
+
+  private async saveContext(auth: AuthContext, threadId: string, context: SentContext): Promise<void> {
     await this.prisma.assistantThread.update({
       where: { id: threadId, orgId: auth.organizationId },
-      data: { sentContext: { ...context, memory } as unknown as Prisma.InputJsonValue },
+      data: { sentContext: JSON.parse(JSON.stringify(context)) as Prisma.InputJsonValue },
     });
   }
 }

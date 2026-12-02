@@ -7,7 +7,8 @@ import { AssistantRefService, type RefLink } from './assistant-ref.service';
 import { SYSTEM_PROMPT } from './assistant.prompt';
 import { AssistantThreadService, isCard, toActionView, type ActionView } from './assistant-thread.service';
 import { AssistantUsageService, promptTokens } from './assistant-usage.service';
-import { MODEL_PROVIDER, type ModelProvider, type ModelTurn, type TokenUsage } from './providers/model-provider';
+import { checkGrounding, evidenceOf, indexEvidence, type NamedRef } from './grounding';
+import { MODEL_PROVIDER, type ModelProvider, type ModelTurn, type StoredMessage, type TokenUsage } from './providers/model-provider';
 import { ToolRegistry } from './tools/tool-registry.service';
 
 /** Model calls per user request; a task needing more is stopped and the user asked to narrow it. */
@@ -63,11 +64,12 @@ export class AssistantOrchestrator {
       await this.usage.assertWithinBudget(orgId);
 
       let turn: ModelTurn;
+      const messages = await this.threads.history(orgId, threadId);
       try {
         turn = await provider.complete({
           system: SYSTEM_PROMPT,
           tools,
-          messages: await this.threads.history(orgId, threadId),
+          messages,
           onText: (text) => emit({ type: 'text', text }),
           signal,
         });
@@ -86,7 +88,8 @@ export class AssistantOrchestrator {
         stopReason: turn.stop,
       });
 
-      await this.linkRefs(auth, threadId, saved.id, turn.content, emit);
+      const named = await this.linkRefs(auth, threadId, saved.id, turn.content, emit);
+      await this.checkGrounding(orgId, threadId, saved.id, turn.content, messages, named);
 
       if (turn.stop === 'refusal') {
         emit({ type: 'error', code: 'ASSISTANT_DECLINED', message: "The assistant can't help with that request." });
@@ -131,10 +134,13 @@ export class AssistantOrchestrator {
     }
   }
 
-  /** Sends links for the leads this reply names, and counts any ref it made up. Never fails the turn. */
-  private async linkRefs(auth: AuthContext, threadId: string, messageId: string, content: ModelTurn['content'], emit: Emit): Promise<void> {
-    const text = content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-    if (!text.includes('[')) return;
+  /**
+   * Sends links for the leads this reply names, and counts any ref it made up. Returns the leads it
+   * named, for the grounding check. Never fails the turn.
+   */
+  private async linkRefs(auth: AuthContext, threadId: string, messageId: string, content: ModelTurn['content'], emit: Emit): Promise<NamedRef[]> {
+    const text = answerText(content);
+    if (!text.includes('[')) return [];
     try {
       const { links, madeUp } = await this.refs.inspect(auth, threadId, text);
       if (Object.keys(links).length) emit({ type: 'refs', refs: links });
@@ -142,8 +148,40 @@ export class AssistantOrchestrator {
         this.logger.warn(`made-up refs ${madeUp.join(', ')} in thread ${threadId}, message ${messageId}`);
         await this.usage.countMadeUpRefs(auth.organizationId, madeUp.length);
       }
+      return Object.entries(links).map(([ref, link]) => ({ ref, name: link.name }));
     } catch (error) {
       this.logger.error(`ref links for thread ${threadId}: ${(error as Error)?.message ?? String(error)}`);
+      return [];
+    }
+  }
+
+  /**
+   * The grounding check (grounding.ts): each name, number, time, date and status in the reply against
+   * what the model was given for it. Logged only for now, on the message and as a monthly count.
+   * Never fails the turn.
+   */
+  private async checkGrounding(
+    orgId: string,
+    threadId: string,
+    messageId: string,
+    content: ModelTurn['content'],
+    messages: readonly StoredMessage[],
+    named: readonly NamedRef[],
+  ): Promise<void> {
+    const text = answerText(content);
+    if (!text.trim()) return;
+    try {
+      const result = checkGrounding(text, indexEvidence(evidenceOf(messages), new Date()), named);
+      if (result.checked === 0) return;
+      await this.threads.saveGrounding(orgId, messageId, result);
+      if (result.unsupported.length) {
+        this.logger.warn(
+          `ungrounded claims in thread ${threadId}, message ${messageId}: ${result.unsupported.map((c) => `${c.kind} "${c.text}"`).join('; ')}`,
+        );
+        await this.usage.countUngroundedClaims(orgId, result.unsupported.length);
+      }
+    } catch (error) {
+      this.logger.error(`grounding check for thread ${threadId}: ${(error as Error)?.message ?? String(error)}`);
     }
   }
 
@@ -156,3 +194,6 @@ export class AssistantOrchestrator {
     return { code: 'INTERNAL', message: 'The assistant hit an unexpected error. Try again.' };
   }
 }
+
+/** The words of a reply, without its tool calls or thinking. */
+const answerText = (content: ModelTurn['content']): string => content.flatMap((b) => (b.type === 'text' ? [String(b.text)] : [])).join('');

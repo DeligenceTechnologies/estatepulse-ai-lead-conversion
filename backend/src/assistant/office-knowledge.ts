@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { knowledgeEntries, type KnowledgeEntry } from '@/telnyx/knowledge';
-import type { SentMemory } from './my-memory';
+import type { MemoryOffer, SentMemory } from './my-memory';
 
 /**
  * The office's Knowledge facts (areas served, fees, policies), the same ones the voice and text AI
@@ -25,6 +25,10 @@ export interface SentContext {
   knowledge?: SentKnowledge;
   /** The user's own memory list (my-memory.ts). */
   memory?: SentMemory;
+  /** An offer to remember, waiting for the user's next message (memory_offer). */
+  memoryOffer?: MemoryOffer;
+  /** How many offers this chat has made. */
+  memoryOffers?: number;
 }
 
 /** The facts as stored, cleaned the way the voice AI cleans them, and their fingerprint. */

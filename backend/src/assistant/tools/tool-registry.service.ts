@@ -16,10 +16,13 @@ import { HistoryService } from '@/history/history.service';
 import { ConnectedAppsService } from '@/integration/connected-apps.service';
 import { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import { LeadEditService } from '@/lead/lead-edit.service';
+import { LeadNotesService } from '@/lead/lead-notes.service';
 import { LeadReviewService } from '@/lead/lead-review.service';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { ManualLeadService } from '@/lead/manual-lead.service';
 import { EngineService } from '@/telnyx/engine.service';
+import { KnowledgeService } from '@/telnyx/knowledge.service';
+import { KnowledgeSuggestionsService } from '@/telnyx/knowledge-suggestions.service';
 import { OutreachControlService } from '@/telnyx/outreach-control.service';
 import { OptOutService } from '@/telnyx/opt-out.service';
 import { SmsService } from '@/telnyx/sms.service';
@@ -34,10 +37,12 @@ import { calendarTools } from './calendar.tools';
 import { chatTools } from './chats.tools';
 import { crmTools } from './crm.tools';
 import { helpTools } from './help.tools';
+import { knowledgeTools } from './knowledge.tools';
 import { historyTools } from './history.tools';
 import type { LeadTextDeps } from './lead-text';
 import { leadTools, leadVersion } from './lead.tools';
 import { memoryTools } from './memory.tools';
+import { noteTools } from './notes.tools';
 import { outreachTools } from './outreach.tools';
 import type { ToolSpec } from '../providers/model-provider';
 import type { AssistantTool } from './tool';
@@ -76,6 +81,9 @@ export class ToolRegistry {
     private readonly entitlements: EntitlementService,
     crm: CrmContactsService,
     crmOutbox: CrmOutboxRunner,
+    notes: LeadNotesService,
+    knowledge: KnowledgeService,
+    knowledgeSuggestions: KnowledgeSuggestionsService,
   ) {
     const text: LeadTextDeps = { prisma, sms, conversations, optOuts, followup, state, events };
     const all = [
@@ -87,6 +95,8 @@ export class ToolRegistry {
       ...helpTools(),
       ...chatTools(prisma),
       ...memoryTools(memory),
+      ...noteTools(prisma, notes),
+      ...knowledgeTools(knowledge, knowledgeSuggestions),
       ...activityTools(activity),
       ...bulkTools({ prisma, assignments, engine, followup, control }),
       ...crmTools({ prisma, crm, outbox: crmOutbox }),

@@ -77,6 +77,31 @@ export function knowledgeEntries(raw: unknown): KnowledgeEntry[] {
   return entries;
 }
 
+/** One fact, cleaned the way a saved list is; null when nothing usable is left. */
+export const knowledgeEntry = (raw: { title: string; body: string }): KnowledgeEntry | null => knowledgeEntries([raw])[0] ?? null;
+
+/** The same topic: titles compared without case or extra spaces. */
+const sameTitle = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The list with one fact added, or with the answer of the fact that has the same title replaced
+ * (`replaced` is that fact's old answer). Null `next` with a reason when the list cannot take it.
+ */
+export function withEntry(
+  entries: readonly KnowledgeEntry[],
+  entry: KnowledgeEntry,
+): { next: KnowledgeEntry[]; replaced: string | null } | { next: null; reason: string } {
+  const at = entries.findIndex((e) => sameTitle(e.title, entry.title));
+  if (at < 0 && entries.length >= MAX_ENTRIES) {
+    return { next: null, reason: `Knowledge already has ${MAX_ENTRIES} answers, the most the AI can carry. Remove one first.` };
+  }
+  const next = at < 0 ? [...entries, entry] : entries.map((e, i) => (i === at ? { title: e.title, body: entry.body } : e));
+  if (knowledgeSize(next) > TOTAL_MAX_CHARS) {
+    return { next: null, reason: `That is more knowledge than the AI can carry on a call (${TOTAL_MAX_CHARS} characters in all). Shorten it, or remove another answer first.` };
+  }
+  return { next, replaced: at < 0 ? null : entries[at].body };
+}
+
 /** What the entries cost against TOTAL_MAX_CHARS, for the editor's counter. */
 export function knowledgeSize(entries: KnowledgeEntry[]): number {
   return entries.reduce((sum, e) => sum + e.title.length + e.body.length, 0);

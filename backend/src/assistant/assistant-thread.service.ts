@@ -6,6 +6,7 @@ import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.servic
 import type { StoredBlock, StoredMessage, TokenUsage } from './providers/model-provider';
 import { AssistantRefService } from './assistant-ref.service';
 import { replayed, summaryMessages, type ReplayRow } from './chat-summary';
+import type { Grounding } from './grounding';
 import { officeFactsIn, type SentContext } from './office-knowledge';
 import { TurnSources, type AnswerSource } from './sources';
 import type { ActionPreview } from './tools/tool';
@@ -294,6 +295,14 @@ export class AssistantThreadService {
       where: { orgId, threadId },
       orderBy: { position: 'desc' },
       select: { id: true, role: true, content: true },
+    });
+  }
+
+  /** The grounding check of an answer. Only this column changes: the message's content stays as it was sent. */
+  async saveGrounding(orgId: string, messageId: string, grounding: Grounding): Promise<void> {
+    await this.prisma.assistantMessage.updateMany({
+      where: { id: messageId, orgId },
+      data: { grounding: grounding as unknown as Prisma.InputJsonValue },
     });
   }
 

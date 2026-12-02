@@ -24,6 +24,8 @@ export interface LeadToolDeps {
 }
 
 const MAX_BUDGET = 9_999_999_999;
+/** The newest team notes lead_get shows; the lead window lists the rest. */
+const TEAM_NOTES_SHOWN = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const text = (max: number) => z.string().trim().max(max);
@@ -71,6 +73,11 @@ const LEAD_DETAIL = {
   reviewReasons: true,
   phoneValid: true,
   updatedAt: true,
+  notes: {
+    orderBy: { createdAt: 'desc' },
+    take: TEAM_NOTES_SHOWN,
+    select: { body: true, createdAt: true, author: { select: { firstName: true, lastName: true } } },
+  },
 } satisfies Prisma.LeadSelect;
 
 type LeadSummaryRow = Prisma.LeadGetPayload<{ select: typeof LEAD_SUMMARY }>;
@@ -236,7 +243,8 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
     readTool({
       name: 'lead_get',
       label: 'Opening lead',
-      description: 'Full details of one lead: contact, status, what they are looking for, AI notes, consent and review state.',
+      description:
+        "Full details of one lead: contact, status, what they are looking for, AI notes, the team's newest notes (teamNotes), consent and review state. `notes` is the lead's own Notes field from its form or import, which the call AI may rewrite.",
       permissions: [],
       input: z.object({ lead: leadRef }).strict(),
       async run({ auth, refs }, input) {
@@ -254,6 +262,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
           financingStatus: l.financingStatus,
           bedrooms: l.bedrooms,
           notes: l.motivation,
+          teamNotes: l.notes.map((n) => ({ by: fullName(n.author?.firstName, n.author?.lastName, 'A former team member'), at: n.createdAt, text: n.body })),
           timezone: l.timezone,
           consentStatus: l.consentStatus,
           doNotContact: l.dncStatus,
