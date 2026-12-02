@@ -339,7 +339,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
           const to = shown(field, input[field]);
           if (from !== to) changes.push({ field: FIELD_LABEL[field], from, to });
         }
-        if (changes.length === 0) throw new AppError('VALIDATION_ERROR', 'Those values are already on the lead; nothing would change.');
+        if (changes.length === 0) throw new AppError('VALIDATION_ERROR', `${fullName(lead.firstName, lead.lastName, 'This lead')} already has ${changesAsked(input)}, so there is nothing to change.`);
         return {
           title: `Update ${fullName(lead.firstName, lead.lastName, 'lead')}`,
           changes,
@@ -451,4 +451,11 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
 export async function leadVersion(prisma: GuardedPrisma, orgId: string, id: string): Promise<Date | null> {
   const lead = await prisma.lead.findFirst({ where: { id, orgId }, select: { updatedAt: true } });
   return lead?.updatedAt ?? null;
+}
+
+/** "a max budget of $600,000" style wording is the model's job; here, just which details were asked for. */
+function changesAsked(input: Record<string, unknown>): string {
+  const asked = (Object.keys(UPDATE_FIELDS) as UpdateField[]).filter((f) => input[f] !== undefined).map((f) => FIELD_LABEL[f].toLowerCase());
+  if (asked.length === 0) return 'those details';
+  return `that ${asked.length === 1 ? asked[0] : `${asked.slice(0, -1).join(', ')} and ${asked.at(-1)}`}`;
 }

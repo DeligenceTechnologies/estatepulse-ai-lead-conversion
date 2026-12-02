@@ -5,7 +5,7 @@ import { AppError } from '@/common/errors/app-error';
 import { AssistantActionService } from './assistant-action.service';
 import { AssistantRefService, type RefLink } from './assistant-ref.service';
 import { SYSTEM_PROMPT } from './assistant.prompt';
-import { AssistantThreadService, toActionView, type ActionView } from './assistant-thread.service';
+import { AssistantThreadService, isCard, toActionView, type ActionView } from './assistant-thread.service';
 import { AssistantUsageService, promptTokens } from './assistant-usage.service';
 import { MODEL_PROVIDER, type ModelProvider, type ModelTurn, type TokenUsage } from './providers/model-provider';
 import { ToolRegistry } from './tools/tool-registry.service';
@@ -54,7 +54,7 @@ export class AssistantOrchestrator {
   /** Runs model and tools until the model answers, a write needs confirming, or the step limit is reached. */
   async run(auth: AuthContext, threadId: string, emit: Emit, signal: AbortSignal): Promise<void> {
     const provider = this.provider;
-    if (!provider) throw new AppError('ASSISTANT_DISABLED', 'The assistant is not switched on for this server.', undefined, 503);
+    if (!provider) throw new AppError('ASSISTANT_DISABLED', 'Ask EstatePulse is not available right now. Please contact support if this continues.', undefined, 503);
     const orgId = auth.organizationId;
     const tools = this.registry.definitions();
 
@@ -102,7 +102,7 @@ export class AssistantOrchestrator {
         emit({ type: 'tool.started', toolUseId: call.id, tool: call.name, label: tool?.label ?? 'Working' });
         const action = await this.actions.handle(auth, threadId, saved.id, call);
         emit({ type: 'tool.finished', toolUseId: call.id, tool: call.name, ok: action.status !== 'failed' });
-        if (action.tier === 'write') emit({ type: 'action', action: toActionView(action) });
+        if (isCard(action)) emit({ type: 'action', action: toActionView(action) });
         if (action.status === 'proposed') awaiting = true;
       }
       if (awaiting) return emit({ type: 'done', awaitingConfirmation: true });

@@ -16,7 +16,7 @@ const asks = (...calls: { id: string; name: string }[]): ModelTurn => ({
   usage,
 });
 
-function setup(turns: ModelTurn[], opts: { proposeWrites?: boolean; inspect?: { links: Record<string, unknown>; madeUp: string[] } } = {}) {
+function setup(turns: ModelTurn[], opts: { proposeWrites?: boolean; refuseWrites?: boolean; inspect?: { links: Record<string, unknown>; madeUp: string[] } } = {}) {
   const script = [...turns];
   const provider = {
     name: 'claude' as const,
@@ -43,9 +43,9 @@ function setup(turns: ModelTurn[], opts: { proposeWrites?: boolean; inspect?: { 
         messageId,
         toolName: call.name,
         tier: write ? 'write' : 'read',
-        status: write && opts.proposeWrites !== false ? 'proposed' : 'executed',
-        preview: write ? { title: 'Update lead' } : null,
-        error: null,
+        status: write && opts.refuseWrites ? 'failed' : write && opts.proposeWrites !== false ? 'proposed' : 'executed',
+        preview: write && !opts.refuseWrites ? { title: 'Update lead' } : null,
+        error: write && opts.refuseWrites ? 'Maria Lopez already has that max budget, so there is nothing to change.' : null,
         expiresAt: null,
         decidedAt: null,
       };
@@ -182,5 +182,14 @@ describe('watching the prompt cache', () => {
     await setup([withUsage(answer('Hi'), {}, { droppedThinkingBlocks: 3 })]).run();
     expect(warn.mock.calls[0][0]).toContain('dropped 3 earlier thinking block(s) in thread thread-1');
     warn.mockRestore();
+  });
+});
+
+describe('AssistantOrchestrator: a write refused before any card', () => {
+  it('shows no "Failed" card with the tool name; the reply explains it in words', async () => {
+    const s = setup([asks({ id: 'tu-1', name: 'lead_update' }), answer('Maria already has a max budget of $600,000, so nothing needed changing.')], { refuseWrites: true });
+    await s.run();
+    expect(s.events.filter((e) => e.type === 'action')).toEqual([]);
+    expect(s.events).toContainEqual({ type: 'text', text: 'Maria already has a max budget of $600,000, so nothing needed changing.' });
   });
 });
