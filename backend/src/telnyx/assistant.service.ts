@@ -3,6 +3,7 @@ import { withBookingSection } from '@/calendar/booking/booking-prompt';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { knowledgeEntries, withKnowledgeSection } from './knowledge';
+import { NO_TEAM_NOTES } from '@/lead/lead-notes';
 import { memoryVariables, qualificationSection, withQualificationSection } from './qualification';
 import { QualificationQuestionsService } from './qualification-questions.service';
 import { SmsConversationService } from './sms/sms-conversation.service';
@@ -622,7 +623,7 @@ export class AssistantService {
 
   /** The memory variables for a lead we know nothing about: every question open. */
   private async memoryDefaults(orgId: string): Promise<Record<string, string>> {
-    return { ...memoryVariables(await this.questions.get(orgId), null), conversationSummary: 'None yet.' };
+    return { ...memoryVariables(await this.questions.get(orgId), null), conversationSummary: 'None yet.', teamNotes: NO_TEAM_NOTES };
   }
 
   async detachTool(orgId: string, toolId: string) {

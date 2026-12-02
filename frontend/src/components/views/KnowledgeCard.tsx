@@ -1,8 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, FileText, Globe, Loader2, MessageSquareText, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { BookOpen, Check, FileText, Globe, Lightbulb, Loader2, MessageSquareText, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../lib/api';
-import { getKnowledge, knowledgeSize, saveKnowledge, type KnowledgeEntry, type KnowledgeLimits } from '../../utils/knowledgeApi';
+import {
+  approveKnowledgeSuggestion,
+  declineKnowledgeSuggestion,
+  getKnowledge,
+  getKnowledgeSuggestions,
+  knowledgeSize,
+  saveKnowledge,
+  type KnowledgeEntry,
+  type KnowledgeLimits,
+  type KnowledgeSuggestion,
+} from '../../utils/knowledgeApi';
 import {
   addKnowledgeWebsite,
   getKnowledgeSources,
@@ -22,6 +32,9 @@ import { Button, IconButton } from '../common/Button';
  * Typed answers ride in the assistant's prompt; documents and websites live in
  * the organization's Telnyx knowledge base. The owner does not need to know the
  * difference, so this card does not show it.
+ *
+ * Facts team members suggested through Ask EstatePulse (their role cannot edit Knowledge) wait at
+ * the top under "Suggested by your team" until the owner approves or declines each one.
  *
  * The card is rendered inside the AI Settings page's own form element, so it holds no
  * form and no submit button: either would save and reload the whole page. Enter
@@ -58,6 +71,7 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
   const [busy, setBusy] = useState<string | null>(null);
   const [uploading, setUploading] = useState<number | null>(null);
   const [watching, setWatching] = useState(false);
+  const [suggestions, setSuggestions] = useState<KnowledgeSuggestion[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const refreshDocs = useCallback(() => getKnowledgeSources().then(setDocs), []);
@@ -69,6 +83,10 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
     });
     // Documents need Telnyx; when they cannot be loaded the typed answers still work.
     const sources = refreshDocs().catch(() => setDocs(null));
+    // Suggestions are extra: when they cannot be loaded the card still works without them.
+    getKnowledgeSuggestions()
+      .then(setSuggestions)
+      .catch(() => setSuggestions([]));
     Promise.all([answers, sources])
       .catch((e) => setError(messageFor(e)))
       .finally(() => setLoading(false));
@@ -103,6 +121,36 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
       if (r.warning) toast.warn(r.warning);
       else toast.success(done);
       onChanged?.();
+    } catch (e) {
+      toast.error(messageFor(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const approve = async (s: KnowledgeSuggestion) => {
+    setBusy(`suggestion:${s.id}`);
+    try {
+      const r = await approveKnowledgeSuggestion(s.id);
+      setEntries(r.entries);
+      setLimits(r.limits);
+      setSuggestions((list) => list.filter((x) => x.id !== s.id));
+      if (r.warning) toast.warn(r.warning);
+      else toast.success('Approved. The AI uses it from the next call or chat.');
+      onChanged?.();
+    } catch (e) {
+      toast.error(messageFor(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const decline = async (s: KnowledgeSuggestion) => {
+    setBusy(`suggestion:${s.id}`);
+    try {
+      await declineKnowledgeSuggestion(s.id);
+      setSuggestions((list) => list.filter((x) => x.id !== s.id));
+      toast.success('Declined.');
     } catch (e) {
       toast.error(messageFor(e));
     } finally {
@@ -208,6 +256,45 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
               Add your website
             </Button>
           </div>
+
+          {suggestions.length > 0 && (
+            <div className="border border-amber-700/40 bg-amber-500/5 rounded-xl p-3 space-y-2">
+              <p className="text-xs font-semibold text-amber-200 flex items-center gap-1.5">
+                <Lightbulb className="w-4 h-4" />
+                Suggested by your team ({suggestions.length})
+              </p>
+              <p className="text-[11px] text-slate-400">Asked for in Ask EstatePulse. The AI does not use these until you approve them.</p>
+              <ul className="space-y-2">
+                {suggestions.map((s) => (
+                  <li key={s.id} className={rowClass}>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-white break-words">{s.title}</p>
+                      <p className="text-[11px] text-slate-300 break-words">{s.body}</p>
+                      {s.replaces && <p className="text-[11px] text-amber-300 break-words">Replaces: {s.replaces}</p>}
+                      <p className="text-[11px] text-slate-500">{s.suggestedBy ? `From ${s.suggestedBy}` : 'From a former team member'}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      icon={<Check />}
+                      loading={busy === `suggestion:${s.id}`}
+                      disabled={busy !== null}
+                      onClick={() => void approve(s)}
+                    >
+                      Approve
+                    </Button>
+                    <IconButton
+                      size="sm"
+                      className="hover:text-rose-300!"
+                      disabled={busy !== null}
+                      onClick={() => void decline(s)}
+                      aria-label={`Decline ${s.title}`}
+                      icon={<X />}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {docs && !docs.available && (
             <p className="text-[11px] text-slate-500">Connect Telnyx and create your AI assistant to add documents and websites.</p>
