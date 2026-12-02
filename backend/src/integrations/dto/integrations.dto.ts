@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { IntegrationConnectionStatus } from '@prisma/client';
 
 /** Nango provider names and integration keys: lowercase slugs, digits, dashes, underscores, dots. */
@@ -108,7 +108,8 @@ export class UpdateLeadPushDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(200)
-  @IsUUID('all', { each: true })
+  /** Lead source ids, plus "manual" for leads with no source (typed in, AI assistant). */
+  @Matches(/^(manual|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i, { each: true })
   sourceIds?: string[] | null;
 
   @IsOptional()

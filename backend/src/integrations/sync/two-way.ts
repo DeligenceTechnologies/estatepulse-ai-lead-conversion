@@ -13,6 +13,7 @@ import type { ImportedRecord } from '../adapters/adapter.interface';
  * - changed only in EstatePulse       → the value is written to the provider
  * - changed in both, to the same value → nothing to do
  * - changed in both, differently      → EstatePulse wins (and is written back)
+ * - emptied in the provider            → ignored: a blank there never erases a lead's value
  * - first time a record is linked     → nothing is overwritten on either side;
  *   only a blank on the lead is filled, exactly as one-way import always did
  *
@@ -191,6 +192,12 @@ export function mergeInbound(
     if (!remoteChanged) continue;
 
     next.remote[f] = r;
+    if (r === null) {
+      // Emptied in the provider (cells cleared, data wiped): never erases what EstatePulse holds.
+      // The lead keeps its value and its base, so nothing is written back either; a later value
+      // typed in the provider is a change again and is taken as usual.
+      continue;
+    }
     if (!localChanged) {
       apply[f] = r;
       next.local[f] = r;

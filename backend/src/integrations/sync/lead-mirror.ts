@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { EXPORT_LEAD_SELECT, LEAD_EXPORTS, type ExportKind, type ExportLead, type ExportValue } from './lead-export';
 
 /**
@@ -75,7 +75,7 @@ export interface LeadPushSettings {
   target: Record<string, unknown> & { columns: Record<string, string> };
   /** Human summary of the target ("Leads · All leads"). */
   summary: string;
-  /** Null = every source. */
+  /** Null = every source. May hold NO_SOURCE_ID for leads with no source (manual, AI assistant). */
   sourceIds: string[] | null;
   /** Only leads created from this moment; null = existing leads too. */
   since: string | null;
@@ -85,6 +85,13 @@ export interface LeadPushSettings {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The "source" of leads that have none: typed in on the Leads screen, created by the
+ * AI assistant, or whose source was deleted. Picked like any lead source.
+ */
+export const NO_SOURCE_ID = 'manual';
+export const isPushSourceId = (s: unknown): s is string => typeof s === 'string' && (s === NO_SOURCE_ID || UUID.test(s));
 
 export function readLeadPush(settings: Record<string, unknown>): LeadPushSettings | null {
   const p = settings.leadPush as Partial<LeadPushSettings> | undefined;
@@ -97,11 +104,21 @@ export function readLeadPush(settings: Record<string, unknown>): LeadPushSetting
     enabled: p.enabled === true,
     target: { ...(p.target as Record<string, unknown>), columns: clean },
     summary: typeof p.summary === 'string' ? p.summary : '',
-    sourceIds: Array.isArray(p.sourceIds) ? p.sourceIds.filter((s): s is string => typeof s === 'string' && UUID.test(s)) : null,
+    sourceIds: Array.isArray(p.sourceIds) ? p.sourceIds.filter(isPushSourceId) : null,
     since: typeof p.since === 'string' && !Number.isNaN(Date.parse(p.since)) ? p.since : null,
     error: typeof p.error === 'string' ? p.error : null,
     errorAt: typeof p.errorAt === 'string' ? p.errorAt : null,
   };
+}
+
+/** The SQL filter on `l.lead_source_id` for the sources picked (none = every lead). */
+export function sourceFilter(sourceIds: string[] | null): Prisma.Sql {
+  if (!sourceIds) return Prisma.empty;
+  const ids = sourceIds.filter((s) => s !== NO_SOURCE_ID);
+  const none = sourceIds.includes(NO_SOURCE_ID);
+  if (none && ids.length) return Prisma.sql`AND (l.lead_source_id IS NULL OR l.lead_source_id = ANY(${ids}::uuid[]))`;
+  if (none) return Prisma.sql`AND l.lead_source_id IS NULL`;
+  return Prisma.sql`AND l.lead_source_id = ANY(${ids}::uuid[])`;
 }
 
 /** The values of `columns`' keys for one lead. */

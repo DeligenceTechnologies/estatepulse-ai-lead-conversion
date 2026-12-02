@@ -312,7 +312,9 @@ export const LeadDetailModal: React.FC = () => {
         <IconButton onClick={() => setSelectedLeadId(null)} aria-label="Close" title="Close (Esc)" className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10" icon={<X />} />
 
         {/* Header */}
-        <div className="p-4 pr-14 sm:p-5 sm:pr-16 bg-slate-950 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 shrink-0">
+        {/* Two rows: who the lead is, then what can be done. Side by side, a long action row (the
+            outreach note, several buttons) squeezed the name and contact into a narrow column. */}
+        <div className="p-4 pr-14 sm:p-5 sm:pr-16 bg-slate-950 border-b border-slate-800 flex flex-col gap-3 shrink-0">
           <div className="flex items-start sm:items-center gap-3 sm:gap-3.5 min-w-0">
             <div className={`w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-xl flex items-center justify-center font-bold text-base sm:text-lg ${
               lead.temperature === 'hot'
@@ -324,7 +326,7 @@ export const LeadDetailModal: React.FC = () => {
               {lead.firstName[0]}{lead.lastName[0]}
             </div>
 
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                 <h2 className="text-lg sm:text-xl font-bold text-white break-words">{lead.firstName} {lead.lastName}</h2>
                 <span className={`text-xs uppercase font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1 ${
@@ -346,8 +348,8 @@ export const LeadDetailModal: React.FC = () => {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400 mt-1.5 sm:mt-1">
                 {/* Only the parts the lead has, so there is never a stray separator. */}
                 {[
-                  lead.phone && <span key="p">{lead.phone}</span>,
-                  lead.email && <span key="e" className="break-all">{lead.email}</span>,
+                  lead.phone && <span key="p" className="whitespace-nowrap">{lead.phone}</span>,
+                  lead.email && <span key="e" className="min-w-0 break-words [overflow-wrap:anywhere]">{lead.email}</span>,
                   <span key="a" className="text-slate-300 font-medium">
                     Agent: {agentLabel}
                   </span>,
@@ -359,8 +361,8 @@ export const LeadDetailModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2 lg:justify-end lg:shrink-0">
+          {/* Quick Action Buttons, lined up under the name (avatar width + gap). */}
+          <div className="flex flex-wrap items-center gap-2 sm:pl-[3.875rem]">
             {isLive && (
               <Button
                 variant="secondary"

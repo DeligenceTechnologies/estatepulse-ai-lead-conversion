@@ -190,7 +190,8 @@ export class WriteBackService implements OnModuleInit, OnModuleDestroy {
         WHERE c.write_back_enabled = true
           AND c.write_back_error IS NULL
           AND c.status = 'connected'
-          AND (r.local_checked_at IS NULL OR l.updated_at > r.local_checked_at)
+          -- Milliseconds: local_checked_at is a JS date, while raw SQL writes updated_at = now() in microseconds.
+          AND (r.local_checked_at IS NULL OR date_trunc('milliseconds', l.updated_at) > r.local_checked_at)
           AND (r.push_error_at IS NULL OR r.push_error_at < ${retryBefore})
           -- Rows sent by "Send leads" ("<provider>-out:<table>") are written by LeadMirrorService.
           AND r.object_type NOT LIKE '%-out:%'

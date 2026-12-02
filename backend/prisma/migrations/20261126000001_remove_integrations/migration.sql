@@ -7,6 +7,14 @@
 -- predicate names the old enum; they would stop the type swap below. Gone with BoldTrail.
 DROP INDEX IF EXISTS "integrations_one_live_boldtrail";
 DROP INDEX IF EXISTS "integrations_boldtrail_account_live";
+-- Every other partial index whose predicate names the enum blocks the swap too (a fresh
+-- database has them all): the old providers' go for good, Telnyx's come back after it.
+DROP INDEX IF EXISTS "integrations_one_live_google";
+DROP INDEX IF EXISTS "integrations_one_live_hubspot";
+DROP INDEX IF EXISTS "integrations_hubspot_account_live";
+DROP INDEX IF EXISTS "integrations_airtable_account_live";
+DROP INDEX IF EXISTS "integrations_one_active_telnyx";
+DROP INDEX IF EXISTS "integrations_telnyx_number_active";
 
 DELETE FROM "integrations" WHERE "provider"::text <> 'telnyx';
 
@@ -19,6 +27,14 @@ ALTER TYPE "integration_provider" RENAME TO "integration_provider_old";
 ALTER TYPE "integration_provider_new" RENAME TO "integration_provider";
 DROP TYPE "integration_provider_old";
 COMMIT;
+
+-- Telnyx's partial indexes, on the new enum: one active Telnyx account per organization, one per number.
+CREATE UNIQUE INDEX IF NOT EXISTS "integrations_one_active_telnyx"
+  ON "integrations" ("organization_id")
+  WHERE "provider" = 'telnyx' AND "status" = 'active';
+CREATE UNIQUE INDEX IF NOT EXISTS "integrations_telnyx_number_active"
+  ON "integrations" ("phone_number")
+  WHERE "provider" = 'telnyx' AND "status" = 'active' AND "phone_number" IS NOT NULL;
 
 -- DropForeignKey
 ALTER TABLE "crm_sync_runs" DROP CONSTRAINT "crm_sync_runs_organization_id_fkey";

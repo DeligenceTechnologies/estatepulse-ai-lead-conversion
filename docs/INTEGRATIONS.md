@@ -210,6 +210,7 @@ Airtable and HubSpot sync both ways. It is controlled per account by the **Two-w
   - Changed only in the provider: the lead takes the new value.
   - Changed only in EstatePulse: the value is written to the provider.
   - Changed on both sides: **EstatePulse wins**, and its value is written back.
+  - Emptied in the provider (cells cleared, rows wiped): **ignored**. A blank there never erases a lead's value; a value typed in later is taken as usual.
   - First time a record is linked: nothing is overwritten on either side. Only blanks on the lead are filled, as one-way import always did.
   - Formatting-only differences are not changes: email case, phone punctuation, and money below a cent.
 - **Fields.**

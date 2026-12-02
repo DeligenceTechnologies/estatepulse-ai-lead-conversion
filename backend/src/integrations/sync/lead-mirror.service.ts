@@ -17,7 +17,8 @@ import { AdapterRegistry } from '../adapters/adapter.registry';
 import { ProviderClient } from '../adapters/provider-client';
 import type { MirrorJobData } from '../integrations.types';
 import { NangoError, NangoService } from '../nango/nango.service';
-import { MIRROR_LEAD_SELECT, PUSH_FIELDS, pushValues, readLeadPush, type LeadPushSettings, type MirrorLead } from './lead-mirror';
+import { NO_SOURCE_ID, MIRROR_LEAD_SELECT, PUSH_FIELDS, pushValues, readLeadPush, sourceFilter, type LeadPushSettings, type MirrorLead } from './lead-mirror';
+import { NO_SOURCE_LABEL } from './lead-export';
 
 /** Leads read per step; each step writes them in provider-sized batches. */
 const STEP = 100;
@@ -121,14 +122,21 @@ export class LeadMirrorService implements OnModuleInit, OnModuleDestroy {
     const connection = await this.owned(orgId, connectionId);
     const mirror = this.adapters.get(connection.provider)?.mirror;
     const push = readLeadPush(this.settingsOf(connection));
-    const sources = await this.prisma.leadSource.findMany({
-      where: { orgId },
-      select: { id: true, name: true, _count: { select: { leads: true } } },
-      orderBy: { name: 'asc' },
-    });
+    const [sources, noSource] = await Promise.all([
+      this.prisma.leadSource.findMany({
+        where: { orgId },
+        select: { id: true, name: true, _count: { select: { leads: { where: { mergedIntoId: null } } } } },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.lead.count({ where: { orgId, leadSourceId: null, mergedIntoId: null } }),
+    ]);
     const base = {
       available: Boolean(mirror),
-      sources: sources.map((s) => ({ id: s.id, name: s.name, leads: s._count.leads })),
+      // Leads with no source (typed in, made by the AI assistant) are a source of their own here, so they can be picked.
+      sources: [
+        ...sources.map((s) => ({ id: s.id, name: s.name, leads: s._count.leads })),
+        { id: NO_SOURCE_ID, name: NO_SOURCE_LABEL, leads: noSource },
+      ],
       fields: PUSH_FIELDS.map((f) => ({ key: f.key, label: f.label, core: f.core })),
     };
     if (!mirror || !push) {
@@ -276,7 +284,7 @@ export class LeadMirrorService implements OnModuleInit, OnModuleDestroy {
     objectType: string,
     importType: string,
   ): Promise<{ read: number; done: number; failed: number }> {
-    const sources = push.sourceIds ? Prisma.sql`AND l.lead_source_id = ANY(${push.sourceIds}::uuid[])` : Prisma.empty;
+    const sources = sourceFilter(push.sourceIds);
     const since = push.since ? Prisma.sql`AND l.created_at >= ${new Date(push.since)}` : Prisma.empty;
     const retryBefore = new Date(Date.now() - RETRY_AFTER_MS);
     const ids = await this.prisma.$queryRaw<{ id: string }[]>`
@@ -382,8 +390,9 @@ export class LeadMirrorService implements OnModuleInit, OnModuleDestroy {
       WHERE r.connection_id = ${connection.id}::uuid
         AND r.object_type = ${objectType}
         AND r.external_id NOT LIKE ${`${FAILED}%`}
-        AND (r.local_checked_at IS NULL OR l.updated_at > r.local_checked_at)
-        AND (r.push_error_at IS NULL OR r.push_error_at < ${retryBefore} OR l.updated_at > r.push_error_at)
+        -- Milliseconds: the version stored is a JS date, while raw SQL writes updated_at = now() in microseconds.
+        AND (r.local_checked_at IS NULL OR date_trunc('milliseconds', l.updated_at) > r.local_checked_at)
+        AND (r.push_error_at IS NULL OR r.push_error_at < ${retryBefore} OR date_trunc('milliseconds', l.updated_at) > r.push_error_at)
       ORDER BY l.updated_at
       LIMIT ${STEP}`;
     if (!due.length) return { read: 0, done: 0, failed: 0 };
@@ -474,7 +483,7 @@ export class LeadMirrorService implements OnModuleInit, OnModuleDestroy {
   private async countWaiting(connection: IntegrationConnection, mirror: AdapterMirror, push: LeadPushSettings): Promise<number> {
     const objectType = mirror.objectType(push.target);
     const importType = mirror.importObjectType(push.target);
-    const sources = push.sourceIds ? Prisma.sql`AND l.lead_source_id = ANY(${push.sourceIds}::uuid[])` : Prisma.empty;
+    const sources = sourceFilter(push.sourceIds);
     const since = push.since ? Prisma.sql`AND l.created_at >= ${new Date(push.since)}` : Prisma.empty;
     const [row] = await this.prisma.$queryRaw<{ n: bigint }[]>`
       SELECT COUNT(*)::bigint AS n FROM leads l
@@ -492,8 +501,9 @@ export class LeadMirrorService implements OnModuleInit, OnModuleDestroy {
   private async ownSources(orgId: string, ids: string[]): Promise<string[]> {
     const unique = [...new Set(ids)];
     if (!unique.length) throw new AppError('VALIDATION_ERROR', 'Pick at least one lead source, or send every source.');
-    const found = await this.prisma.leadSource.findMany({ where: { orgId, id: { in: unique } }, select: { id: true } });
-    if (found.length !== unique.length) throw new AppError('VALIDATION_ERROR', 'One of the lead sources no longer exists. Refresh and pick again.');
+    const real = unique.filter((id) => id !== NO_SOURCE_ID);
+    const found = real.length ? await this.prisma.leadSource.findMany({ where: { orgId, id: { in: real } }, select: { id: true } }) : [];
+    if (found.length !== real.length) throw new AppError('VALIDATION_ERROR', 'One of the lead sources no longer exists. Refresh and pick again.');
     return unique;
   }
 

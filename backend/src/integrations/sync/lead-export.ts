@@ -42,13 +42,17 @@ const words = (v: string | null | undefined) => (v ? v.charAt(0).toUpperCase() +
 const text = (v: string | null | undefined, max = 255) => (v && v.trim() ? v.trim().slice(0, max) : null);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
+/** What a lead with no lead source shows as its source. */
+export const NO_SOURCE_LABEL = 'Manual / AI assistant';
+
 export const LEAD_EXPORTS: readonly ExportDef[] = [
   { key: 'status', label: 'Lead status', kind: 'select', value: (l) => words(l.status) },
   { key: 'temperature', label: 'Temperature', kind: 'select', value: (l) => words(l.temperature) },
   { key: 'score', label: 'Lead score', kind: 'number', value: (l) => (l.score === null ? null : Number(l.score)) },
   { key: 'aiSummary', label: 'AI summary', kind: 'longText', value: (l) => text(l.aiSummary, 10_000) },
   { key: 'assignedTo', label: 'Assigned agent', kind: 'text', value: (l) => text(l.assignedTo ? `${l.assignedTo.firstName} ${l.assignedTo.lastName}` : null) },
-  { key: 'source', label: 'Lead source', kind: 'text', value: (l) => text(l.leadSource?.name) },
+  // No source = typed in on the Leads screen or created by the AI assistant (both go through ManualLeadService).
+  { key: 'source', label: 'Lead source', kind: 'text', value: (l) => text(l.leadSource?.name) ?? NO_SOURCE_LABEL },
   { key: 'buyingIntent', label: 'Buying intent', kind: 'text', value: (l) => text(l.buyingIntent) },
   { key: 'financingStatus', label: 'Financing', kind: 'text', value: (l) => text(l.financingStatus) },
   { key: 'lastContactAt', label: 'Last contacted', kind: 'dateTime', value: (l) => iso(l.lastContactAt) },

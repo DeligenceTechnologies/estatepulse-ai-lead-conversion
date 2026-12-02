@@ -15,7 +15,20 @@ DROP INDEX IF EXISTS "integrations_boldtrail_account_live";
 -- remove_integrations ran before master-staging's provider migrations, those
 -- added 'boldtrail' and 'jotform' again.
 DELETE FROM "integrations" WHERE "provider"::text <> 'telnyx';
+-- Partial indexes whose predicate names the enum block the type swap: dropped, Telnyx's recreated after.
+DROP INDEX IF EXISTS "integrations_one_live_google";
+DROP INDEX IF EXISTS "integrations_one_live_hubspot";
+DROP INDEX IF EXISTS "integrations_hubspot_account_live";
+DROP INDEX IF EXISTS "integrations_airtable_account_live";
+DROP INDEX IF EXISTS "integrations_one_active_telnyx";
+DROP INDEX IF EXISTS "integrations_telnyx_number_active";
 CREATE TYPE "integration_provider_new" AS ENUM ('telnyx');
 ALTER TABLE "integrations" ALTER COLUMN "provider" TYPE "integration_provider_new" USING ("provider"::text::"integration_provider_new");
 DROP TYPE "integration_provider";
 ALTER TYPE "integration_provider_new" RENAME TO "integration_provider";
+CREATE UNIQUE INDEX IF NOT EXISTS "integrations_one_active_telnyx"
+  ON "integrations" ("organization_id")
+  WHERE "provider" = 'telnyx' AND "status" = 'active';
+CREATE UNIQUE INDEX IF NOT EXISTS "integrations_telnyx_number_active"
+  ON "integrations" ("phone_number")
+  WHERE "provider" = 'telnyx' AND "status" = 'active' AND "phone_number" IS NOT NULL;
