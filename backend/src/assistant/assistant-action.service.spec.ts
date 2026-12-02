@@ -280,7 +280,7 @@ describe('AssistantActionService.confirm', () => {
     s.update.run.mockRejectedValueOnce(new Error('boom'));
     const proposed = await s.propose();
     const failed = await s.service.confirm(auth(), proposed.id);
-    expect(failed).toMatchObject({ status: 'failed', error: 'Something went wrong running this step.' });
+    expect(failed).toMatchObject({ status: 'failed', error: 'Something went wrong on our side, so nothing was changed. Try again in a moment.' });
   });
 });
 

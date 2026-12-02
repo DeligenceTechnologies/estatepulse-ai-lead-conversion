@@ -107,7 +107,7 @@ export class CrmContactsService {
    */
   async pick(orgId: string, crm: string | undefined): Promise<CrmSource> {
     const all = await this.connections(orgId);
-    if (all.length === 0) throw new AppError('CONFLICT', 'No CRM is connected for this office. An owner can connect HubSpot or Airtable in Lead Integrations.');
+    if (all.length === 0) throw noCrm();
     const names = all.map((s) => s.name).join(', ');
     if (!crm?.trim()) {
       if (all.length === 1) return all[0];
@@ -128,13 +128,18 @@ export class CrmContactsService {
    */
   async linkOf(orgId: string, lead: { id: string; leadSourceId: string | null; externalLeadId: string | null }, who: string): Promise<{ source: CrmSource; externalId: string }> {
     const notLinked = () => new AppError('CONFLICT', `${who} is not linked to a contact in a connected CRM. Only leads that came from HubSpot or Airtable have one.`);
-    if (!lead.leadSourceId || !lead.externalLeadId) throw notLinked();
-    const source = (await this.connections(orgId)).find((s) => s.id === lead.leadSourceId);
+    if (!lead.leadSourceId || !lead.externalLeadId) throw (await this.connections(orgId)).length ? notLinked() : noCrm();
+    const all = await this.connections(orgId);
+    const source = all.find((s) => s.id === lead.leadSourceId);
     if (!source) {
       const raw = await this.prisma.leadSource.findFirst({ where: { id: lead.leadSourceId, orgId }, select: { provider: true, name: true } });
       if (raw && (CRM_PROVIDERS as readonly string[]).includes(raw.provider)) {
-        throw new AppError('CONFLICT', `${raw.name} is not connected right now. An owner can reconnect it in Lead Integrations.`);
+        throw new AppError(
+          'CONFLICT',
+          `${crmLabel(raw.provider as LeadSourceProvider, raw.name)} is disconnected, so EstatePulse cannot open or change ${who}'s record there. An owner can reconnect it in Lead Integrations.`,
+        );
       }
+      if (all.length === 0) throw noCrm();
       throw notLinked();
     }
     const tracked = await this.prisma.sheetImportRow.count({
@@ -229,6 +234,23 @@ export class CrmContactsService {
     return this.crmConnections.withAccessToken(adapter, orgId, source.integrationId, fn);
   }
 
+  /**
+   * CRMs this office set up whose connection is gone (revoked, expired, or switched off on this
+   * server), named the way the user knows them: "Airtable (Leads Tracker › Property Leads)".
+   */
+  async disconnected(orgId: string): Promise<string[]> {
+    const [rows, live] = await Promise.all([
+      this.prisma.leadSource.findMany({
+        where: { orgId, provider: { in: [...CRM_PROVIDERS] }, connectionMethod: ConnectionMethod.SYNC, archivedAt: null },
+        select: { id: true, name: true, provider: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.connections(orgId),
+    ]);
+    const liveIds = new Set(live.map((s) => s.id));
+    return rows.filter((r) => !liveIds.has(r.id)).map((r) => crmLabel(r.provider, r.name));
+  }
+
   /** One source by id, if it is still a live CRM connection of this office. */
   async source(orgId: string, sourceId: string): Promise<CrmSource | null> {
     return (await this.connections(orgId)).find((s) => s.id === sourceId) ?? null;
@@ -267,6 +289,20 @@ export class CrmContactsService {
     };
   }
 }
+
+const PROVIDER_NAME: Partial<Record<LeadSourceProvider, string>> = {
+  [LeadSourceProvider.AIRTABLE]: 'Airtable',
+  [LeadSourceProvider.HUBSPOT]: 'HubSpot',
+  [LeadSourceProvider.BOLDTRAIL]: 'BoldTrail',
+};
+
+/** A CRM source as people know it: the app's name first, then the office's own name for it. */
+export function crmLabel(provider: LeadSourceProvider, name: string): string {
+  const app = PROVIDER_NAME[provider] ?? provider;
+  return name && name !== app ? `${app} (${name})` : app;
+}
+
+const noCrm = () => new AppError('CONFLICT', 'No CRM is connected for this office. An owner can connect HubSpot or Airtable in Lead Integrations.');
 
 /** The tracking key a source gives one of its records, which is how a lead's link to it is proven. */
 export function rowKeyOf(provider: LeadSourceProvider, externalId: string): string {

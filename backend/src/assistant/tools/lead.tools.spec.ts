@@ -255,6 +255,14 @@ describe('lead tools: cards', () => {
     });
   });
 
+  it('says in plain words that the lead already has what was asked, naming the lead and the detail', async () => {
+    const s = setup();
+    const lead = await s.leadRefIssued();
+    const error = await s.tools.lead_update.preview({ auth: owner, refs: s.refs }, { lead, firstName: 'Maria' }).catch((e: Error) => e);
+    expect((error as Error).message).toMatch(/^Maria .*already has that first name, so there is nothing to change\.$/);
+    expect((error as Error).message).not.toMatch(/lead_update|values|VALIDATION/);
+  });
+
   it('a new lead needs a phone or an email', async () => {
     const s = setup();
     await expect(
