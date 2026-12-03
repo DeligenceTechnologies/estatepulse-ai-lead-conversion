@@ -9,7 +9,7 @@ vi.mock('@/common/utils/crypto', async (importOriginal) => ({
 }));
 
 /**
- * The variables webhook is the one EstatePulse request Telnyx waits on before
+ * The variables webhook is the one RealtyVA request Telnyx waits on before
  * the assistant speaks or texts. These cover the timing instrumentation added
  * for B4: that it records how long the work took, that it never changes what is
  * returned, and that it never writes the lead's details into a log line.

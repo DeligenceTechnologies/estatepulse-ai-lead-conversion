@@ -86,7 +86,7 @@ export function useOwnerNav(): NavGroup[] {
       label: 'Overview',
       items: [
         // The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard.
-        ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask EstatePulse', icon: Sparkles, hint: 'Ask questions about your leads, calls and team in plain English' }] : []),
+        ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask RealtyVA', icon: Sparkles, hint: 'Ask questions about your leads, calls and team in plain English' }] : []),
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Today at a glance: new leads, calls, bookings and conversion' },
       ],
     },
@@ -137,7 +137,7 @@ export function useOwnerNav(): NavGroup[] {
       label: 'Setup',
       items: [
         // "AI Call Agent" is the AI that calls and texts leads. The label changed so it is not mixed up with
-        // Ask EstatePulse, the assistant for staff; the view id stays so /ai-settings links keep working.
+        // Ask RealtyVA, the assistant for staff; the view id stays so /ai-settings links keep working.
         { id: 'ai_settings', label: 'AI Call Agent', icon: Bot, hint: 'Voice, script and rules for the AI that calls and texts leads' },
         ...(can('billing.read') ? [{ id: 'pricing' as const, label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' }] : []),
         ...(canReadOrg ? [{ id: 'settings' as const, label: 'Settings', icon: Settings, hint: 'Organization, calendar, phone numbers and appearance' }] : []),

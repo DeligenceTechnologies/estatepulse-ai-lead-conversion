@@ -22,7 +22,7 @@ const NAV_ITEMS: Array<NavItem & { id: AgentView }> = [
 ];
 
 /** The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard. */
-const ASSISTANT_ITEM: NavItem & { id: AgentView } = { id: 'assistant', label: 'Ask EstatePulse', icon: Sparkles, hint: 'Ask questions about your leads in plain English' };
+const ASSISTANT_ITEM: NavItem & { id: AgentView } = { id: 'assistant', label: 'Ask RealtyVA', icon: Sparkles, hint: 'Ask questions about your leads in plain English' };
 const ROUTES = [ASSISTANT_ITEM, ...NAV_ITEMS];
 
 /**

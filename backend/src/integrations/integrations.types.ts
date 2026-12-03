@@ -3,10 +3,10 @@ import type { IntegrationCapability, SetupState } from './adapters/adapter.inter
 
 /**
  * Whether a marketplace provider can be connected right now.
- * - ready                   EstatePulse implements it and Nango has it configured: Connect works.
- * - configuration_required  EstatePulse implements it, but Nango is not set up for it yet
+ * - ready                   RealtyVA implements it and Nango has it configured: Connect works.
+ * - configuration_required  RealtyVA implements it, but Nango is not set up for it yet
  *                           (no NANGO_SECRET_KEY, no integration in the dashboard, or missing fields).
- * - unsupported             Nango offers it, EstatePulse has no business functionality for it yet.
+ * - unsupported             Nango offers it, RealtyVA has no business functionality for it yet.
  */
 export type ProviderReadiness = 'ready' | 'configuration_required' | 'unsupported';
 
@@ -25,7 +25,7 @@ export interface MarketplaceProvider {
   description: string | null;
   features: string[];
   capabilities: IntegrationCapability[];
-  /** EstatePulse has built functionality for this provider. */
+  /** RealtyVA has built functionality for this provider. */
   supported: boolean;
   /** An integration exists for it in our Nango environment. */
   configured: boolean;
@@ -57,7 +57,7 @@ export interface MarketplaceList {
   offset: number;
   categories: MarketplaceCategory[];
   counts: {
-    /** Providers in Nango's catalog (or the ones EstatePulse implements when the catalog is unreachable). */
+    /** Providers in Nango's catalog (or the ones RealtyVA implements when the catalog is unreachable). */
     catalog: number;
     supported: number;
     ready: number;

@@ -18,7 +18,7 @@ const INPUT_TARGET = { firstName: 'first_name', lastName: 'last_name', phone: 'p
 
 /**
  * The values to write back to a lead's source, by target: only the ones sent, trimmed, the phone in
- * E.164. Checked as a person typing them can fix them, before anything leaves EstatePulse — the same
+ * E.164. Checked as a person typing them can fix them, before anything leaves RealtyVA — the same
  * rules whether the source is a sheet or a CRM.
  */
 export function validatedContactEdit(input: ContactEditInput, lead: { phone: string | null; email: string | null }): Map<ContactEditTarget, string> {

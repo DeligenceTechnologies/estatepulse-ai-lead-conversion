@@ -49,7 +49,7 @@ interface AirtableSettings {
   tableId: string;
   tableName: string;
   fieldMap: FieldMap;
-  /** Ids of columns EstatePulse created (empty at birth), so they are filled from the leads. */
+  /** Ids of columns RealtyVA created (empty at birth), so they are filled from the leads. */
   createdColumns: string[];
   /** Value written into a created column where the lead has none, by column id. */
   columnDefaults: Record<string, string | number>;
@@ -76,7 +76,7 @@ const EXPORT_TYPE_LABEL: Record<ExportKind, string> = {
   checkbox: 'Checkbox',
   url: 'URL',
 };
-const EXPORT_DESCRIPTION = 'Sent by EstatePulse. Edit it there: changes made here are replaced.';
+const EXPORT_DESCRIPTION = 'Sent by RealtyVA. Edit it there: changes made here are replaced.';
 
 /** Column types that can take each kind of lead field sent by "Send leads". */
 const PUSH_ACCEPTS: Record<PushKind, string[]> = {
@@ -193,7 +193,7 @@ const NEW_COLUMN: Record<MappableField, { name: string; types: string[] }> = {
   maxBudget: { name: 'Max Budget', types: ['currency', 'number', 'singleLineText'] },
   bedrooms: { name: 'Bedrooms', types: ['number', 'singleSelect', 'singleLineText'] },
 };
-const COLUMN_DESCRIPTION = 'Added by EstatePulse. Filled and kept in sync from the leads.';
+const COLUMN_DESCRIPTION = 'Added by RealtyVA. Filled and kept in sync from the leads.';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CURRENCY_SYMBOL = /^[^\s\d]{1,5}$/;
 
@@ -211,13 +211,13 @@ const defaultField = (target: MappableField): SyncField => (target === 'fullName
 const ID = /^[A-Za-z0-9]{3,32}$/;
 const RECORD_ID = /^rec[A-Za-z0-9]{3,32}$/;
 
-/** Column types EstatePulse writes text into. Formula, lookup, rollup, date and the like are read-only here. */
+/** Column types RealtyVA writes text into. Formula, lookup, rollup, date and the like are read-only here. */
 const WRITABLE_TEXT = new Set(['singleLineText', 'multilineText', 'richText', 'email', 'phoneNumber', 'url', 'singleSelect']);
 /** Column types that take a number. Percent and rating are excluded: a budget there would be nonsense. */
 const WRITABLE_NUMBER = new Set(['number', 'currency']);
 const NUMERIC_FIELDS: ReadonlySet<SyncField> = new Set(['minBudget', 'maxBudget', 'bedrooms']);
 
-/** Whether EstatePulse may write `target` into a column of this type. */
+/** Whether RealtyVA may write `target` into a column of this type. */
 function writable(type: string, target: MappableField): boolean {
   if (target === 'fullName' || !NUMERIC_FIELDS.has(target as SyncField)) return WRITABLE_TEXT.has(type);
   return WRITABLE_NUMBER.has(type) || WRITABLE_TEXT.has(type);
@@ -237,7 +237,7 @@ function syncedFields(map: FieldMap): SyncField[] {
 }
 const RECORD_PAGE_SIZE = 100;
 
-/** Column ids EstatePulse created, as stored (the setup may not be saved yet). */
+/** Column ids RealtyVA created, as stored (the setup may not be saved yet). */
 function createdColumnsOf(settings: Record<string, unknown>): string[] {
   const list = settings.createdColumns;
   return Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string' && ID.test(v)) : [];
@@ -269,7 +269,7 @@ function columnDefaultsOf(settings: Record<string, unknown>): Record<string, str
   return out;
 }
 
-/** Synced lead fields that live in a column EstatePulse created. */
+/** Synced lead fields that live in a column RealtyVA created. */
 function blankFieldsOf(s: AirtableSettings): SyncField[] {
   if (!s.createdColumns.length) return [];
   const created = new Set(s.createdColumns);
@@ -341,7 +341,7 @@ function tableResource(t: AirtableTable): SetupResource {
       fields: t.fields.map((f) => ({ id: f.id, name: f.name, type: f.type })),
       suggestedFieldMap: suggestFieldMap(t),
       compatibility: Object.fromEntries(MAPPABLE.map((m) => [m, t.fields.filter((f) => compatible(f.type, m)).map((f) => f.id)])),
-      // Columns EstatePulse can also write to (two-way); the rest are read only (formula, lookup...).
+      // Columns RealtyVA can also write to (two-way); the rest are read only (formula, lookup...).
       writable: Object.fromEntries(MAPPABLE.map((m) => [m, t.fields.filter((f) => compatible(f.type, m) && writable(f.type, m)).map((f) => f.id)])),
       exportable: LEAD_EXPORTS.map((d) => ({ key: d.key, label: d.label, typeLabel: EXPORT_TYPE_LABEL[d.kind] })),
       pushable: pushableOf(t),
@@ -366,7 +366,7 @@ export class AirtableAdapter implements IntegrationAdapter {
     'Columns matched automatically',
     'Two-way sync',
     'No duplicate leads',
-    'Add columns from EstatePulse',
+    'Add columns from RealtyVA',
     'Send status, score & more',
   ] as const;
   readonly capabilities = ['lead_import', 'tables'] as const;
@@ -443,7 +443,7 @@ export class AirtableAdapter implements IntegrationAdapter {
       }
       if (!fieldMap.email && !fieldMap.phone) throw new AppError('VALIDATION_ERROR', 'Map an email or a phone column so leads can be contacted.');
 
-      // Columns EstatePulse created stay remembered while they exist in the chosen table.
+      // Columns RealtyVA created stay remembered while they exist in the chosen table.
       const inTable = (id: string) => table.fields.some((f) => f.id === id);
       const createdColumns = createdColumnsOf(ctx.settings).filter(inTable);
       const columnDefaults = Object.fromEntries(Object.entries(columnDefaultsOf(ctx.settings)).filter(([id]) => inTable(id)));
@@ -462,7 +462,7 @@ export class AirtableAdapter implements IntegrationAdapter {
     createResource: async (ctx, kind, input) => {
       if (kind === 'export_columns') return this.createExportColumns(ctx, input);
       if (kind === 'push_columns') return this.createPushColumns(ctx, input);
-      if (kind !== 'columns') throw new AppError('VALIDATION_ERROR', `Airtable cannot create "${kind}" from EstatePulse.`);
+      if (kind !== 'columns') throw new AppError('VALIDATION_ERROR', `Airtable cannot create "${kind}" from RealtyVA.`);
       const baseId = typeof input.baseId === 'string' ? input.baseId : '';
       const tableId = typeof input.tableId === 'string' ? input.tableId : '';
       if (!ID.test(baseId) || !ID.test(tableId)) throw new AppError('VALIDATION_ERROR', 'Choose a base and a table.');
@@ -548,10 +548,10 @@ export class AirtableAdapter implements IntegrationAdapter {
         params,
       );
       const blank = blankFieldsOf(s);
-      // Extra lead-field columns are EstatePulse's own: read for comparison only, never imported as custom fields.
+      // Extra lead-field columns are RealtyVA's own: read for comparison only, never imported as custom fields.
       const exports = Object.entries(s.exportColumns).filter(([, id]) => table.fields.some((f) => f.id === id));
       const skip = new Set(exports.map(([, id]) => id));
-      // "Send leads" columns in this same table (status, score...) are EstatePulse's too: not imported back as
+      // "Send leads" columns in this same table (status, score...) are RealtyVA's too: not imported back as
       // custom fields, or every status change would look like a changed row. Columns the import maps still import.
       const push = readLeadPush(ctx.settings);
       if (push && push.target.tableId === s.tableId) {
@@ -711,7 +711,7 @@ export class AirtableAdapter implements IntegrationAdapter {
       const s = readSettings(ctx.settings);
       if (!s) throw new WriteRefused('Finish the Airtable setup before changes can be written back.');
       if (target.objectType !== `airtable:${s.tableId}`) {
-        throw new WriteRefused(`This row is in a table that is no longer synced (now "${s.tableName}"); the change stays in EstatePulse.`);
+        throw new WriteRefused(`This row is in a table that is no longer synced (now "${s.tableName}"); the change stays in RealtyVA.`);
       }
       if (!RECORD_ID.test(target.externalId)) throw new WriteRefused('This Airtable row id is not valid.');
       const table = await this.tableFor(ctx, s);
@@ -748,7 +748,7 @@ export class AirtableAdapter implements IntegrationAdapter {
   };
 
   /**
-   * Columns this save newly maps that EstatePulse created (so they are empty):
+   * Columns this save newly maps that RealtyVA created (so they are empty):
    * the sync worker fills them once, from each row's lead or the column's default.
    */
   private pendingFill(before: Record<string, unknown>, next: AirtableSettings): PendingFill | null {
@@ -801,13 +801,13 @@ export class AirtableAdapter implements IntegrationAdapter {
       const def = exportDef(key)!;
       const spec = EXPORT_COLUMN[def.kind];
       const taken = (name: string) => table.fields.find((f) => f.name.trim().toLowerCase() === name.toLowerCase());
-      // Same name and type already there (added earlier): use it. Same name, other type: add "(EstatePulse)".
+      // Same name and type already there (added earlier): use it. Same name, other type: add "(RealtyVA)".
       const same = taken(def.label);
       if (same && same.type === spec.type) {
         columns[key] = same.id;
         continue;
       }
-      const name = same ? `${def.label} (EstatePulse)` : def.label;
+      const name = same ? `${def.label} (RealtyVA)` : def.label;
       const existing = taken(name);
       if (existing) {
         if (existing.type !== spec.type) throw new AppError('VALIDATION_ERROR', `"${table.name}" already has a "${name}" column of another type. Rename it in Airtable, then try again.`);
@@ -862,7 +862,7 @@ export class AirtableAdapter implements IntegrationAdapter {
         created[key] = same.id;
         continue;
       }
-      const name = same ? `${field.label} (EstatePulse)` : field.label;
+      const name = same ? `${field.label} (RealtyVA)` : field.label;
       const existing = named(name);
       if (existing) {
         if (!PUSH_ACCEPTS[field.kind].includes(existing.type)) throw new AppError('VALIDATION_ERROR', `"${table.name}" already has a "${name}" column of another type. Rename it in Airtable, then try again.`);
@@ -897,7 +897,7 @@ export class AirtableAdapter implements IntegrationAdapter {
     if (error instanceof NangoError && error.status === 403) {
       return new AppError(
         'FORBIDDEN',
-        `Airtable did not let EstatePulse add columns to this base.${already} Ask for creator access to the base, or add the ${COLUMN_SCOPE} scope to the Airtable integration in Nango and reconnect this account.`,
+        `Airtable did not let RealtyVA add columns to this base.${already} Ask for creator access to the base, or add the ${COLUMN_SCOPE} scope to the Airtable integration in Nango and reconnect this account.`,
       );
     }
     if (error instanceof NangoError && error.status === 422) {

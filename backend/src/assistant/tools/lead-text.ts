@@ -126,7 +126,7 @@ export async function sendLeadText(deps: LeadTextDeps, auth: AuthContext, lead: 
     source: 'assistant',
     channel: 'sms',
     actor: { type: 'user', id: auth.userId },
-    reason: 'Texted through Ask EstatePulse',
+    reason: 'Texted through Ask RealtyVA',
   });
   changed(deps, orgId, lead.id);
   return { text: sent.text, footerAdded: sent.text !== text };

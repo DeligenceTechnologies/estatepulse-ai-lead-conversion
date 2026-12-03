@@ -52,13 +52,13 @@ interface TableDetail {
   fields: { id: string; name: string; type: string }[];
   suggestedFieldMap: Record<string, string>;
   compatibility: Record<string, string[]>;
-  /** Columns EstatePulse can also write to; the others are read only (formula, lookup…). */
+  /** Columns RealtyVA can also write to; the others are read only (formula, lookup…). */
   writable?: Record<string, string[]>;
   /** Per lead field: the default name of a new column and the Airtable types it may have (first = default). */
   newColumns?: Record<string, { name: string; types: { type: string; label: string }[] }>;
   /** After adding columns: lead field -> the new column's id. */
   createdFieldMap?: Record<string, string>;
-  /** Extra lead fields EstatePulse can send one way. */
+  /** Extra lead fields RealtyVA can send one way. */
   exportable?: { key: string; label: string; typeLabel: string }[];
   /** After sending fields: export key -> column id. */
   exportColumns?: Record<string, string>;
@@ -74,7 +74,7 @@ function missingFields(fieldMap: Record<string, string>): string[] {
 
 /**
  * Airtable's setup: choose a base and table, check the field mapping, save.
- * A lead field with no column can get one: EstatePulse adds it to the Airtable
+ * A lead field with no column can get one: RealtyVA adds it to the Airtable
  * table and fills it from the leads. Every choice is re-validated by the server
  * against Airtable before it is stored, so nothing here is trusted.
  */
@@ -414,9 +414,9 @@ export const AirtableSetup: React.FC<{
                           }`}
                           title={
                             isNew
-                              ? 'Added by EstatePulse: fills from your leads'
+                              ? 'Added by RealtyVA: fills from your leads'
                               : readOnly
-                                ? 'A formula or lookup column: read into EstatePulse, never written back'
+                                ? 'A formula or lookup column: read into RealtyVA, never written back'
                                 : 'Changes sync both ways when two-way sync is on'
                           }
                         >
@@ -545,7 +545,7 @@ export const AirtableSetup: React.FC<{
               {moreOpen && (
                 <div className="space-y-3 border-t border-slate-800 px-3 py-3">
                   <p className="text-2xs text-slate-500">
-                    One way: EstatePulse → Airtable, updated on every sync.
+                    One way: RealtyVA → Airtable, updated on every sync.
                     {stopped > 0 && <span className="text-amber-300"> Save to stop sending {stopped}.</span>}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -557,7 +557,7 @@ export const AirtableSetup: React.FC<{
                           <span
                             key={d.key}
                             className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 py-1 pl-2.5 pr-1 text-2xs font-medium text-emerald-300"
-                            title={`${d.typeLabel} column · sent from EstatePulse`}
+                            title={`${d.typeLabel} column · sent from RealtyVA`}
                           >
                             <Check className="w-3 h-3" /> {d.label}
                             <button

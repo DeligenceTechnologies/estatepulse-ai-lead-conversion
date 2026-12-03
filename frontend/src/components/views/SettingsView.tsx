@@ -51,7 +51,7 @@ const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ElementT
   { id: 'general', label: 'General', hint: 'Timezone & business hours', icon: Settings2 },
   { id: 'calendar', label: 'Calendar', hint: 'Calendly or Cal.com, and booked meetings', icon: CalendarDays },
   { id: 'telnyx', label: 'Telnyx', hint: 'Calling & phone numbers', icon: PhoneCall },
-  { id: 'assistant', label: 'Ask EstatePulse', hint: 'On or off, monthly limit, microphone, log', icon: Sparkles },
+  { id: 'assistant', label: 'Ask RealtyVA', hint: 'On or off, monthly limit, microphone, log', icon: Sparkles },
   { id: 'billing', label: 'Billing', hint: 'Plan, usage & invoices', icon: CreditCard },
   { id: 'appearance', label: 'Appearance', hint: 'Theme, brand colour & buttons', icon: Palette },
 ];

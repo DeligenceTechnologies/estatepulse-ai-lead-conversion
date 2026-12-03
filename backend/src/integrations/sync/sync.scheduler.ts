@@ -12,7 +12,7 @@ const AFTER_FAILURE_MS = 5 * 60_000;
 const PER_TICK = 200;
 
 /**
- * Automatic provider -> EstatePulse sync. Every INTEGRATION_SYNC_INTERVAL_SECONDS
+ * Automatic provider -> RealtyVA sync. Every INTEGRATION_SYNC_INTERVAL_SECONDS
  * (0 = off), each connected, set-up account whose last sync finished at least
  * that long ago is queued. It only queues; the worker does the work.
  *

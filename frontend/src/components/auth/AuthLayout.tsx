@@ -15,7 +15,7 @@ export const AuthLayout: React.FC<{
         <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center">
           <Zap className="w-5 h-5 text-white" />
         </div>
-        <span className="text-lg font-bold tracking-tight">EstatePulse AI</span>
+        <span className="text-lg font-bold tracking-tight">RealtyVA</span>
       </div>
 
       <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-7">

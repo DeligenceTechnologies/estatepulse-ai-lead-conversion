@@ -1,5 +1,5 @@
-export const SMS_PROMPT_START = '[EstatePulse: text conversations — added by "Let this agent handle SMS" in AI Settings; turn it off there to remove]';
-export const SMS_PROMPT_END = '[End of EstatePulse text conversations]';
+export const SMS_PROMPT_START = '[RealtyVA: text conversations — added by "Let this agent handle SMS" in AI Settings; turn it off there to remove]';
+export const SMS_PROMPT_END = '[End of RealtyVA text conversations]';
 
 /** How an agent's text reads in the AI's copy of the chat, e.g. "[Agent Priya] I'll call you at 5". */
 export const AGENT_MESSAGE_PREFIX = '[Agent <name>]';

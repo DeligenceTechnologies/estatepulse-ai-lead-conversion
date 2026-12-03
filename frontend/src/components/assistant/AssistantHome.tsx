@@ -125,7 +125,7 @@ export const AssistantHome: React.FC = () => {
 
   return (
     <div className="h-full flex">
-      <section className="flex-1 min-w-0 flex flex-col" aria-label="Ask EstatePulse">
+      <section className="flex-1 min-w-0 flex flex-col" aria-label="Ask RealtyVA">
         {empty ? (
           <div className="flex-1 overflow-y-auto custom-scrollbar flex items-center justify-center px-6 py-10">
             <div className="w-full max-w-2xl">

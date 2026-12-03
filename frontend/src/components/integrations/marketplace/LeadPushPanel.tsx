@@ -34,7 +34,7 @@ const pill = (on: boolean) =>
   }`;
 
 /**
- * "Send leads to Airtable": every EstatePulse lead, from any source (or the
+ * "Send leads to Airtable": every RealtyVA lead, from any source (or the
  * ones picked), becomes a row in the chosen table and keeps it up to date.
  * The setup asks three things first: where, which leads, which fields.
  */
@@ -90,7 +90,7 @@ export const LeadPushPanel: React.FC<{ connection: IntegrationConnection; canEdi
               {state.lastSentAt && ` · ${relativeTime(state.lastSentAt)}`}
             </span>
           ) : (
-            <span>Send every EstatePulse lead to an Airtable table</span>
+            <span>Send every RealtyVA lead to an Airtable table</span>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -471,7 +471,7 @@ const LeadPushSetup: React.FC<{
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className={`text-2xs ${problem ? 'text-amber-300' : 'text-slate-500'}`}>
-          {problem ?? 'One way: EstatePulse → Airtable. Rows update when the lead changes.'}
+          {problem ?? 'One way: RealtyVA → Airtable. Rows update when the lead changes.'}
         </span>
         <div className="flex gap-2">
           <Button variant="ghost" size="sm" onClick={onCancel} disabled={saving}>

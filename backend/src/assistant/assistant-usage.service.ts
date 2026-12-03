@@ -113,7 +113,7 @@ export class AssistantUsageService {
   async assertWithinBudget(orgId: string): Promise<void> {
     const { usedMicros, budgetMicros } = await this.summary(orgId);
     if (usedMicros >= budgetMicros) {
-      throw new AppError('ASSISTANT_BUDGET_EXCEEDED', "The assistant has reached this month's limit. It resets on the 1st; an owner can change the limit in Settings > Ask EstatePulse.", undefined, 429);
+      throw new AppError('ASSISTANT_BUDGET_EXCEEDED', "The assistant has reached this month's limit. It resets on the 1st; an owner can change the limit in Settings > Ask RealtyVA.", undefined, 429);
     }
   }
 

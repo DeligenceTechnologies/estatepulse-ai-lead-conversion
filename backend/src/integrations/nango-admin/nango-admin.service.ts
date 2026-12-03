@@ -38,7 +38,7 @@ export interface CatalogEntry {
   credentialKind: CredentialKind;
   categories: string[];
   docsUrl: string | null;
-  /** EstatePulse has an adapter: customers can use it once it is added. */
+  /** RealtyVA has an adapter: customers can use it once it is added. */
   supported: boolean;
   /** Scopes to request: the adapter's when supported, else Nango's defaults. */
   suggestedScopes: string[];
@@ -67,7 +67,7 @@ export interface ManagedIntegration {
   google: boolean;
   /** A stored credential that will make every connect fail (e.g. an email saved as the client ID). */
   credentialProblem: string | null;
-  /** Scopes EstatePulse's adapter needs that this integration does not request. */
+  /** Scopes RealtyVA's adapter needs that this integration does not request. */
   missingScopes: string[];
   envCredentials: boolean;
   /** The stored client ID differs from the .env one (the .env was changed since). */
@@ -131,7 +131,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
   }
 
   /**
-   * At startup, makes Nango match the .env for every provider EstatePulse supports:
+   * At startup, makes Nango match the .env for every provider RealtyVA supports:
    *
    * - OAuth (Google, HubSpot, Calendly, Airtable…): the app's client ID and secret
    *   live in the .env only. Missing in Nango → created; stored keys differ from
@@ -351,7 +351,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
     this.envSync.forget();
     for (const row of live) {
       try {
-        await this.connections.markRemoved(row.nangoConnectionId, 'This integration was removed by the EstatePulse team. Connect again once it is available.');
+        await this.connections.markRemoved(row.nangoConnectionId, 'This integration was removed by the RealtyVA team. Connect again once it is available.');
       } catch (error) {
         this.logger.warn(`Could not flag connection ${row.nangoConnectionId} after deleting "${uniqueKey}": ${(error as Error).message}`);
       }

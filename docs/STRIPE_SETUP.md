@@ -33,7 +33,7 @@ You can do this in the Dashboard (Product catalog → Add product → Recurring 
 with the Stripe CLI:
 
 ```bash
-stripe products create --name="EstatePulse Starter"
+stripe products create --name="RealtyVA Starter"
 # → prod_…  (repeat for Professional and Business)
 
 stripe prices create --product=prod_STARTER --currency=inr --unit-amount=99900   -d "recurring[interval]=month"

@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "estatepulse-dev",
+      "name": "realtyva-dev",
       "cwd": "frontend",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],

@@ -33,7 +33,7 @@ export function readPendingFill(settings: Record<string, unknown>): PendingFill 
 }
 
 /**
- * Fills columns EstatePulse added to a provider table (Airtable), once, right
+ * Fills columns RealtyVA added to a provider table (Airtable), once, right
  * after a sync linked the rows to leads: every empty cell gets the row's lead
  * value, or the column's default when there is no lead or no value. A cell
  * that already holds something is never touched.

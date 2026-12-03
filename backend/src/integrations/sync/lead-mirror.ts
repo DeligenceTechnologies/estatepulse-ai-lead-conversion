@@ -2,9 +2,9 @@ import { Prisma } from '@prisma/client';
 import { EXPORT_LEAD_SELECT, LEAD_EXPORTS, type ExportKind, type ExportLead, type ExportValue } from './lead-export';
 
 /**
- * "Send leads to <provider>": every EstatePulse lead, from any source, becomes
+ * "Send leads to <provider>": every RealtyVA lead, from any source, becomes
  * a row in a table the owner picked, and the row follows the lead. One way
- * (EstatePulse -> provider). Pure definitions here; the job is LeadMirrorService.
+ * (RealtyVA -> provider). Pure definitions here; the job is LeadMirrorService.
  */
 
 export type PushKind = ExportKind | 'email' | 'phone' | 'currency';

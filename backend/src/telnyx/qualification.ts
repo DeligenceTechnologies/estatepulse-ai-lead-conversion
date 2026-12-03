@@ -287,8 +287,8 @@ export function memoryVariables(questions: Question[], lead: LeadMemoryFields | 
 }
 
 export const QUALIFICATION_PROMPT_START =
-  '[EstatePulse: qualification questions — managed from Qualification questions in AI Settings; edit the questions there]';
-export const QUALIFICATION_PROMPT_END = '[End of EstatePulse qualification questions]';
+  '[RealtyVA: qualification questions — managed from Qualification questions in AI Settings; edit the questions there]';
+export const QUALIFICATION_PROMPT_END = '[End of RealtyVA qualification questions]';
 
 export function qualificationSection(): string {
   return [

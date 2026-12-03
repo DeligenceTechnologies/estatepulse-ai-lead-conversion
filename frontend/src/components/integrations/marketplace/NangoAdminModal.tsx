@@ -181,7 +181,7 @@ const CredentialFields: React.FC<{
             />
             {scopesMissing.length > 0 && (
               <div className="mt-1 text-2xs text-amber-300">
-                EstatePulse needs these too: <span className="font-mono">{scopesMissing.join(' ')}</span>
+                RealtyVA needs these too: <span className="font-mono">{scopesMissing.join(' ')}</span>
               </div>
             )}
           </div>
@@ -275,7 +275,7 @@ const AddForm: React.FC<{ entry: CatalogEntry; callbackUrl: string; onDone: () =
           <div className="text-sm font-bold text-white truncate">{entry.displayName}</div>
           <div className="flex flex-wrap gap-1 mt-0.5">
             <Badge>{entry.authMode ?? 'unknown auth'}</Badge>
-            {entry.supported ? <Badge tone="brand">Supported by EstatePulse</Badge> : <Badge tone="warn">Not supported yet: customers cannot connect it</Badge>}
+            {entry.supported ? <Badge tone="brand">Supported by RealtyVA</Badge> : <Badge tone="warn">Not supported yet: customers cannot connect it</Badge>}
           </div>
         </div>
         {entry.docsUrl && (
@@ -332,7 +332,7 @@ const AddForm: React.FC<{ entry: CatalogEntry; callbackUrl: string; onDone: () =
         requiredScopes={entry.supported ? entry.suggestedScopes : []}
       />
       {entry.supported && entry.suggestedScopes.length > 0 && needsOauth && (
-        <div className="text-2xs text-slate-500">Scopes are pre-filled with what EstatePulse needs for {entry.displayName}. Removing one can break the import.</div>
+        <div className="text-2xs text-slate-500">Scopes are pre-filled with what RealtyVA needs for {entry.displayName}. Removing one can break the import.</div>
       )}
 
         </div>
@@ -498,7 +498,7 @@ const EditForm: React.FC<{ uniqueKey: string; onDone: () => void; onBack: () => 
       />
       {detail.requiredScopes.length > 0 && (
         <div className="text-2xs text-slate-500">
-          EstatePulse needs: <span className="font-mono">{detail.requiredScopes.join(' ')}</span>
+          RealtyVA needs: <span className="font-mono">{detail.requiredScopes.join(' ')}</span>
         </div>
       )}
 
@@ -551,7 +551,7 @@ const DeleteForm: React.FC<{ integration: ManagedIntegration; onDone: () => void
       {error && <Notice tone="error">{error}</Notice>}
       <Notice tone={inUse ? 'error' : 'warning'}>
         {inUse
-          ? `${integration.liveConnections} account${integration.liveConnections === 1 ? ' is' : 's are'} connected through this integration across your customers. Deleting it removes those connections in Nango and disconnects them in EstatePulse (imported leads stay). This cannot be undone.`
+          ? `${integration.liveConnections} account${integration.liveConnections === 1 ? ' is' : 's are'} connected through this integration across your customers. Deleting it removes those connections in Nango and disconnects them in RealtyVA (imported leads stay). This cannot be undone.`
           : 'The integration and its app credentials are removed from Nango. Customers can no longer connect this provider until it is added again.'}
       </Notice>
       <div>
@@ -731,7 +731,7 @@ export const NangoAdminModal: React.FC<{
                           <Badge>
                             <KeyRound className="w-3 h-3" /> {i.uniqueKey}
                           </Badge>
-                          {i.supported ? <Badge tone="brand">Supported</Badge> : <Badge>Not supported by EstatePulse</Badge>}
+                          {i.supported ? <Badge tone="brand">Supported</Badge> : <Badge>Not supported by RealtyVA</Badge>}
                           {i.envCredentials && (
                             <Badge tone={i.envDiffers ? 'warn' : 'brand'}>
                               <FileKey2 className="w-3 h-3" /> {i.envDiffers ? '.env differs' : '.env'}

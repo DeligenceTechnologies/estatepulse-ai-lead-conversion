@@ -24,7 +24,7 @@ import {
 
 const DNC_REASON = 'This phone or email is on the do-not-contact list from an earlier lead';
 
-/** On every imported lead: nobody consented to EstatePulse calling them, so a person approves first. */
+/** On every imported lead: nobody consented to RealtyVA calling them, so a person approves first. */
 export const importReviewReason = (providerName: string) => `Imported from ${providerName} — awaiting owner approval`;
 
 export type ImportOutcome = 'created' | 'attached' | 'unchanged' | 'skipped';
@@ -45,7 +45,7 @@ export interface KnownRecord {
 export interface ImportResult {
   outcome: ImportOutcome;
   leadId: string | null;
-  /** A lead change still has to be written back to this record (EstatePulse won a conflict, or a baseline found one). */
+  /** A lead change still has to be written back to this record (RealtyVA won a conflict, or a baseline found one). */
   pushRecordId?: string;
 }
 
@@ -265,7 +265,7 @@ export class LeadImporterService {
 
         const data = await this.leadUpdate(tx, lead.orgId, merge.apply, lead.dncStatus);
         if (record.customFields && Object.keys(record.customFields).length) {
-          // The provider's latest labels (lifecycle stage...) win; keys only EstatePulse has stay.
+          // The provider's latest labels (lifecycle stage...) win; keys only RealtyVA has stay.
           const custom = mergeObjects(record.customFields, lead.customFields);
           if (JSON.stringify(custom) !== JSON.stringify(lead.customFields ?? {})) data.customFields = custom as Prisma.InputJsonValue;
         }
@@ -281,7 +281,7 @@ export class LeadImporterService {
                 type: 'integration_synced',
                 source: 'integration',
                 reason: `Updated from ${target.sourceName}: ${changed.join(', ')}`,
-                payload: { connectionId: target.connectionId, fields: changed, keptEstatePulse: merge.conflicts },
+                payload: { connectionId: target.connectionId, fields: changed, keptRealtyVA: merge.conflicts },
               },
               tx,
             );
@@ -320,7 +320,7 @@ export class LeadImporterService {
     const { next } = mergeInbound(fields, recordValues(record, fields), localNow, empty, record.meta ?? {});
     // Values that already differ stay as they are on both sides until one of them changes.
     next.local = { ...localNow };
-    // An empty column EstatePulse added starts empty on both sides, so the lead's value is written to it.
+    // An empty column RealtyVA added starts empty on both sides, so the lead's value is written to it.
     let fill = false;
     for (const f of record.blankFields ?? []) {
       if (!fields.includes(f) || next.remote[f] !== null) continue;

@@ -15,7 +15,7 @@ export function nangoReference(ref: NangoReference): string {
   return PREFIX + JSON.stringify([ref.providerConfigKey, ref.connectionId]);
 }
 
-/** The Nango connection behind stored credentials, or null for credentials sealed by EstatePulse itself. */
+/** The Nango connection behind stored credentials, or null for credentials sealed by RealtyVA itself. */
 export function readNangoReference(credentials: string): NangoReference | null {
   if (!credentials.startsWith(PREFIX)) return null;
   try {

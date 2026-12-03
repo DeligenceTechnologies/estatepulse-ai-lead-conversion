@@ -33,7 +33,7 @@ import { customWebhookApi, type CustomWebhook } from '../../utils/customWebhookA
 import { nangoAdminApi, type NangoAccess } from '../../utils/nangoAdminApi';
 import { useNangoConnect, type ConnectOutcome } from '../integrations/marketplace/useNangoConnect';
 
-/** The backend's page cap; EstatePulse supports far fewer providers than this. */
+/** The backend's page cap; RealtyVA supports far fewer providers than this. */
 const LIMIT = 200;
 
 type Tab = 'all' | 'calendar' | 'crm' | 'other' | 'custom';
@@ -50,11 +50,11 @@ const tabOf = (p: MarketplaceProvider): Exclude<Tab, 'all' | 'custom'> =>
       : 'other';
 
 const TABS: { id: Tab; label: string; icon: LucideIcon; blurb: string }[] = [
-  { id: 'all', label: 'All', icon: LayoutGrid, blurb: 'Every app EstatePulse connects to.' },
+  { id: 'all', label: 'All', icon: LayoutGrid, blurb: 'Every app RealtyVA connects to.' },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays, blurb: 'Let the AI agent book meetings into your calendar, with availability kept in sync.' },
   { id: 'crm', label: 'CRM', icon: Contact, blurb: 'Import contacts from your CRM and keep lead status in sync both ways.' },
-  { id: 'other', label: 'Other', icon: Shapes, blurb: 'Forms, sheets and tables that send new leads straight to EstatePulse.' },
-  { id: 'custom', label: 'Custom', icon: Wrench, blurb: 'Integrations built by EstatePulse for apps outside the marketplace.' },
+  { id: 'other', label: 'Other', icon: Shapes, blurb: 'Forms, sheets and tables that send new leads straight to RealtyVA.' },
+  { id: 'custom', label: 'Custom', icon: Wrench, blurb: 'Integrations built by RealtyVA for apps outside the marketplace.' },
 ];
 const isTab = (v: string | null): v is Tab => TABS.some((t) => t.id === v);
 
@@ -94,7 +94,7 @@ const Section: React.FC<{ title: string; count: number; children: React.ReactNod
 );
 
 /**
- * Integrations: only the providers EstatePulse actually supports (the backend
+ * Integrations: only the providers RealtyVA actually supports (the backend
  * reads them from Nango), split into what is connected and what can be added.
  */
 export const IntegrationsView: React.FC = () => {
@@ -399,7 +399,7 @@ export const IntegrationsView: React.FC = () => {
             </Section>
           )}
           {(webhookVisible || customVisible.length > 0) && (
-            <Section title={tab === 'custom' ? 'Built by EstatePulse' : 'Custom'} count={customVisible.length + (webhookVisible ? 1 : 0)}>
+            <Section title={tab === 'custom' ? 'Built by RealtyVA' : 'Custom'} count={customVisible.length + (webhookVisible ? 1 : 0)}>
               {webhookVisible && (
                 <CustomWebhookCard
                   webhooks={webhooks}

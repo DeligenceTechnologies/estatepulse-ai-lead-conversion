@@ -102,7 +102,7 @@ export class TallyAdapter implements IntegrationAdapter {
     'Automatic question mapping you can adjust (name, email, phone, budget, bedrooms…)',
     'Answers to the other questions are kept on the lead as custom fields',
     'Only completed submissions are imported; unfinished ones are ignored',
-    'Re-syncs skip submissions already imported; a person already in EstatePulse is never duplicated',
+    'Re-syncs skip submissions already imported; a person already in RealtyVA is never duplicated',
   ] as const;
   readonly capabilities = ['lead_import'] as const;
   readonly fallbackCategories = ['productivity', 'surveys'] as const;

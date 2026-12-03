@@ -18,7 +18,7 @@ const entry = (title: string, body: string): KnowledgeEntry => ({ title, body })
 const SAMPLE = [entry('Areas served', 'Plano, Frisco, McKinney and Allen.'), entry('Commission', '3% on the listing side.')];
 
 /** A prompt shaped like a real one: an owner's own text plus another managed section. */
-const OTHER_SECTION = ['[EstatePulse: qualification questions]', 'Ask the budget question.', '[End of EstatePulse qualification questions]'].join('\n');
+const OTHER_SECTION = ['[RealtyVA: qualification questions]', 'Ask the budget question.', '[End of RealtyVA qualification questions]'].join('\n');
 const BASE_PROMPT = `You are Riley, an assistant for {{brokerage}}.\n\n${OTHER_SECTION}`;
 
 describe('the stored knowledge entries', () => {

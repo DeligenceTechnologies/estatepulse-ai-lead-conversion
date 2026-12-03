@@ -23,7 +23,7 @@ enum CustomWebhookDeliveryStatus {
 }
 
 /// A URL any app, form or website can post a lead to (POST /webhooks/custom/:token).
-/// Built by EstatePulse, not through Nango: there is no third-party account. Leads it
+/// Built by RealtyVA, not through Nango: there is no third-party account. Leads it
 /// creates are attributed to its own lead source (provider CUSTOM).
 model CustomWebhook {
   id           String              @id @default(uuid(7)) @db.Uuid

@@ -4,7 +4,7 @@ import type { SyncField, SyncValues } from '../sync/two-way';
 import type { ProviderClient } from './provider-client';
 
 /**
- * What EstatePulse can do with a provider once it is connected. Providers
+ * What RealtyVA can do with a provider once it is connected. Providers
  * differ (a CRM has contacts and deals, a file store has files), so an adapter
  * lists the capabilities it really implements instead of stubbing a fixed
  * interface. The marketplace shows these; the sync runs only `lead_import`.
@@ -62,13 +62,13 @@ export interface ImportedRecord {
   /** Provider facts a later write-back needs (never shown, never a secret), e.g. `{ phoneProperty: 'mobilephone' }`. */
   meta?: Record<string, string>;
   /**
-   * Lead fields whose provider column EstatePulse itself created (empty). An
+   * Lead fields whose provider column RealtyVA itself created (empty). An
    * empty cell there is filled from the lead by two-way sync instead of being
    * taken as the provider's value. Not content: never part of the record hash.
    */
   blankFields?: SyncField[];
   /**
-   * Current cells of the extra lead-field columns EstatePulse sends one way
+   * Current cells of the extra lead-field columns RealtyVA sends one way
    * (status, score...), by export key. Never imported, never part of the hash.
    */
   exported?: Record<string, unknown>;
@@ -125,7 +125,7 @@ export interface AdapterSetup {
 
 /**
  * Stored by an adapter's saveSettings as `settings.pendingFill` when the owner
- * mapped lead fields onto empty columns EstatePulse created. After the next
+ * mapped lead fields onto empty columns RealtyVA created. After the next
  * successful sync (so rows are linked to leads), the worker writes each empty
  * cell once: the linked lead's value, else the default. Then it is removed.
  */
@@ -144,7 +144,7 @@ export interface AdapterImport<Cursor = unknown> {
 }
 
 /**
- * One provider EstatePulse has built business functionality for. Adding a
+ * One provider RealtyVA has built business functionality for. Adding a
  * provider = one class implementing this, registered in IntegrationsModule.
  * Nothing in the marketplace, connection or sync code changes.
  */
@@ -154,7 +154,7 @@ export interface IntegrationAdapter {
   readonly displayName: string;
   /** One or two sentences for the card and the details screen. */
   readonly description: string;
-  /** Bullet points for the details screen: what it does in EstatePulse. */
+  /** Bullet points for the details screen: what it does in RealtyVA. */
   readonly features: readonly string[];
   readonly capabilities: readonly IntegrationCapability[];
   /** Shown only when Nango's catalog cannot be read; the catalog's own categories win otherwise. */
@@ -174,7 +174,7 @@ export interface IntegrationAdapter {
   readonly lifecycle?: AdapterLifecycle;
   /** Two-way sync: writes lead changes back to the record the lead came from. */
   readonly writeBack?: AdapterWriteBack;
-  /** "Send leads": every EstatePulse lead becomes a row in a table the owner picked (sync/lead-mirror.ts). */
+  /** "Send leads": every RealtyVA lead becomes a row in a table the owner picked (sync/lead-mirror.ts). */
   readonly mirror?: AdapterMirror;
 }
 
@@ -236,14 +236,14 @@ export interface AdapterWriteBack {
 }
 
 /**
- * For an adapter that hands its connection to another part of EstatePulse
+ * For an adapter that hands its connection to another part of RealtyVA
  * (Cal.com feeds the calendar module). Every hook is best effort: a failure is
  * logged and never undoes the connection change that triggered it.
  */
 export interface AdapterLifecycle {
   /** Before Nango deletes the connection, while its credentials still work. */
   beforeDisconnect?(ctx: AdapterContext): Promise<void>;
-  /** After the account was disconnected in EstatePulse. */
+  /** After the account was disconnected in RealtyVA. */
   disconnected?(ctx: AdapterContext): Promise<void>;
   /** The grant stopped working (revoked, expired, removed from Nango). */
   accessLost?(ctx: AdapterContext, reason: string): Promise<void>;

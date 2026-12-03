@@ -58,7 +58,7 @@ export const AnalyticsView: React.FC = () => {
       const config: ReportConfig = {
         reportMonth: monthStr,
         brokerageName: brokerage,
-        preparedBy: `${orgSettings?.aiAgentName || 'Alex'} (EstatePulse AI Lead Engine)`,
+        preparedBy: `${orgSettings?.aiAgentName || 'Alex'} (RealtyVA Lead Engine)`,
         notes: template === 'marketing' 
           ? 'Lead channel attribution report. Highest conversion velocity observed on Meta & Zillow Premier leads.'
           : template === 'roi'

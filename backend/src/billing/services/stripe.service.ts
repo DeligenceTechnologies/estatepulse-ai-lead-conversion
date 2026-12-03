@@ -13,7 +13,7 @@ export class StripeService {
 
   constructor(readonly config: BillingConfig) {
     const key = config.stripeSecretKey();
-    this.stripe = key ? new Stripe(key, { maxNetworkRetries: 2, timeout: 20_000, appInfo: { name: 'EstatePulse' } }) : null;
+    this.stripe = key ? new Stripe(key, { maxNetworkRetries: 2, timeout: 20_000, appInfo: { name: 'RealtyVA' } }) : null;
     if (!this.stripe) this.logger.log('Stripe is not configured; every organization is on the free plan.');
   }
 

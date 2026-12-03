@@ -52,14 +52,14 @@ export class FollowUpBossAdapter implements IntegrationAdapter {
   readonly provider = FOLLOW_UP_BOSS_PROVIDER;
   readonly displayName = 'Follow Up Boss';
   readonly description =
-    'Sync Follow Up Boss people with your leads, both ways. New people are imported as leads and changes made in EstatePulse are written back.';
+    'Sync Follow Up Boss people with your leads, both ways. New people are imported as leads and changes made in RealtyVA are written back.';
   readonly features = [
     'Imports people with name, email, phone (mobile first) and address',
     'Stage, source, assigned agent, tags and custom fields are kept on the lead',
     'Background, timeframe and price come in as motivation, timeline and budget',
     'Two-way sync: name, email, phone, background and price are written back to Follow Up Boss',
     'People in the Trash stage are skipped',
-    'Unchanged people are skipped on every re-sync; a person already in EstatePulse is never duplicated',
+    'Unchanged people are skipped on every re-sync; a person already in RealtyVA is never duplicated',
   ] as const;
   readonly capabilities = ['lead_import', 'contacts'] as const;
   readonly fallbackCategories = ['crm'] as const;

@@ -30,7 +30,7 @@ export const FEATURE_LABELS: Readonly<Record<Feature, string>> = {
   [Feature.ADVANCED_AUTOMATION]: 'Advanced automation',
   [Feature.PRIORITY_SUPPORT]: 'Priority support',
   [Feature.ADVANCED_REPORTING]: 'Advanced reporting',
-  [Feature.AI_ASSISTANT]: 'Ask EstatePulse AI assistant',
+  [Feature.AI_ASSISTANT]: 'Ask RealtyVA assistant',
 };
 
 export interface PlanLimits {
@@ -70,7 +70,7 @@ export const PLANS: Readonly<Record<SubscriptionPlan, PlanDefinition>> = {
   [SubscriptionPlan.FREE]: {
     key: SubscriptionPlan.FREE,
     name: 'Free',
-    description: 'For trying EstatePulse on your own.',
+    description: 'For trying RealtyVA on your own.',
     prices: null,
     features: FREE_FEATURES,
     limits: { maxMembers: 1, assistantMonthlyBudgetMicros: 0 },

@@ -19,7 +19,7 @@ import { OAuthEnvCredentials } from '../nango/oauth-env';
 export interface ProviderQuery {
   search?: string;
   category?: string;
-  /** connected: has a live account. not_connected: has none. supported: EstatePulse implements it. */
+  /** connected: has a live account. not_connected: has none. supported: RealtyVA implements it. */
   status?: 'all' | 'connected' | 'not_connected' | 'supported';
   limit: number;
   offset: number;
@@ -48,7 +48,7 @@ export const categoryLabel = (id: string): string =>
 
 /**
  * The marketplace: Nango's catalog, joined with what our Nango environment has
- * configured, what EstatePulse implements (adapters) and what this organization
+ * configured, what RealtyVA implements (adapters) and what this organization
  * connected. Nothing here is hardcoded per provider: a provider appears because
  * Nango lists it, becomes connectable because it is configured AND an adapter
  * exists, and shows accounts because rows exist.
@@ -166,7 +166,7 @@ export class ProvidersService {
 
   /**
    * Every provider the marketplace can show. Without Nango (no key, or Nango down with
-   * nothing cached) only the providers EstatePulse implements are listed, each marked as
+   * nothing cached) only the providers RealtyVA implements are listed, each marked as
    * needing configuration — never a made-up catalog.
    */
   private async loadFacts(): Promise<{ facts: ProviderFacts[]; catalogAvailable: boolean }> {
@@ -275,8 +275,8 @@ function readinessOf(f: ProviderFacts, nangoConfigured: boolean, envKeys = false
     return {
       readiness: 'unsupported',
       message: f.integration
-        ? 'Set up in Nango, but EstatePulse does not support this integration yet.'
-        : 'EstatePulse does not support this integration yet.',
+        ? 'Set up in Nango, but RealtyVA does not support this integration yet.'
+        : 'RealtyVA does not support this integration yet.',
     };
   }
   if (!nangoConfigured) {

@@ -11,7 +11,7 @@ import { KnowledgeSourcesService, MAX_FILE_BYTES, sourceFileName, sourceFileType
 const API_KEY = 'KEY_SECRET_123';
 const ORG = '019a0000-0000-7000-8000-000000000001';
 const ASSISTANT = 'assistant-aaaa-bbbb-1234abcd';
-/** The name a knowledge base made by EstatePulse gets: the org and the assistant, nothing from a request. */
+/** The name a knowledge base made by RealtyVA gets: the org and the assistant, nothing from a request. */
 const OWN_BUCKET = `ep-kb-${ORG.replace(/-/g, '')}-1234abcd`;
 const PDF = Buffer.from('%PDF-1.7 fake');
 

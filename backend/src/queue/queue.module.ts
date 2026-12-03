@@ -43,7 +43,7 @@ const WORKERS = [EmailWorker];
     BullModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<QueueEnv, true>) => ({
-        connection: { ...redisOptions(config.getOrThrow('REDIS_URL', { infer: true })), connectionName: 'estatepulse-queue' },
+        connection: { ...redisOptions(config.getOrThrow('REDIS_URL', { infer: true })), connectionName: 'realtyva-queue' },
         prefix: config.get('QUEUE_PREFIX', { infer: true }),
         defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 1_000 }, ...RETENTION },
       }),

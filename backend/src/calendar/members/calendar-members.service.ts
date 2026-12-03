@@ -26,7 +26,7 @@ const MEMBER_FIELDS = {
 
 /**
  * The people in the connected calendar workspace, and turning one of them into
- * an EstatePulse agent.
+ * a RealtyVA agent.
  */
 @Injectable()
 export class CalendarMembersService {
@@ -40,7 +40,7 @@ export class CalendarMembersService {
     private readonly users: UserService,
   ) {}
 
-  /** Members as last synced, each with the EstatePulse user they match by email. */
+  /** Members as last synced, each with the RealtyVA user they match by email. */
   async list(orgId: string): Promise<CalendarMemberView[]> {
     const connection = await this.sync.freshConnection(orgId);
     const members = await this.prisma.calendarMember.findMany({
@@ -93,8 +93,8 @@ export class CalendarMembersService {
     if (existing) {
       throw new ConflictException(
         existing.orgId === orgId
-          ? `${email} is already on EstatePulse.`
-          : `${email} already belongs to another EstatePulse account.`,
+          ? `${email} is already on RealtyVA.`
+          : `${email} already belongs to another RealtyVA account.`,
       );
     }
 

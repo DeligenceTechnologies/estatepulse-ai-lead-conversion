@@ -16,9 +16,9 @@ export interface PasswordChangedEmailInput {
 }
 
 const LEAD: Record<PasswordChangeKind, (org: string) => string> = {
-  self: () => 'The password for your EstatePulse account was just changed.',
-  reset: () => 'The password for your EstatePulse account was just reset using a password reset link.',
-  admin: (org) => `An administrator of ${org} has changed the password for your EstatePulse account.`,
+  self: () => 'The password for your RealtyVA account was just changed.',
+  reset: () => 'The password for your RealtyVA account was just reset using a password reset link.',
+  admin: (org) => `An administrator of ${org} has changed the password for your RealtyVA account.`,
 };
 
 function formatWhen(at: Date, timezone: string): string {
@@ -44,7 +44,7 @@ function formatWhen(at: Date, timezone: string): string {
  * picks their own through "Forgot password".
  */
 export function passwordChangedEmail(input: PasswordChangedEmailInput): { subject: string; html: string; text: string } {
-  const subject = 'Your EstatePulse password was changed';
+  const subject = 'Your RealtyVA password was changed';
   const lead = LEAD[input.kind](input.organizationName);
   const when = formatWhen(input.changedAt, input.timezone);
   const next =
@@ -73,7 +73,7 @@ export function passwordChangedEmail(input: PasswordChangedEmailInput): { subjec
       ? { button: { label: 'This was not me: reset password', url: input.forgotPasswordUrl } }
       : {}),
     afterButtonHtml: note(escapeHtml(warning)),
-    footer: 'This is a security notice about your EstatePulse account. It is sent for every password change and cannot be turned off.',
+    footer: 'This is a security notice about your RealtyVA account. It is sent for every password change and cannot be turned off.',
   });
 
   const text = [

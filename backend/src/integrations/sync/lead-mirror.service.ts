@@ -64,7 +64,7 @@ export interface LeadPushInput {
 }
 
 /**
- * "Send leads to <provider>": every lead in EstatePulse, from any source (or
+ * "Send leads to <provider>": every lead in RealtyVA, from any source (or
  * the sources picked), becomes a row in the chosen table, and the row follows
  * the lead. One way. Leads that came from that same table are not sent back.
  *

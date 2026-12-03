@@ -66,7 +66,7 @@ export function bulkTools({ prisma, assignments, engine, followup, control }: Bu
             actorType: 'ai',
             actorId: auth.userId,
             assignmentType: AssignmentType.manual,
-            reason: 'Assigned through Ask EstatePulse',
+            reason: 'Assigned through Ask RealtyVA',
           });
           return result.changed ? undefined : { skipped: 'already with the agent' };
         },

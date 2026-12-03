@@ -29,7 +29,7 @@ import { randomBytes, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import { PrismaClient } from '@prisma/client';
 
-const DEMO_EMAIL = process.env.DEMO_EMAIL ?? 'demo@estatepulse.local';
+const DEMO_EMAIL = process.env.DEMO_EMAIL ?? 'demo@realtyva.local';
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo@12345';
 const ORG_NAME = 'Demo Realty';
 const TIMEZONE = 'Asia/Kolkata';
@@ -165,7 +165,7 @@ const SUMMARIES = {
 
 const TRANSCRIPT = (lead, agentLine) =>
   [
-    `AI: Hi ${lead.firstName}, this is the EstatePulse assistant calling for ${ORG_NAME}. You asked about homes in ${lead.location} — is now a good time?`,
+    `AI: Hi ${lead.firstName}, this is the RealtyVA assistant calling for ${ORG_NAME}. You asked about homes in ${lead.location} — is now a good time?`,
     `${lead.firstName}: Yes, sure, I have a few minutes.`,
     `AI: Great. Are you looking to buy soon, and how many BHK do you need?`,
     `${lead.firstName}: Within the next couple of months, ideally ${lead.bedrooms} BHK.`,

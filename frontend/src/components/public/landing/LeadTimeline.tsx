@@ -3,7 +3,7 @@ import { motion, useMotionValueEvent, useReducedMotion, useScroll } from 'motion
 import { CalendarCheck, FileText, MessageSquare, PhoneCall, Send, UserCheck } from 'lucide-react';
 
 const STEPS = [
-  { when: '0:00', title: 'Form submitted', body: 'The lead appears in EstatePulse with its source, ready to work.', Icon: FileText },
+  { when: '0:00', title: 'Form submitted', body: 'The lead appears in RealtyVA with its source, ready to work.', Icon: FileText },
   { when: 'Right away', title: 'A text goes out', body: 'A short intro from your number, so the call that follows isn’t a surprise.', Icon: Send },
   { when: 'About a minute later', title: 'The AI calls', body: 'It asks the qualifying questions and writes each answer onto the lead.', Icon: PhoneCall },
   { when: 'On the call', title: 'Meeting booked', body: 'It checks Calendly for a free slot and books the consultation.', Icon: CalendarCheck },

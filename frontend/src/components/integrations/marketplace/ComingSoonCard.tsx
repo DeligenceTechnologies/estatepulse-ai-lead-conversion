@@ -11,7 +11,7 @@ export interface CustomIntegration {
 }
 
 /**
- * A card for an integration EstatePulse builds itself (not through Nango) that
+ * A card for an integration RealtyVA builds itself (not through Nango) that
  * is not available on this build yet. Same footprint as ProviderCard so the
  * grid stays even. The tagline shows on hover.
  */

@@ -8,7 +8,7 @@ import { CustomWebhookService } from './custom-webhook.service';
 
 /**
  * Custom webhooks: a URL any app, form or website can post a lead to, mapped by
- * the owner from the first payload that arrives. Built by EstatePulse rather
+ * the owner from the first payload that arrives. Built by RealtyVA rather
  * than through Nango (there is no third-party account to connect), so it lives
  * beside the integrations module, not inside it. PrismaService, SecretBoxService,
  * AuditService and LeadIntakeService come from the global ServiceProviderModule.

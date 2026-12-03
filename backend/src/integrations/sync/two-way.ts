@@ -5,14 +5,14 @@ import type { ImportedRecord } from '../adapters/adapter.interface';
  * Pure two-way sync rules. No database or HTTP here.
  *
  * Every linked record keeps a base per field, for each side: the value
- * EstatePulse had (`local`) and the value the provider had (`remote`) the last
+ * RealtyVA had (`local`) and the value the provider had (`remote`) the last
  * time the two were reconciled. A side "changed" a field when its value now
  * differs from its own base. That is what makes the sync safe:
  *
  * - changed only in the provider      → the lead takes the provider's value
- * - changed only in EstatePulse       → the value is written to the provider
+ * - changed only in RealtyVA       → the value is written to the provider
  * - changed in both, to the same value → nothing to do
- * - changed in both, differently      → EstatePulse wins (and is written back)
+ * - changed in both, differently      → RealtyVA wins (and is written back)
  * - emptied in the provider            → ignored: a blank there never erases a lead's value
  * - first time a record is linked     → nothing is overwritten on either side;
  *   only a blank on the lead is filled, exactly as one-way import always did
@@ -24,7 +24,7 @@ import type { ImportedRecord } from '../adapters/adapter.interface';
 
 /**
  * An adapter's own reason not to write a record (it is in a table no longer
- * synced...). Shown on the record as is; the change stays in EstatePulse.
+ * synced...). Shown on the record as is; the change stays in RealtyVA.
  */
 export class WriteRefused extends Error {
   constructor(message: string) {
@@ -141,14 +141,14 @@ export const stateJson = (state: SyncState): Prisma.InputJsonValue => state as u
 export interface InboundMerge {
   /** Fields to set on the lead, with the provider's value. */
   apply: SyncValues;
-  /** Changed on both sides differently: EstatePulse's value was kept (and will be written back). */
+  /** Changed on both sides differently: RealtyVA's value was kept (and will be written back). */
   conflicts: SyncField[];
   next: SyncState;
 }
 
 /**
  * A provider record arrived (new content): what the lead takes, and the new bases.
- * `blank` lists fields whose provider column EstatePulse created empty: on first
+ * `blank` lists fields whose provider column RealtyVA created empty: on first
  * sight an empty cell there gets an empty base, so the lead's value is written to it.
  */
 export function mergeInbound(
@@ -169,7 +169,7 @@ export function mergeInbound(
     const hasBase = f in state.remote && f in state.local;
 
     if (!hasBase && r === null && blank.includes(f)) {
-      // A column EstatePulse added: empty is its starting point, so the lead's value counts as a change to write.
+      // A column RealtyVA added: empty is its starting point, so the lead's value counts as a change to write.
       next.local[f] = null;
       next.remote[f] = null;
       continue;
@@ -193,7 +193,7 @@ export function mergeInbound(
 
     next.remote[f] = r;
     if (r === null) {
-      // Emptied in the provider (cells cleared, data wiped): never erases what EstatePulse holds.
+      // Emptied in the provider (cells cleared, data wiped): never erases what RealtyVA holds.
       // The lead keeps its value and its base, so nothing is written back either; a later value
       // typed in the provider is a change again and is taken as usual.
       continue;
@@ -205,7 +205,7 @@ export function mergeInbound(
       // Both sides made the same change.
       next.local[f] = l;
     } else {
-      // Both changed, differently: EstatePulse wins. Its base stays behind, so the write-back sees it as changed.
+      // Both changed, differently: RealtyVA wins. Its base stays behind, so the write-back sees it as changed.
       conflicts.push(f);
     }
   }
@@ -213,7 +213,7 @@ export function mergeInbound(
 }
 
 export interface OutboundPlan {
-  /** Changed in EstatePulse and writable: send these to the provider. */
+  /** Changed in RealtyVA and writable: send these to the provider. */
   changes: SyncValues;
   /** Bases after accepting what needs no write (first sight, read-only fields). Apply `afterPush` once the write succeeds. */
   next: SyncState;
@@ -233,7 +233,7 @@ export function planOutbound(fields: readonly SyncField[], writable: readonly Sy
     }
     if (sameValue(f, l, state.local[f])) continue;
     if (canWrite.has(f)) changes[f] = l;
-    // A column the provider will not accept writes to: the change stays in EstatePulse only.
+    // A column the provider will not accept writes to: the change stays in RealtyVA only.
     else next.local[f] = l;
   }
   return { changes, next };

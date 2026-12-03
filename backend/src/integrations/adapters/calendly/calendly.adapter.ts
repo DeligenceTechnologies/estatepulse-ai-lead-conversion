@@ -18,7 +18,7 @@ const ORGANIZATION_URI = /^https:\/\/api\.calendly\.com\/organizations\/[A-Za-z0
  * (Calendly access tokens last two hours). This adapter confirms the account
  * is an owner or admin of its Calendly organization and hands the connection
  * to the calendar module, which does availability, booking (including the AI
- * assistant on live calls), meeting sync and Calendly webhooks. EstatePulse
+ * assistant on live calls), meeting sync and Calendly webhooks. RealtyVA
  * never stores a Calendly token.
  *
  * One calendar books for an organization at a time; choosing Calendly here
@@ -35,8 +35,8 @@ export class CalendlyAdapter extends CalendarAdapterBase implements IntegrationA
   readonly features = [
     'The AI assistant books meetings into Calendly during live calls',
     'Reads the availability of every member of your Calendly organization',
-    'Booked and cancelled meetings stay in sync with EstatePulse',
-    'Sign in with Calendly; tokens are kept and refreshed by Nango, never stored by EstatePulse',
+    'Booked and cancelled meetings stay in sync with RealtyVA',
+    'Sign in with Calendly; tokens are kept and refreshed by Nango, never stored by RealtyVA',
   ];
   readonly capabilities = ['calendar', 'booking'] as const;
   readonly fallbackCategories = ['productivity'];

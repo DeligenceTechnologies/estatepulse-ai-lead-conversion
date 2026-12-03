@@ -47,7 +47,7 @@ const LEAD_SELECT = {
 export type PushOutcome = 'pushed' | 'nothing' | 'skipped' | 'refused';
 
 /**
- * Two-way sync, outbound half: lead changes made in EstatePulse are written to
+ * Two-way sync, outbound half: lead changes made in RealtyVA are written to
  * the provider record each lead came from.
  *
  * WHEN: a `lead.updated` event (edits in the app) queues the lead's records
@@ -374,7 +374,7 @@ export class WriteBackService implements OnModuleInit, OnModuleDestroy {
           });
           return 'refused';
         }
-        if (error.status === 404) return refuse(`This ${providerName} record no longer exists, so changes stay in EstatePulse.`);
+        if (error.status === 404) return refuse(`This ${providerName} record no longer exists, so changes stay in RealtyVA.`);
         return refuse(`${providerName} did not accept the new values (HTTP ${error.status}). Check the field types in ${providerName}.`);
     }
   }

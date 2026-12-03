@@ -6,7 +6,7 @@
  * documents reviewed by a lawyer, before these pages are relied on in production.
  */
 export const LEGAL_ENTITY = {
-  productName: 'EstatePulse AI',
+  productName: 'RealtyVA',
   companyName: '[Company legal name]',
   contactEmail: '[contact email]',
   postalAddress: '[Company postal address]',

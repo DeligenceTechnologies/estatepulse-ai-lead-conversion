@@ -76,7 +76,7 @@ export class NangoWebhooksService {
       case 'sync':
         return this.onSync(body as unknown as NangoSyncWebhookBody);
       default:
-        // forward / async_action: EstatePulse does not use them yet.
+        // forward / async_action: RealtyVA does not use them yet.
         return false;
     }
   }
@@ -116,7 +116,7 @@ export class NangoWebhooksService {
   }
 
   /**
-   * A Nango-side sync finished. EstatePulse imports through its own queue, so a
+   * A Nango-side sync finished. RealtyVA imports through its own queue, so a
    * successful sync that changed records triggers one (de-duplicated: a sync
    * already queued or running absorbs it).
    */

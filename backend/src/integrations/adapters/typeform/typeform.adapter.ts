@@ -101,7 +101,7 @@ export class TypeformAdapter implements IntegrationAdapter {
     'Automatic field mapping you can adjust (name, email, phone, budget, bedrooms…), including contact-info blocks and hidden fields',
     'Answers to the other fields are kept on the lead as custom fields',
     'Only completed responses are imported; partial ones are ignored',
-    'Re-syncs skip responses already imported; a person already in EstatePulse is never duplicated',
+    'Re-syncs skip responses already imported; a person already in RealtyVA is never duplicated',
   ] as const;
   readonly capabilities = ['lead_import'] as const;
   readonly fallbackCategories = ['productivity', 'surveys'] as const;

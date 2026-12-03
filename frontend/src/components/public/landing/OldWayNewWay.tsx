@@ -90,7 +90,7 @@ const PainCard: React.FC<{
 
 /**
  * Sticky scroll section: scattered "old way" problems slide into one ordered
- * flow and flip to show the EstatePulse step. Scroll drives motion values
+ * flow and flip to show the RealtyVA step. Scroll drives motion values
  * directly — no re-renders or layout reads per frame.
  */
 export const OldWayNewWay: React.FC = () => {
@@ -125,16 +125,16 @@ export const OldWayNewWay: React.FC = () => {
   const gap = Math.min(220, (boardWidth - 40) / 5);
 
   return (
-    <section ref={sectionRef} className="lp-shift" id="how-it-works" aria-label="Before and after EstatePulse">
+    <section ref={sectionRef} className="lp-shift" id="how-it-works" aria-label="Before and after RealtyVA">
       <div className="lp-shift-sticky">
         <div className="lp-wrap">
           <div className="lp-shift-head">
             <motion.div className="old" style={{ opacity: oldHeadOpacity, y: oldHeadY }}>
-              <span className="lp-eyebrow">Without EstatePulse</span>
+              <span className="lp-eyebrow">Without RealtyVA</span>
               <h2 className="lp-h2">Leads wait. Then they go quiet.</h2>
             </motion.div>
             <motion.div style={{ opacity: newHeadOpacity, y: newHeadY }}>
-              <span className="lp-eyebrow">With EstatePulse</span>
+              <span className="lp-eyebrow">With RealtyVA</span>
               <h2 className="lp-h2">
                 One flow. <span className="lp-accent-line" style={{ display: 'inline' }}>Minutes, not days.</span>
               </h2>

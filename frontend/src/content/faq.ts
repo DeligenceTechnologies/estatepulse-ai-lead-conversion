@@ -14,13 +14,13 @@ export interface FaqItem {
 export const FAQ_ITEMS: readonly FaqItem[] = [
   {
     id: 'what-is-it',
-    question: 'What is EstatePulse AI?',
+    question: 'What is RealtyVA?',
     answer:
-      'EstatePulse AI is a lead conversion tool for real estate teams. When a new lead comes in, an AI voice call goes out, asks what the buyer is looking for, and hands qualified leads to the agent who covers that area.',
+      'RealtyVA is a lead conversion tool for real estate teams. When a new lead comes in, an AI voice call goes out, asks what the buyer is looking for, and hands qualified leads to the agent who covers that area.',
   },
   {
     id: 'lead-sources',
-    question: 'How do leads get into EstatePulse?',
+    question: 'How do leads get into RealtyVA?',
     answer:
       'You connect the forms your leads already come through, such as Tally, Typeform or Jotform, or upload a CSV or Excel file. Every delivery is logged, so you can see what arrived and when.',
   },
@@ -58,11 +58,11 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'phone-provider',
     question: 'Do I need my own phone provider?',
     answer:
-      'Yes. EstatePulse places calls and texts through Telnyx, using a Telnyx account that you connect. Your phone numbers and usage are billed to you by Telnyx.',
+      'Yes. RealtyVA places calls and texts through Telnyx, using a Telnyx account that you connect. Your phone numbers and usage are billed to you by Telnyx.',
   },
   {
     id: 'texting-and-booking',
-    question: 'Can EstatePulse text leads and book meetings?',
+    question: 'Can RealtyVA text leads and book meetings?',
     answer:
       'Yes. It can text leads and reply to their messages, and when you connect a scheduling tool such as Calendly the assistant can offer to book a consultation with an agent.',
   },

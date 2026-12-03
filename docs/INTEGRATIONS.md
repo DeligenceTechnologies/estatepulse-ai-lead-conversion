@@ -3,7 +3,7 @@
 The **Integrations** page lists every provider in Nango's catalog. Each card
 shows what the organization has connected and whether that provider can be
 connected right now. Nango runs the consent screens, stores the credentials and
-refreshes tokens. EstatePulse stores the Nango connection id and safe account
+refreshes tokens. RealtyVA stores the Nango connection id and safe account
 details only: no access token, refresh token or API key is ever written to our
 database, logged, or sent to the browser.
 
@@ -16,7 +16,7 @@ request; the frontend has no list of its own.
 |---|---|---|
 | In Nango's catalog | `GET /providers` (Nango) lists it | Listed, "Not yet supported" |
 | Configured in Nango | An integration exists for it in **our** Nango environment (`GET /integrations`), with `missing_fields` empty | — |
-| Implemented by EstatePulse | An adapter exists in `backend/src/integrations/adapters/` | "Configuration required" until it is also configured |
+| Implemented by RealtyVA | An adapter exists in `backend/src/integrations/adapters/` | "Configuration required" until it is also configured |
 | Connectable | Implemented **and** configured | "Ready to connect" |
 
 The organization's accounts are counted on top: **Connected**, **N accounts**
@@ -24,9 +24,9 @@ or **Needs attention**.
 
 ### Current status (2026-11-26)
 
-| Provider | Catalog | EstatePulse | What it does |
+| Provider | Catalog | RealtyVA | What it does |
 |---|---|---|---|
-| Airtable | ✓ | **Fully supported, two-way** | You pick a base and a table, check the field mapping, and the table's rows are imported as leads. Lead changes made in EstatePulse are written back to the row. |
+| Airtable | ✓ | **Fully supported, two-way** | You pick a base and a table, check the field mapping, and the table's rows are imported as leads. Lead changes made in RealtyVA are written back to the row. |
 | HubSpot | ✓ | **Supported: contacts, two-way** | Contacts are imported as leads, and lead changes go back to the contact. Budget, bedrooms, timeline etc. can be mapped to your own contact properties. Companies and deals are not implemented yet. |
 | Tally (`tally`) | ✓ | **Supported: form submissions, one-way** | The customer pastes a Tally API key in Nango's Connect UI, picks a form, and checks which question holds the name, email, phone, budget etc. Completed submissions are imported as leads; answers to other questions become custom fields. Read-only: nothing is written back to Tally. |
 | Typeform (`typeform`) | ✓ | **Supported: form responses, one-way** | The customer signs in with Typeform (OAuth through Nango), picks a form, and checks which field holds the name, email, phone, budget etc. Contact-info blocks and hidden fields can be mapped too. Completed responses are imported as leads; other answers become custom fields. Read-only: nothing is written back to Typeform. |
@@ -52,11 +52,11 @@ page shows it live.
    - Copy the **signing key** to `NANGO_WEBHOOK_SIGNING_KEY`. It is not the API key: environments created after 2026-04-20 have a separate one. Without it every webhook is refused (HTTP 503).
 4. **Integrations.** Add one integration per provider you want connectable.
    - The integration key can be anything. Using the provider name (`airtable`, `hubspot`) is simplest.
-   - If one provider has several integrations, EstatePulse prefers the one whose key equals the provider name and has no missing fields.
+   - If one provider has several integrations, RealtyVA prefers the one whose key equals the provider name and has no missing fields.
 
    | Provider | Auth | Scopes the integration must request |
    |---|---|---|
-   | Airtable | OAuth 2 | `schema.bases:read schema.bases:write data.records:read data.records:write user.email:read`. The write scopes are for two-way sync, adding columns from the mapping screen and filling them. They must all be enabled in the Airtable OAuth app; EstatePulse adds any missing one to the Nango integration before each connect. |
+   | Airtable | OAuth 2 | `schema.bases:read schema.bases:write data.records:read data.records:write user.email:read`. The write scopes are for two-way sync, adding columns from the mapping screen and filling them. They must all be enabled in the Airtable OAuth app; RealtyVA adds any missing one to the Nango integration before each connect. |
    | HubSpot | OAuth 2 | `oauth crm.objects.contacts.read`, plus **`crm.objects.contacts.write`** for two-way sync and **`crm.schemas.contacts.read`** for the optional field mapping |
    | Calendly | OAuth 2 (template **"Calendly"**, provider `calendly`) | No Nango scopes. Register an OAuth app in Calendly's developer portal with Nango's callback as its redirect URL, then paste its client id and secret into Nango. Webhooks for booking updates need a paid Calendly plan; without one, meetings sync every 5 minutes. |
    | Tally | API key (template **"Tally"**, provider `tally`) | None. Each customer creates a key at tally.so → Settings → API keys (`tly-…`) and pastes it into Connect UI. The key can see what its Tally user can see. Tally allows 100 requests/minute per key; a sync reads 500 submissions per request. |
@@ -193,9 +193,9 @@ session's organization.
   - **Setup problem** (table deleted, bad mapping): the run fails at once with the reason.
 - **Idempotency.**
   - An unchanged record (same content hash) costs no writes.
-  - A new or changed record goes through `LeadIntakeService`, so a person already in EstatePulse is attached to that lead: blanks are filled and nothing is overwritten. They are never duplicated.
+  - A new or changed record goes through `LeadIntakeService`, so a person already in RealtyVA is attached to that lead: blanks are filled and nothing is overwritten. They are never duplicated.
   - One bad record is counted as failed; it never sinks the run.
-- **Lead safety.** A new imported lead is created `consent pending`, **paused**, and held for review ("Imported from <Provider> — awaiting owner approval"). The provider gives no consent for EstatePulse to call or text anyone, so an owner approves before outreach.
+- **Lead safety.** A new imported lead is created `consent pending`, **paused**, and held for review ("Imported from <Provider> — awaiting owner approval"). The provider gives no consent for RealtyVA to call or text anyone, so an owner approves before outreach.
 - **Automatic sync.** `INTEGRATION_SYNC_INTERVAL_SECONDS` (0 or unset = off) queues a sync of every connected, set-up account whose last sync ended at least that many seconds ago.
   - Accounts with a sync already running are skipped.
   - A failed account waits at least 5 minutes before the timer tries again.
@@ -208,18 +208,18 @@ Airtable and HubSpot sync both ways. It is controlled per account by the **Two-w
 
 - **Base per field.** Every linked record keeps the last agreed value of each synced field, separately for each side (`integration_records.sync_state`). A side has changed a field when its value differs from its own base. The rules are pure functions in `backend/src/integrations/sync/two-way.ts`:
   - Changed only in the provider: the lead takes the new value.
-  - Changed only in EstatePulse: the value is written to the provider.
-  - Changed on both sides: **EstatePulse wins**, and its value is written back.
+  - Changed only in RealtyVA: the value is written to the provider.
+  - Changed on both sides: **RealtyVA wins**, and its value is written back.
   - Emptied in the provider (cells cleared, rows wiped): **ignored**. A blank there never erases a lead's value; a value typed in later is taken as usual.
   - First time a record is linked: nothing is overwritten on either side. Only blanks on the lead are filled, as one-way import always did.
   - Formatting-only differences are not changes: email case, phone punctuation, and money below a cent.
 - **Fields.**
   - Airtable: every mapped column. Formula, lookup, rollup, date and other read-only column types are never written. A full-name column is rebuilt from first + last name.
-  - **Send leads to Airtable** (`sync/lead-mirror.service.ts`): every EstatePulse lead, from any source or the sources picked, becomes a row in a chosen table (the mapped one or another), and the row follows the lead. Set up per account under "Send leads": where, which leads (all or picked sources, with or without existing leads), and which fields (core fields + extra fields; missing columns are added on save). Links are `integration_records` with object type `airtable-out:<table>`. Leads that came from that same table are never sent back. A job per connection (`IntegrationSyncJob.Mirror`) is queued by lead events and by a sweep every minute. It creates rows in batches of 10 (never retried blindly, so no duplicate rows) and rewrites rows whose lead changed. A refused row is marked and retried after an hour; no write access pauses sending with the reason. API: `GET/PATCH /integrations/connections/:id/lead-push`.
-  - Airtable can also receive **extra lead fields** one way (status, temperature, score, AI summary, agent, source, dates, UTM, EstatePulse link; `sync/lead-export.ts`). "More lead fields" on the mapping screen adds their columns in one click. Every sync compares each linked row with its lead and writes only the cells that differ (`sync/lead-export.service.ts`, batches of 10). These columns are never imported back.
+  - **Send leads to Airtable** (`sync/lead-mirror.service.ts`): every RealtyVA lead, from any source or the sources picked, becomes a row in a chosen table (the mapped one or another), and the row follows the lead. Set up per account under "Send leads": where, which leads (all or picked sources, with or without existing leads), and which fields (core fields + extra fields; missing columns are added on save). Links are `integration_records` with object type `airtable-out:<table>`. Leads that came from that same table are never sent back. A job per connection (`IntegrationSyncJob.Mirror`) is queued by lead events and by a sweep every minute. It creates rows in batches of 10 (never retried blindly, so no duplicate rows) and rewrites rows whose lead changed. A refused row is marked and retried after an hour; no write access pauses sending with the reason. API: `GET/PATCH /integrations/connections/:id/lead-push`.
+  - Airtable can also receive **extra lead fields** one way (status, temperature, score, AI summary, agent, source, dates, UTM, RealtyVA link; `sync/lead-export.ts`). "More lead fields" on the mapping screen adds their columns in one click. Every sync compares each linked row with its lead and writes only the cells that differ (`sync/lead-export.service.ts`, batches of 10). These columns are never imported back.
   - Airtable columns added from the mapping screen start empty. After the save, the next sync ends by filling them once (`settings.pendingFill`, `sync/column-fill.service.ts`): each empty cell gets the linked lead's value, else the column's default value. Cells that hold something are never touched. Rows linked later count an empty cell there as "not set yet", so two-way sync fills it from the lead.
   - HubSpot: first and last name, email, phone (written to `mobilephone` if the number came from there, otherwise `phone`), and Message as motivation. Optionally, budget, bedrooms, timeline, location and motivation can be mapped to the portal's own writable properties ("Map fields").
-- **When EstatePulse writes.** Writes are push jobs on the `integration-sync` queue. Each record has one pending job at a time, and edits within 5 s are coalesced. Jobs are queued two ways:
+- **When RealtyVA writes.** Writes are push jobs on the `integration-sync` queue. Each record has one pending job at a time, and edits within 5 s are coalesced. Jobs are queued two ways:
   - A `lead.updated` event (an edit in the app, a merge) queues within seconds.
   - A sweep every 2 minutes catches every other change, such as the AI assistant updating a lead during a call. It compares `leads.updated_at` with `local_checked_at`.
 
@@ -227,7 +227,7 @@ Airtable and HubSpot sync both ways. It is controlled per account by the **Two-w
 - **Never reverting.** A page read before our own write reached the provider is not merged (`pushed_at` is newer than the page read). Merges and writes lock the record row.
 - **Failures never lose a change.** The base moves only after the provider accepted the write.
   - 403, no write access: write-back pauses for that account. The account shows which scope to add. Reconnecting, or switching it on again, resumes it.
-  - 404 (record deleted) or 422 (value refused): shown on the record. The change stays in EstatePulse and is retried when the lead changes again, or after an hour.
+  - 404 (record deleted) or 422 (value refused): shown on the record. The change stays in RealtyVA and is retried when the lead changes again, or after an hour.
   - Revoked grant: the account becomes `reauth_required`.
   - Rate limits and outages: retried by the queue.
 - **Existing connections must reconnect** once the write scopes are added in Nango, because a grant only holds the scopes it was approved with. Until then, the first write pauses write-back with that message.
@@ -244,7 +244,7 @@ Airtable and HubSpot sync both ways. It is controlled per account by the **Two-w
 | `auth` refresh (failure) | `reauth_required` |
 | `auth` refresh (success) | Back to `connected` |
 | `auth` deletion | `reauth_required` ("removed from Nango"). A no-op if we disconnected it ourselves. |
-| `sync` (success, records changed) | Queue an EstatePulse sync |
+| `sync` (success, records changed) | Queue a RealtyVA sync |
 
 ## Tally
 
@@ -276,7 +276,7 @@ Airtable and HubSpot sync both ways. It is controlled per account by the **Two-w
 Platform operators can add, edit and delete the integrations of our Nango environment from **Integrations → Manage Nango**, without opening the Nango dashboard (`backend/src/integrations/nango-admin`, `NangoAdminModal.tsx`).
 
 - **Who.** A Nango integration is shared by every organization, so this is never granted by an organization role. The caller needs `integration.update` **and** an email listed in `NANGO_ADMIN_EMAILS` (comma-separated; unset = nobody). The button is hidden for everyone else, and every API call checks again.
-- **Add.** Search Nango's catalog ("google sheet" finds `google-sheet`), pick a provider, copy the OAuth callback URL into the provider's OAuth app, paste its client ID/secret, and **Add to Nango**. The key defaults to the provider name (the one the marketplace prefers). Scopes are pre-filled with the adapter's `requiredScopes` for providers EstatePulse supports. GitHub-App style providers take app ID / link / private key; API-key and basic-auth providers take nothing (customers enter their own key when connecting).
+- **Add.** Search Nango's catalog ("google sheet" finds `google-sheet`), pick a provider, copy the OAuth callback URL into the provider's OAuth app, paste its client ID/secret, and **Add to Nango**. The key defaults to the provider name (the one the marketplace prefers). Scopes are pre-filled with the adapter's `requiredScopes` for providers RealtyVA supports. GitHub-App style providers take app ID / link / private key; API-key and basic-auth providers take nothing (customers enter their own key when connecting).
 - **Edit.** Display name, client ID, scopes, app fields. Secrets are write-only: the API never returns a client secret or private key; leaving it blank keeps the stored one (the server reads it from Nango and sends it back with the change).
 - **Delete.** Confirmed by typing the key. Nango deletes every connection made through the integration, so when organizations still use it the server refuses unless `force=true` (the UI asks for this explicitly and shows how many accounts are affected); those accounts are then flagged `reauth_required` with an explanation.
 - **Audit.** `nango.integration_created`, `nango.integration_updated` (which fields changed, never values of secrets), `nango.integration_deleted`.
@@ -323,7 +323,7 @@ from: an OAuth access token instead of an API key.
   (`failed_to_refresh` / `invalid_credentials`) counts as "reconnect".
 - **Workspace.** A Calendly account books into its current Calendly
   organization. Its user must be an owner or admin of that organization.
-- **Revocation on disconnect.** Nango deletes the tokens. EstatePulse no longer
+- **Revocation on disconnect.** Nango deletes the tokens. RealtyVA no longer
   holds the OAuth client secret, so it does not call Calendly's revoke endpoint.
   The access token expires on its own within two hours.
 

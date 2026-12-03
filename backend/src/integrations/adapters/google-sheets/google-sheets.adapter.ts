@@ -114,7 +114,7 @@ export class GoogleSheetsAdapter implements IntegrationAdapter {
     'Automatic column mapping from the header row, which you can adjust',
     'Other columns are kept on the lead as custom fields',
     'Rows are matched by email or phone, so sorting or inserting rows never mixes leads up',
-    'Re-syncs skip unchanged rows; a person already in EstatePulse is never duplicated',
+    'Re-syncs skip unchanged rows; a person already in RealtyVA is never duplicated',
   ] as const;
   readonly capabilities = ['lead_import', 'tables'] as const;
   readonly fallbackCategories = ['productivity'] as const;

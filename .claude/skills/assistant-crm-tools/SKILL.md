@@ -1,15 +1,15 @@
 ---
 name: assistant-crm-tools
-description: Plan and rules for adding CRM tools (HubSpot, BoldTrail, Follow Up Boss, Airtable and later CRMs) to Ask EstatePulse, the in-app assistant in backend/src/assistant. Use when adding or changing an assistant tool that reads or writes a CRM, extending CrmAdapter in backend/src/crm, connecting a new CRM, or building CRM write-back.
+description: Plan and rules for adding CRM tools (HubSpot, BoldTrail, Follow Up Boss, Airtable and later CRMs) to Ask RealtyVA, the in-app assistant in backend/src/assistant. Use when adding or changing an assistant tool that reads or writes a CRM, extending CrmAdapter in backend/src/crm, connecting a new CRM, or building CRM write-back.
 ---
 
-# CRM tools for Ask EstatePulse
+# CRM tools for Ask RealtyVA
 
-For the developer who adds CRM tools to the assistant, and for their Claude. Written on 2026-11-26 on branch `feature/ask-estatepulse`. Read it all before writing code.
+For the developer who adds CRM tools to the assistant, and for their Claude. Written on 2026-11-26 on branch `feature/ask-realtyva`. Read it all before writing code.
 
 ## What exists today
 
-- The assistant has 30 tools, 13 read and 17 write, in `backend/src/assistant/tools/*.tools.ts`. They are registered in `tools/tool-registry.service.ts`. None of them is tied to one app. They work on EstatePulse data through the same services the screens use (`LeadEditService`, `OutreachControlService`, the booking services).
+- The assistant has 30 tools, 13 read and 17 write, in `backend/src/assistant/tools/*.tools.ts`. They are registered in `tools/tool-registry.service.ts`. None of them is tied to one app. They work on RealtyVA data through the same services the screens use (`LeadEditService`, `OutreachControlService`, the booking services).
 - CRMs live in `backend/src/crm`:
   - `CrmAdapter` (`crm/types.ts`) with two adapters, `hubspot/` and `boldtrail/`.
   - `CrmRegistry` (`crm-registry.ts`) maps a slug to its adapter. Each CRM has its own env flag.
@@ -17,14 +17,14 @@ For the developer who adds CRM tools to the assistant, and for their Claude. Wri
   - `CrmSyncService` imports contacts.
 - The adapter can list and read contacts, and `updateContact` can write first name, last name, email and phone (used by Import Review in `crm-row-edit.service.ts`). `CRM_OUTBOUND_FIELDS` in `crm-records.ts` is empty, so nothing like a status is pushed to a CRM yet.
 - A lead is linked to its CRM contact through `lead.externalLeadId` and `lead.leadSourceId`. The lead source gives `provider` and `integrationId` (the credential).
-- Airtable is its own module (`backend/src/airtable`). It has a two-way sync and writes EstatePulse fields back (`write-back.ts`). Follow Up Boss is on branch `feature/followupboss`, not merged yet.
+- Airtable is its own module (`backend/src/airtable`). It has a two-way sync and writes RealtyVA fields back (`write-back.ts`). Follow Up Boss is on branch `feature/followupboss`, not merged yet.
 - The architecture doc is https://claude.ai/artifact/BjEmf2TH2a9WPGDhaERUre. Its section "CRM and Airtable sync" has the target adapter contract, the outbox, echo loops, conflicts and stage mapping. Its tool table uses older names (`crm_find_contact`, `update_crm_record`, `log_crm_note`, `import_from_crm`). The names below replace them.
 
 ## The main rule: tools by capability, apps by adapter
 
 We will connect many CRMs, so the number of tools must not grow with them.
 
-- Name a tool for what it does in EstatePulse terms: `crm_contact_update`, never `hubspot_contact_update`.
+- Name a tool for what it does in RealtyVA terms: `crm_contact_update`, never `hubspot_contact_update`.
 - Every CRM implements the same adapter contract. A tool file never imports a provider client. It asks `CrmRegistry` for the adapter of the connection it needs.
 - Adding the twentieth CRM means one adapter, its connect flow and its field mapping. No new tool and no prompt change.
 - Do not build one generic tool like `write(app, object, fields)` either:
@@ -45,9 +45,9 @@ Keep the CRM set at about five tools:
 
 All five need the plan feature `Feature.ADVANCED_CRM` (`billing/billing-plans.ts`).
 
-Some things are not tools: logging every call and text to the CRM, and pushing status changes. Those happen on their own from EstatePulse events through the outbox. The model does not decide them.
+Some things are not tools: logging every call and text to the CRM, and pushing status changes. Those happen on their own from RealtyVA events through the outbox. The model does not decide them.
 
-`crm_contact_update` never sets fields EstatePulse owns (`ESTATEPULSE_OWNED_FIELDS` in `crm-records.ts`: status, temperature, score, consent and others). Those reach the CRM through the automatic sync and the office's stage mapping.
+`crm_contact_update` never sets fields RealtyVA owns (`REALTYVA_OWNED_FIELDS` in `crm-records.ts`: status, temperature, score, consent and others). Those reach the CRM through the automatic sync and the office's stage mapping.
 
 ## How the CRM is chosen
 

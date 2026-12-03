@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { INTEGRATION_ADAPTERS } from '../integrations.constants';
 import type { IntegrationAdapter } from './adapter.interface';
 
-/** The providers EstatePulse implements, looked up by Nango provider name. */
+/** The providers RealtyVA implements, looked up by Nango provider name. */
 @Injectable()
 export class AdapterRegistry {
   private readonly byProvider: ReadonlyMap<string, IntegrationAdapter>;

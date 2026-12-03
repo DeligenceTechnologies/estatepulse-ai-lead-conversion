@@ -1,5 +1,5 @@
-export const BOOKING_PROMPT_START = '[EstatePulse: appointment booking — added by In-call booking in AI Settings; turn it off there to remove]';
-export const BOOKING_PROMPT_END = '[End of EstatePulse appointment booking]';
+export const BOOKING_PROMPT_START = '[RealtyVA: appointment booking — added by In-call booking in AI Settings; turn it off there to remove]';
+export const BOOKING_PROMPT_END = '[End of RealtyVA appointment booking]';
 
 export function bookingSection(eventTypeName: string, durationMinutes: number): string {
   return [

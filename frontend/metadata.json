@@ -1,5 +1,5 @@
 {
-  "name": "Remix EstatePulse AI - Lead Conversion System",
+  "name": "Remix RealtyVA - Lead Conversion System",
   "description": "AI-powered real estate lead conversion platform with instant response, voice qualification, lead scoring, follow-ups, and CRM sync.",
   "requestFramePermissions": [
     "microphone"

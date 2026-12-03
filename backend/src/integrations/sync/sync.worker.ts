@@ -234,9 +234,9 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     if (stats.created || stats.attached) {
       this.events.publish({ organizationId: connection.orgId, type: 'lead.created', leadSourceId: connection.leadSourceId });
     }
-    // Columns EstatePulse just added: fill them now that the rows are linked to leads.
+    // Columns RealtyVA just added: fill them now that the rows are linked to leads.
     await this.columnFill.runPending(connection, adapter, ctx);
-    // EstatePulse won a conflict during this run: write its values back now rather than at the next sweep.
+    // RealtyVA won a conflict during this run: write its values back now rather than at the next sweep.
     for (const recordId of toPush) {
       await this.writeBack.queuePush(recordId).catch((error) => this.logger.warn(`Could not queue write-back of ${recordId}: ${safeMessage(error)}`));
     }

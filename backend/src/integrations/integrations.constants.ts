@@ -15,7 +15,7 @@ export const NANGO_TAG = {
   integration: 'integration',
 } as const;
 
-/** DI token for the list of provider adapters (one per provider EstatePulse implements). */
+/** DI token for the list of provider adapters (one per provider RealtyVA implements). */
 export const INTEGRATION_ADAPTERS = Symbol('INTEGRATION_ADAPTERS');
 
 /** How long a webhook delivery id is remembered, so a redelivery is not processed twice. */

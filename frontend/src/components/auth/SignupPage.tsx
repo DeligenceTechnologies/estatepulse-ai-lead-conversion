@@ -9,7 +9,7 @@ import { TimezoneSelect } from '../common/TimezoneSelect';
 import { AuthLayout, Checkbox, Field, FormError, MIN_PASSWORD_LENGTH, PasswordField, SubmitButton, inputClass } from './AuthLayout';
 import { Button, IconButton } from '../common/Button';
 
-/** Offered first: the leads EstatePulse calls are in North America. The owner changes it here or later in Settings. */
+/** Offered first: the leads RealtyVA calls are in North America. The owner changes it here or later in Settings. */
 const DEFAULT_TIMEZONE = 'America/New_York';
 
 const ACCOUNT_TYPES: {
@@ -102,7 +102,7 @@ export const SignupPage: React.FC = () => {
 
   return (
     <AuthLayout
-      title={step === 1 ? 'How will you use EstatePulse?' : 'Create your workspace'}
+      title={step === 1 ? 'How will you use RealtyVA?' : 'Create your workspace'}
       subtitle={
         step === 1
           ? 'This decides the roles your account starts with. You can add agents later either way.'

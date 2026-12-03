@@ -7,9 +7,9 @@ import { Switch } from '../../views/VoicemailCard';
 import { relativeTime } from './parts';
 
 /**
- * Two-way sync of one account: lead changes made in EstatePulse are written
+ * Two-way sync of one account: lead changes made in RealtyVA are written
  * back to the record the lead came from. When both sides changed the same
- * field, EstatePulse's value is kept.
+ * field, RealtyVA's value is kept.
  */
 export const TwoWaySyncPanel: React.FC<{ connection: IntegrationConnection; canEdit: boolean; onChanged: () => void }> = ({
   connection: c,
@@ -24,7 +24,7 @@ export const TwoWaySyncPanel: React.FC<{ connection: IntegrationConnection; canE
     setSaving(true);
     try {
       await integrationsApi.setWriteBack(c.id, enabled);
-      toast.success(enabled ? `Two-way sync is on. Lead changes go back to ${c.providerName}.` : `Two-way sync is off. ${c.providerName} still imports into EstatePulse.`);
+      toast.success(enabled ? `Two-way sync is on. Lead changes go back to ${c.providerName}.` : `Two-way sync is off. ${c.providerName} still imports into RealtyVA.`);
       onChanged();
     } catch (e) {
       toast.error(messageFor(e));
@@ -36,12 +36,12 @@ export const TwoWaySyncPanel: React.FC<{ connection: IntegrationConnection; canE
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/40 px-3 py-2.5 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-2xs text-slate-400 min-w-0" title="If a field changed in both places, EstatePulse wins.">
+        <div className="flex items-center gap-2 text-2xs text-slate-400 min-w-0" title="If a field changed in both places, RealtyVA wins.">
           <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
           <span>
             {tw.enabled
               ? `Lead edits go back to ${c.providerName}${tw.lastPushedAt ? ` · last ${relativeTime(tw.lastPushedAt)}` : ''}`
-              : `${c.providerName} → EstatePulse only`}
+              : `${c.providerName} → RealtyVA only`}
           </span>
         </div>
         {canEdit ? (

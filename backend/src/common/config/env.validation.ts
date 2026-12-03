@@ -1,13 +1,15 @@
 import Joi from 'joi';
 
 const POSTGRES_URL = /^postgres(ql)?:\/\/\S+$/;
+// "no-reply@example.com" or "RealtyVA <no-reply@example.com>".
+const MAIL_FROM_FORMAT = /^(?:[^<>@]*\S\s*<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)$/;
 
 export const envValidationSchema = Joi.object({
     DATABASE_URL: Joi.string().pattern(POSTGRES_URL).required(),
     DIRECT_URL: Joi.string().pattern(POSTGRES_URL).required(),
     REDIS_URL: Joi.string().uri({ scheme: ['redis', 'rediss'] }).required(),
     // Each environment sharing one Redis needs its own, or their workers take each other's jobs.
-    QUEUE_PREFIX: Joi.string().pattern(/^[A-Za-z0-9_-]+$/).default('estatepulse'),
+    QUEUE_PREFIX: Joi.string().pattern(/^[A-Za-z0-9_-]+$/).default('realtyva'),
     EMAIL_WORKER_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
     EMAIL_WORKER_CONCURRENCY: Joi.number().integer().min(1).max(50).default(5),
     CALL_WORKER_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
@@ -48,7 +50,7 @@ export const envValidationSchema = Joi.object({
 
     MAIL_PROVIDER: Joi.string().valid('smtp', 'resend', 'ses').empty('').optional(),
 
-    MAIL_FROM: Joi.string().empty('').when('MAIL_PROVIDER', {
+    MAIL_FROM: Joi.string().trim().pattern(MAIL_FROM_FORMAT).empty('').when('MAIL_PROVIDER', {
         is: Joi.exist(),
         then: Joi.required(),
     }),
@@ -104,7 +106,7 @@ export const envValidationSchema = Joi.object({
     INTEGRATION_WORKER_CONCURRENCY: Joi.number().integer().min(1).max(20).default(2),
     // Upper bound on records read in one sync, so one huge table cannot hold a worker for hours.
     INTEGRATION_SYNC_MAX_RECORDS: Joi.number().integer().min(100).max(200_000).default(20_000),
-    // Seconds between automatic syncs of every connected account (provider -> EstatePulse). 0 or empty = off.
+    // Seconds between automatic syncs of every connected account (provider -> RealtyVA). 0 or empty = off.
     INTEGRATION_SYNC_INTERVAL_SECONDS: Joi.number().integer().min(0).max(86_400).empty('').default(0),
 
     // Public https address of this API, e.g. https://api.example.com. When set, Calendly and Cal.com
@@ -172,7 +174,7 @@ export const envValidationSchema = Joi.object({
     // Retries failed webhook events and re-reads stale subscriptions from Stripe.
     BILLING_RECONCILE_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
 
-    // Ask EstatePulse, the in-app assistant. Off: its routes answer 503 and the app hides it.
+    // Ask RealtyVA, the in-app assistant. Off: its routes answer 503 and the app hides it.
     ASSISTANT_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
     AI_PROVIDER: Joi.string().valid('claude', 'openai').empty('').default('claude'),
     ANTHROPIC_API_KEY: Joi.string()

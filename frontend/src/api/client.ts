@@ -9,7 +9,7 @@ import type { FollowUpReason } from '../types';
 import type { Paginated } from '../utils/usersApi';
 
 /**
- * Typed client for the EstatePulse ingestion API.
+ * Typed client for the RealtyVA ingestion API.
  *
  * IMPORTANT: nothing under src/api/ may import from src/context/AppContext, and
  * nothing under src/context/ may import from here. AppContext is the in-browser
@@ -241,7 +241,7 @@ export interface LeadAssignment {
  * once. The server's live `lead.assigned` event does the same for other tabs;
  * this one does not depend on the stream being connected.
  */
-export const LEADS_CHANGED_EVENT = 'estatepulse:leads-changed';
+export const LEADS_CHANGED_EVENT = 'realtyva:leads-changed';
 
 export interface LeadStats {
   byStatus: Record<string, number>;

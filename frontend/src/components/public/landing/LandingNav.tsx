@@ -22,7 +22,7 @@ export const Brand: React.FC = () => (
       <Zap />
     </span>
     <span>
-      EstatePulse<span className="lp-ai">&nbsp;AI</span>
+      RealtyVA<span className="lp-ai">&nbsp;AI</span>
     </span>
   </Link>
 );

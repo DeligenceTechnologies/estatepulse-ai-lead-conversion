@@ -355,7 +355,7 @@ export const AISettingsView: React.FC = () => {
         disable_greeting_interruption: disableGreetingInterruption,
         interrupt_prediction_threshold: interruptThreshold,
         dynamic_variables,
-        // While the agent answers texts, the lead-details URL and the SMS feature belong to EstatePulse.
+        // While the agent answers texts, the lead-details URL and the SMS feature belong to RealtyVA.
         ...(smsEnabled ? {} : { dynamic_variables_webhook_url: dynamicVarsWebhook }),
         data_retention: dataRetention,
         // `tools` is deliberately absent. Tools are saved the moment they are
@@ -1185,7 +1185,7 @@ export const AISettingsView: React.FC = () => {
               />
               <span className="text-xs text-slate-500 mt-1 block">
                 {smsEnabled
-                  ? 'EstatePulse uses this while the agent answers texts: it gives the agent the lead’s details and the text they are replying to.'
+                  ? 'RealtyVA uses this while the agent answers texts: it gives the agent the lead’s details and the text they are replying to.'
                   : 'Called as each conversation starts, to pull the newest details rather than whatever was true when the call was scheduled. The lead’s own fields are already sent without this.'}
               </span>
             </div>

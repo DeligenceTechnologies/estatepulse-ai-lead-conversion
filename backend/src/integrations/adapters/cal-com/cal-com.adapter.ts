@@ -5,7 +5,7 @@ import { NangoError, NangoService } from '../../nango/nango.service';
 import type { AccountIdentity, AdapterContext, AdapterSetup, IntegrationAdapter, SetupResource } from '../adapter.interface';
 import { CalendarAdapterBase, type CalendarSettings } from '../calendar-adapter.base';
 
-/** Nango's catalog name for Cal.com's v2 API with an API key, the API EstatePulse's calendar module speaks. */
+/** Nango's catalog name for Cal.com's v2 API with an API key, the API RealtyVA's calendar module speaks. */
 export const CAL_COM_PROVIDER = 'cal-com-v2';
 
 /**
@@ -15,7 +15,7 @@ export const CAL_COM_PROVIDER = 'cal-com-v2';
  * adapter picks the calendar to book into and hands the connection to the
  * calendar module, which already does availability, booking (including the AI
  * assistant on live calls), meeting sync and Cal.com webhooks. The calendar
- * module reads the key from Nango when it calls Cal.com; EstatePulse never
+ * module reads the key from Nango when it calls Cal.com; RealtyVA never
  * stores it.
  *
  * One calendar books for an organization at a time. Connecting a second
@@ -32,8 +32,8 @@ export class CalComAdapter extends CalendarAdapterBase implements IntegrationAda
   readonly features = [
     'The AI assistant books meetings into Cal.com during live calls',
     'Reads the availability of your own calendar or of every member of a Cal.com team',
-    'Booked, rescheduled and cancelled meetings stay in sync with EstatePulse',
-    'Your Cal.com API key is kept by Nango, never stored by EstatePulse',
+    'Booked, rescheduled and cancelled meetings stay in sync with RealtyVA',
+    'Your Cal.com API key is kept by Nango, never stored by RealtyVA',
   ];
   readonly capabilities = ['calendar', 'booking'] as const;
   readonly fallbackCategories = ['productivity'];

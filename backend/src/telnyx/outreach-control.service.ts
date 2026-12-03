@@ -19,7 +19,7 @@ import { TextBackService } from './tools/text-back.service';
 const PAUSED = 'outreach_paused';
 const RESUMED = 'outreach_resumed';
 
-/** Who paused or resumed: a person on the lead's page, or a person through Ask EstatePulse. */
+/** Who paused or resumed: a person on the lead's page, or a person through Ask RealtyVA. */
 export type ControlSource = 'agent' | 'assistant';
 
 const LEAD = {
@@ -83,7 +83,7 @@ const ahead = (at: Date | null | undefined, now = Date.now()): at is Date => !!a
 
 /**
  * Pausing and resuming a lead's AI outreach by hand: an agent on their own leads, an admin on any
- * lead (whoever may see the lead and has lead.update), from the lead's page or Ask EstatePulse.
+ * lead (whoever may see the lead and has lead.update), from the lead's page or Ask RealtyVA.
  *
  * A pause holds everything we would start: the strategy's next steps (it is not left, so it goes
  * on from there), the follow-up sequences (paused, not stopped) and a text the AI promised, whose

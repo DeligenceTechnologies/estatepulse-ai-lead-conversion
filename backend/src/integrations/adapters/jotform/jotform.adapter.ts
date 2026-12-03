@@ -146,7 +146,7 @@ export class JotformAdapter implements IntegrationAdapter {
     'Choose the form your leads fill in',
     'Automatic field mapping you can adjust, including Full Name, Phone and Address blocks',
     'Answers to the other fields are kept on the lead as custom fields',
-    'Re-syncs skip submissions already imported; a person already in EstatePulse is never duplicated',
+    'Re-syncs skip submissions already imported; a person already in RealtyVA is never duplicated',
   ] as const;
   readonly capabilities = ['lead_import'] as const;
   readonly fallbackCategories = ['surveys'] as const;

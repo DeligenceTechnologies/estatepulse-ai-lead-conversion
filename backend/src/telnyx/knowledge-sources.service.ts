@@ -8,7 +8,7 @@ import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials
 /**
  * The documents and websites the AI can look answers up in: Telnyx's own
  * knowledge base. Telnyx stores the files, reads and embeds them, and searches
- * them during a conversation; EstatePulse only manages what is in there, with
+ * them during a conversation; RealtyVA only manages what is in there, with
  * the organization's own Telnyx account.
  *
  * A Telnyx knowledge base is a storage bucket plus a `retrieval` tool on the

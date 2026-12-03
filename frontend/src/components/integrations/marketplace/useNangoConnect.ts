@@ -89,7 +89,7 @@ export function useNangoConnect() {
                 (error): ConnectOutcome =>
                   permanent(error)
                     ? { kind: 'failed', message: messageFor(error) }
-                    : { kind: 'pending', message: `Authorized, but EstatePulse could not confirm it yet (${messageFor(error)}). It will appear here once confirmed.` },
+                    : { kind: 'pending', message: `Authorized, but RealtyVA could not confirm it yet (${messageFor(error)}). It will appear here once confirmed.` },
               );
               finish(await confirming);
               return;

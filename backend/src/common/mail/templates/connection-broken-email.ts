@@ -30,7 +30,7 @@ export function connectionBrokenEmail(input: ConnectionBrokenEmailInput): { subj
       ]),
     ...(input.reconnectUrl ? { button: { label: `Reconnect ${input.providerLabel}`, url: input.reconnectUrl } } : {}),
     afterButtonHtml: note('Nothing is lost: once it is reconnected, everything picks up where it stopped.'),
-    footer: `You received this email because you are an owner of ${input.organizationName} on EstatePulse.`,
+    footer: `You received this email because you are an owner of ${input.organizationName} on RealtyVA.`,
   });
 
   const text = [

@@ -221,7 +221,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   INTEGRATION_NOT_CONFIGURED: 'This integration is not set up on the server yet. Ask your administrator.',
   INTEGRATION_UNAVAILABLE: 'The app did not respond. Please try again in a moment.',
   INTEGRATION_REQUEST_REJECTED: 'The app refused the request. Reconnect the account and try again.',
-  INTEGRATION_UNSUPPORTED: 'EstatePulse does not support this integration yet.',
+  INTEGRATION_UNSUPPORTED: 'RealtyVA does not support this integration yet.',
   NANGO_NOT_CONFIGURED: 'Integrations are not set up on this server yet. Ask your administrator.',
 };
 

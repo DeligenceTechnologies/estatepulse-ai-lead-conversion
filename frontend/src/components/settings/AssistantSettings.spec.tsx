@@ -10,7 +10,7 @@ const view = (over: Partial<AssistantSettingsView['usage']> = {}): AssistantSett
   canEdit: true,
 });
 
-describe('Settings > Ask EstatePulse', () => {
+describe('Settings > Ask RealtyVA', () => {
   it("shows this month's spend against the limit, and the average cost of a question", () => {
     const html = renderToString(<AssistantSpend view={view()} />).replace(/<!-- -->/g, '');
     expect(html).toContain('$2.50');

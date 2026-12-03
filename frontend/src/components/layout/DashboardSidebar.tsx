@@ -150,7 +150,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         <button
           type="button"
           onClick={() => onSelect('dashboard')}
-          title="EstatePulse home"
+          title="RealtyVA home"
           className="flex items-center gap-3 min-w-0 cursor-pointer"
         >
           <div className="relative w-9 h-9 shrink-0 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 grid place-items-center shadow-lg shadow-emerald-500/30 ring-1 ring-inset ring-white/20">

@@ -62,7 +62,7 @@ export function helpTools(): AssistantTool[] {
       name: 'help_search',
       label: 'Looking it up in the help',
       description:
-        'Searches the EstatePulse help: how to do something in the app, where a page or setting is, who may change it, and why the AI did or did not contact a lead. Use it for any "how do I", "where is" or "why did the AI" question, and name pages and buttons only as an article does.',
+        'Searches the RealtyVA help: how to do something in the app, where a page or setting is, who may change it, and why the AI did or did not contact a lead. Use it for any "how do I", "where is" or "why did the AI" question, and name pages and buttons only as an article does.',
       permissions: [],
       input: z
         .object({ query: z.string().trim().min(2).max(200).describe('The question in a few words, in English, e.g. "connect calendly" or "why no call"') })
@@ -70,7 +70,7 @@ export function helpTools(): AssistantTool[] {
       async run(_ctx, { query }) {
         const found = searchHelp(query);
         if (found.length === 0) {
-          return { articles: [], note: 'No help article covers this. Say you are not sure, and suggest asking an owner or EstatePulse support. Do not guess a page or a setting.' };
+          return { articles: [], note: 'No help article covers this. Say you are not sure, and suggest asking an owner or RealtyVA support. Do not guess a page or a setting.' };
         }
         return { articles: found.map((a) => ({ title: a.title, where: a.where, who: a.who, answer: a.body })) };
       },

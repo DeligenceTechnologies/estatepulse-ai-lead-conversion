@@ -250,7 +250,7 @@ export const LeadDetailModal: React.FC = () => {
   // and only a database row has a UUID — demo leads are `lead_<timestamp>`.
   const isLive = !!lead && UUID.test(lead.id);
 
-  // While this lead is open, "this lead" in Ask EstatePulse means it.
+  // While this lead is open, "this lead" in Ask RealtyVA means it.
   useAssistantOpenLead(isLive && lead ? { id: lead.id, name: `${lead.firstName} ${lead.lastName}`.trim() || 'this lead' } : null);
 
   // The zone as last set here, else as the list read it; blocked = nothing automated reaches the lead yet.

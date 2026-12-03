@@ -125,7 +125,7 @@ export class GoogleFormsAdapter implements IntegrationAdapter {
     'Automatic question mapping you can adjust (name, email, phone, budget, bedrooms…), including the email Google collects',
     'Answers to the other questions are kept on the lead as custom fields',
     'Renaming a question keeps its mapping; edited responses update the lead',
-    'Re-syncs skip responses already imported; a person already in EstatePulse is never duplicated',
+    'Re-syncs skip responses already imported; a person already in RealtyVA is never duplicated',
   ] as const;
   readonly capabilities = ['lead_import'] as const;
   readonly fallbackCategories = ['productivity', 'surveys'] as const;

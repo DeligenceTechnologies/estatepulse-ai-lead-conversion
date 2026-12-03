@@ -1,9 +1,9 @@
 import type { Prisma } from '@prisma/client';
 
 /**
- * Extra lead fields EstatePulse can send to a provider table, one way
- * (EstatePulse -> provider). Unlike the mapped fields they are never read
- * back: EstatePulse owns them (status, score, AI summary...). Pure: no HTTP.
+ * Extra lead fields RealtyVA can send to a provider table, one way
+ * (RealtyVA -> provider). Unlike the mapped fields they are never read
+ * back: RealtyVA owns them (status, score, AI summary...). Pure: no HTTP.
  */
 
 export type ExportKind = 'text' | 'longText' | 'select' | 'number' | 'dateTime' | 'checkbox' | 'url';
@@ -65,7 +65,7 @@ export const LEAD_EXPORTS: readonly ExportDef[] = [
   { key: 'utmCampaign', label: 'UTM campaign', kind: 'text', value: (l) => text(l.utmCampaign) },
   {
     key: 'link',
-    label: 'EstatePulse link',
+    label: 'RealtyVA link',
     kind: 'url',
     value: (l, appUrl) => (appUrl ? `${appUrl}/leads?lead=${encodeURIComponent(l.id)}` : null),
   },

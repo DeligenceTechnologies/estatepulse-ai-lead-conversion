@@ -274,7 +274,7 @@ export class ConnectionsService {
   async createResource(auth: AuthContext, id: string, kind: string, input: Record<string, unknown>): Promise<SetupResource> {
     const connection = await this.usable(auth.organizationId, id);
     const adapter = this.adapterOf(connection);
-    if (!adapter.setup?.createResource) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} cannot create anything from EstatePulse.`);
+    if (!adapter.setup?.createResource) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} cannot create anything from RealtyVA.`);
     const out = await this.callProvider(connection, adapter, () => adapter.setup!.createResource!(this.context(connection, auth.userId), kind, input));
     await this.prisma.integrationConnection.update({ where: { id: connection.id }, data: { settings: out.settings as Prisma.InputJsonValue } });
     this.audit.quietly({
@@ -418,7 +418,7 @@ export class ConnectionsService {
     if (row) await this.lifecycle(row, 'accessRestored');
   }
 
-  /** Deleted in Nango (dashboard or API) without going through EstatePulse. */
+  /** Deleted in Nango (dashboard or API) without going through RealtyVA. */
   async markDeletedRemotely(nangoConnectionId: string): Promise<void> {
     await this.markRemoved(nangoConnectionId, 'This account was removed from Nango. Connect it again to resume.');
   }
@@ -540,7 +540,7 @@ export class ConnectionsService {
 
   private adapterOf(row: { provider: string }): IntegrationAdapter {
     const adapter = this.adapters.get(row.provider);
-    if (!adapter) throw new ConflictException('EstatePulse no longer supports this integration.');
+    if (!adapter) throw new ConflictException('RealtyVA no longer supports this integration.');
     return adapter;
   }
 

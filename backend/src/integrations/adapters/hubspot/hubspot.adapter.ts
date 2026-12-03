@@ -152,9 +152,9 @@ export class HubSpotAdapter implements IntegrationAdapter {
     'Connect several HubSpot portals',
     'Imports contacts with name, email, phone (mobile first) and location',
     'Map budget, bedrooms, timeline and more to your own HubSpot properties',
-    'Two-way sync: changes made in EstatePulse are written back to the HubSpot contact',
+    'Two-way sync: changes made in RealtyVA are written back to the HubSpot contact',
     'Lifecycle stage and lead status are kept on the lead',
-    'Unchanged contacts are skipped on every re-sync; a person already in EstatePulse is never duplicated',
+    'Unchanged contacts are skipped on every re-sync; a person already in RealtyVA is never duplicated',
   ] as const;
   readonly capabilities = ['lead_import', 'contacts'] as const;
   readonly fallbackCategories = ['crm', 'marketing'] as const;

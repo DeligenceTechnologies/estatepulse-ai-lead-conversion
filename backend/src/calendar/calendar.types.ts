@@ -76,7 +76,7 @@ export interface BookedMeeting {
   rescheduleUrl: string | null;
   cancelUrl: string | null;
   canceledReason: string | null;
-  /** The EstatePulse lead id the booking link carried, when it was booked from one. */
+  /** The RealtyVA lead id the booking link carried, when it was booked from one. */
   leadRef?: string | null;
 }
 

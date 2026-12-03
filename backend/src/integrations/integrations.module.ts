@@ -38,7 +38,7 @@ import { NangoWebhooksController } from './webhooks/webhooks.controller';
 import { NangoWebhooksService } from './webhooks/webhooks.service';
 
 /**
- * The providers EstatePulse implements. Adding one = write an adapter
+ * The providers RealtyVA implements. Adding one = write an adapter
  * (adapters/<provider>/) and list it here; the marketplace, connect flow,
  * sync queue and webhooks pick it up unchanged.
  */

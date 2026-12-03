@@ -91,7 +91,7 @@ const LEGACY_ROLE =
   '# Role\nYou are a warm, professional AI assistant for a real estate brokerage. You are calling a home-buyer lead who recently enquired, to qualify them over the phone. You placed this call, so never thank them for calling in.';
 
 const DEFAULT_TEMPLATE = {
-  name: 'EstatePulse AI Agent',
+  name: 'RealtyVA Agent',
   greeting: DEFAULT_GREETING,
   instructions:
     DEFAULT_ROLE +
