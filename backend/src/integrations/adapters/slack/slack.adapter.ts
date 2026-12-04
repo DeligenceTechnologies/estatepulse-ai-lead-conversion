@@ -84,7 +84,7 @@ export class SlackAdapter implements IntegrationAdapter {
     'Lead alerts posted to the channels you choose: replies, hot leads, meetings, missed transfers',
     'Agents get alerts about their own leads as a direct message',
     'A daily summary in the channel of your choice',
-    'Coming next: agents chat with the RealtyVA assistant in a Slack direct message',
+    'Agents chat with the RealtyVA assistant in a Slack direct message, with Approve and Cancel buttons',
     'The bot token is kept by Nango, never stored by RealtyVA',
   ];
   readonly capabilities = ['messaging'] as const;

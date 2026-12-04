@@ -20,6 +20,7 @@ const setup = (opts: { secret?: string | null; rows?: { nangoConnectionId: strin
   const redisKeys = new Set<string>();
   const proxied: { method?: string; endpoint: string; data?: any; retries?: number }[] = [];
   const reauth: { id: string; reason: string }[] = [];
+  const assistant = { dms: [] as unknown[][], clicks: [] as unknown[][] };
   const rows = opts.rows ?? [{ nangoConnectionId: 'nango-conn-1', providerConfigKey: 'slack' }];
   const service = new SlackEventsService(
     {
@@ -39,8 +40,12 @@ const setup = (opts: { secret?: string | null; rows?: { nangoConnectionId: strin
     } as any,
     { proxy: async (config: any) => (proxied.push(config), { ok: true }) } as any,
     { markReauthRequired: async (id: string, reason: string) => void reauth.push({ id, reason }) } as any,
+    {
+      onDirectMessage: async (...args: unknown[]) => void assistant.dms.push(args),
+      onBlockActions: async (...args: unknown[]) => void assistant.clicks.push(args),
+    } as any,
   );
-  return { service, proxied, reauth };
+  return { service, proxied, reauth, assistant };
 };
 
 const envelope = (event: Record<string, unknown>, eventId = 'Ev001'): SlackEnvelope => ({
@@ -120,35 +125,33 @@ describe('SlackEventsService', () => {
     expect(orphan.proxied).toHaveLength(0);
   });
 
-  it('answers a direct message with a "coming soon" note, once per person per 10 minutes', async () => {
-    const { service, proxied } = setup();
-    const dm = (user: string, eventId: string) => envelope({ type: 'message', channel_type: 'im', user, channel: 'D1', ts: '1.0' }, eventId);
-    await service.handleEvent(dm('U1', 'EvDm1'));
-    expect(proxied).toHaveLength(1);
-    expect(proxied[0]).toMatchObject({
-      method: 'POST',
-      endpoint: '/chat.postMessage',
-      connectionId: 'nango-conn-1',
-      retries: 0,
-      data: { channel: 'D1', text: expect.stringContaining('<https://app.example.com/|RealtyVA home page>') },
-    });
-    expect(proxied[0].data).not.toHaveProperty('thread_ts');
-
-    await service.handleEvent(dm('U1', 'EvDm2'));
-    expect(proxied).toHaveLength(1);
-    await service.handleEvent(dm('U2', 'EvDm3'));
-    expect(proxied).toHaveLength(2);
+  it('hands a direct message to the assistant, with the office it belongs to', async () => {
+    const { service, assistant, proxied } = setup();
+    await service.handleEvent(envelope({ type: 'message', channel_type: 'im', user: 'U1', channel: 'D1', text: 'my hot leads?', ts: '1.0' }));
+    expect(assistant.dms).toEqual([
+      [expect.objectContaining({ nangoConnectionId: 'nango-conn-1' }), TEAM, { user: 'U1', channel: 'D1', text: 'my hot leads?', ts: '1.0', thread_ts: undefined }],
+    ]);
+    expect(proxied).toHaveLength(0);
   });
 
-  it('never answers its own DM, an edit, a channel message, or a workspace with no office', async () => {
-    const { service, proxied } = setup();
+  it('never passes on its own DM, an edit, a channel message, or a workspace with no office', async () => {
+    const { service, assistant } = setup();
     await service.handleEvent(envelope({ type: 'message', channel_type: 'im', user: 'UBOT', channel: 'D1', bot_id: 'BBOT' }, 'Ev1'));
     await service.handleEvent(envelope({ type: 'message', channel_type: 'im', user: 'U1', channel: 'D1', subtype: 'message_changed' }, 'Ev2'));
     await service.handleEvent(envelope({ type: 'message', channel_type: 'channel', user: 'U1', channel: 'C1' }, 'Ev3'));
-    expect(proxied).toHaveLength(0);
+    expect(assistant.dms).toHaveLength(0);
     const orphan = setup({ rows: [] });
     await orphan.service.handleEvent(envelope({ type: 'message', channel_type: 'im', user: 'U1', channel: 'D1' }));
-    expect(orphan.proxied).toHaveLength(0);
+    expect(orphan.assistant.dms).toHaveLength(0);
+  });
+
+  it('passes Approve and Cancel clicks to the assistant, and ignores anything else', async () => {
+    const { service, assistant } = setup();
+    const click = { type: 'block_actions', team: { id: TEAM }, user: { id: 'U1' }, actions: [{ action_id: 'assistant_confirm', value: 'a1' }] };
+    await service.handleInteraction(JSON.stringify(click));
+    await service.handleInteraction(JSON.stringify({ type: 'view_submission', team: { id: TEAM } }));
+    await service.handleInteraction('not json');
+    expect(assistant.clicks).toEqual([[expect.objectContaining({ nangoConnectionId: 'nango-conn-1' }), click]]);
   });
 
   it('marks the connection "reconnect" when Slack refuses the token on a reply', async () => {

@@ -9,12 +9,10 @@ import { slackPost } from '@/integrations/adapters/slack/slack-api';
 import { SLACK_PROVIDER } from '@/integrations/adapters/slack/slack.adapter';
 import { ConnectionsService } from '@/integrations/connections/connections.service';
 import { NangoError, NangoService } from '@/integrations/nango/nango.service';
+import { SlackAssistantService, type SlackBlockActions } from './assistant/slack-assistant.service';
 
 /** How long an event id is remembered, so a redelivered event is handled once. */
 const EVENT_DEDUPE_TTL_SECONDS = 60 * 60;
-
-/** A person who sends several DMs in a row gets the "coming soon" note once in this window. */
-const DM_NOTE_COOLDOWN_SECONDS = 10 * 60;
 
 const UNINSTALLED_REASON = 'The RealtyVA app was removed from this Slack workspace. Reconnect to add it back.';
 const REAUTH_REASON = 'Slack stopped accepting RealtyVA’s access. Reconnect to continue.';
@@ -36,6 +34,7 @@ interface SlackEvent {
   bot_id?: string;
   channel?: string;
   channel_type?: string;
+  text?: string;
   ts?: string;
   thread_ts?: string;
   tokens?: { oauth?: string[]; bot?: string[] };
@@ -50,16 +49,15 @@ export type SlackVerdict = 'ok' | 'invalid_signature' | 'not_configured';
  * app's signing secret before anything in it is read. The office is found by
  * the workspace's team id, which the Slack adapter stored at connect time.
  *
- * Phase 1 handles: the app being removed from a workspace (the connection is
- * parked as "reconnect"), @mentions in channels (the bot answers only in
- * direct messages, so it says so privately), and direct messages, which get a
- * "coming soon" note until the assistant answers them in Phase 3.
+ * Handled here: the app being removed from a workspace (the connection is
+ * parked as "reconnect"), and @mentions in channels (the bot answers only in
+ * direct messages, so it says so privately). Direct messages and Approve/Cancel
+ * clicks go to the assistant (SlackAssistantService).
  */
 @Injectable()
 export class SlackEventsService {
   private readonly logger = new Logger('SlackEvents');
   private readonly signingSecret: string | null;
-  private readonly appUrl: string | null;
 
   constructor(
     config: ConfigService,
@@ -67,9 +65,9 @@ export class SlackEventsService {
     private readonly prisma: PrismaService,
     private readonly nango: NangoService,
     private readonly connections: ConnectionsService,
+    private readonly assistant: SlackAssistantService,
   ) {
     this.signingSecret = config.get<string>('SLACK_SIGNING_SECRET')?.trim() || null;
-    this.appUrl = config.get<string>('APP_URL')?.replace(/\/+$/, '') || null;
   }
 
   verify(rawBody: Buffer | undefined, headers: Record<string, unknown>): SlackVerdict {
@@ -112,14 +110,22 @@ export class SlackEventsService {
     }
   }
 
-  /** Button clicks and dialogs. Nothing sends them yet (approval buttons come in Phase 3). */
+  /** Button clicks. The assistant's Approve and Cancel buttons are handled; a link button needs nothing. Never throws. */
   async handleInteraction(payload: unknown): Promise<void> {
     if (typeof payload !== 'string' || !payload) return;
+    let parsed: SlackBlockActions;
     try {
-      const parsed = JSON.parse(payload) as { type?: string };
-      this.logger.debug(`Ignored a Slack ${parsed.type ?? 'unknown'} interaction`);
+      parsed = JSON.parse(payload) as SlackBlockActions;
     } catch {
       this.logger.warn('Ignored a Slack interaction whose payload is not JSON');
+      return;
+    }
+    if (parsed.type !== 'block_actions' || !parsed.team?.id) return;
+    try {
+      const row = await this.connectionFor(parsed.team.id);
+      if (row) await this.assistant.onBlockActions(row, parsed);
+    } catch (error) {
+      this.logger.error(`Slack button click failed: ${(error as Error).message}`);
     }
   }
 
@@ -140,22 +146,12 @@ export class SlackEventsService {
     });
   }
 
-  /**
-   * Until the assistant answers in Slack (Phase 3), a direct message gets a
-   * short note so the bot does not look broken. The bot's own messages and
-   * edits are skipped, so it never answers itself.
-   */
+  /** A DM to the bot: the assistant answers a linked member, and offers anyone else the link. */
   private async onDirectMessage(teamId: string, event: SlackEvent): Promise<void> {
     if (event.bot_id || event.subtype || !event.user || !event.channel) return;
     const row = await this.connectionFor(teamId);
     if (!row) return;
-    if (!(await this.once(`slack-dm-note:${teamId}:${event.user}`, DM_NOTE_COOLDOWN_SECONDS))) return;
-    const where = this.appUrl ? `on your <${this.appUrl}/|RealtyVA home page>` : 'on your RealtyVA home page';
-    await this.post(row, 'chat.postMessage', {
-      channel: event.channel,
-      ...(event.thread_ts ? { thread_ts: event.thread_ts } : {}),
-      text: `Hi! Chatting with me here in Slack is coming soon. Until then, you can ask the RealtyVA assistant ${where}.`,
-    });
+    await this.assistant.onDirectMessage(row, teamId, { user: event.user, channel: event.channel, text: event.text, ts: event.ts, thread_ts: event.thread_ts });
   }
 
   /** Posts as the bot. A token Slack no longer accepts parks the connection as "reconnect". */

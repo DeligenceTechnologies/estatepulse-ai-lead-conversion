@@ -34,3 +34,12 @@ export const SlackJob = {
   /** One alert posted to a Slack channel, or to an agent as a direct message. */
   Post: 'post',
 } as const;
+
+export const SLACK_ASSISTANT_QUEUE = 'slack-assistant';
+
+export const SlackAssistantJob = {
+  /** A direct message to the bot from a linked agent: one assistant turn, answered in the DM. */
+  Message: 'message',
+  /** An Approve or Cancel click on a card the assistant posted in Slack. */
+  Decide: 'decide',
+} as const;

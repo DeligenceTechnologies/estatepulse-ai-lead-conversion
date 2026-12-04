@@ -35,6 +35,7 @@ model Organization {
   invoices               Invoice[]
   billingEvents          BillingEvent[]
   assistantThreads       AssistantThread[]
+  slackLinks             SlackUserLink[]
   assistantMessages      AssistantMessage[]
   assistantActions       AssistantAction[]
   assistantUsage         AssistantUsage[]

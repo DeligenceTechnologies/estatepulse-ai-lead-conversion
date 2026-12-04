@@ -5,7 +5,7 @@ import { redisOptions } from '@/common/config/redis.config';
 import type { QueueEnv } from '@/common/utils/interface';
 import { EmailQueue } from './email/email.queue';
 import { EmailWorker } from './email/email.worker';
-import { CALL_QUEUE, EMAIL_QUEUE, INTEGRATION_SYNC_QUEUE, SLACK_QUEUE, TEXT_QUEUE } from './queue.constants';
+import { CALL_QUEUE, EMAIL_QUEUE, INTEGRATION_SYNC_QUEUE, SLACK_ASSISTANT_QUEUE, SLACK_QUEUE, TEXT_QUEUE } from './queue.constants';
 import { SlackQueue } from './slack/slack.queue';
 
 const DAY_SECONDS = 24 * 60 * 60;
@@ -37,6 +37,11 @@ const QUEUES: RegisterQueueOptions[] = [
     // Slack rate limits and outages: 10 s, 20 s, 40 s, 80 s. An alert later than that is stale anyway.
     name: SLACK_QUEUE,
     defaultJobOptions: { attempts: 5, backoff: { type: 'exponential', delay: 10_000 }, ...RETENTION },
+  },
+  {
+    // An assistant turn is never repeated: it may already have done things, and the person can ask again.
+    name: SLACK_ASSISTANT_QUEUE,
+    defaultJobOptions: { attempts: 1, ...RETENTION },
   },
 ];
 
