@@ -7,7 +7,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AppError, httpError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AdapterRegistry } from '../adapters/adapter.registry';
-import type { AccountIdentity, AdapterContext, IntegrationAdapter, SetupResource } from '../adapters/adapter.interface';
+import { ConnectionRefused, type AccountIdentity, type AdapterContext, type IntegrationAdapter, type SetupResource } from '../adapters/adapter.interface';
 import { ProviderClient } from '../adapters/provider-client';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
 import { NangoEnvCredentialsSync } from '../nango/env-credentials-sync.service';
@@ -152,7 +152,7 @@ export class ConnectionsService {
     }
 
     const ctx = this.context({ id: existing?.id ?? 'new', orgId, providerConfigKey, nangoConnectionId, settings: existing?.settings ?? {} });
-    const identity = await this.identify(adapter, ctx);
+    const identity = await this.identify(adapter, ctx, Boolean(existing));
 
     const accountData = {
       accountName: identity.accountName?.slice(0, 255) ?? null,
@@ -585,16 +585,36 @@ export class ConnectionsService {
     }
   }
 
-  private async identify(adapter: IntegrationAdapter, ctx: AdapterContext): Promise<AccountIdentity> {
+  private async identify(adapter: IntegrationAdapter, ctx: AdapterContext, linked: boolean): Promise<AccountIdentity> {
     try {
       return await adapter.identify(ctx);
     } catch (error) {
+      if (error instanceof ConnectionRefused) {
+        await this.refuse(ctx, linked, error.message);
+        throw httpError(409, error.code, error.message);
+      }
       if (error instanceof NangoError && error.kind === 'REAUTH') {
         throw httpError(409, 'INTEGRATION_REAUTH_REQUIRED', `${adapter.displayName} did not accept the new connection. Try connecting again.`);
       }
       // The account works but we could not read its name: link it anyway, unnamed.
       this.logger.warn(`Could not identify the ${adapter.provider} account: ${(error as Error).message}`);
       return { accountName: null, accountEmail: null, externalAccountId: null };
+    }
+  }
+
+  /**
+   * The adapter refused the account (see ConnectionRefused). A new connection is
+   * removed from Nango so no unused grant is left behind; an account already
+   * linked here (a reconnect to the wrong account) is parked as "reconnect"
+   * with the reason, never deleted under the owner.
+   */
+  private async refuse(ctx: AdapterContext, linked: boolean, reason: string): Promise<void> {
+    const { providerConfigKey, nangoConnectionId } = ctx.client;
+    try {
+      if (linked) await this.markReauthRequired(nangoConnectionId, reason);
+      else await this.nango.deleteConnection(providerConfigKey, nangoConnectionId);
+    } catch (error) {
+      this.logger.warn(`Could not clean up refused ${providerConfigKey} connection ${nangoConnectionId}: ${(error as Error).message}`);
     }
   }
 

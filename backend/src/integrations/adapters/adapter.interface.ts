@@ -21,7 +21,25 @@ export type IntegrationCapability =
   /** Reads availability for the calendar module. */
   | 'calendar'
   /** Books meetings, including the AI assistant on a live call. */
-  | 'booking';
+  | 'booking'
+  /** Team chat: alerts posted to it, and the assistant answering there (Slack). */
+  | 'messaging';
+
+/**
+ * Thrown by an adapter's `identify` to refuse a new connection outright (the
+ * Slack workspace is already connected elsewhere). The connect fails with this
+ * code and message, and the connection is removed from Nango. Any other
+ * identify error still links the account, unnamed.
+ */
+export class ConnectionRefused extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ConnectionRefused';
+  }
+}
 
 /** A connection as an adapter sees it. Never holds a credential: calls go through `client`. */
 export interface AdapterContext {

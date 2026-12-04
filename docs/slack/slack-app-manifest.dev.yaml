@@ -1,0 +1,62 @@
+# Slack app manifest for the DEVELOPMENT app "RealtyVA (Dev)".
+# Create it at https://api.slack.com/apps -> Create New App -> From a manifest,
+# pick your test workspace, paste everything below, then Create.
+#
+# Already created the app? Paste this into the app's App Manifest page instead, and Save.
+#
+# Not in here on purpose:
+# - token_rotation_enabled: true cannot be turned off again. Decide before turning it on.
+# - agent_view (Slack's AI side panel): Phase 4.
+#
+# Keep the bot scopes here identical to SlackAdapter.requiredScopes in the backend.
+# The production app gets its own manifest later (Nango is local-only for now).
+
+_metadata:
+  major_version: 2
+  minor_version: 1
+
+display_information:
+  name: RealtyVA (Dev)
+  description: Development build. Lead alerts in Slack and a DM chat with the RealtyVA assistant.
+  background_color: "#1f3a5f"
+
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: RealtyVA Dev
+    always_online: true
+
+oauth_config:
+  redirect_urls:
+    - https://nango.realtyva.ai/oauth/callback
+  scopes:
+    bot:
+      - app_mentions:read   # @mention in a channel -> we reply "message me in DM"
+      - channels:read       # channel picker for alerts (public channels)
+      - chat:write          # post alerts and assistant replies
+      - chat:write.public   # post alerts to a public channel without inviting the bot
+      - groups:read         # channel picker: private channels the bot was invited to
+      - im:history          # receive DMs sent to the bot (message.im)
+      - im:write            # open a DM with an agent for personal alerts and the link button
+      - users:read          # needed with users:read.email
+      - users:read.email    # find an agent's Slack user by email for DM alerts
+
+settings:
+  # The Request URLs are the ngrok dev domain that points at the local backend (port 4000).
+  # Slack checks the events URL when this is saved, so the backend and ngrok must be running.
+  event_subscriptions:
+    request_url: https://scrophulariaceous-vina-unenclosed.ngrok-free.dev/webhooks/slack/events
+    bot_events:
+      - app_mention
+      - message.im
+      - app_uninstalled
+      - tokens_revoked
+  interactivity:
+    is_enabled: true
+    request_url: https://scrophulariaceous-vina-unenclosed.ngrok-free.dev/webhooks/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

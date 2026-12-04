@@ -11,6 +11,7 @@ import { GoogleSheetsAdapter } from './adapters/google-sheets/google-sheets.adap
 import { JotformAdapter } from './adapters/jotform/jotform.adapter';
 import { HubSpotAdapter } from './adapters/hubspot/hubspot.adapter';
 import { FollowUpBossAdapter } from './adapters/follow-up-boss/follow-up-boss.adapter';
+import { SlackAdapter } from './adapters/slack/slack.adapter';
 import { TallyAdapter } from './adapters/tally/tally.adapter';
 import { TypeformAdapter } from './adapters/typeform/typeform.adapter';
 import { ConnectedAppsController } from './connected-apps/connected-apps.controller';
@@ -42,7 +43,7 @@ import { NangoWebhooksService } from './webhooks/webhooks.service';
  * (adapters/<provider>/) and list it here; the marketplace, connect flow,
  * sync queue and webhooks pick it up unchanged.
  */
-const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAdapter, TypeformAdapter, GoogleSheetsAdapter, GoogleFormsAdapter, JotformAdapter, CalComAdapter, CalendlyAdapter];
+const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAdapter, TypeformAdapter, GoogleSheetsAdapter, GoogleFormsAdapter, JotformAdapter, CalComAdapter, CalendlyAdapter, SlackAdapter];
 
 /**
  * The Integration Marketplace on Nango: catalog, connections, syncs and
