@@ -157,6 +157,14 @@ describe('SlackAdapter alerts setup', () => {
     ]);
   });
 
+  it('saves the assistant-in-channels switch without touching the alerts, and records who turned it on', async () => {
+    const ctx = { ...listing([[]]), actorId: 'owner-1', settings: { alerts: { channels: {}, dmAgents: false } } };
+    const saved = await adapter().setup.saveSettings(ctx, { channelAssistant: true });
+    expect(saved).toEqual({ alerts: { channels: {}, dmAgents: false }, channelAssistant: { on: true, by: 'owner-1', at: expect.any(String) } });
+    expect(adapter().setup.state(saved).summary).toBe('No channel alerts · agent DMs off · assistant in channels');
+    await expect(adapter().setup.saveSettings(ctx, { channelAssistant: 'yes' })).rejects.toThrow('on or off');
+  });
+
   it('lists every alert, marking the ones that can also DM the agent', async () => {
     const alerts = await adapter().setup.listResources(listing([[]]), 'alerts', null);
     expect(alerts.find((a) => a.id === 'lead_replied')?.detail).toMatchObject({ dm: true });

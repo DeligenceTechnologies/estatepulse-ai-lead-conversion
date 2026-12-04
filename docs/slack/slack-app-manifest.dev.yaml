@@ -4,9 +4,12 @@
 #
 # Already created the app? Paste this into the app's App Manifest page instead, and Save.
 #
+# agent_view is Slack's AI side panel (split view, suggested prompts, "is thinking" status).
+# Turning it on cannot be undone, and it adds the assistant:write scope: reconnect Slack in
+# RealtyVA after saving, so the token carries it.
+#
 # Not in here on purpose:
 # - token_rotation_enabled: true cannot be turned off again. Decide before turning it on.
-# - agent_view (Slack's AI side panel): Phase 4.
 #
 # Keep the bot scopes here identical to SlackAdapter.requiredScopes in the backend.
 # The production app gets its own manifest later (Nango is local-only for now).
@@ -28,13 +31,25 @@ features:
   bot_user:
     display_name: RealtyVA Dev
     always_online: true
+  agent_view:
+    agent_description: Ask about your leads, calls and meetings. I answer with what you can see in RealtyVA, and I ask before I change anything.
+    suggested_prompts:
+      - title: My hot leads
+        message: Show my hot leads
+      - title: Waiting on a reply
+        message: Which of my leads replied and are waiting for an answer?
+      - title: Tomorrow's meetings
+        message: What meetings do I have tomorrow?
+      - title: Unassigned leads
+        message: Which new leads are not assigned to anyone yet?
 
 oauth_config:
   redirect_urls:
     - https://nango.realtyva.ai/oauth/callback
   scopes:
     bot:
-      - app_mentions:read   # @mention in a channel -> we reply "message me in DM"
+      - app_mentions:read   # @mention in a channel: answered in a thread, or "message me in DM" when the office keeps it off
+      - assistant:write     # Slack's AI side panel (agent_view) and its "is thinking" status
       - channels:read       # channel picker for alerts (public channels)
       - chat:write          # post alerts and assistant replies
       - chat:write.public   # post alerts to a public channel without inviting the bot
@@ -50,6 +65,7 @@ settings:
   event_subscriptions:
     request_url: https://scrophulariaceous-vina-unenclosed.ngrok-free.dev/webhooks/slack/events
     bot_events:
+      - app_home_opened     # agent_view asks for it (someone opened the app's panel); acknowledged, nothing else
       - app_mention
       - message.im
       - app_uninstalled

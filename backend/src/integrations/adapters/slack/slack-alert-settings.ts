@@ -108,3 +108,12 @@ export function describeAlertSettings(s: SlackAlertSettings): string {
 function isObject(value: unknown): value is Record<string, any> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+/**
+ * Whether the assistant answers @mentions in channels (in a thread, for everyone in the channel
+ * to read). Off by default; an admin turns it on from the Slack card, accepting that answers are
+ * visible to the whole channel. Stored as `settings.channelAssistant = { on, by, at }`.
+ */
+export function channelAssistantOn(settings: unknown): boolean {
+  return isObject(settings) && isObject(settings.channelAssistant) && settings.channelAssistant.on === true;
+}

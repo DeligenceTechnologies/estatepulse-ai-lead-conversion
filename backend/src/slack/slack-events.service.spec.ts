@@ -16,11 +16,11 @@ const signed = (body: string, secret = SECRET, timestamp = String(Math.floor(Dat
 });
 
 /** The service with stand-ins that record what it did. */
-const setup = (opts: { secret?: string | null; rows?: { nangoConnectionId: string; providerConfigKey: string }[] } = {}) => {
+const setup = (opts: { secret?: string | null; rows?: { nangoConnectionId: string; providerConfigKey: string; settings?: unknown }[] } = {}) => {
   const redisKeys = new Set<string>();
   const proxied: { method?: string; endpoint: string; data?: any; retries?: number }[] = [];
   const reauth: { id: string; reason: string }[] = [];
-  const assistant = { dms: [] as unknown[][], clicks: [] as unknown[][] };
+  const assistant = { dms: [] as unknown[][], clicks: [] as unknown[][], mentions: [] as unknown[][] };
   const rows = opts.rows ?? [{ nangoConnectionId: 'nango-conn-1', providerConfigKey: 'slack' }];
   const service = new SlackEventsService(
     {
@@ -42,6 +42,7 @@ const setup = (opts: { secret?: string | null; rows?: { nangoConnectionId: strin
     { markReauthRequired: async (id: string, reason: string) => void reauth.push({ id, reason }) } as any,
     {
       onDirectMessage: async (...args: unknown[]) => void assistant.dms.push(args),
+      onMention: async (...args: unknown[]) => void assistant.mentions.push(args),
       onBlockActions: async (...args: unknown[]) => void assistant.clicks.push(args),
     } as any,
   );
@@ -113,6 +114,13 @@ describe('SlackEventsService', () => {
       retries: 0,
       data: { channel: 'C1', user: 'U1', thread_ts: '0.9', text: expect.stringContaining('direct messages') },
     });
+  });
+
+  it('hands an @mention to the assistant only when the office turned on the assistant in channels', async () => {
+    const on = setup({ rows: [{ nangoConnectionId: 'nango-conn-1', providerConfigKey: 'slack', settings: { channelAssistant: { on: true } } }] });
+    await on.service.handleEvent(envelope({ type: 'app_mention', user: 'U1', channel: 'C1', text: '<@UBOT> hot leads?', ts: '1.0' }));
+    expect(on.assistant.mentions).toHaveLength(1);
+    expect(on.proxied).toHaveLength(0);
   });
 
   it('never answers a bot, an edited message, or a workspace with no office', async () => {

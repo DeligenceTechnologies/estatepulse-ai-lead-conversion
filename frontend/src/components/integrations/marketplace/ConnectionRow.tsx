@@ -9,6 +9,7 @@ import { CalendarSetup } from './CalendarSetup';
 import { GoogleFormsSetup } from './GoogleFormsSetup';
 import { GoogleSheetsSetup } from './GoogleSheetsSetup';
 import { HubSpotSetup } from './HubSpotSetup';
+import { SlackChannelAssistantPanel } from './SlackChannelAssistantPanel';
 import { SlackSetup } from './SlackSetup';
 import { JotformSetup, TallySetup, TypeformSetup } from './TallySetup';
 import { LeadPushPanel } from './LeadPushPanel';
@@ -116,6 +117,20 @@ export const ConnectionRow: React.FC<{
                 Reconnect
               </Button>
             )}
+            {/* Slack asks again for its permissions here when RealtyVA adds one, keeping the alerts and switches. */}
+            {!broken && messaging && c.status === 'connected' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<KeyRound />}
+                onClick={onReconnect}
+                loading={reconnecting}
+                disabled={connectBusy && !reconnecting}
+                title="Sign in to Slack again, for example after RealtyVA asks for a new permission. Settings stay."
+              >
+                Reconnect
+              </Button>
+            )}
             {Setup && c.status === 'connected' && !settingUp && (
               <Button size="sm" variant="outline" icon={<Settings2 />} onClick={() => setSettingUp(true)}>
                 {needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : messaging ? 'Alerts' : 'Change'}
@@ -165,6 +180,8 @@ export const ConnectionRow: React.FC<{
       {!needsSetup && <TwoWaySyncPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
 
       {c.status === 'connected' && c.provider === 'airtable' && <LeadPushPanel connection={c} canEdit={canEdit} />}
+
+      {c.status === 'connected' && messaging && <SlackChannelAssistantPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
 
       {Setup && settingUp && canEdit && c.status === 'connected' && (
         <Setup

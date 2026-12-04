@@ -68,8 +68,13 @@ export class SlackPostWorker extends WorkerHost implements OnApplicationBootstra
     try {
       const channel = 'channel' in to ? to.channel : await this.slackUserId(client, row.externalAccountId ?? orgId, to.email);
       if (!channel) return 'skipped';
+      const thread = 'channel' in to && to.threadTs ? { thread_ts: to.threadTs } : {};
       // Never retried by Nango: a lost answer would post the alert twice.
-      await slackPost(client, 'chat.postMessage', { channel, text, ...(blocks ? { blocks } : {}), unfurl_links: false, unfurl_media: false }, { retries: 0 });
+      if ('channel' in to && to.ephemeralTo) {
+        await slackPost(client, 'chat.postEphemeral', { channel, user: to.ephemeralTo, text, ...(blocks ? { blocks } : {}), ...thread }, { retries: 0 });
+      } else {
+        await slackPost(client, 'chat.postMessage', { channel, text, ...(blocks ? { blocks } : {}), ...thread, unfurl_links: false, unfurl_media: false }, { retries: 0 });
+      }
       return 'posted';
     } catch (error) {
       if (!(error instanceof NangoError)) throw error;

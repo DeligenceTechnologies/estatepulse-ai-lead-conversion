@@ -6,6 +6,7 @@ import { RedisService } from '@/common/service/redis.service';
 import { verifySlackSignature } from '@/common/utils/crypto';
 import { ProviderClient } from '@/integrations/adapters/provider-client';
 import { slackPost } from '@/integrations/adapters/slack/slack-api';
+import { channelAssistantOn } from '@/integrations/adapters/slack/slack-alert-settings';
 import { SLACK_PROVIDER } from '@/integrations/adapters/slack/slack.adapter';
 import { ConnectionsService } from '@/integrations/connections/connections.service';
 import { NangoError, NangoService } from '@/integrations/nango/nango.service';
@@ -130,14 +131,18 @@ export class SlackEventsService {
   }
 
   /**
-   * The bot answers only in direct messages, so office data is never posted
-   * where people without access could read it. A mention gets a private reply
-   * (visible only to the person who mentioned it) saying so.
+   * An @mention in a channel. With the office's "assistant in channels" switch on, the assistant
+   * answers in a thread there. Off (the default), office data is never posted where people
+   * without access could read it: the person gets a private note to message the bot directly.
    */
   private async onMention(teamId: string, event: SlackEvent): Promise<void> {
     if (event.bot_id || event.subtype || !event.user || !event.channel) return;
     const row = await this.connectionFor(teamId);
     if (!row) return;
+    if (channelAssistantOn(row.settings)) {
+      await this.assistant.onMention(row, teamId, { user: event.user, channel: event.channel, text: event.text, ts: event.ts, thread_ts: event.thread_ts });
+      return;
+    }
     await this.post(row, 'chat.postEphemeral', {
       channel: event.channel,
       user: event.user,

@@ -1,5 +1,8 @@
-/** Where a Slack alert goes: a channel the office picked, or an agent's DM (found by their email). */
-export type SlackTarget = { channel: string } | { userId: string; email: string };
+/**
+ * Where a Slack post goes: a channel (or DM) by id, optionally only for one member there
+ * (ephemeral, "Only visible to you") and inside a thread; or an agent's DM, found by their email.
+ */
+export type SlackTarget = { channel: string; ephemeralTo?: string; threadTs?: string } | { userId: string; email: string };
 
 export interface SlackPostJobData {
   /** The alert kind, for logs. */

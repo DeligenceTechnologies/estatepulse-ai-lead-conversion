@@ -56,7 +56,9 @@ describe('Slack text', () => {
   });
 
   it('reads what a person typed in Slack', () => {
-    expect(fromSlackText('<@UBOT> show &lt;hot&gt; leads &amp; <https://a.b|this>')).toBe('show <hot> leads & this (https://a.b)');
+    expect(fromSlackText('<@UBOT> show &lt;hot&gt; leads &amp; <https://a.b|this> to <@U2|sam> in <#C1|sales>', 'UBOT')).toBe(
+      'show <hot> leads & this (https://a.b) to @someone in #sales',
+    );
   });
 });
 
@@ -84,7 +86,12 @@ describe('Approve and Cancel cards', () => {
 describe('SlackTurnSink', () => {
   it('collects a turn into one message: answer, lead links, and a card', async () => {
     const updates: { text: string; blocks: any[] }[] = [];
-    const sink = new SlackTurnSink(async (text, blocks) => void updates.push({ text, blocks }), APP, null);
+    const progress: string[] = [];
+    const sink = new SlackTurnSink(
+      { progress: async (label) => void progress.push(label), deliver: async (text, blocks) => void updates.push({ text, blocks }) },
+      APP,
+      null,
+    );
     sink.send({ type: 'thread', threadId: 't1', title: null });
     sink.send({ type: 'text', text: 'Let me look.' });
     sink.send({ type: 'tool.started', toolUseId: 'x', tool: 'search_leads', label: 'Searching leads' });
@@ -100,12 +107,13 @@ describe('SlackTurnSink', () => {
     const last = updates.at(-1)!;
     expect(last.blocks[0].text.text).toBe('Let me look.\n\n<https://app.example.com/leads?lead=lead-9|Maria Lopez> is warm. Want me to mark her hot?');
     expect(last.blocks.some((b) => b.block_id === 'assistant_action:a1')).toBe(true);
-    expect(updates[0].blocks[0].elements[0].text).toBe('_Searching leads…_');
+    expect(updates).toHaveLength(1);
+    expect(progress).toEqual(['Searching leads']);
   });
 
   it('shows an error in place of an answer', async () => {
     const updates: any[] = [];
-    const sink = new SlackTurnSink(async (_t, blocks) => void updates.push(blocks), APP, null);
+    const sink = new SlackTurnSink({ progress: async () => undefined, deliver: async (_t, blocks) => void updates.push(blocks) }, APP, null);
     sink.fail('You have sent a lot of messages. Try again in a minute.');
     await sink.finish();
     expect(updates[0][0].text.text).toBe('⚠️ You have sent a lot of messages. Try again in a minute.');
@@ -113,7 +121,7 @@ describe('SlackTurnSink', () => {
 });
 
 describe('SlackAssistantService', () => {
-  const setup = (linked: string | null) => {
+  const setup = (linked: string | null, owner = 'user-1') => {
     const turns: { name: string; data: any; opts: any }[] = [];
     const posts: any[] = [];
     const service = new SlackAssistantService(
@@ -121,6 +129,7 @@ describe('SlackAssistantService', () => {
       { userFor: async () => linked, offer: async () => `${APP}/slack/link?token=tok` } as any,
       { enqueue: async (job: any) => void posts.push(job) } as any,
       redisStub() as any,
+      { assistantAction: { findFirst: async () => ({ userId: owner }) } } as any,
     );
     return { service, turns, posts };
   };
@@ -131,7 +140,7 @@ describe('SlackAssistantService', () => {
     expect(turns).toEqual([
       {
         name: 'message',
-        data: { orgId: ORG, connectionId: 'conn-1', teamId: TEAM, slackUserId: 'U1', channel: 'D1', userId: 'user-1', text: 'my hot leads' },
+        data: { orgId: ORG, connectionId: 'conn-1', teamId: TEAM, slackUserId: 'U1', channel: 'D1', userId: 'user-1', text: 'my hot leads', messageTs: '1.0' },
         opts: { jobId: expect.stringMatching(/^slack-turn-/) },
       },
     ]);
@@ -145,6 +154,34 @@ describe('SlackAssistantService', () => {
     expect(turns).toHaveLength(0);
     expect(posts).toHaveLength(1);
     expect(JSON.stringify(posts[0].blocks)).toContain(`${APP}/slack/link?token=tok`);
+  });
+
+  it('answers a linked member’s @mention in a thread under it, with a chat for that thread', async () => {
+    const { service, turns } = setup('user-1');
+    await service.onMention({ ...ROW, metadata: { botUserId: 'UBOT' } }, TEAM, { user: 'U1', channel: 'C1', text: '<@UBOT> who is hot?', ts: '7.0' });
+    expect(turns[0]).toMatchObject({ name: 'message', data: { channel: 'C1', threadTs: '7.0', place: 'channel', text: 'who is hot?', userId: 'user-1' } });
+  });
+
+  it('offers an unlinked member the link privately, in the thread they wrote in', async () => {
+    const { service, turns, posts } = setup(null);
+    await service.onMention(ROW, TEAM, { user: 'U1', channel: 'C1', text: 'hi', ts: '8.0', thread_ts: '7.0' });
+    expect(turns).toHaveLength(0);
+    expect(posts[0].to).toEqual({ channel: 'C1', ephemeralTo: 'U1', threadTs: '7.0' });
+  });
+
+  it('offers the link in the channel itself after a mention outside a thread, where Slack can show it', async () => {
+    const { service, turns, posts } = setup(null);
+    await service.onMention(ROW, TEAM, { user: 'U1', channel: 'C1', text: 'hi', ts: '8.0' });
+    expect(turns).toHaveLength(0);
+    expect(posts[0].to).toEqual({ channel: 'C1', ephemeralTo: 'U1' });
+  });
+
+  it('offers the link on every channel mention, since the private note is gone after a reload', async () => {
+    const { service, posts } = setup(null);
+    await service.onDirectMessage(ROW, TEAM, { user: 'U1', channel: 'D1', text: 'hi', ts: '1.0' });
+    await service.onMention(ROW, TEAM, { user: 'U1', channel: 'C1', text: 'hi', ts: '8.0' });
+    await service.onMention(ROW, TEAM, { user: 'U1', channel: 'C1', text: 'still there?', ts: '9.0' });
+    expect(posts.map((p) => p.to)).toEqual([{ channel: 'D1' }, { channel: 'C1', ephemeralTo: 'U1' }, { channel: 'C1', ephemeralTo: 'U1' }]);
   });
 
   it('queues an Approve click once, and ignores clicks from members who are not linked', async () => {
@@ -165,6 +202,20 @@ describe('SlackAssistantService', () => {
     const stranger = setup(null);
     await stranger.service.onBlockActions(ROW, click('assistant_confirm'));
     expect(stranger.turns).toHaveLength(0);
+  });
+
+  it('tells a teammate privately that only the asker can approve, and leaves the card alone', async () => {
+    const { service, turns, posts } = setup('user-2', 'user-1');
+    await service.onBlockActions(ROW, {
+      type: 'block_actions',
+      team: { id: TEAM },
+      user: { id: 'U2' },
+      channel: { id: 'C1' },
+      message: { ts: '5.0', blocks: [] },
+      actions: [{ action_id: 'assistant_confirm', value: 'a1' }],
+    });
+    expect(turns).toHaveLength(0);
+    expect(posts).toEqual([expect.objectContaining({ kind: 'not_yours', to: { channel: 'C1', ephemeralTo: 'U2' } })]);
   });
 });
 
@@ -244,15 +295,18 @@ describe('SlackTurnWorker', () => {
       { describe: (e: any) => ({ code: e.code ?? 'INTERNAL', message: e.message }) } as any,
       { get: (k: string) => (k === 'APP_URL' ? APP : undefined) } as any,
     );
-    const job = { name: 'message', data: { orgId: ORG, connectionId: 'conn-1', teamId: TEAM, userId: 'user-1', slackUserId: 'U1', channel: 'D1', text: 'hot leads?' } } as any;
+    const job = { name: 'message', data: { orgId: ORG, connectionId: 'conn-1', teamId: TEAM, userId: 'user-1', slackUserId: 'U1', channel: 'D1', text: 'hot leads?', messageTs: '3.0' } } as any;
     return { worker, calls, redis, sent, job };
   };
 
   it('answers in the DM: "Working on it" first, then the answer, and keeps the chat for next time', async () => {
     const { worker, calls, redis, sent, job } = setup();
     await worker.process(job);
-    expect(calls.map((c) => c.endpoint)).toEqual(['/chat.postMessage', '/chat.update']);
-    expect(calls[1].data).toMatchObject({ channel: 'D1', ts: '9.0', text: 'You have 2 hot leads.' });
+    // "is thinking" on the person's message, the answer in its thread, then the status cleared.
+    expect(calls.map((c) => c.endpoint)).toEqual(['/assistant.threads.setStatus', '/chat.postMessage', '/assistant.threads.setStatus']);
+    expect(calls[0].data).toMatchObject({ channel_id: 'D1', thread_ts: '3.0', status: 'is thinking…' });
+    expect(calls[1].data).toMatchObject({ channel: 'D1', thread_ts: '3.0', text: 'You have 2 hot leads.' });
+    expect(calls[2].data).toMatchObject({ status: '' });
     expect(sent[0]).toMatchObject({ text: 'hot leads?', screen: expect.stringContaining('Slack') });
     expect(redis.store.get(`slack-chat:${TEAM}:U1`)).toBe('thread-1');
 
@@ -276,6 +330,15 @@ describe('SlackTurnWorker', () => {
     await worker.process(job);
     expect(sent.map((i) => i.threadId)).toEqual(['gone', undefined]);
     expect(redis.store.get(`slack-chat:${TEAM}:U1`)).toBe('thread-2');
+  });
+
+  it('answers a channel mention in its thread and says whose question it was', async () => {
+    const { worker, calls, redis, job } = setup();
+    await worker.process({ ...job, data: { ...job.data, channel: 'C1', place: 'channel', threadTs: '7.0', messageTs: '7.5' } });
+    const reply = calls.find((c) => c.endpoint === '/chat.postMessage')!;
+    expect(reply.data).toMatchObject({ channel: 'C1', thread_ts: '7.0' });
+    expect(JSON.stringify(reply.data.blocks)).toContain('Asked by <@U1>');
+    expect(redis.store.get(`slack-chat:${TEAM}:C1:7.0:U1`)).toBe('thread-1');
   });
 
   it('tells a member whose role has no assistant why, and runs nothing', async () => {

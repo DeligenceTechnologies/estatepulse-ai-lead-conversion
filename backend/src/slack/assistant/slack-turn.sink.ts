@@ -6,17 +6,21 @@ import type { EventSink } from '@/assistant/event-stream';
 import { esc } from '../alerts/slack-messages';
 import { actionCardBlocks, answerBlocks, context, section, toMrkdwn } from './slack-format';
 
-/** Slack allows about one chat.update a second per message; progress is shown at most this often. */
+/** Progress (the "is thinking" status line) changes at most this often. */
 const PROGRESS_EVERY_MS = 2_500;
 const FALLBACK_TEXT_LIMIT = 300;
 
-export type SlackUpdate = (text: string, blocks: Record<string, unknown>[]) => Promise<void>;
+/** Where the sink writes: the thread's "is thinking" status, and the one reply at the end. */
+export interface SlackTurnOutput {
+  progress: (label: string) => Promise<void>;
+  deliver: (text: string, blocks: Record<string, unknown>[]) => Promise<void>;
+}
 
 /**
- * An assistant turn's events, collected for one Slack message: the "Working on it" message the
- * worker posted first is updated with what the assistant is doing (now and then), and at the end
- * with the answer, the leads it names as links, and an Approve/Cancel card for each change it
- * proposes. The turn itself is unchanged: it runs exactly as for the app.
+ * An assistant turn's events, collected into one Slack reply: while it runs, the thread's status
+ * says what the assistant is doing (now and then); at the end one message carries the answer, the
+ * leads it names as links, and an Approve/Cancel card for each change it proposes. The turn itself
+ * is unchanged: it runs exactly as for the app.
  */
 export class SlackTurnSink implements EventSink {
   private readonly logger = new Logger(SlackTurnSink.name);
@@ -30,7 +34,7 @@ export class SlackTurnSink implements EventSink {
   threadId: string | null = null;
 
   constructor(
-    private readonly update: SlackUpdate,
+    private readonly output: SlackTurnOutput,
     private readonly appUrl: string | undefined,
     threadId: string | null,
   ) {
@@ -47,7 +51,7 @@ export class SlackTurnSink implements EventSink {
         return;
       case 'tool.started':
         this.closeSegment();
-        this.progress(`_${esc(event.label)}…_`);
+        this.progress(event.label);
         return;
       case 'action':
         this.actions.set(event.action.id, event.action);
@@ -91,7 +95,7 @@ export class SlackTurnSink implements EventSink {
     const plain = this.segments.join(' ').replace(/\s+/g, ' ').trim() || this.errors[0] || 'RealtyVA answered';
     const text = plain.length > FALLBACK_TEXT_LIMIT ? `${plain.slice(0, FALLBACK_TEXT_LIMIT - 1)}…` : plain;
     await this.chain;
-    await this.update(text, blocks);
+    await this.output.deliver(text, blocks);
   }
 
   private closeSegment(): void {
@@ -100,12 +104,12 @@ export class SlackTurnSink implements EventSink {
   }
 
   /** At most one progress update every PROGRESS_EVERY_MS, in order, never failing the turn. */
-  private progress(line: string): void {
+  private progress(label: string): void {
     const now = Date.now();
     if (now - this.lastProgress < PROGRESS_EVERY_MS) return;
     this.lastProgress = now;
     this.chain = this.chain
-      .then(() => this.update(line.replace(/_/g, ''), [context(line)]))
+      .then(() => this.output.progress(label))
       .catch((error) => this.logger.debug(`progress update skipped: ${(error as Error).message}`));
   }
 }

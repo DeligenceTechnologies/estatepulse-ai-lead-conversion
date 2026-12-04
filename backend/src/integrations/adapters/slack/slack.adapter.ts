@@ -14,6 +14,7 @@ import {
 import {
   SLACK_ALERTS,
   SLACK_ALERT_KINDS,
+  channelAssistantOn,
   describeAlertSettings,
   isSlackChannelId,
   readAlertSettings,
@@ -31,6 +32,7 @@ export { SLACK_PROVIDER } from './slack.constants';
  */
 export const SLACK_BOT_SCOPES = [
   'app_mentions:read',
+  'assistant:write',
   'channels:read',
   'chat:write',
   'chat:write.public',
@@ -105,7 +107,7 @@ export class SlackAdapter implements IntegrationAdapter {
     state: (settings): SetupState => {
       const alerts = readAlertSettings(settings);
       if (!alerts.saved) return { complete: false, missing: 'Choose which Slack channels get RealtyVA alerts.', summary: null };
-      return { complete: true, missing: null, summary: describeAlertSettings(alerts) };
+      return { complete: true, missing: null, summary: `${describeAlertSettings(alerts)}${channelAssistantOn(settings) ? ' · assistant in channels' : ''}` };
     },
 
     listResources: async (ctx, kind): Promise<SetupResource[]> => {
@@ -116,26 +118,18 @@ export class SlackAdapter implements IntegrationAdapter {
       return (await this.channels(ctx)).map((c) => ({ id: c.id, name: c.name, detail: { private: c.private } }));
     },
 
+    /**
+     * Two screens save here: the alerts screen ({ channels, dmAgents }) and the card's
+     * "assistant in channels" switch ({ channelAssistant }). Each changes only its own part.
+     */
     saveSettings: async (ctx, input) => {
-      const requested = isRecord(input.channels) ? input.channels : {};
-      const unknown = Object.keys(requested).find((k) => !(SLACK_ALERT_KINDS as readonly string[]).includes(k));
-      if (unknown) throw new AppError('VALIDATION_ERROR', `Unknown Slack alert "${unknown.slice(0, 40)}".`);
-
-      const wanted = Object.entries(requested).filter(([, id]) => id !== null && id !== undefined && id !== '');
-      const channels: Partial<Record<SlackAlertKind, SlackChannelRef>> = {};
-      if (wanted.length) {
-        // Only channels the bot can post to: public ones, and private ones it was invited to.
-        const available = new Map((await this.channels(ctx)).map((c) => [c.id, c]));
-        for (const [kind, id] of wanted) {
-          if (!isSlackChannelId(id)) throw new AppError('VALIDATION_ERROR', 'Choose a Slack channel from the list.');
-          const channel = available.get(id);
-          if (!channel) {
-            throw new AppError('VALIDATION_ERROR', 'That Slack channel is gone or private. For a private channel, invite RealtyVA to it first, then refresh the list.');
-          }
-          channels[kind as SlackAlertKind] = { id: channel.id, name: channel.name };
-        }
+      const out: Record<string, unknown> = { ...ctx.settings };
+      if ('channels' in input || 'dmAgents' in input) out.alerts = await this.alertSettings(ctx, input);
+      if ('channelAssistant' in input) {
+        if (typeof input.channelAssistant !== 'boolean') throw new AppError('VALIDATION_ERROR', 'Turn the assistant in channels on or off.');
+        out.channelAssistant = { on: input.channelAssistant, by: ctx.actorId, at: new Date().toISOString() };
       }
-      return { alerts: { channels, dmAgents: input.dmAgents !== false } };
+      return out;
     },
   };
 
@@ -175,6 +169,29 @@ export class SlackAdapter implements IntegrationAdapter {
       if (error instanceof NangoError && error.kind === 'REAUTH') return false;
       throw error;
     }
+  }
+
+  /** The alerts screen's choice, checked against the channels Slack lists now. */
+  private async alertSettings(ctx: AdapterContext, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const requested = isRecord(input.channels) ? input.channels : {};
+    const unknown = Object.keys(requested).find((k) => !(SLACK_ALERT_KINDS as readonly string[]).includes(k));
+    if (unknown) throw new AppError('VALIDATION_ERROR', `Unknown Slack alert "${unknown.slice(0, 40)}".`);
+
+    const wanted = Object.entries(requested).filter(([, id]) => id !== null && id !== undefined && id !== '');
+    const channels: Partial<Record<SlackAlertKind, SlackChannelRef>> = {};
+    if (wanted.length) {
+      // Only channels the bot can post to: public ones, and private ones it was invited to.
+      const available = new Map((await this.channels(ctx)).map((c) => [c.id, c]));
+      for (const [kind, id] of wanted) {
+        if (!isSlackChannelId(id)) throw new AppError('VALIDATION_ERROR', 'Choose a Slack channel from the list.');
+        const channel = available.get(id);
+        if (!channel) {
+          throw new AppError('VALIDATION_ERROR', 'That Slack channel is gone or private. For a private channel, invite RealtyVA to it first, then refresh the list.');
+        }
+        channels[kind as SlackAlertKind] = { id: channel.id, name: channel.name };
+      }
+    }
+    return { channels, dmAgents: input.dmAgents !== false };
   }
 
   /**
