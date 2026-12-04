@@ -110,3 +110,67 @@ describe('SlackAdapter scopes', () => {
     expect(scopes).toEqual([...SLACK_BOT_SCOPES]);
   });
 });
+
+describe('SlackAdapter alerts setup', () => {
+  /** A connection whose Slack lists `pages` of channels for conversations.list. */
+  const listing = (pages: { id: string; name: string; is_private?: boolean; is_member?: boolean; is_archived?: boolean }[][]): AdapterContext => ({
+    connectionId: 'conn-1',
+    orgId: ORG,
+    settings: {},
+    actorId: 'user-1',
+    client: {
+      providerConfigKey: 'slack',
+      nangoConnectionId: NANGO_CONN,
+      get: async (endpoint: string, params: Record<string, string>) => {
+        expect(endpoint).toBe('/conversations.list');
+        const page = params.cursor ? Number(params.cursor) : 0;
+        return { ok: true, channels: pages[page], response_metadata: { next_cursor: pages[page + 1] ? String(page + 1) : '' } };
+      },
+    } as any,
+  });
+  const adapter = () => new SlackAdapter(prismaWith([]).prisma);
+
+  it('asks the owner to pick channels until the alerts were saved once', () => {
+    const setup = adapter().setup;
+    expect(setup.state({})).toEqual({ complete: false, missing: expect.stringContaining('Slack channels'), summary: null });
+    const saved = { alerts: { channels: { lead_hot: { id: 'C1', name: 'leads' }, daily_summary: { id: 'C2', name: 'ops' } }, dmAgents: false } };
+    expect(setup.state(saved)).toEqual({ complete: true, missing: null, summary: '2 alerts in #leads, #ops · agent DMs off' });
+  });
+
+  it('lists the channels the bot can post to: public ones, and private ones it was invited to', async () => {
+    const ctx = listing([
+      [
+        { id: 'C2', name: 'sales' },
+        { id: 'G1', name: 'managers', is_private: true, is_member: true },
+      ],
+      [
+        { id: 'G2', name: 'secret', is_private: true, is_member: false },
+        { id: 'C3', name: 'old', is_archived: true },
+        { id: 'C1', name: 'leads' },
+      ],
+    ]);
+    const channels = await adapter().setup.listResources(ctx, 'channels', null);
+    expect(channels.map((c) => [c.name, (c.detail as { private: boolean }).private])).toEqual([
+      ['leads', false],
+      ['managers', true],
+      ['sales', false],
+    ]);
+  });
+
+  it('lists every alert, marking the ones that can also DM the agent', async () => {
+    const alerts = await adapter().setup.listResources(listing([[]]), 'alerts', null);
+    expect(alerts.find((a) => a.id === 'lead_replied')?.detail).toMatchObject({ dm: true });
+    expect(alerts.find((a) => a.id === 'daily_summary')?.detail).toMatchObject({ dm: false });
+  });
+
+  it('saves only channels Slack still lists, with their names', async () => {
+    const ctx = listing([[{ id: 'C1', name: 'leads' }]]);
+    const setup = adapter().setup;
+    expect(await setup.saveSettings(ctx, { channels: { lead_hot: 'C1', lead_replied: null, daily_summary: '' }, dmAgents: true })).toEqual({
+      alerts: { channels: { lead_hot: { id: 'C1', name: 'leads' } }, dmAgents: true },
+    });
+    await expect(setup.saveSettings(ctx, { channels: { lead_hot: 'C9' } })).rejects.toThrow('gone or private');
+    await expect(setup.saveSettings(ctx, { channels: { lead_vanished: 'C1' } })).rejects.toThrow('Unknown Slack alert');
+    await expect(setup.saveSettings(ctx, { channels: { lead_hot: 'not-an-id' } })).rejects.toThrow('from the list');
+  });
+});

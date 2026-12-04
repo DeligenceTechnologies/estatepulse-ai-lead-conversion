@@ -19,6 +19,7 @@ import { HistoryModule } from './history/history.module';
 import { DailySummaryModule } from './daily-summary/daily-summary.module';
 import { BillingModule } from './billing/billing.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+import { SlackAlertsModule } from './slack/alerts/slack-alerts.module';
 import { SlackModule } from './slack/slack.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { CustomWebhookModule } from './custom-webhook/custom-webhook.module';
@@ -47,6 +48,7 @@ import {QueueModule} from "@/queue/queue.module";
     DailySummaryModule,
     BillingModule,
     IntegrationsModule,
+    SlackAlertsModule,
     SlackModule,
     CustomWebhookModule,
     AssistantModule,

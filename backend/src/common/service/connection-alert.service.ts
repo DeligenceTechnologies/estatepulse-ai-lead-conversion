@@ -5,6 +5,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { MailService } from '@/common/service/mail.service';
 import type { AppEnv } from '@/common/utils/interface';
 import { EmailQueue } from '@/queue/email/email.queue';
+import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 
 export interface ConnectionBrokenEvent {
   orgId: string;
@@ -19,7 +20,8 @@ export interface ConnectionBrokenEvent {
 }
 
 /**
- * Emails the organization's active owners when a connection goes from working
+ * Emails the organization's active owners (and posts to the office's Slack
+ * alerts channel, when it picked one) when a connection goes from working
  * to broken. Callers invoke it only on that transition, so a dead credential
  * hit many times alerts once. Fire-and-forget: never fails the caller.
  */
@@ -33,11 +35,13 @@ export class ConnectionAlertService {
     private readonly mail: MailService,
     private readonly emailQueue: EmailQueue,
     config: ConfigService<AppEnv, true>,
+    private readonly slack: SlackAlerts,
   ) {
     this.appUrl = config.get('APP_URL', { infer: true })?.replace(/\/+$/, '');
   }
 
   connectionBroken(event: ConnectionBrokenEvent): void {
+    this.slack.connectionBroken(event);
     if (!this.mail.enabled) return;
     void this.send(event).catch((error) =>
       this.logger.error(`Could not queue the connection alert for ${event.connectionId}: ${(error as Error).message}`),

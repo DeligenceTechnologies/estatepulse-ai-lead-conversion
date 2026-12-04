@@ -106,6 +106,8 @@ export const envValidationSchema = Joi.object({
     // /webhooks/slack/*. Unset = those routes answer 503. (SLACK_CLIENT_ID / _SECRET are read
     // by the Nango .env sync like every other <PROVIDER>_CLIENT_ID.)
     SLACK_SIGNING_SECRET: Joi.string().empty('').optional(),
+    // Posts queued Slack alerts. Off on an instance that should only serve requests.
+    SLACK_WORKER_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
     INTEGRATION_WORKER_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
     INTEGRATION_WORKER_CONCURRENCY: Joi.number().integer().min(1).max(20).default(2),
     // Upper bound on records read in one sync, so one huge table cannot hold a worker for hours.

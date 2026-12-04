@@ -27,3 +27,10 @@ export const IntegrationSyncJob = {
   /** Sends one connection's new and changed leads to the table the owner picked ("Send leads"). */
   Mirror: 'mirror',
 } as const;
+
+export const SLACK_QUEUE = 'slack';
+
+export const SlackJob = {
+  /** One alert posted to a Slack channel, or to an agent as a direct message. */
+  Post: 'post',
+} as const;

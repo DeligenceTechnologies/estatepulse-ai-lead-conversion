@@ -114,7 +114,8 @@ function setup(over: { agents?: typeof AGENTS; booking?: boolean; liveTransfer?:
   const assignments = { assign: vi.fn(async () => ({})) };
   const audit = { record: vi.fn(async () => undefined) };
   const legs = { register: vi.fn() };
-  const service = new CallTransferService(prisma, router as any, voice as any, activity as any, assignments as any, audit as any, legs as any);
+  const slack = { transferMissed: vi.fn() };
+  const service = new CallTransferService(prisma, router as any, voice as any, activity as any, assignments as any, audit as any, legs as any, slack as any);
 
   const attemptOf = (userId: string) => attempts.rows.find((a) => a.userId === userId)!;
   const leg = (userId: string) => ({ orgId: ORG, attemptId: attemptOf(userId).id });

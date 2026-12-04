@@ -9,6 +9,7 @@ import { CalendarSetup } from './CalendarSetup';
 import { GoogleFormsSetup } from './GoogleFormsSetup';
 import { GoogleSheetsSetup } from './GoogleSheetsSetup';
 import { HubSpotSetup } from './HubSpotSetup';
+import { SlackSetup } from './SlackSetup';
 import { JotformSetup, TallySetup, TypeformSetup } from './TallySetup';
 import { LeadPushPanel } from './LeadPushPanel';
 import { TwoWaySyncPanel } from './TwoWaySyncPanel';
@@ -26,6 +27,7 @@ const SETUP_PANELS: Partial<Record<string, React.FC<{ connection: IntegrationCon
   'google-sheet': GoogleSheetsSetup,
   hubspot: HubSpotSetup,
   jotform: JotformSetup,
+  slack: SlackSetup,
   tally: TallySetup,
   typeform: TypeformSetup,
 };
@@ -48,6 +50,8 @@ export const ConnectionRow: React.FC<{
   const [settingUp, setSettingUp] = useState(needsSetup && c.status === 'connected');
   const active = isSyncActive(c.latestRun);
   const broken = c.status === 'reauth_required' || c.status === 'error';
+  // Slack posts alerts; it has nothing to sync and no leads to keep.
+  const messaging = c.provider === 'slack';
 
   const title = c.accountName ?? c.accountEmail ?? `${c.providerName} account ${index + 1}`;
 
@@ -68,7 +72,7 @@ export const ConnectionRow: React.FC<{
     setDisconnecting(true);
     try {
       await integrationsApi.disconnect(c.id);
-      toast.success(`${title} disconnected. Leads stay.`);
+      toast.success(messaging ? `${title} disconnected.` : `${title} disconnected. Leads stay.`);
       onChanged();
     } catch (e) {
       toast.error(messageFor(e));
@@ -101,7 +105,7 @@ export const ConnectionRow: React.FC<{
             {c.accountEmail && c.accountEmail !== title && <span>{c.accountEmail}</span>}
             {c.setup?.summary && <span>{c.setup.summary}</span>}
             <span>Connected {relativeTime(c.connectedAt)}</span>
-            <span>Last synced {relativeTime(c.lastSyncedAt)}</span>
+            {!messaging && <span>Last synced {relativeTime(c.lastSyncedAt)}</span>}
           </div>
         </div>
 
@@ -114,7 +118,7 @@ export const ConnectionRow: React.FC<{
             )}
             {Setup && c.status === 'connected' && !settingUp && (
               <Button size="sm" variant="outline" icon={<Settings2 />} onClick={() => setSettingUp(true)}>
-                {needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : 'Change'}
+                {needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : messaging ? 'Alerts' : 'Change'}
               </Button>
             )}
             {/* Only providers that import leads sync; Cal.com is synced by the calendar module itself. */}
@@ -143,7 +147,7 @@ export const ConnectionRow: React.FC<{
 
       {confirming && (
         <p className="text-2xs text-slate-400">
-          Stop syncing {title}? Imported leads stay.
+          {messaging ? `Stop posting RealtyVA alerts to ${title}?` : `Stop syncing ${title}? Imported leads stay.`}
         </p>
       )}
 
