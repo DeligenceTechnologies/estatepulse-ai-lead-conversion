@@ -63,12 +63,23 @@ page shows it live.
    | Typeform | OAuth 2 (template **"Typeform"**, provider `typeform`) | `accounts:read forms:read responses:read offline`. Register an app at admin.typeform.com → Developer apps with Nango's callback as its redirect URL. `offline` is required: without it Typeform issues no refresh token, so Nango cannot renew the access token. Typeform allows 2 requests/second per account; a sync reads 1000 responses per request. |
    | Google Sheets | OAuth 2 (template **"Google Sheets"**, provider `google-sheet`) | `https://www.googleapis.com/auth/spreadsheets.readonly openid email`. Create an OAuth client (Web application) in Google Cloud Console with Nango's callback as its redirect URL, and enable the **Google Sheets API** on the project. `spreadsheets.readonly` is a *sensitive* scope: Google's app verification is needed before customers outside your organization can connect. No Drive scope is requested (the owner pastes the link instead of browsing files). Google allows 60 reads/minute per user; a sync reads 2000 rows per request. |
    | Google Forms | OAuth 2 (template **"Google Forms"**, provider `google-forms`) | `https://www.googleapis.com/auth/forms.body.readonly https://www.googleapis.com/auth/forms.responses.readonly openid email`. Use a Google Cloud OAuth client (Web application) with Nango's callback as its redirect URL (it can be the same client as Google Sheets), and enable the **Google Forms API** on the project: without it every call is a 403. Both Forms scopes are *sensitive*: Google's app verification is needed before customers outside your organization can connect. No Drive scope is requested (the owner pastes the link instead of browsing forms). |
+   | Gmail | OAuth 2 (template **"Gmail"**, provider `google-mail`) | `https://www.googleapis.com/auth/gmail.modify` (read and send; never a permanent delete). Use the Google Cloud OAuth client (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` cover it), enable the **Gmail API** on its project, and add the scope on the consent screen. *Restricted* scope: customers outside your Workspace need Google app verification and a yearly security assessment (CASA); until then only listed test users can connect. Ask RealtyVA uses the mailbox (`email_search`, `email_read`, `email_send`; every send is approved on a card) for the person who connected it and for users with `integration.update`. Lead import is optional: pick a label (plus a Gmail search) and each email there becomes a lead (body Name/Email/Phone lines, else Reply-To, else sender). First run reads 7–90 days, later runs only new mail, a full re-read daily. A mailbox connected before the scope change must reconnect to send. |
    | Jotform | API key (template **"Jotform"**, provider `jotform`) | Nothing to register: no OAuth app. Add the integration (Manage Nango or the dashboard); each customer pastes their own key from jotform.com → Settings → API (a **Read Access** key is enough). Jotform limits API calls per account per **day** by plan (1,000 on Starter): a sync run costs 2 calls + 1 per 1,000 submissions, so keep `INTEGRATION_SYNC_INTERVAL_SECONDS` at 600 or more for free accounts. |
 | Cal.com | API key (template **"Cal.com (v2)"**, provider `cal-com-v2`) | None. No OAuth app: each customer pastes their own Cal.com API key into Connect UI. To book for a team, the key's owner must be an owner or admin of that team. |
 
    For each OAuth provider, create an OAuth app in that provider's developer
    console. Set its redirect URL to Nango's callback (`https://api.nango.dev/oauth/callback`,
-   or your custom callback domain). Then paste the client id and secret into the Nango integration.
+   or `<NANGO_HOST>/oauth/callback` for a self-hosted Nango, e.g. `https://nango.realtyva.ai/oauth/callback`).
+   Then paste the client id and secret into the Nango integration.
+
+### Self-hosted Nango
+
+RealtyVA runs its own Nango: API `https://nango.realtyva.ai`, Connect UI
+`https://connect.nango.realtyva.ai`. Set `NANGO_HOST` and `NANGO_CONNECT_UI_URL` to those,
+and take `NANGO_SECRET_KEY` and `NANGO_WEBHOOK_SIGNING_KEY` from the **self-hosted** dashboard:
+Nango Cloud keys are refused there (`unknown_account`). Every OAuth app's redirect URL must be
+`https://nango.realtyva.ai/oauth/callback`. Connections made on Nango Cloud do not exist on the
+self-hosted instance: their owners are asked to reconnect.
 
 ## Environment variables (backend)
 

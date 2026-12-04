@@ -6,6 +6,8 @@ import type { IntegrationAdapter } from './adapters/adapter.interface';
 import { AirtableAdapter } from './adapters/airtable/airtable.adapter';
 import { CalComAdapter } from './adapters/cal-com/cal-com.adapter';
 import { CalendlyAdapter } from './adapters/calendly/calendly.adapter';
+import { GmailAdapter } from './adapters/gmail/gmail.adapter';
+import { GmailMailboxService } from './adapters/gmail/gmail-mailbox.service';
 import { GoogleFormsAdapter } from './adapters/google-forms/google-forms.adapter';
 import { GoogleSheetsAdapter } from './adapters/google-sheets/google-sheets.adapter';
 import { JotformAdapter } from './adapters/jotform/jotform.adapter';
@@ -42,7 +44,7 @@ import { NangoWebhooksService } from './webhooks/webhooks.service';
  * (adapters/<provider>/) and list it here; the marketplace, connect flow,
  * sync queue and webhooks pick it up unchanged.
  */
-const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAdapter, TypeformAdapter, GoogleSheetsAdapter, GoogleFormsAdapter, JotformAdapter, CalComAdapter, CalendlyAdapter];
+const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAdapter, TypeformAdapter, GoogleSheetsAdapter, GoogleFormsAdapter, GmailAdapter, JotformAdapter, CalComAdapter, CalendlyAdapter];
 
 /**
  * The Integration Marketplace on Nango: catalog, connections, syncs and
@@ -75,7 +77,8 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     OAuthEnvCredentials,
     NangoEnvCredentialsSync,
     ConnectedAppsService,
+    GmailMailboxService,
   ],
-  exports: [NangoModule, ConnectionsService, ConnectedAppsService],
+  exports: [NangoModule, ConnectionsService, ConnectedAppsService, GmailMailboxService],
 })
 export class IntegrationsModule {}

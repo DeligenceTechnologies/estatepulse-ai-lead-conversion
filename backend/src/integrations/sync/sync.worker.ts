@@ -8,6 +8,7 @@ import type { NangoEnv } from '@/common/utils/interface';
 import { EventsBus } from '@/events/events.bus';
 import { INTEGRATION_SYNC_QUEUE, IntegrationSyncJob } from '@/queue/queue.constants';
 import { AdapterRegistry } from '../adapters/adapter.registry';
+import { IMPORT_CHECKPOINT_KEY } from '../adapters/adapter.interface';
 import { ProviderClient } from '../adapters/provider-client';
 import { EMPTY_STATS, type MirrorJobData, type PushJobData, type SyncJobData, type SyncStats } from '../integrations.types';
 import { NangoError, NangoService } from '../nango/nango.service';
@@ -145,6 +146,8 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     // Extra lead fields go out with each page; a refusal stops them for this run only, never the import.
     let exporting = Boolean(adapter.writeBack?.exportRows);
     const stats: SyncStats = { ...EMPTY_STATS };
+    // The adapter's latest checkpoint this run; stored only if the run reads everything.
+    let checkpoint: Record<string, unknown> | null = null;
 
     try {
       let cursor: unknown = null;
@@ -174,6 +177,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
             this.logger.warn(`Sync ${run.id}: could not send lead fields to ${providerName}: ${safeMessage(error)}`);
           }
         }
+        if (page.checkpoint) checkpoint = page.checkpoint;
         cursor = page.next;
         pages++;
         if (pages % PROGRESS_EVERY_PAGES === 0) await this.saveStats(run.id, stats);
@@ -231,6 +235,13 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
         },
       }),
     ]);
+    if (checkpoint && !stats.truncated) {
+      // Merged into the stored settings in one statement, so an owner's settings change saved meanwhile is never overwritten.
+      await this.prisma.$executeRaw`
+        UPDATE "integration_connections"
+        SET "settings" = COALESCE("settings", '{}'::jsonb) || jsonb_build_object(${IMPORT_CHECKPOINT_KEY}::text, ${JSON.stringify(checkpoint)}::jsonb)
+        WHERE "id" = ${connection.id}::uuid`.catch((error) => this.logger.warn(`Could not save the import checkpoint of ${connection.id}: ${safeMessage(error)}`));
+    }
     if (stats.created || stats.attached) {
       this.events.publish({ organizationId: connection.orgId, type: 'lead.created', leadSourceId: connection.leadSourceId });
     }

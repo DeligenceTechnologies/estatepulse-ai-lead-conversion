@@ -85,7 +85,17 @@ export interface ExportRow {
 export interface ImportPage<Cursor> {
   records: ImportedRecord[];
   next: Cursor | null;
+  /**
+   * Where the next run may start, for an adapter that reads incrementally
+   * (Gmail). The engine stores the last one a run returned as
+   * `settings.importCheckpoint`, only when the run read everything (succeeded,
+   * not truncated), so a failed or cut-short run is simply read again. Never a secret.
+   */
+  checkpoint?: Record<string, string | number | boolean | null>;
 }
+
+/** The settings key the engine stores an adapter's import checkpoint under. */
+export const IMPORT_CHECKPOINT_KEY = 'importCheckpoint';
 
 /** A selectable thing an adapter's setup needs (an Airtable base, a table...). */
 export interface SetupResource {

@@ -163,6 +163,8 @@ enum LeadSourceProvider {
   BOLDTRAIL
   /// A Jotform form, read through Nango with the account's API key.
   JOTFORM
+  /// Emails in a Gmail label (lead-portal notifications, enquiries), read through Nango.
+  GMAIL
 
   @@map("lead_source_provider")
 }

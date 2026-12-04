@@ -10,6 +10,7 @@ import {
   FileUp,
   Flame,
   Hourglass,
+  Mail,
   Pause,
   PenLine,
   Radio,
@@ -105,6 +106,7 @@ const sourceIcon = (l: LiveLead): LucideIcon => {
   // A form keeps its own glyph whatever the transport — the same one the Google
   // Forms card uses — because the reader is looking for the form, not the wiring.
   if ((s.provider ?? '').toUpperCase() === 'GOOGLE_FORMS') return ClipboardList;
+  if ((s.provider ?? '').toUpperCase() === 'GMAIL') return Mail;
   switch ((s.connectionMethod ?? '').toUpperCase()) {
     case 'API':
       return Radio;

@@ -6,6 +6,7 @@ import { integrationsApi, isSyncActive, type IntegrationConnection } from '../..
 import { Button } from '../../common/Button';
 import { AirtableSetup } from './AirtableSetup';
 import { CalendarSetup } from './CalendarSetup';
+import { GmailSetup } from './GmailSetup';
 import { GoogleFormsSetup } from './GoogleFormsSetup';
 import { GoogleSheetsSetup } from './GoogleSheetsSetup';
 import { HubSpotSetup } from './HubSpotSetup';
@@ -23,6 +24,7 @@ const SETUP_PANELS: Partial<Record<string, React.FC<{ connection: IntegrationCon
   'cal-com-v2': CalendarSetup,
   calendly: CalendarSetup,
   'google-forms': GoogleFormsSetup,
+  'google-mail': GmailSetup,
   'google-sheet': GoogleSheetsSetup,
   hubspot: HubSpotSetup,
   jotform: JotformSetup,
@@ -45,6 +47,8 @@ export const ConnectionRow: React.FC<{
   const [syncing, setSyncing] = useState(false);
   const Setup = SETUP_PANELS[c.provider];
   const needsSetup = Boolean(c.setup && !c.setup.complete);
+  // Gmail works for Ask RealtyVA without a label; with none chosen there is nothing to sync.
+  const importOff = c.provider === 'google-mail' && !((c.settings ?? {}) as { labelId?: string }).labelId;
   const [settingUp, setSettingUp] = useState(needsSetup && c.status === 'connected');
   const active = isSyncActive(c.latestRun);
   const broken = c.status === 'reauth_required' || c.status === 'error';
@@ -101,7 +105,7 @@ export const ConnectionRow: React.FC<{
             {c.accountEmail && c.accountEmail !== title && <span>{c.accountEmail}</span>}
             {c.setup?.summary && <span>{c.setup.summary}</span>}
             <span>Connected {relativeTime(c.connectedAt)}</span>
-            <span>Last synced {relativeTime(c.lastSyncedAt)}</span>
+            {!importOff && <span>Last synced {relativeTime(c.lastSyncedAt)}</span>}
           </div>
         </div>
 
@@ -114,11 +118,11 @@ export const ConnectionRow: React.FC<{
             )}
             {Setup && c.status === 'connected' && !settingUp && (
               <Button size="sm" variant="outline" icon={<Settings2 />} onClick={() => setSettingUp(true)}>
-                {needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : 'Change'}
+                {needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : c.provider === 'google-mail' ? 'Lead import' : 'Change'}
               </Button>
             )}
             {/* Only providers that import leads sync; Cal.com is synced by the calendar module itself. */}
-            {c.status === 'connected' && !needsSetup && (c.canSync || active) && (
+            {c.status === 'connected' && !needsSetup && !importOff && (c.canSync || active) && (
               <Button size="sm" variant="secondary" icon={<RefreshCw className={active ? 'animate-spin' : ''} />} onClick={() => void sync()} loading={syncing} disabled={active || !c.canSync}>
                 {active ? 'Syncing' : 'Sync now'}
               </Button>

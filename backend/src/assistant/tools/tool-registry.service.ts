@@ -11,6 +11,7 @@ import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.servic
 import { EventsBus } from '@/events/events.bus';
 import { FollowupService } from '@/followup/followup.service';
 import { HistoryService } from '@/history/history.service';
+import { GmailMailboxService } from '@/integrations/adapters/gmail/gmail-mailbox.service';
 import { ConnectedAppsService } from '@/integrations/connected-apps/connected-apps.service';
 import { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import { LeadEditService } from '@/lead/lead-edit.service';
@@ -30,6 +31,7 @@ import { appTools } from './app.tools';
 import { bulkTools } from './bulk.tools';
 import { calendarTools } from './calendar.tools';
 import { chatTools } from './chats.tools';
+import { emailTools } from './email.tools';
 import { helpTools } from './help.tools';
 import { historyTools } from './history.tools';
 import type { LeadTextDeps } from './lead-text';
@@ -71,6 +73,7 @@ export class ToolRegistry {
     private readonly config: AssistantConfig,
     memory: AssistantMemoryService,
     private readonly entitlements: EntitlementService,
+    mailbox: GmailMailboxService,
   ) {
     const text: LeadTextDeps = { prisma, sms, conversations, optOuts, followup, state, events };
     const all = [
@@ -79,6 +82,7 @@ export class ToolRegistry {
       ...calendarTools({ prisma, appointments, booking, bookingSettings, leadBooking, text }),
       ...outreachTools({ prisma, engine, strategies, followup, control, text }),
       ...appTools(connectedApps),
+      ...emailTools({ prisma, mailbox }),
       ...helpTools(),
       ...chatTools(prisma),
       ...memoryTools(memory),
