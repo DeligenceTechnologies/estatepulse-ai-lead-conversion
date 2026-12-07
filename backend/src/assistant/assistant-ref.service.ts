@@ -6,7 +6,7 @@ import { fullName, visibleLeads } from '@/lead/lead-scope';
 import { PERMISSIONS } from '@/role/permissions';
 import { memoryRefsIn } from './my-memory';
 import { officeFactsIn, type SentContext } from './office-knowledge';
-import { formatRef, parseCrmContactId, parseRef, refsInAnswer, type RefKind, type RefTable } from './tools/refs';
+import { formatRef, parseCrmContactId, parseEmailId, parseRef, refsInAnswer, type RefKind, type RefTable } from './tools/refs';
 
 /** Two turns of one chat never run at once, so a clash on a number is rare; a few retries settle it. */
 const MAX_ATTEMPTS = 3;
@@ -19,6 +19,7 @@ const NOT_FOUND: Record<RefKind, string> = {
   sequence: 'is not a sequence from this chat. Look it up with sequence_list first.',
   slot: 'is not a time offered in this chat. Get open times with meeting_slots first.',
   crm_contact: 'is not a CRM contact from this chat that this user can see. Find it with crm_contact_search first.',
+  email: 'is not an email from this chat in a mailbox this user can use. Find it with email_search first.',
 };
 
 @Injectable()
@@ -197,6 +198,17 @@ class ThreadRefs implements RefTable {
         if ((await this.db.lead.count({ where: { leadSourceId: sourceId, externalLeadId: externalId, ...visibleLeads(this.auth) } })) > 0) return true;
         if (!this.auth.permissions.includes(PERMISSIONS.INTEGRATION_READ)) return false;
         return (await this.db.leadSource.count({ where: { id: sourceId, orgId, archivedAt: null } })) > 0;
+      }
+      case 'email': {
+        // In a Gmail mailbox still connected to this office that they connected, or, for a user who
+        // manages the office's integrations, any of them. Same rule as GmailMailboxService.mailboxes.
+        const { connectionId } = parseEmailId(id);
+        const manager = this.auth.permissions.includes(PERMISSIONS.INTEGRATION_UPDATE);
+        return (
+          (await this.db.integrationConnection.count({
+            where: { id: connectionId, orgId, provider: 'google-mail', status: { not: 'disconnected' }, ...(manager ? {} : { connectedById: this.auth.userId }) },
+          })) > 0
+        );
       }
     }
   }
