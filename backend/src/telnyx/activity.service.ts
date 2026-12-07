@@ -16,6 +16,7 @@ import { LeadInsightsService } from './lead-insights.service';
 import { memoryVariables } from './qualification';
 import { QualificationQuestionsService } from './qualification-questions.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
+import { AI_NOTES, teamNotesLine } from '@/lead/lead-notes';
 import { safeName, safeText, safeTranscript } from './lead-data';
 import { TELNYX_API } from './telnyx-api';
 import { fillTemplate } from './template';
@@ -553,8 +554,12 @@ export class ActivityService {
     const message = await machine.ready;
     if (!message) return this.endVoicemail(ccid, false);
     const { payload, voice } = message;
+    if (!voice) this.logger.warn(`voicemail fell back to ${FALLBACK_TTS_VOICE} for org ${machine.orgId}: the assistant's voice could not be read`);
     let spoken = await this.action(ccid, machine.apiKey, 'speak', { payload, voice: voice ?? FALLBACK_TTS_VOICE });
-    if (!spoken && voice) spoken = await this.action(ccid, machine.apiKey, 'speak', { payload, voice: FALLBACK_TTS_VOICE });
+    if (!spoken && voice) {
+      this.logger.warn(`voicemail fell back to ${FALLBACK_TTS_VOICE} for org ${machine.orgId}: speak refused voice ${voice}`);
+      spoken = await this.action(ccid, machine.apiKey, 'speak', { payload, voice: FALLBACK_TTS_VOICE });
+    }
     if (!spoken) await this.endVoicemail(ccid, false);
   }
 
@@ -596,7 +601,10 @@ export class ActivityService {
 
   /** The voice the organization's assistant speaks with, for our own prompts on a call; a stock voice when it cannot be read. */
   async voiceOf(orgId: string): Promise<string> {
-    return (await this.assistants.voiceFor(orgId).catch(() => null)) ?? FALLBACK_TTS_VOICE;
+    const voice = await this.assistants.voiceFor(orgId).catch(() => null);
+    if (voice) return voice;
+    this.logger.warn(`call prompt fell back to ${FALLBACK_TTS_VOICE} for org ${orgId}: the assistant's voice could not be read`);
+    return FALLBACK_TTS_VOICE;
   }
 
   /** Stops the assistant on a live call, for a transfer: the lead is put on hold and agents are rung. */
@@ -639,10 +647,11 @@ export class ActivityService {
    * The lead's details as the assistant's dynamic variables, on a call and in a
    * text chat. last_outbound_sms is the text a reply answers; recent_sms is the
    * chat so far, only once the lead has texted back. knownInfo, questionsToAsk
-   * and conversationSummary are the lead's memory across every call and chat.
+   * and conversationSummary are the lead's memory across every call and chat;
+   * teamNotes is what the agents wrote on the lead (lead-notes.ts).
    */
   async leadVariables(orgId: string, leadId: string): Promise<Record<string, string>> {
-    const [lead, org, settings, texts, questions] = await Promise.all([
+    const [lead, org, settings, texts, questions, notes] = await Promise.all([
       this.prisma.lead.findFirst({ where: { id: leadId, orgId } }),
       this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
       this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { timezone: true } }),
@@ -653,6 +662,12 @@ export class ActivityService {
         select: { direction: true, body: true },
       }),
       this.questions.get(orgId),
+      this.prisma.leadNote.findMany({
+        where: { orgId, leadId },
+        orderBy: { createdAt: 'desc' },
+        take: AI_NOTES,
+        select: { body: true, createdAt: true, author: { select: { firstName: true } } },
+      }),
     ]);
     if (!lead) return {};
     const lastOutbound = texts.find((m) => m.direction === 'outbound')?.body ?? '';
@@ -698,6 +713,7 @@ export class ActivityService {
       callback_time: lead.callbackAt ? spoken(lead.callbackAt, contactZone(leadZone(lead)) ?? settings?.timezone ?? 'UTC') : '',
       ...memoryVariables(questions, lead),
       conversationSummary: safeText(lead.memorySummary, 600) || 'None yet.',
+      teamNotes: teamNotesLine(notes),
     };
   }
 }

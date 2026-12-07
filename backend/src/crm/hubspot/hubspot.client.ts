@@ -1,8 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CRM_PROVIDER_LABELS, HUBSPOT_PROVIDER } from '../crm-records';
-import { CrmApiError, type CrmAccount, type CrmAdapter, type CrmChangedPage, type CrmContactPage, type CrmContactUpdate, type CrmTokens } from '../types';
-import { HUBSPOT_CONTACT_PROPERTIES, modifiedAtMs, toCrmContact, type HubSpotObject } from './hubspot-contacts';
+import {
+  CrmApiError,
+  type CrmAccount,
+  type CrmCapabilities,
+  type CrmChangedPage,
+  type CrmContactPage,
+  type CrmContactUpdate,
+  type CrmContactView,
+  type CrmContactsApi,
+  type CrmScope,
+  type CrmSearchQuery,
+  type CrmTokens,
+  type OAuthCrmAdapter,
+} from '../types';
+import { HUBSPOT_CONTACT_PROPERTIES, HUBSPOT_EDITABLE, modifiedAtMs, toContactView, toCrmContact, type HubSpotObject } from './hubspot-contacts';
 
 /**
  * Everything that talks to HubSpot over HTTP.
@@ -42,7 +55,8 @@ const MAX_INLINE_WAIT_MS = 10_000;
 const DAILY_LIMIT_BACKOFF_MS = 3_600_000;
 
 @Injectable()
-export class HubSpotClient implements CrmAdapter {
+export class HubSpotClient implements OAuthCrmAdapter, CrmContactsApi {
+  readonly auth = 'oauth' as const;
   readonly provider = HUBSPOT_PROVIDER;
   readonly label = CRM_PROVIDER_LABELS[HUBSPOT_PROVIDER];
   readonly requiredScopes = REQUIRED_SCOPES;
@@ -246,6 +260,77 @@ export class HubSpotClient implements CrmAdapter {
       nextCursor: capped ? null : next,
       capped,
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // Ask EstatePulse (CrmContactsApi)
+  // -------------------------------------------------------------------------
+
+  capabilities(): CrmCapabilities {
+    return { search: true, searchByPhone: true, write: true, notes: true };
+  }
+
+  /**
+   * HubSpot's search: `query` matches names, email, phone and company, the way
+   * the search box in HubSpot does; an email or phone narrows to that property.
+   */
+  async searchContacts(accessToken: string, _scope: CrmScope, query: CrmSearchQuery, limit: number): Promise<CrmContactView[]> {
+    const filters: { propertyName: string; operator: string; value: string }[] = [];
+    if (query.email) filters.push({ propertyName: 'email', operator: 'EQ', value: query.email.trim().toLowerCase() });
+    const digits = query.phone?.replace(/\D/g, '') ?? '';
+    const body = await this.json<{ results?: HubSpotObject[] }>(`${this.api}/crm/objects/${this.version}/contacts/search`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(query.text || digits ? { query: [query.text?.trim(), digits.slice(-10)].filter(Boolean).join(' ') } : {}),
+        ...(filters.length ? { filterGroups: [{ filters }] } : {}),
+        properties: HUBSPOT_CONTACT_PROPERTIES,
+        limit: Math.min(Math.max(limit, 1), SEARCH_PAGE_SIZE),
+      }),
+    });
+    return (body.results ?? []).filter((r) => !r.archived).map(toContactView);
+  }
+
+  async getContact(accessToken: string, _scope: CrmScope, externalId: string): Promise<CrmContactView | null> {
+    const q = new URLSearchParams({ properties: HUBSPOT_CONTACT_PROPERTIES.join(','), archived: 'false' });
+    try {
+      const body = await this.json<HubSpotObject>(`${this.api}/crm/objects/${this.version}/contacts/${encodeURIComponent(externalId)}?${q.toString()}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      return body.archived ? null : toContactView(body);
+    } catch (e) {
+      if (e instanceof CrmApiError && e.kind === 'NOT_FOUND') return null;
+      throw e;
+    }
+  }
+
+  /** A PATCH: only the properties named change. An empty value clears the property, which is how HubSpot clears one. */
+  async setFields(accessToken: string, _scope: CrmScope, externalId: string, fields: Record<string, string | null>): Promise<CrmContactView> {
+    const properties: Record<string, string> = {};
+    for (const [label, value] of Object.entries(fields)) {
+      const prop = HUBSPOT_EDITABLE[label];
+      if (!prop) throw new CrmApiError('BAD_REQUEST', `HubSpot has no editable contact field "${label}"`, 400);
+      properties[prop] = value ?? '';
+    }
+    const body = await this.json<HubSpotObject>(`${this.api}/crm/objects/${this.version}/contacts/${encodeURIComponent(externalId)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ properties }),
+    });
+    return toContactView(body);
+  }
+
+  /** A note on the contact's timeline, associated with the contact (HubSpot's note-to-contact association, type 202). */
+  async addNote(accessToken: string, _scope: CrmScope, externalId: string, note: { body: string; occurredAt: Date }): Promise<{ id: string }> {
+    const body = await this.json<{ id: string }>(`${this.api}/crm/objects/${this.version}/notes`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        properties: { hs_note_body: note.body, hs_timestamp: note.occurredAt.toISOString() },
+        associations: [{ to: { id: externalId }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }] }],
+      }),
+    });
+    return { id: String(body.id) };
   }
 
   // -------------------------------------------------------------------------

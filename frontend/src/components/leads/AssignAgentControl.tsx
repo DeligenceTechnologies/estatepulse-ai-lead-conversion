@@ -147,11 +147,11 @@ export const AssignAgentControl: React.FC<Props> = ({ leadId, current, onAssigne
           ) : members !== null && members.length === 0 ? (
             <div className="p-3 space-y-2 text-xs text-slate-400 leading-relaxed">
               <p>
-                Nobody can take leads yet. Add an agent, or turn on <strong>I also take leads</strong>{' '}
+                Nobody can take leads yet. Add an agent on Team Members, or turn on <strong>Assign leads to me</strong> in Settings → General
                 to work leads yourself.
               </p>
               <Button variant="link" onClick={goToTeam}>
-                Go to Agent Team →
+                Go to Team Members →
               </Button>
             </div>
           ) : (
@@ -169,7 +169,7 @@ export const AssignAgentControl: React.FC<Props> = ({ leadId, current, onAssigne
                       aria-selected={isCurrent}
                       disabled={atCap || savingId !== null || isCurrent}
                       onClick={() => void choose(m)}
-                      title={atCap ? 'At their lead cap — raise it on Agent Team to assign more' : undefined}
+                      title={atCap ? 'At their lead capacity — raise it on Team Members to assign more' : undefined}
                       className="w-full px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-slate-800/70 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer"
                     >
                       <span className="min-w-0">

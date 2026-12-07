@@ -6,32 +6,43 @@ model Organization {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  users               User[]
-  roles               Role[]
-  settings            OrganizationSetting?
-  calendarConnections CalendarConnection[]
-  leads               Lead[]
-  leadSources         LeadSource[]
-  integrations        Integration[]
-  ingestEvents        IngestEvent[]
-  messages            Message[]
-  calls               Call[]
-  sequences           Sequence[]
-  enrollments         SequenceEnrollment[]
-  sheetImportRows     SheetImportRow[]
-  crmSyncRuns         CrmSyncRun[]
-  auditLogs           AuditLog[]
-  outreachBatches     OutreachBatch[]
-  leadEvents          LeadEvent[]
-  contactSuppressions ContactSuppression[]
-  dailySummaryRuns    DailySummaryRun[]
-  leadSubmissions     LeadSubmission[]
-  leadMerges          LeadMerge[]
-  duplicateCandidates DuplicateCandidate[]
-  subscription        Subscription?
-  payments            Payment[]
-  invoices            Invoice[]
-  billingEvents       BillingEvent[]
+  users                User[]
+  roles                Role[]
+  settings             OrganizationSetting?
+  calendarConnections  CalendarConnection[]
+  leads                Lead[]
+  leadSources          LeadSource[]
+  integrations         Integration[]
+  ingestEvents         IngestEvent[]
+  messages             Message[]
+  calls                Call[]
+  sequences            Sequence[]
+  enrollments          SequenceEnrollment[]
+  sheetImportRows      SheetImportRow[]
+  crmSyncRuns          CrmSyncRun[]
+  crmOutbox            CrmOutbox[]
+  auditLogs            AuditLog[]
+  outreachBatches      OutreachBatch[]
+  leadEvents           LeadEvent[]
+  contactSuppressions  ContactSuppression[]
+  dailySummaryRuns     DailySummaryRun[]
+  leadSubmissions      LeadSubmission[]
+  leadMerges           LeadMerge[]
+  duplicateCandidates  DuplicateCandidate[]
+  subscription         Subscription?
+  payments             Payment[]
+  invoices             Invoice[]
+  billingEvents        BillingEvent[]
+  assistantThreads     AssistantThread[]
+  assistantMessages    AssistantMessage[]
+  assistantActions     AssistantAction[]
+  assistantUsage       AssistantUsage[]
+  assistantRefs        AssistantRef[]
+  assistantActionItems AssistantActionItem[]
+  assistantFeedback    AssistantFeedback[]
+  assistantMemories    AssistantMemory[]
+  leadNotes            LeadNote[]
+  knowledgeSuggestions KnowledgeSuggestion[]
 
   @@map("organizations")
 }
@@ -66,10 +77,12 @@ model OrganizationSetting {
   liveTransfer           Json?   @map("live_transfer")
   /// What is texted to a lead when an agent takes their chat over ({ enabled, message }); unset means on, with the default text.
   chatTakeover           Json?   @map("chat_takeover")
+  /// Ask EstatePulse for the office: { enabled, monthlyLimitUsd, voiceEnabled }; a missing key keeps its default (on, the plan's allowance, on).
+  assistant              Json?   @map("assistant")
   /// Who the organization is in its texts ({ legalName, mailingAddress, email, website }); CASL wants the address for Canadian leads. Unset is all empty.
   businessDetails        Json?   @map("business_details")
   /// The business facts the AI answers a lead's questions from ([{ title, body }], e.g. areas served, commission); NULL means none entered.
-  knowledge             Json?   @map("knowledge")
+  knowledge              Json?   @map("knowledge")
   /// Of maxConcurrentCalls, kept free for calls outside an outreach batch (new form leads, hot follow-ups).
   reservedCallSlots      Int     @default(1) @map("reserved_call_slots")
   /// The owners' end-of-day summary email.
@@ -101,4 +114,26 @@ model DailySummaryRun {
 
   @@unique([orgId, summaryDate])
   @@map("daily_summary_runs")
+}
+
+/// A fact a team member without the right to edit Knowledge asked Ask EstatePulse to add. It waits on the
+/// Knowledge card until an owner approves it (then it is added to org_settings.knowledge) or declines it.
+model KnowledgeSuggestion {
+  id            String                    @id @default(uuid(7)) @db.Uuid
+  orgId         String                    @map("organization_id") @db.Uuid
+  title         String                    @db.VarChar(80)
+  body          String                    @db.VarChar(400)
+  status        KnowledgeSuggestionStatus @default(pending)
+  /// Who suggested it; null once that user is removed (the suggestion stays).
+  suggestedById String?                   @map("suggested_by_id") @db.Uuid
+  decidedById   String?                   @map("decided_by_id") @db.Uuid
+  decidedAt     DateTime?                 @map("decided_at") @db.Timestamptz(6)
+  createdAt     DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  suggestedBy  User?        @relation("KnowledgeSuggestedBy", fields: [suggestedById], references: [id], onDelete: SetNull)
+  decidedBy    User?        @relation("KnowledgeDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status, createdAt])
+  @@map("knowledge_suggestions")
 }

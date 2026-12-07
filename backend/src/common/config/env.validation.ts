@@ -103,6 +103,9 @@ export const envValidationSchema = Joi.object({
 
     TALLY_API_BASE_URL: Joi.string().uri().default('https://api.tally.so'),
     TYPEFORM_API_BASE_URL: Joi.string().uri().default('https://api.typeform.com'),
+    JOTFORM_API_BASE_URL: Joi.string().uri().default('https://api.jotform.com'),
+    // Accounts in Jotform's EU region answer only here; a key the US API rejects is tried on it.
+    JOTFORM_EU_API_BASE_URL: Joi.string().uri().default('https://eu-api.jotform.com'),
     PROVIDER_HTTP_TIMEOUT_MS: Joi.number().integer().positive().default(10_000),
 
     // The worker that turns stored form deliveries into leads.
@@ -184,6 +187,11 @@ export const envValidationSchema = Joi.object({
     HUBSPOT_AUTH_BASE_URL: Joi.string().uri().default('https://app.hubspot.com'),
     HUBSPOT_API_VERSION: Joi.string().pattern(/^\d{4}-\d{2}$/).default('2026-09'),
     HUBSPOT_RETRY_BASE_MS: Joi.number().integer().min(0).default(1000),
+    // BoldTrail (kvCORE) CRM import. Off unless BOLDTRAIL_ENABLED: its endpoints answer 404 and nothing
+    // syncs. No app credentials: each organization pastes its own BoldTrail API token.
+    BOLDTRAIL_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
+    BOLDTRAIL_API_BASE_URL: Joi.string().uri().default('https://api.kvcore.com/v2/public'),
+    BOLDTRAIL_RETRY_BASE_MS: Joi.number().integer().min(0).default(1000),
     // How often the worker looks for due CRM work (0 = only when nudged), and how often each
     // connection is reconciled against the CRM's modified dates to catch a lost webhook.
     CRM_POLL_MS: Joi.number().integer().min(0).default(30_000),
@@ -249,4 +257,22 @@ export const envValidationSchema = Joi.object({
     BILLING_ALLOW_IMMEDIATE_CANCEL: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
     // Retries failed webhook events and re-reads stale subscriptions from Stripe.
     BILLING_RECONCILE_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
+
+    // Ask EstatePulse, the in-app assistant. Off: its routes answer 503 and the app hides it.
+    ASSISTANT_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
+    AI_PROVIDER: Joi.string().valid('claude', 'openai').empty('').default('claude'),
+    ANTHROPIC_API_KEY: Joi.string()
+      .empty('')
+      .when('AI_PROVIDER', { is: 'claude', then: Joi.when('ASSISTANT_ENABLED', { is: true, then: Joi.required() }) }),
+    ANTHROPIC_MODEL: Joi.string().empty('').default('claude-opus-5-5'),
+    OPENAI_API_KEY: Joi.string()
+      .empty('')
+      .when('AI_PROVIDER', { is: 'openai', then: Joi.when('ASSISTANT_ENABLED', { is: true, then: Joi.required() }) }),
+    OPENAI_MODEL: Joi.string().empty('').default('gpt-5'),
+    // Assistant tools to switch off without a deploy, comma-separated (e.g. "text_send,meeting_book").
+    // They stay in the model's tool list, so the prompt cache holds, but answer "switched off for now".
+    ASSISTANT_DISABLED_TOOLS: Joi.string().empty('').default(''),
+    // A chat whose last request to the model was this many tokens or more is summarized before its
+    // next message: the model gets its own notes on the older messages plus the latest ones.
+    ASSISTANT_COMPACT_AT_TOKENS: Joi.number().integer().min(8000).empty('').default(60000),
 }).and('AWS_SES_ACCESS_KEY_ID', 'AWS_SES_SECRET_ACCESS_KEY');

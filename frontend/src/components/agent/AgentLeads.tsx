@@ -16,6 +16,8 @@ import { MessageThread } from '../conversations/MessageThread';
 import { statusLabel, statusTone } from '../../lib/leadStatus';
 import { formatDate as formatDay } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
+import { useAssistantOpenLead } from '../assistant/AssistantProvider';
+import { LeadTeamNotes } from '../leads/LeadTeamNotes';
 
 /** Same tones the owner's pipeline uses, so one lead reads the same on both screens. */
 const TEMPERATURE_TONE: Record<string, string> = {
@@ -74,6 +76,9 @@ const LeadDetailModal: React.FC<{ leadId: string; onClose: () => void }> = ({ le
       cancelled = true;
     };
   }, [leadId]);
+
+  // While this lead is open, "this lead" in Ask EstatePulse means it.
+  useAssistantOpenLead(lead ? { id: lead.id, name: leadName(lead) } : null);
 
   return (
     <div className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center p-0 sm:p-4 bg-scrim backdrop-blur-[2px] animate-in fade-in duration-150">
@@ -152,6 +157,8 @@ const LeadDetailModal: React.FC<{ leadId: string; onClose: () => void }> = ({ le
                 <span className="text-slate-400 block text-2xs">Latest AI note</span>
                 <p className="text-slate-100 leading-relaxed">{lead.aiSummary ?? DASH}</p>
               </div>
+
+              <LeadTeamNotes leadId={lead.id} />
 
               <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800 space-y-2">
                 <span className="text-slate-400 block text-2xs">Text conversation</span>

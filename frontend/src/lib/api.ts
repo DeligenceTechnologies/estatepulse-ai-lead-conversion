@@ -65,7 +65,8 @@ export type ErrorCode =
   | 'BILLING_PRICE_MISMATCH'
   | 'PAYMENT_FAILED'
   | 'SUBSCRIPTION_EXISTS'
-  | 'SUBSCRIPTION_PENDING';
+  | 'SUBSCRIPTION_PENDING'
+  | 'ASSISTANT_UNAVAILABLE';
 
 /**
  * Which application shell a user gets. The backend has free-form roles; the
@@ -83,12 +84,6 @@ export interface AuthUser {
   timezone?: string;
   lastLoginAt?: string | null;
 }
-
-/**
- * Asked at sign-up only to pick the owner's starting roles; not stored.
- * individual: one person working alone; team: an office with agents.
- */
-export type OrganizationType = 'individual' | 'team';
 
 export interface AuthOrganization {
   id: string;
@@ -132,8 +127,6 @@ export interface VerificationPendingResponse {
 
 export interface RegisterInput {
   organizationName: string;
-  /** individual: the owner also gets the Agent role; team: Owner only. */
-  organizationType: OrganizationType;
   firstName: string;
   lastName: string;
   email: string;
@@ -210,6 +203,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   PAYMENT_FAILED: 'The payment did not go through.',
   SUBSCRIPTION_EXISTS: 'Your organization already has a subscription.',
   SUBSCRIPTION_PENDING: 'Your payment is still being confirmed.',
+  ASSISTANT_UNAVAILABLE: 'The assistant is briefly unavailable. Try again in a minute.',
 };
 
 /** Codes whose server message is written for people and beats our generic one. */
@@ -223,6 +217,8 @@ const SERVER_WORDED: ErrorCode[] = [
   'PAYMENT_FAILED',
   'SUBSCRIPTION_EXISTS',
   'SUBSCRIPTION_PENDING',
+  // A 503 whose words are written for the person ("try again in a minute").
+  'ASSISTANT_UNAVAILABLE',
 ];
 
 /**

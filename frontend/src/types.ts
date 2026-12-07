@@ -38,12 +38,15 @@ export type LeadSource =
   // webhook URL the customer pasted somewhere we cannot see.
   | 'tally'
   | 'typeform'
+  | 'jotform'
   // Imported from a connected Google spreadsheet (provider GOOGLE_SHEETS).
   | 'google sheets'
   // Imported from an uploaded CSV / XLSX (provider FILE_UPLOAD).
   | 'file upload'
   // Imported from a connected HubSpot account (provider HUBSPOT).
   | 'hubspot'
+  // Imported from a connected BoldTrail account (provider BOLDTRAIL).
+  | 'boldtrail'
   | 'webhook';
 
 export type Channel = 'voice' | 'sms' | 'email' | 'web_chat';

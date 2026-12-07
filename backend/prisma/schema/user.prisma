@@ -33,14 +33,19 @@ model User {
   emailVerificationTokens EmailVerificationToken[]
 
   calendarConnections CalendarConnection[]
-  assignedLeads       Lead[]               @relation("LeadAssignee")
-  takenOverLeads      Lead[]               @relation("LeadChatTakeover")
+  assignedLeads       Lead[]                @relation("LeadAssignee")
+  takenOverLeads      Lead[]                @relation("LeadChatTakeover")
   sentMessages        Message[]
   enrollments         SequenceEnrollment[]
   reviewedImportRows  SheetImportRow[]
   crmSyncRuns         CrmSyncRun[]
   hostedMeetings      CalendarMeeting[]
   transferAttempts    TransferAttempt[]
+  assistantThreads    AssistantThread[]
+  assistantMemories   AssistantMemory[]
+  leadNotes           LeadNote[]            @relation("LeadNoteAuthor")
+  suggestedKnowledge  KnowledgeSuggestion[] @relation("KnowledgeSuggestedBy")
+  decidedKnowledge    KnowledgeSuggestion[] @relation("KnowledgeDecidedBy")
 
   @@index([orgId])
   @@map("users")

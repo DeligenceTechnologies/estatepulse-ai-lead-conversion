@@ -76,7 +76,7 @@ export const StepRules: React.FC<Props> = ({ channel, onlyIf, voicemail, previou
       {channel === 'voice' && (
         <span
           className="flex items-center gap-1.5 ml-auto"
-          title={detection === false ? 'Answering-machine detection is off in AI Settings, so calls cannot tell a voicemail apart.' : undefined}
+          title={detection === false ? 'Answering-machine detection is off in AI Agent → Voice & calls, so calls cannot tell a voicemail apart.' : undefined}
         >
           <Voicemail className="w-3 h-3 text-slate-500" />
           <span className="text-slate-500">On voicemail</span>
@@ -86,7 +86,7 @@ export const StepRules: React.FC<Props> = ({ channel, onlyIf, voicemail, previou
             onChange={(e) => onChange({ voicemail: e.target.value as StepVoicemail })}
             className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-white text-2xs focus:outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <option value="default">AI Settings default</option>
+            <option value="default">AI Agent default</option>
             <option value="leave">Leave the message</option>
             <option value="skip">Hang up, no message</option>
           </select>
