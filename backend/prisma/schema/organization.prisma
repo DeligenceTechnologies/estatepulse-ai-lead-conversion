@@ -35,6 +35,7 @@ model Organization {
   invoices               Invoice[]
   billingEvents          BillingEvent[]
   assistantThreads       AssistantThread[]
+  slackLinks             SlackUserLink[]
   assistantMessages      AssistantMessage[]
   assistantActions       AssistantAction[]
   assistantUsage         AssistantUsage[]
@@ -42,6 +43,8 @@ model Organization {
   assistantActionItems   AssistantActionItem[]
   assistantFeedback      AssistantFeedback[]
   assistantMemories      AssistantMemory[]
+  leadNotes              LeadNote[]
+  knowledgeSuggestions   KnowledgeSuggestion[]
 
   @@map("organizations")
 }
@@ -113,4 +116,26 @@ model DailySummaryRun {
 
   @@unique([orgId, summaryDate])
   @@map("daily_summary_runs")
+}
+
+/// A fact a team member without the right to edit Knowledge asked Ask RealtyVA to add. It waits on the
+/// Knowledge card until an owner approves it (then it is added to org_settings.knowledge) or declines it.
+model KnowledgeSuggestion {
+  id            String                    @id @default(uuid(7)) @db.Uuid
+  orgId         String                    @map("organization_id") @db.Uuid
+  title         String                    @db.VarChar(80)
+  body          String                    @db.VarChar(400)
+  status        KnowledgeSuggestionStatus @default(pending)
+  /// Who suggested it; null once that user is removed (the suggestion stays).
+  suggestedById String?                   @map("suggested_by_id") @db.Uuid
+  decidedById   String?                   @map("decided_by_id") @db.Uuid
+  decidedAt     DateTime?                 @map("decided_at") @db.Timestamptz(6)
+  createdAt     DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  suggestedBy  User?        @relation("KnowledgeSuggestedBy", fields: [suggestedById], references: [id], onDelete: SetNull)
+  decidedBy    User?        @relation("KnowledgeDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status, createdAt])
+  @@map("knowledge_suggestions")
 }

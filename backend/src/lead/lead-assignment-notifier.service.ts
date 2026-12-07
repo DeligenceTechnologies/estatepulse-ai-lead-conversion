@@ -4,6 +4,7 @@ import { MailService } from '@/common/service/mail.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { AppEnv } from '@/common/utils/interface';
 import { EmailQueue } from '@/queue/email/email.queue';
+import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 import { fullName } from './lead-scope';
 import { leadAssignedEmail } from './templates/lead-assigned-email';
 
@@ -26,11 +27,13 @@ export class LeadAssignmentNotifier {
     private readonly mail: MailService,
     private readonly emailQueue: EmailQueue,
     config: ConfigService<AppEnv, true>,
+    private readonly slack: SlackAlerts,
   ) {
     this.appUrl = config.get('APP_URL', { infer: true })?.replace(/\/+$/, '');
   }
 
   leadAssigned(event: LeadAssignedEvent): void {
+    this.slack.leadAssigned(event);
     if (!this.mail.enabled) return;
     void this.send(event).catch((error) =>
       this.logger.error(`Could not queue the lead-assigned email for lead ${event.leadId}: ${(error as Error).message}`),

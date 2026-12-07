@@ -24,6 +24,7 @@ import { AssignAgentControl } from '../leads/AssignAgentControl';
 import { OutreachPauseControl } from '../leads/OutreachPauseControl';
 import { LeadAppointments, LeadBookMeeting, useLeadBookingOptions } from '../leads/LeadBooking';
 import { LeadQualificationMemory } from '../leads/LeadQualificationMemory';
+import { LeadTeamNotes } from '../leads/LeadTeamNotes';
 import { LeadSourcesPanel } from '../leads/LeadSourcesPanel';
 import { NewLeadModal } from './NewLeadModal';
 import { enrollLead, getLeadFlow, getLeadOutreach, type LeadFlow, type LeadOutreachState } from '../../utils/assistantApi';
@@ -614,6 +615,9 @@ export const LeadDetailModal: React.FC = () => {
                   )}
                 </div>
               )}
+
+              {/* What the team wrote on the lead; the call and text AI reads the newest. */}
+              {isLive && <LeadTeamNotes leadId={lead.id} />}
 
               {/* Everything the prospect said that has no field of its own.
                   Kept out of the pipeline table on purpose — that shows only

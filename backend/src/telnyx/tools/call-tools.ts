@@ -1,3 +1,5 @@
+import { withCurrentMarkers } from '../prompt-markers';
+
 /**
  * The assistant's call-outcome tools: schedule_callback (an exact time the
  * lead asked to be called back), schedule_text (a time they asked to be
@@ -134,6 +136,7 @@ export function callToolsSection(full = true, transfer: TransferTriggers | null 
 }
 
 export function withoutCallToolsSection(instructions: string): string {
+  instructions = withCurrentMarkers(instructions);
   const start = instructions.indexOf(CALL_TOOLS_PROMPT_START);
   if (start < 0) return instructions;
   const endAt = instructions.indexOf(CALL_TOOLS_PROMPT_END, start);

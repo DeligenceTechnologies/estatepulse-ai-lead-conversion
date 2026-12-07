@@ -10,6 +10,8 @@ import { GmailSetup } from './GmailSetup';
 import { GoogleFormsSetup } from './GoogleFormsSetup';
 import { GoogleSheetsSetup } from './GoogleSheetsSetup';
 import { HubSpotSetup } from './HubSpotSetup';
+import { SlackChannelAssistantPanel } from './SlackChannelAssistantPanel';
+import { SlackSetup } from './SlackSetup';
 import { JotformSetup, TallySetup, TypeformSetup } from './TallySetup';
 import { LeadPushPanel } from './LeadPushPanel';
 import { TwoWaySyncPanel } from './TwoWaySyncPanel';
@@ -28,6 +30,7 @@ const SETUP_PANELS: Partial<Record<string, React.FC<{ connection: IntegrationCon
   'google-sheet': GoogleSheetsSetup,
   hubspot: HubSpotSetup,
   jotform: JotformSetup,
+  slack: SlackSetup,
   tally: TallySetup,
   typeform: TypeformSetup,
 };
@@ -52,6 +55,8 @@ export const ConnectionRow: React.FC<{
   const [settingUp, setSettingUp] = useState(needsSetup && c.status === 'connected');
   const active = isSyncActive(c.latestRun);
   const broken = c.status === 'reauth_required' || c.status === 'error';
+  // Slack posts alerts; it has nothing to sync and no leads to keep.
+  const messaging = c.provider === 'slack';
 
   const title = c.accountName ?? c.accountEmail ?? `${c.providerName} account ${index + 1}`;
 
@@ -72,7 +77,7 @@ export const ConnectionRow: React.FC<{
     setDisconnecting(true);
     try {
       await integrationsApi.disconnect(c.id);
-      toast.success(`${title} disconnected. Leads stay.`);
+      toast.success(messaging ? `${title} disconnected.` : `${title} disconnected. Leads stay.`);
       onChanged();
     } catch (e) {
       toast.error(messageFor(e));
@@ -105,7 +110,7 @@ export const ConnectionRow: React.FC<{
             {c.accountEmail && c.accountEmail !== title && <span>{c.accountEmail}</span>}
             {c.setup?.summary && <span>{c.setup.summary}</span>}
             <span>Connected {relativeTime(c.connectedAt)}</span>
-            {!importOff && <span>Last synced {relativeTime(c.lastSyncedAt)}</span>}
+            {!messaging && !importOff && <span>Last synced {relativeTime(c.lastSyncedAt)}</span>}
           </div>
         </div>
 
@@ -116,9 +121,23 @@ export const ConnectionRow: React.FC<{
                 Reconnect
               </Button>
             )}
+            {/* Slack asks again for its permissions here when RealtyVA adds one, keeping the alerts and switches. */}
+            {!broken && messaging && c.status === 'connected' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<KeyRound />}
+                onClick={onReconnect}
+                loading={reconnecting}
+                disabled={connectBusy && !reconnecting}
+                title="Sign in to Slack again, for example after RealtyVA asks for a new permission. Settings stay."
+              >
+                Reconnect
+              </Button>
+            )}
             {Setup && c.status === 'connected' && !settingUp && (
               <Button size="sm" variant="outline" icon={<Settings2 />} onClick={() => setSettingUp(true)}>
-                {needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : c.provider === 'google-mail' ? 'Lead import' : 'Change'}
+                {needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : messaging ? 'Alerts' : c.provider === 'google-mail' ? 'Lead import' : 'Change'}
               </Button>
             )}
             {/* Only providers that import leads sync; Cal.com is synced by the calendar module itself. */}
@@ -147,7 +166,7 @@ export const ConnectionRow: React.FC<{
 
       {confirming && (
         <p className="text-2xs text-slate-400">
-          Stop syncing {title}? Imported leads stay.
+          {messaging ? `Stop posting RealtyVA alerts to ${title}?` : `Stop syncing ${title}? Imported leads stay.`}
         </p>
       )}
 
@@ -165,6 +184,8 @@ export const ConnectionRow: React.FC<{
       {!needsSetup && <TwoWaySyncPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
 
       {c.status === 'connected' && c.provider === 'airtable' && <LeadPushPanel connection={c} canEdit={canEdit} />}
+
+      {c.status === 'connected' && messaging && <SlackChannelAssistantPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
 
       {Setup && settingUp && canEdit && c.status === 'connected' && (
         <Setup

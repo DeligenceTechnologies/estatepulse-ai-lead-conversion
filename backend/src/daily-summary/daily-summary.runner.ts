@@ -6,6 +6,7 @@ import type { DailySummaryEnv } from '@/common/utils/interface';
 import { mapLimit } from '@/common/utils/map-limit';
 import { addDays, isTimeZone, localDate, minutesOf, zonedToInstant } from '@/common/utils/zoned-time';
 import { EmailQueue } from '@/queue/email/email.queue';
+import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 import { collectDailySummary, isQuietDay, type SummaryWindow } from './daily-summary.stats';
 import { dailySummaryEmail } from './templates/daily-summary-email';
 
@@ -26,10 +27,15 @@ interface DueOrg {
   window: SummaryWindow;
   /** The organization's send time, HH:MM. */
   sendAt: string;
+  /** The owners get the email (mail is configured and the office did not turn it off). */
+  email: boolean;
+  /** The office picked a Slack channel for the summary. */
+  slack: boolean;
 }
 
 /**
- * The owners' daily summary email. Each organization picks its send time in
+ * The owners' daily summary: an email, and a Slack post when the office picked
+ * a channel for it (each has its own switch). Each organization picks its send time in
  * Settings (org_settings.daily_summary_time, its own timezone). From noon on,
  * the email covers that day from midnight up to the send time; a morning time
  * covers the whole previous day. Each minute this finds the organizations whose
@@ -59,6 +65,7 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
     private readonly mail: MailService,
     private readonly emailQueue: EmailQueue,
     private readonly config: ConfigService<DailySummaryEnv, true>,
+    private readonly slack: SlackAlerts,
   ) {
     this.catchUpMs = config.get('DAILY_SUMMARY_CATCH_UP_HOURS', { infer: true }) * HOUR_MS;
     this.appUrl = config.get('APP_URL', { infer: true })?.replace(/\/+$/, '');
@@ -69,13 +76,13 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
       this.logger.log('Daily summary email is off (DAILY_SUMMARY_ENABLED=false)');
       return;
     }
-    if (!this.mail.enabled) {
-      this.logger.log('Daily summary email is off: no mail provider');
-      return;
-    }
     this.timer = setInterval(() => void this.tick(), this.config.get('DAILY_SUMMARY_POLL_MS', { infer: true }));
     this.timer.unref();
-    this.logger.log("Daily summary email on: each organization's own send time, in its timezone");
+    this.logger.log(
+      this.mail.enabled
+        ? "Daily summary on (email and Slack): each organization's own send time, in its timezone"
+        : 'Daily summary on for Slack only: no mail provider',
+    );
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -141,14 +148,18 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    const candidates: DueOrg[] = [];
+    const due: DueOrg[] = [];
     for (const org of orgs) {
-      if (org.settings?.dailySummaryEnabled === false) continue;
       const timezone = isTimeZone(org.settings?.timezone) ? org.settings!.timezone : 'UTC';
       const sendAt = org.settings?.dailySummaryTime ?? DEFAULT_SEND_AT;
-      const due = this.dueDay(now, timezone, sendAt);
-      if (due) candidates.push({ id: org.id, name: org.name, timezone, sendAt, ...due });
+      const day = this.dueDay(now, timezone, sendAt);
+      const email = this.mail.enabled && org.settings?.dailySummaryEnabled !== false;
+      if (day) due.push({ id: org.id, name: org.name, timezone, sendAt, ...day, email, slack: false });
     }
+    if (!due.length) return [];
+    // The Slack summary has its own switch (a channel picked for it) and follows the same send time.
+    const slackOrgs = await this.slack.dailySummaryOrgs(due.map((c) => c.id));
+    const candidates = due.map((c) => ({ ...c, slack: slackOrgs.has(c.id) })).filter((c) => c.email || c.slack);
     if (!candidates.length) return [];
 
     // One read for all of them, rather than an insert attempt per organization every minute.
@@ -171,11 +182,13 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
     if (!(await this.claim(org, now))) return;
 
     try {
-      const owners = await this.prisma.user.findMany({
-        where: { orgId: org.id, status: 'active', roles: { some: { role: { isSystem: true } } } },
-        select: { id: true, email: true, firstName: true },
-      });
-      if (!owners.length) return await this.finish(org, 'no_recipients', 0);
+      const owners = org.email
+        ? await this.prisma.user.findMany({
+            where: { orgId: org.id, status: 'active', roles: { some: { role: { isSystem: true } } } },
+            select: { id: true, email: true, firstName: true },
+          })
+        : [];
+      if (!owners.length && !org.slack) return await this.finish(org, 'no_recipients', 0);
 
       const stats = await collectDailySummary(this.prisma, org.id, org.window);
       if (isQuietDay(stats)) return await this.finish(org, 'skipped_empty', 0);
@@ -187,6 +200,7 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
         year: 'numeric',
         timeZone: 'UTC',
       }).format(new Date(`${org.date}T12:00:00Z`));
+      const coverage = minutesOf(org.sendAt) < NOON ? 'the whole day' : `midnight to ${clock(org.sendAt)}`;
 
       for (const owner of owners) {
         await this.emailQueue.enqueue(
@@ -197,7 +211,7 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
               firstName: owner.firstName,
               organizationName: org.name,
               dayLabel,
-              coverage: minutesOf(org.sendAt) < NOON ? 'the whole day' : `midnight to ${clock(org.sendAt)}`,
+              coverage,
               stats,
               dashboardUrl: this.appUrl ? `${this.appUrl}/dashboard` : undefined,
               settingsUrl: this.appUrl ? `${this.appUrl}/settings` : undefined,
@@ -206,8 +220,11 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
           { dedupeKey: `daily_summary:${org.id}:${org.date}:${owner.id}` },
         );
       }
-      await this.finish(org, 'sent', owners.length);
-      this.logger.log(`Daily summary for ${org.date} queued for ${owners.length} owner(s) of organization ${org.id}`);
+      const posted = org.slack ? await this.slack.dailySummary(org.id, { date: org.date, dayLabel, coverage, stats }) : false;
+      const recipients = owners.length + (posted ? 1 : 0);
+      if (!recipients) return await this.finish(org, 'no_recipients', 0);
+      await this.finish(org, 'sent', recipients);
+      this.logger.log(`Daily summary for ${org.date} queued for ${owners.length} owner(s)${posted ? ' and Slack' : ''} of organization ${org.id}`);
     } catch (error) {
       // Let the next tick try again.
       await this.prisma.dailySummaryRun

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Contact,
   LayoutGrid,
+  MessageSquare,
   PlugZap,
   RefreshCw,
   SearchX,
@@ -36,23 +37,26 @@ import { useNangoConnect, type ConnectOutcome } from '../integrations/marketplac
 /** The backend's page cap; RealtyVA supports far fewer providers than this. */
 const LIMIT = 200;
 
-type Tab = 'all' | 'calendar' | 'crm' | 'other' | 'custom';
+type Tab = 'all' | 'calendar' | 'crm' | 'messaging' | 'other' | 'custom';
 
 /** Used as a CRM by offices (two-way record sync) though the catalog files it elsewhere. */
 const CRM_IDS = new Set(['airtable']);
 
 /** Which tab a provider lives under: what it does, not the catalog's category list. */
 const tabOf = (p: MarketplaceProvider): Exclude<Tab, 'all' | 'custom'> =>
-  p.capabilities.includes('calendar') || p.categories.includes('calendar') || p.categories.includes('scheduling')
-    ? 'calendar'
-    : p.categories.includes('crm') || p.capabilities.includes('contacts') || CRM_IDS.has(p.id)
-      ? 'crm'
-      : 'other';
+  p.capabilities.includes('messaging')
+    ? 'messaging'
+    : p.capabilities.includes('calendar') || p.categories.includes('calendar') || p.categories.includes('scheduling')
+      ? 'calendar'
+      : p.categories.includes('crm') || p.capabilities.includes('contacts') || CRM_IDS.has(p.id)
+        ? 'crm'
+        : 'other';
 
 const TABS: { id: Tab; label: string; icon: LucideIcon; blurb: string }[] = [
   { id: 'all', label: 'All', icon: LayoutGrid, blurb: 'Every app RealtyVA connects to.' },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays, blurb: 'Let the AI agent book meetings into your calendar, with availability kept in sync.' },
   { id: 'crm', label: 'CRM', icon: Contact, blurb: 'Import contacts from your CRM and keep lead status in sync both ways.' },
+  { id: 'messaging', label: 'Messaging', icon: MessageSquare, blurb: 'Lead alerts in your team chat, and the RealtyVA assistant in a direct message.' },
   { id: 'other', label: 'Other', icon: Shapes, blurb: 'Forms, sheets and tables that send new leads straight to RealtyVA.' },
   { id: 'custom', label: 'Custom', icon: Wrench, blurb: 'Integrations built by RealtyVA for apps outside the marketplace.' },
 ];

@@ -1,4 +1,4 @@
-import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, Mic, MicOff, Square } from 'lucide-react';
 import { IconButton } from '../common/Button';
 import { useSpeechInput } from './useSpeechInput';
@@ -36,6 +36,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   // What was typed before the mic started, so speech is added to it rather than replacing it.
   const voiceBase = useRef('');
   const speech = useSpeechInput((text) => setValue(voiceBase.current + text));
+
+  // The box grows with what is typed (or spoken), so earlier lines stay in view, up to max-h-40;
+  // past that it scrolls. It shrinks back after sending, when the value is cleared.
+  useLayoutEffect(() => {
+    const box = textRef.current;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight}px`;
+  }, [value]);
 
   const beginVoice = (continuous: boolean) => {
     if (busy || disabled) return;
@@ -87,7 +96,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             submit();
           }
         }}
-        className="w-full resize-none bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none max-h-40 custom-scrollbar disabled:opacity-60"
+        className="w-full resize-none bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none max-h-40 overflow-y-auto custom-scrollbar disabled:opacity-60"
       />
       <div className="flex items-center justify-end gap-2 pt-1">
         {voice && speech.supported && (

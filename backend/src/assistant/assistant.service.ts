@@ -19,7 +19,7 @@ import { contextBlock } from './assistant.prompt';
 import { AssistantThreadService, MAX_THREAD_MESSAGES, toActionView } from './assistant-thread.service';
 import { AssistantUsageService } from './assistant-usage.service';
 import type { SendMessageDto } from './dto/send-message.dto';
-import type { EventStream } from './event-stream';
+import type { EventSink } from './event-stream';
 import { knowledgeSnapshot, officeKnowledgeBlock, type SentContext } from './office-knowledge';
 import { leadName, visible } from './tools/lead-access';
 import { refOf, type RefTable } from './tools/refs';
@@ -71,7 +71,7 @@ export class AssistantService {
     };
   }
 
-  async send(auth: AuthContext, input: SendMessageDto, stream: EventStream): Promise<void> {
+  async send(auth: AuthContext, input: SendMessageDto, stream: EventSink): Promise<void> {
     await this.admit(auth);
     const thread = input.threadId ? await this.threads.require(auth, input.threadId) : await this.threads.create(auth, input.text);
     if (thread.messageCount >= MAX_THREAD_MESSAGES - TURN_HEADROOM) {
@@ -128,7 +128,7 @@ export class AssistantService {
     }
   }
 
-  async decide(auth: AuthContext, actionId: string, decision: 'confirm' | 'reject', stream: EventStream, count?: number): Promise<void> {
+  async decide(auth: AuthContext, actionId: string, decision: 'confirm' | 'reject', stream: EventSink, count?: number): Promise<void> {
     await this.admit(auth);
     const pending = await this.actions.require(auth, actionId);
 
@@ -154,7 +154,7 @@ export class AssistantService {
   }
 
   /** A long chat's notes, shown as a step while they are written. When they fail, the chat simply carries on whole. */
-  private async summarize(auth: AuthContext, threadId: string, stream: EventStream, signal: AbortSignal): Promise<void> {
+  private async summarize(auth: AuthContext, threadId: string, stream: EventSink, signal: AbortSignal): Promise<void> {
     const step = { toolUseId: SUMMARY_STEP, tool: SUMMARY_STEP };
     stream.send({ type: 'tool.started', ...step, label: 'Summarizing the earlier messages' });
     const ok = await this.compactor.compact(auth, threadId, signal);
@@ -230,7 +230,7 @@ export class AssistantService {
   }
 
   private async admit(auth: AuthContext): Promise<void> {
-    if (!this.config.enabled) throw new AppError('ASSISTANT_DISABLED', 'The assistant is not switched on for this server.', undefined, 503);
+    if (!this.config.enabled) throw new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
     if (!(await this.settings.get(auth.organizationId)).enabled) {
       throw new AppError('ASSISTANT_OFF_FOR_OFFICE', 'Your office has turned the assistant off. An owner can turn it on in Settings > Ask RealtyVA.', undefined, 403);
     }

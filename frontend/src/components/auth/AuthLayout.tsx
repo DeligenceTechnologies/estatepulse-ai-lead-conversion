@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Info, Zap } from 'lucide-react';
+import { Activity, Eye, EyeOff, Info } from 'lucide-react';
 import { Button } from '../common/Button';
 
 /** Shared chrome for the auth pages. */
@@ -12,10 +12,12 @@ export const AuthLayout: React.FC<{
   <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 py-12 font-sans">
     <div className="w-full max-w-md">
       <div className="flex items-center gap-2.5 mb-8 justify-center">
-        <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center">
-          <Zap className="w-5 h-5 text-white" />
+        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 grid place-items-center shadow-lg shadow-emerald-500/30 ring-1 ring-inset ring-white/20">
+          <Activity className="w-[18px] h-[18px] text-on-accent" strokeWidth={2.6} aria-hidden />
         </div>
-        <span className="text-lg font-bold tracking-tight">RealtyVA</span>
+        <span className="text-lg font-extrabold tracking-tight">
+          Realty<span className="text-emerald-400">VA</span>
+        </span>
       </div>
 
       <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-7">

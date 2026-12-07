@@ -91,12 +91,6 @@ export interface AuthUser {
   lastLoginAt?: string | null;
 }
 
-/**
- * Asked at sign-up only to pick the owner's starting roles; not stored.
- * individual: one person working alone; team: an office with agents.
- */
-export type OrganizationType = 'individual' | 'team';
-
 export interface AuthOrganization {
   id: string;
   name: string;
@@ -139,8 +133,6 @@ export interface VerificationPendingResponse {
 
 export interface RegisterInput {
   organizationName: string;
-  /** individual: the owner also gets the Agent role; team: Owner only. */
-  organizationType: OrganizationType;
   firstName: string;
   lastName: string;
   email: string;

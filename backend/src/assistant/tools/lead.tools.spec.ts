@@ -37,6 +37,7 @@ const leadRow = {
   financingStatus: null,
   needsReview: false,
   reviewReasons: [],
+  notes: [] as { body: string; createdAt: Date; author: { firstName: string | null; lastName: string | null } | null }[],
 };
 
 /** A chat's refs kept in memory: numbered per kind in the order issued; anything else is NOT_FOUND. */
@@ -252,6 +253,14 @@ describe('lead tools: cards', () => {
     await expect(s.tools.lead_update.preview({ auth: owner, refs: s.refs }, { lead, firstName: 'Maria' })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
     });
+  });
+
+  it('says in plain words that the lead already has what was asked, naming the lead and the detail', async () => {
+    const s = setup();
+    const lead = await s.leadRefIssued();
+    const error = await s.tools.lead_update.preview({ auth: owner, refs: s.refs }, { lead, firstName: 'Maria' }).catch((e: Error) => e);
+    expect((error as Error).message).toMatch(/^Maria .*already has that first name, so there is nothing to change\.$/);
+    expect((error as Error).message).not.toMatch(/lead_update|values|VALIDATION/);
   });
 
   it('a new lead needs a phone or an email', async () => {

@@ -58,8 +58,31 @@ const REMEMBER =
 /** The user's own message asks to forget something: the only time memory_forget may run. */
 const FORGET = /\b(forget|unremember|remove|delete|erase|bhool|bhul|hata|hatao|mita|mitao)\b|भूल|हटा|मिटा/i;
 
-export const asksToRemember = (typed: string): boolean => REMEMBER.test(typed);
+/** "Don't save that", "mat yaad rakhna", "yaad mat rakho": a remember word, but a no. ("Don't forget" is a yes, and stays one.) */
+const NOT_REMEMBER =
+  /\b(?:don'?t|do not|never|no need to|mat|na|nahi|nhi)\s+(?:\w+\s+){0,2}?(?:remember|memori[sz]e|save|note|keep|yaad|rakh)|\byaad\s+(?:\w+\s+)?(?:mat|na|nahi|nhi)\b|मत\s*याद|याद\s*मत/i;
+
+export const asksToRemember = (typed: string): boolean => REMEMBER.test(typed) && !NOT_REMEMBER.test(typed);
 export const asksToForget = (typed: string): boolean => FORGET.test(typed);
+
+/**
+ * Offers to remember (memory_offer) one chat may make: the assistant may ask "should I remember
+ * that?" about something the user said, but not keep asking.
+ */
+export const MAX_OFFERS_PER_CHAT = 3;
+
+/** An offer waiting for the user's answer: what would be saved, and the user message it came after. */
+export interface MemoryOffer {
+  text: string;
+  afterUser: number;
+}
+
+const YES =
+  /^\s*(?:yes|yeah|yea|yep|yup|ya|yah|sure|okay|ok|please do|please|do it|go ahead|of course|haan ji|haanji|han ji|hanji|haan|haa|han|ha|ji haan|ji|bilkul|zaroor|zarur|jaroor|theek hai|thik hai|theek h|thik h|kar do|kardo|kar lo|rakh lo|rakh do|rakho|save it|save)(?=$|[\s.!,?])|^\s*(?:हाँ|हां|जी|ठीक|बिल्कुल|ज़रूर|जरूर)/i;
+const NO = /\b(no|nope|nah|don'?t|do not|not|nahi|nahin|nhi|mat|cancel|rehne do|later)\b|नहीं|मत/i;
+
+/** A short yes to an offer ("haan", "yes please", "ok kar do"), and no "no" or "don't" in it. */
+export const saysYes = (typed: string): boolean => typed.trim().length <= 80 && YES.test(typed) && !NO.test(typed);
 
 /** The user's own text cannot close the block early and pass itself off as something else. */
 const unfenced = (text: string): string => text.replace(/<\/?\s*my_memory\s*>/gi, ' ').trim();

@@ -1,0 +1,21 @@
+/// A Slack member linked to a RealtyVA user, so the assistant answers them in a Slack DM as that
+/// user, with that user's permissions. Made only by the user's own click while signed in to
+/// RealtyVA, and only when the Slack account's email is the user's email. A Slack member has
+/// one link per workspace; a user has one Slack account per workspace.
+model SlackUserLink {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  orgId       String   @map("organization_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  /// The Slack workspace (team id), as on the office's Slack connection.
+  teamId      String   @map("team_id") @db.VarChar(32)
+  slackUserId String   @map("slack_user_id") @db.VarChar(32)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, slackUserId])
+  @@unique([userId, teamId])
+  @@index([orgId])
+  @@map("slack_user_links")
+}

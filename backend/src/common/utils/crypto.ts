@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
 
 export function sha256Hex(input: string | Buffer): string {
   return createHash('sha256').update(input).digest('hex');
@@ -41,4 +41,27 @@ export function verifyTelnyxSignature(input: {
   } catch {
     return false;
   }
+}
+
+const SLACK_TOLERANCE_SECONDS = 300;
+
+/**
+ * Slack signs `v0:${timestamp}:${body}` with the app's signing secret
+ * (HMAC-SHA256, hex) and sends it as `X-Slack-Signature: v0=<hex>`. Requests
+ * more than 5 minutes old are refused, so a captured one cannot be replayed.
+ */
+export function verifySlackSignature(input: {
+  signingSecret: string;
+  signature: string | undefined;
+  timestamp: string | undefined;
+  rawBody: Buffer | undefined;
+  nowSeconds?: number;
+}): boolean {
+  const { signingSecret, signature, timestamp, rawBody } = input;
+  if (!signingSecret || !signature || !timestamp || !rawBody) return false;
+  if (!/^\d{1,12}$/.test(timestamp)) return false;
+  const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
+  if (Math.abs(now - Number(timestamp)) > SLACK_TOLERANCE_SECONDS) return false;
+  const expected = `v0=${createHmac('sha256', signingSecret).update(Buffer.concat([Buffer.from(`v0:${timestamp}:`), rawBody])).digest('hex')}`;
+  return safeEqual(expected, signature);
 }

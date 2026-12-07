@@ -21,6 +21,9 @@ export const ROOT_ROUTES = [
   'billing/webhook',
   // Registered in the Nango dashboard (Environment Settings → Webhooks).
   'webhooks/nango',
+  // Registered in the Slack app settings (Event Subscriptions, Interactivity).
+  'webhooks/slack/events',
+  'webhooks/slack/interactions',
   // Pasted by owners into their own apps and forms (custom webhooks).
   'webhooks/custom/:token',
 ];

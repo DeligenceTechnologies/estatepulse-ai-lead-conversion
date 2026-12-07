@@ -80,7 +80,7 @@ const activity = new ActivityService(prisma, creds as never, null as never, null
 const optOuts = new OptOutService(prisma, state, followup);
 const engines: EngineService[] = [];
 const newEngine = () => {
-  const e = new EngineService(prisma, strategies as never, sms as never, callsFor() as never, activity, followup, state, { appendOurMessage: async () => undefined } as never, optOuts, creds as never);
+  const e = new EngineService(prisma, strategies as never, sms as never, callsFor() as never, activity, followup, state, { appendOurMessage: async () => undefined } as never, optOuts, creds as never, { leadHot: () => undefined, meetingBooked: () => undefined, meetingCanceled: () => undefined } as never);
   engines.push(e);
   return e;
 };

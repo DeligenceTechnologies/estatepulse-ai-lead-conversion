@@ -45,5 +45,7 @@ import { ToolRegistry } from './tools/tool-registry.service';
     AssistantCompactor,
     AssistantService,
   ],
+  // For the assistant in a Slack DM (SlackModule), which runs the same turns outside a browser request.
+  exports: [AssistantService, AssistantOrchestrator],
 })
 export class AssistantModule {}

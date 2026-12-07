@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import OpenAI from 'openai';
 import type {
   ChatCompletionAssistantMessageParam,
@@ -7,6 +8,7 @@ import type {
 } from 'openai/resources/chat/completions';
 import {
   BUSY,
+  OUT_OF_CREDIT,
   MAX_OUTPUT_TOKENS,
   UNAVAILABLE,
   type ModelProvider,
@@ -60,6 +62,8 @@ function toWire(system: string, messages: StoredMessage[]): ChatCompletionMessag
 }
 
 export class OpenAIProvider implements ModelProvider {
+  private readonly logger = new Logger(OpenAIProvider.name);
+
   readonly name = 'openai';
   private readonly client: OpenAI;
 
@@ -117,7 +121,12 @@ export class OpenAIProvider implements ModelProvider {
   }
 
   describe(error: unknown) {
-    if (error instanceof OpenAI.RateLimitError) return BUSY;
+    if (error instanceof OpenAI.RateLimitError) {
+      // OpenAI sends 429 both for "too many requests" and for "no credit left"; only the first passes with time.
+      const outOfCredit = error.code === 'insufficient_quota';
+      this.logger.warn(`OpenAI 429 (${error.code ?? 'rate_limit'}): ${error.message.slice(0, 200)}`);
+      return outOfCredit ? OUT_OF_CREDIT : BUSY;
+    }
     if (error instanceof OpenAI.APIConnectionError || (error instanceof OpenAI.APIError && (error.status ?? 0) >= 500)) return UNAVAILABLE;
     return null;
   }

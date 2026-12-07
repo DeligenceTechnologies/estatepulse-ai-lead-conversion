@@ -158,7 +158,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
           </div>
           <div className={`min-w-0 text-left leading-tight ${collapsed ? 'lg:hidden' : ''}`}>
             <span className="block font-extrabold text-[15px] tracking-tight text-slate-100">
-              Estate<span className="text-emerald-400">Pulse</span>
+              Realty<span className="text-emerald-400">VA</span>
             </span>
             <span className="block text-2xs font-medium text-slate-500">AI lead conversion</span>
           </div>

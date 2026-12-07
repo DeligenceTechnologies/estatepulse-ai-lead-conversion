@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Moon, Sun, Zap } from 'lucide-react';
+import { Activity, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import type { LandingLook } from './useLandingLook';
 
@@ -19,10 +19,10 @@ export const NAV_LINKS = [
 export const Brand: React.FC = () => (
   <Link className="lp-brand" to="/#top">
     <span className="lp-brand-mark">
-      <Zap />
+      <Activity strokeWidth={2.6} aria-hidden />
     </span>
     <span>
-      RealtyVA<span className="lp-ai">&nbsp;AI</span>
+      Realty<span className="lp-va">VA</span>
     </span>
   </Link>
 );
