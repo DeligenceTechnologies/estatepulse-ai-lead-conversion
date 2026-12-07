@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuthContext } from '@/auth/auth.types';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { TenantContext } from '@/common/prisma/tenant-context';
-import { ConnectedAppsService } from '@/integration/connected-apps.service';
+import { AdapterRegistry } from '@/integrations/adapters/adapter.registry';
+import { ConnectedAppsService } from '@/integrations/connected-apps/connected-apps.service';
 import { AssistantActivityService } from './assistant-activity.service';
 
 /**
@@ -14,7 +15,7 @@ import { AssistantActivityService } from './assistant-activity.service';
  */
 
 const prisma = new PrismaService({ get: () => undefined } as unknown as ConfigService);
-const service = new AssistantActivityService(prisma.withTenancyGuard(), new ConnectedAppsService(prisma));
+const service = new AssistantActivityService(prisma.withTenancyGuard(), new ConnectedAppsService(prisma, new AdapterRegistry([])));
 /** The feed runs inside a request, so inside its office's tenant context. */
 const feed = (auth: AuthContext) => TenantContext.run(auth.organizationId, () => service.feed(auth));
 

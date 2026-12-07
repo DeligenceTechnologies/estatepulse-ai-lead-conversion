@@ -8,8 +8,8 @@ import { ToolRegistry, toolSpecs } from './tool-registry.service';
 function registry(plan: { enforced: boolean; features: string[] } = { enforced: false, features: [] }): ToolRegistry {
   const stub: any = new Proxy({}, { get: () => ({}) });
   const entitlements = { get: async () => plan };
-  // 21 services, the config, then memory, entitlements, and the CRM contacts and outbox.
-  return new (ToolRegistry as any)(...Array.from({ length: 21 }, () => stub), { disabledTools: new Set() }, stub, entitlements, stub, stub);
+  // 21 services, the config, then memory and entitlements.
+  return new (ToolRegistry as any)(...Array.from({ length: 21 }, () => stub), { disabledTools: new Set() }, stub, entitlements);
 }
 
 const as = (permissions: string[]): AuthContext => ({ userId: 'u', organizationId: 'o', sessionId: 's', roleIds: [], permissions: permissions as any });
@@ -44,12 +44,4 @@ describe('ToolRegistry: one tool list for everyone', () => {
     expect(await tools.deniedFor(as(everything))).toEqual({ role: [], plan: [] });
   });
 
-  it("offers the CRM tools to everyone too, and names them as not in the plan for an office without Advanced CRM", async () => {
-    const names = registry().definitions().map((d) => d.name);
-    expect(names).toEqual(expect.arrayContaining(['crm_contact_get', 'crm_contact_search', 'crm_contact_update', 'crm_note_add', 'crm_import']));
-    const everything = Object.values(PERMISSIONS);
-    const denied = await registry({ enforced: true, features: ['ai_assistant'] }).deniedFor(as(everything));
-    expect(denied.plan).toEqual(['crm_contact_get', 'crm_contact_search', 'crm_contact_update', 'crm_import', 'crm_note_add']);
-    expect(denied.role).toEqual([]);
-  });
 });

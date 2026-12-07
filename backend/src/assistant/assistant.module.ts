@@ -1,10 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CalendarModule } from '@/calendar/calendar.module';
-import { CrmModule } from '@/crm/crm.module';
 import { FollowupModule } from '@/followup/followup.module';
 import { HistoryModule } from '@/history/history.module';
-import { IntegrationModule } from '@/integration/integration.module';
+import { IntegrationsModule } from '@/integrations/integrations.module';
 import { LeadModule } from '@/lead/lead.module';
 import { TelnyxModule } from '@/telnyx/telnyx.module';
 import { AssistantActionService } from './assistant-action.service';
@@ -26,7 +25,7 @@ import { MODEL_PROVIDER } from './providers/model-provider';
 import { ToolRegistry } from './tools/tool-registry.service';
 
 @Module({
-  imports: [LeadModule, HistoryModule, CalendarModule, TelnyxModule, FollowupModule, IntegrationModule, CrmModule],
+  imports: [LeadModule, HistoryModule, CalendarModule, TelnyxModule, FollowupModule, IntegrationsModule],
   controllers: [AssistantController],
   providers: [
     { provide: AssistantConfig, inject: [ConfigService], useFactory: AssistantConfig.fromConfigService },

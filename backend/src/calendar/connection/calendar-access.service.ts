@@ -11,15 +11,11 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { SecretBoxService } from '@/common/service/secret-box.service';
 import { ConnectionAlertService } from '@/common/service/connection-alert.service';
 import { PROVIDER_LABEL, type CalCredentials, type CalendlyCredentials } from '../calendar.types';
-import { CalendlyClient, type CalendlyGrant } from '../providers/calendly.client';
 import { ProviderHttpError } from '../providers/provider-http';
 import { SchedulingProvider } from '../providers/scheduling-provider';
+import { NangoError, NangoService } from '@/integrations/nango/nango.service';
 import { inUse } from './connection-state';
-
-const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
-/** The refresh holds a row lock across one Calendly call (15s timeout, never retried). */
-const REFRESH_LOCK_WAIT_MS = 10_000;
-const REFRESH_LOCK_TIMEOUT_MS = 30_000;
+import { readNangoReference } from './nango-reference';
 
 export const CALENDAR_UNAVAILABLE = 'Calendar connections are not available yet. Please contact support.';
 
@@ -45,24 +41,24 @@ export type UsableConnection = Prisma.CalendarConnectionGetPayload<{ select: typ
 /** Someone reconnected while this request held the old credentials. */
 class CredentialsChanged extends Error {}
 
+/** Nango no longer has the connection: a fresh token cannot help, only reconnecting. */
+class NangoConnectionGone extends ProviderHttpError {}
+
 /**
  * The one gate to a connection's credentials. Everything that calls Calendly
- * or Cal.com for an organization goes through here, so decrypting, refreshing
- * Calendly tokens and parking a connection the provider has stopped accepting
- * happen in exactly one place.
+ * or Cal.com for an organization goes through here, so decrypting and parking
+ * a connection the provider has stopped accepting happen in exactly one place.
  */
 @Injectable()
 export class CalendarAccessService {
   private readonly logger = new Logger(CalendarAccessService.name);
-  /** In-flight Calendly refreshes per connection, so concurrent calls share one. */
-  private readonly refreshes = new Map<string, Promise<string>>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly secrets: SecretBoxService,
-    private readonly calendly: CalendlyClient,
     private readonly provider: SchedulingProvider,
     private readonly connectionAlerts: ConnectionAlertService,
+    private readonly nango: NangoService,
   ) {}
 
   /**
@@ -93,16 +89,6 @@ export class CalendarAccessService {
     }
   }
 
-  /** Proves a stored (possibly inactive) connection still works before it is switched on. */
-  async verify(orgId: string, connection: UsableConnection): Promise<void> {
-    try {
-      await this.withCredentials(orgId, connection, (secret) => this.provider.verify(connection.provider, secret));
-    } catch (error) {
-      if (error instanceof CredentialsChanged) throw new ConflictException(error.message);
-      throw error;
-    }
-  }
-
   /** Best effort: a webhook left behind only costs the provider a failed delivery. */
   async removeWebhook(connection: UsableConnection): Promise<void> {
     if (!connection.webhookId || connection.status !== 'active') return;
@@ -114,23 +100,8 @@ export class CalendarAccessService {
     }
   }
 
-  /** Best effort: revokes the Calendly grant stored in `sealed`, which we are about to forget. */
-  async revokeStoredCalendly(sealed: string): Promise<void> {
-    await this.revokeCalendly(this.unseal<CalendlyCredentials>(sealed)?.refreshToken);
-  }
-
-  /** Best effort: revokes a Calendly token we are about to forget. */
-  async revokeCalendly(token: string | undefined): Promise<void> {
-    if (!token || !this.calendly.configured) return;
-    try {
-      await this.calendly.revoke(token);
-    } catch (error) {
-      this.logger.warn(`Calendly token revocation failed: ${(error as Error).message}`);
-    }
-  }
-
   /** Decrypts a sealed JSON value; null when it cannot be read. */
-  unseal<T>(sealed: string): T | null {
+  private unseal<T>(sealed: string): T | null {
     if (!this.secrets.enabled) return null;
     try {
       return JSON.parse(this.secrets.open(sealed)) as T;
@@ -144,98 +115,112 @@ export class CalendarAccessService {
     connection: UsableConnection,
     run: (secret: string) => Promise<T>,
   ): Promise<T> {
+    let error: unknown;
     try {
       return await run(await this.secretFor(connection));
-    } catch (error) {
-      if (!(error instanceof ProviderHttpError)) throw error;
-      if (!error.credentialRejected) throw new BadGatewayException(error.message);
-
-      // The provider refused the credentials: park the connection so every
-      // screen shows "reconnect" instead of failing call after call. A saved
-      // (inactive) one keeps its status and only records the error. Matching
-      // on the old credentials and status keeps a reconnect or a switch that
-      // happened meanwhile from being overwritten.
-      const label = PROVIDER_LABEL[connection.provider];
-      const message = `${label} no longer accepts this connection. Reconnect ${label} to continue.`;
-      const parked = await this.prisma.calendarConnection.updateMany({
-        where: { id: connection.id, orgId, credentials: connection.credentials, status: connection.status },
-        data: connection.status === 'active' ? { status: 'error', lastError: message } : { lastError: message },
-      });
-      if (parked.count === 0) throw new CredentialsChanged(message);
-      // Only the connection in use breaking pauses anything; a saved one just records it.
-      if (connection.status === 'active') {
-        this.connectionAlerts.connectionBroken({
-          orgId,
-          connectionId: connection.id,
-          providerLabel: label,
-          impact: 'Leads cannot book meetings, and availability and meetings are not syncing.',
-          reconnectPath: '/settings?tab=calendar',
-          brokenAt: new Date(),
-        });
-      }
-      throw new ConflictException(message);
+    } catch (caught) {
+      error = caught;
     }
+
+    // An OAuth token (Calendly) can be refused just before Nango would have
+    // refreshed it: ask Nango for a new one and try once more before parking.
+    // A 401 means the provider did nothing, so repeating the call is safe.
+    const ref = readNangoReference(connection.credentials);
+    if (ref && error instanceof ProviderHttpError && error.credentialRejected && !(error instanceof NangoConnectionGone)) {
+      this.nango.forgetApiKey(ref.providerConfigKey, ref.connectionId);
+      try {
+        return await run(await this.nangoSecret(connection, ref.providerConfigKey, ref.connectionId, true));
+      } catch (retried) {
+        error = retried;
+      }
+    }
+
+    if (!(error instanceof ProviderHttpError)) throw error;
+    if (!error.credentialRejected) throw new BadGatewayException(error.message);
+    await this.nangoCredentialsRejected(connection);
+
+    // The provider refused the credentials: park the connection so every
+    // screen shows "reconnect" instead of failing call after call. A saved
+    // (inactive) one keeps its status and only records the error. Matching
+    // on the old credentials and status keeps a reconnect or a switch that
+    // happened meanwhile from being overwritten.
+    const label = PROVIDER_LABEL[connection.provider];
+    const message = `${label} no longer accepts this connection. Reconnect ${label} to continue.`;
+    const parked = await this.prisma.calendarConnection.updateMany({
+      where: { id: connection.id, orgId, credentials: connection.credentials, status: connection.status },
+      data: connection.status === 'active' ? { status: 'error', lastError: message } : { lastError: message },
+    });
+    if (parked.count === 0) throw new CredentialsChanged(message);
+    // Only the connection in use breaking pauses anything; a saved one just records it.
+    if (connection.status === 'active') {
+      this.connectionAlerts.connectionBroken({
+        orgId,
+        connectionId: connection.id,
+        providerLabel: label,
+        impact: 'Leads cannot book meetings, and availability and meetings are not syncing.',
+        // A connection made on the Integrations page is reconnected there.
+        reconnectPath: readNangoReference(connection.credentials) ? '/integrations' : '/settings?tab=calendar',
+        brokenAt: new Date(),
+      });
+    }
+    throw new ConflictException(message);
   }
 
   private async secretFor(connection: UsableConnection): Promise<string> {
+    const ref = readNangoReference(connection.credentials);
+    if (ref) return this.nangoSecret(connection, ref.providerConfigKey, ref.connectionId);
     if (connection.provider === 'cal') {
       return this.requireCredentials<CalCredentials>(connection.credentials).apiKey;
     }
-
-    const credentials = this.requireCredentials<CalendlyCredentials>(connection.credentials);
-    const expiresAt = connection.tokenExpiresAt?.getTime() ?? 0;
-    if (expiresAt - Date.now() > TOKEN_REFRESH_MARGIN_MS) {
-      return credentials.accessToken;
-    }
-
-    let pending = this.refreshes.get(connection.id);
-    if (!pending) {
-      pending = this.refreshCalendly(connection, credentials.refreshToken).finally(() =>
-        this.refreshes.delete(connection.id),
-      );
-      this.refreshes.set(connection.id, pending);
-    }
-    return pending;
+    return this.requireCredentials<CalendlyCredentials>(connection.credentials).accessToken;
   }
 
   /**
-   * Calendly refresh tokens are single-use, so two servers refreshing the same
-   * connection at once would leave one holding a dead token. The row lock makes
-   * every other server wait, then see the new credentials and retry with them.
+   * The key of a connection made on the Integrations page, read from Nango.
+   * A connection Nango no longer has reads as a rejected credential, so it is
+   * parked for reconnecting exactly like a revoked key.
    */
-  private async refreshCalendly(connection: UsableConnection, refreshToken: string): Promise<string> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const [row] = await tx.$queryRaw<{ credentials: string }[]>`
-          SELECT credentials FROM calendar_connections WHERE id = ${connection.id}::uuid FOR UPDATE`;
-        if (!row || row.credentials !== connection.credentials) {
-          throw new CredentialsChanged('The calendar connection changed. Try again.');
-        }
+  private async nangoSecret(
+    connection: UsableConnection,
+    providerConfigKey: string,
+    connectionId: string,
+    forceRefresh = false,
+  ): Promise<string> {
+    const label = PROVIDER_LABEL[connection.provider];
+    if (!this.nango.configured) throw new ServiceUnavailableException(CALENDAR_UNAVAILABLE);
+    try {
+      return await this.nango.secretOf(providerConfigKey, connectionId, forceRefresh);
+    } catch (error) {
+      if (!(error instanceof NangoError)) throw error;
+      // Gone from Nango, or Nango could not refresh the token: only reconnecting helps.
+      if (error.kind === 'REAUTH') throw new NangoConnectionGone(label, 401, `${label} connection is no longer valid in Nango`);
+      if (error.kind === 'MISCONFIGURED') {
+        this.logger.error(`Nango refused to read the ${label} connection: ${error.message}`);
+        throw new ServiceUnavailableException(CALENDAR_UNAVAILABLE);
+      }
+      throw new ServiceUnavailableException(`${label} could not be reached right now. Try again in a minute.`);
+    }
+  }
 
-        let grant: CalendlyGrant;
-        try {
-          grant = await this.calendly.refresh(refreshToken);
-        } catch (error) {
-          // Calendly answers a dead refresh token with 400; treat it as a rejected credential.
-          if (error instanceof ProviderHttpError && error.status === 400) {
-            throw new ProviderHttpError(error.provider, 401, error.message);
-          }
-          throw error;
-        }
-
-        const credentials: CalendlyCredentials = { accessToken: grant.accessToken, refreshToken: grant.refreshToken };
-        await tx.calendarConnection.updateMany({
-          where: { id: connection.id },
-          data: {
-            credentials: this.secrets.seal(JSON.stringify(credentials)),
-            tokenExpiresAt: grant.expiresAt,
-            ...(grant.scope ? { scope: grant.scope } : {}),
-          },
-        });
-        return grant.accessToken;
+  /**
+   * A Nango-held key was refused: forget the cached copy (a reconnect may have
+   * replaced it) and show the account as "reconnect" on the Integrations page,
+   * where reconnecting happens.
+   */
+  private async nangoCredentialsRejected(connection: UsableConnection): Promise<void> {
+    const ref = readNangoReference(connection.credentials);
+    if (!ref) return;
+    this.nango.forgetApiKey(ref.providerConfigKey, ref.connectionId);
+    const label = PROVIDER_LABEL[connection.provider];
+    await this.prisma.integrationConnection.updateMany({
+      where: { orgId: connection.orgId, nangoConnectionId: ref.connectionId, status: { in: ['connected', 'error'] } },
+      data: {
+        status: 'reauth_required',
+        lastErrorCode: 'REAUTH_REQUIRED',
+        lastErrorMessage: `${label} no longer accepts this connection. Reconnect to continue.`,
+        lastErrorAt: new Date(),
       },
-      { maxWait: REFRESH_LOCK_WAIT_MS, timeout: REFRESH_LOCK_TIMEOUT_MS },
-    );
+    });
   }
 
   private requireCredentials<T>(sealed: string): T {

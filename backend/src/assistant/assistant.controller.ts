@@ -21,7 +21,7 @@ import { SendMessageDto } from './dto/send-message.dto';
 import { EventStream } from './event-stream';
 
 /**
- * Ask EstatePulse, the in-app assistant, for users whose role has assistant.use. Each tool also checks
+ * Ask RealtyVA, the in-app assistant, for users whose role has assistant.use. Each tool also checks
  * the same permissions as the screen it stands in for. A route's own @RequirePermissions replaces the
  * class one: the settings routes are for owners, and status answers everyone so the app knows to hide it.
  * Streaming routes answer text/event-stream; a check that fails before the stream opens answers as JSON.
@@ -41,7 +41,7 @@ export class AssistantController {
     private readonly actions: AssistantActionService,
   ) {}
 
-  /** Settings > Ask EstatePulse: the office's switch, monthly limit and microphone, with this month's spend. */
+  /** Settings > Ask RealtyVA: the office's switch, monthly limit and microphone, with this month's spend. */
   @Get('settings')
   @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
   async getSettings(@CurrentAuth() auth: AuthContext) {

@@ -30,7 +30,7 @@ import { formatDate } from '../lib/datetime';
 
 // A runtime list, not just a union, because the URL is parsed back into a view.
 const APP_VIEWS = [
-  // The home page: Ask EstatePulse, the assistant's full-page chat. Live API.
+  // The home page: Ask RealtyVA, the assistant's full-page chat. Live API.
   'assistant',
   'dashboard',
   'leads',
@@ -42,23 +42,16 @@ const APP_VIEWS = [
   'integrations',
   'ai_settings',
   'analytics',
-  // Live-backend screen. Its data comes from the real API, NOT from this
-  // context — see src/api/client.ts. Only the view id lives here.
-  'lead_sources',
-  // Leads imported from Google Sheets waiting for the owner. Live API.
-  'import_review',
+  // Live API: leads added by hand waiting for their consent.
+  'consent_review',
   // Live API: leads that look like the same person, to merge or dismiss.
   'duplicates',
   // An owner who also takes leads: their own working hours and calendar
-  // status, the same screen an agent sees. Live API, like lead_sources.
+  // status, the same screen an agent sees. Live API.
   'my_availability',
   // Live API: the organization's roles and what each may do.
   'roles',
-  // Live API, the Calendar pages, all read from the Calendly or Cal.com
-  // connected once under Settings → Calendar: every member's free and busy
-  // time, and the meetings booked (with the events leads can book). Its
-  // members are seen from Team Members.
-  'team_availability',
+  // Old Calendar page; now redirects to Settings → Calendar.
   'meetings',
   // Live API: org_settings (timezone, business hours) plus the Telnyx and
   // calendar connections, one tab each.
@@ -69,13 +62,15 @@ const APP_VIEWS = [
 
 export type AppView = (typeof APP_VIEWS)[number];
 
-/** `lead_sources` <-> `/lead-sources`. The URL is the one source of truth for the active view. */
+/** `my_availability` <-> `/my-availability`. The URL is the one source of truth for the active view. */
 export const pathForView = (view: AppView): string => '/' + view.replace(/_/g, '-');
 /** Old URLs that still open their page after a rename (bookmarks, shared links). */
 const RENAMED_VIEWS: Record<string, AppView> = {
   meeting_types: 'meetings',
   // Calendar members moved into Team Members (its "Calendar members" drawer).
   calendar_members: 'agents',
+  // Team Availability was removed; old links land on Appointments.
+  team_availability: 'appointments',
 };
 
 const viewId = (pathname: string): string => pathname.replace(/^\/+|\/+$/g, '').replace(/-/g, '_');

@@ -37,7 +37,7 @@ describe('refreshing text chats', () => {
   });
 
   it('rewrites an older chat section in place, keeping what comes after it', async () => {
-    const old = `# Role\n\n${SMS_PROMPT_START}\n# Text conversations\n- an older rule\n[End of EstatePulse text conversations]\n\n# Booking`;
+    const old = `# Role\n\n${SMS_PROMPT_START}\n# Text conversations\n- an older rule\n[End of RealtyVA text conversations]\n\n# Booking`;
     await make('https://crm.example.com/lead-details', old).refreshChats();
     expect(patches()).toHaveLength(1);
     expect(body(0)).toEqual({ instructions: `# Role\n\n${smsSection()}\n\n# Booking` });

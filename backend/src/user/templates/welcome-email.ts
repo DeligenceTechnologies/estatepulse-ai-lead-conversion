@@ -30,7 +30,7 @@ export function welcomeEmail(input: WelcomeEmailInput): { subject: string; html:
   const password = escape(input.password);
   const loginUrl = input.loginUrl ? escape(input.loginUrl) : undefined;
 
-  const subject = `Your ${input.organizationName} account on EstatePulse`;
+  const subject = `Your ${input.organizationName} account on RealtyVA`;
 
   const html = `<!doctype html>
 <html lang="en">
@@ -46,7 +46,7 @@ export function welcomeEmail(input: WelcomeEmailInput): { subject: string; html:
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
           <tr>
             <td style="background:#059669;padding:20px 28px;">
-              <span style="font-size:18px;font-weight:700;color:#ffffff;">EstatePulse</span>
+              <span style="font-size:18px;font-weight:700;color:#ffffff;">RealtyVA</span>
             </td>
           </tr>
           <tr>
@@ -77,7 +77,7 @@ ${
               <table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0 8px;">
                 <tr>
                   <td style="border-radius:8px;background:#059669;">
-                    <a href="${loginUrl}" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Sign in to EstatePulse</a>
+                    <a href="${loginUrl}" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Sign in to RealtyVA</a>
                   </td>
                 </tr>
               </table>`

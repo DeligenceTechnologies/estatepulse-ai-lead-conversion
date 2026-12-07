@@ -1,5 +1,5 @@
 {
-  "name": "estatepulse-ai-lead-conversion",
+  "name": "realtyva-lead-conversion",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@nangohq/frontend": "^0.72.6",
     "@tailwindcss/vite": "^4.1.14",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",

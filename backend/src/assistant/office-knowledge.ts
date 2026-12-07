@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { knowledgeEntries, type KnowledgeEntry } from '@/telnyx/knowledge';
-import type { MemoryOffer, SentMemory } from './my-memory';
+import type { SentMemory } from './my-memory';
 
 /**
  * The office's Knowledge facts (areas served, fees, policies), the same ones the voice and text AI
- * answers leads from. There is one place to edit them, so Ask EstatePulse reads them from there too.
+ * answers leads from. There is one place to edit them, so Ask RealtyVA reads them from there too.
  *
  * They go into a chat once, in the user turn where they first matter, and again only when the owner
  * changes them: the system prompt and the history must never be edited (one cached prompt for every
@@ -25,10 +25,6 @@ export interface SentContext {
   knowledge?: SentKnowledge;
   /** The user's own memory list (my-memory.ts). */
   memory?: SentMemory;
-  /** An offer to remember, waiting for the user's next message (memory_offer). */
-  memoryOffer?: MemoryOffer;
-  /** How many offers this chat has made. */
-  memoryOffers?: number;
 }
 
 /** The facts as stored, cleaned the way the voice AI cleans them, and their fingerprint. */

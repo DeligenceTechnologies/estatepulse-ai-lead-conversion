@@ -29,22 +29,22 @@ export const BODY_MAX_CHARS = 400;
 export const TOTAL_MAX_CHARS = 4000;
 
 export const KNOWLEDGE_PROMPT_START =
-  '[EstatePulse: knowledge base — managed from Knowledge in AI Settings; edit the facts there]';
-export const KNOWLEDGE_PROMPT_END = '[End of EstatePulse knowledge base]';
+  '[RealtyVA: knowledge base — managed from Knowledge in AI Settings; edit the facts there]';
+export const KNOWLEDGE_PROMPT_END = '[End of RealtyVA knowledge base]';
 
 /**
  * One line, no section markers. An entry is owner-written but still untrusted
  * text that lands in the prompt: a newline would let it forge a heading, and a
  * copy of a marker would let it close this section early or impersonate another
  * managed one (qualification, texting, call tools, booking). Every
- * `[EstatePulse: …]` / `[End of EstatePulse …]` breadcrumb is removed, not just
+ * `[RealtyVA: …]` / `[End of RealtyVA …]` breadcrumb is removed, not just
  * this section's pair.
  *
  * This is structural only. It stops an entry changing the SHAPE of the prompt;
  * it does not stop one containing persuasive text, which is what the fence
  * sentence in the section is for.
  */
-const MARKER = /\[(?:End of )?EstatePulse[^\]]*\]/gi;
+const MARKER = /\[(?:End of )?RealtyVA[^\]]*\]/gi;
 
 function oneLine(value: string): string {
   return value.replace(MARKER, ' ').replace(/\s+/g, ' ').trim();
@@ -75,31 +75,6 @@ export function knowledgeEntries(raw: unknown): KnowledgeEntry[] {
     entries.push({ title, body });
   }
   return entries;
-}
-
-/** One fact, cleaned the way a saved list is; null when nothing usable is left. */
-export const knowledgeEntry = (raw: { title: string; body: string }): KnowledgeEntry | null => knowledgeEntries([raw])[0] ?? null;
-
-/** The same topic: titles compared without case or extra spaces. */
-const sameTitle = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-/**
- * The list with one fact added, or with the answer of the fact that has the same title replaced
- * (`replaced` is that fact's old answer). Null `next` with a reason when the list cannot take it.
- */
-export function withEntry(
-  entries: readonly KnowledgeEntry[],
-  entry: KnowledgeEntry,
-): { next: KnowledgeEntry[]; replaced: string | null } | { next: null; reason: string } {
-  const at = entries.findIndex((e) => sameTitle(e.title, entry.title));
-  if (at < 0 && entries.length >= MAX_ENTRIES) {
-    return { next: null, reason: `Knowledge already has ${MAX_ENTRIES} answers, the most the AI can carry. Remove one first.` };
-  }
-  const next = at < 0 ? [...entries, entry] : entries.map((e, i) => (i === at ? { title: e.title, body: entry.body } : e));
-  if (knowledgeSize(next) > TOTAL_MAX_CHARS) {
-    return { next: null, reason: `That is more knowledge than the AI can carry on a call (${TOTAL_MAX_CHARS} characters in all). Shorten it, or remove another answer first.` };
-  }
-  return { next, replaced: at < 0 ? null : entries[at].body };
 }
 
 /** What the entries cost against TOTAL_MAX_CHARS, for the editor's counter. */

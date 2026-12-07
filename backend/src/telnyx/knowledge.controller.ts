@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Put } from '@nestjs/common';
 import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
@@ -6,7 +6,6 @@ import { PERMISSIONS } from '@/role/permissions';
 import { AssistantService } from './assistant.service';
 import { KnowledgeDto } from './dto/telnyx.dto';
 import { KnowledgeService } from './knowledge.service';
-import { KnowledgeSuggestionsService } from './knowledge-suggestions.service';
 import { ASSISTANT_NOT_UPDATED } from './portal.controller';
 
 /**
@@ -19,29 +18,7 @@ export class KnowledgeController {
   constructor(
     private readonly knowledge: KnowledgeService,
     private readonly assistants: AssistantService,
-    private readonly suggestions: KnowledgeSuggestionsService,
   ) {}
-
-  /** Facts team members suggested through Ask EstatePulse, waiting for an owner. */
-  @Get('suggestions')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
-  pending(@CurrentAuth() auth: AuthContext) {
-    return this.suggestions.pending(auth.organizationId);
-  }
-
-  /** Adds the suggested fact to the list (or updates the one with its title) and writes it into the AI's prompt. */
-  @Post('suggestions/:id/approve')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
-  approve(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.suggestions.approve(auth, id);
-  }
-
-  @Post('suggestions/:id/decline')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async decline(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    await this.suggestions.decline(auth, id);
-  }
 
   @Get()
   @RequirePermissions(PERMISSIONS.AUTOMATION_READ)

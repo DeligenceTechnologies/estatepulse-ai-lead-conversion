@@ -7,8 +7,8 @@ import { QualificationQuestionsService } from './qualification-questions.service
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { telnyx } from './telnyx-api';
 
-const INSIGHT_NAME = 'EstatePulse lead qualification';
-const GROUP_NAME = 'EstatePulse';
+const INSIGHT_NAME = 'RealtyVA lead qualification';
+const GROUP_NAME = 'RealtyVA';
 const TRANSCRIPT_MODEL = 'meta-llama/Llama-3.3-70B-Instruct';
 const TRANSCRIPT_NOTE =
   ' The transcript labels speakers by recording channel (for example "Channel 1" and "Channel 2"); ' +

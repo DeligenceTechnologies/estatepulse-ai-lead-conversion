@@ -10,6 +10,7 @@ import { AssistantRefService } from './assistant-ref.service';
 import { AssistantThreadService } from './assistant-thread.service';
 import type { StoredBlock, ToolCall } from './providers/model-provider';
 import { TYPED_CONFIRM_ABOVE } from './tools/bulk';
+import { leadIdentity } from './tools/lead-access';
 import type { ActionPreview, AssistantTool, ToolContext } from './tools/tool';
 import { ToolRegistry } from './tools/tool-registry.service';
 
@@ -47,7 +48,7 @@ function reasonOf(error: unknown, logger: Logger, tool: string): string {
     return Array.isArray(message) ? message.join('; ') : (message ?? error.message);
   }
   logger.error(`tool ${tool} failed: ${(error as Error)?.stack ?? String(error)}`);
-  return 'Something went wrong on our side, so nothing was changed. Try again in a moment.';
+  return 'Something went wrong running this step.';
 }
 
 /** What the model hears when a tool is switched off (ASSISTANT_DISABLED_TOOLS). */
@@ -113,7 +114,7 @@ export class AssistantActionService {
 
     let preview: ActionPreview;
     try {
-      preview = await tool.preview(this.context(auth, threadId), parsed.data);
+      preview = await this.identified(auth, await tool.preview(this.context(auth, threadId), parsed.data));
     } catch (error) {
       return this.prisma.assistantAction.create({ data: { ...base, tier: 'write', status: 'failed', error: reasonOf(error, this.logger, tool.name) } });
     }
@@ -124,7 +125,7 @@ export class AssistantActionService {
           ...base,
           tier: 'write',
           status: 'failed',
-          error: `This would act on ${bulk.leadIds.length} leads. Changing more than ${TYPED_CONFIRM_ABOVE} leads at once needs permission an owner can give on the Roles & Permissions page; or narrow it to ${TYPED_CONFIRM_ABOVE} leads.`,
+          error: `This would act on ${bulk.leadIds.length} leads. More than ${TYPED_CONFIRM_ABOVE} at once needs the assistant.bulk permission; ask an owner, or narrow it to ${TYPED_CONFIRM_ABOVE}.`,
         },
       });
     }
@@ -157,7 +158,7 @@ export class AssistantActionService {
 
   async require(auth: AuthContext, actionId: string): Promise<AssistantAction> {
     const action = await this.prisma.assistantAction.findFirst({ where: { id: actionId, orgId: auth.organizationId, userId: auth.userId } });
-    if (!action) throw new AppError('NOT_FOUND', 'This card is no longer available. Ask the assistant again.');
+    if (!action) throw new AppError('NOT_FOUND', 'No such action.');
     return action;
   }
 
@@ -183,7 +184,7 @@ export class AssistantActionService {
     const parsed = tool.input.safeParse(action.input);
     if (!parsed.success) {
       await this.close(action.id, 'failed', 'This step was prepared by an older version of the assistant. Ask again.');
-      throw new AppError('ACTION_STALE', 'This card is out of date, so nothing was changed. Ask the assistant again.', undefined, 409);
+      throw new AppError('ACTION_STALE', 'This card is out of date. Ask the assistant again.', undefined, 409);
     }
     const input = parsed.data;
     const ctx: ToolContext = { ...this.context(auth, action.threadId), actionId: action.id };
@@ -196,7 +197,7 @@ export class AssistantActionService {
       where: { id: action.id, orgId: auth.organizationId, status: 'proposed' },
       data: { status: 'executing', decidedAt: new Date() },
     });
-    if (claimed.count === 0) throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
+    if (claimed.count === 0) throw new AppError('ACTION_DECIDED', 'This action was already handled.', undefined, 409);
 
     try {
       const result = await tool.run(ctx, input);
@@ -227,7 +228,7 @@ export class AssistantActionService {
     const total = action.bulkTotal!;
     if (total > TYPED_CONFIRM_ABOVE) {
       if (!auth.permissions.includes(PERMISSIONS.ASSISTANT_BULK)) {
-        throw new AppError('FORBIDDEN', `Your role cannot approve changes to more than ${TYPED_CONFIRM_ABOVE} leads at once. An owner can allow it on the Roles & Permissions page.`);
+        throw new AppError('FORBIDDEN', `Approving an action on more than ${TYPED_CONFIRM_ABOVE} leads needs the assistant.bulk permission.`);
       }
       if (count !== total) throw new AppError('BULK_COUNT_MISMATCH', `Type the number of leads, ${total}, to approve.`, undefined, 422);
     }
@@ -240,7 +241,7 @@ export class AssistantActionService {
         result: json({ started: true, total, note: 'Running in the background. The card shows progress; the user can stop it there.' }),
       },
     });
-    if (claimed.count === 0) throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
+    if (claimed.count === 0) throw new AppError('ACTION_DECIDED', 'This action was already handled.', undefined, 409);
     this.bulkRunner.start(auth.organizationId, action.id);
     this.audit.quietly({
       orgId: auth.organizationId,
@@ -257,7 +258,7 @@ export class AssistantActionService {
   /** Stop on a running bulk card: the job finishes the lead it is on, and the rest are not attempted. */
   async stopBulk(auth: AuthContext, actionId: string): Promise<BulkProgress> {
     const action = await this.require(auth, actionId);
-    if (action.bulkTotal === null) throw new AppError('NOT_FOUND', 'This card is no longer available. Ask the assistant again.');
+    if (action.bulkTotal === null) throw new AppError('NOT_FOUND', 'No such action.');
     await this.prisma.assistantAction.updateMany({
       where: { id: action.id, orgId: auth.organizationId, bulkStatus: { in: ['queued', 'running'] } },
       data: { bulkStatus: 'cancelled' },
@@ -268,7 +269,7 @@ export class AssistantActionService {
   /** Where a bulk card's job is: counts by outcome, and the first leads that failed or were skipped. */
   async bulkProgress(auth: AuthContext, actionId: string): Promise<BulkProgress> {
     const action = await this.require(auth, actionId);
-    if (action.bulkTotal === null) throw new AppError('NOT_FOUND', 'This card is no longer available. Ask the assistant again.');
+    if (action.bulkTotal === null) throw new AppError('NOT_FOUND', 'No such action.');
     const [groups, problems] = await Promise.all([
       this.prisma.assistantActionItem.groupBy({ by: ['status'], where: { actionId }, _count: { _all: true } }),
       this.prisma.assistantActionItem.findMany({
@@ -300,7 +301,7 @@ export class AssistantActionService {
     const action = await this.require(auth, actionId);
     this.assertOpen(action);
     const closed = await this.close(action.id, 'rejected', 'The user declined this action. Nothing was changed. Do not retry unless asked.');
-    if (!closed) throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
+    if (!closed) throw new AppError('ACTION_DECIDED', 'This action was already handled.', undefined, 409);
     return this.require(auth, actionId);
   }
 
@@ -378,9 +379,21 @@ export class AssistantActionService {
     return true;
   }
 
+  /** A card about one lead says which lead (phone, area, agent), and warns when others share its name. */
+  private async identified(auth: AuthContext, preview: ActionPreview): Promise<ActionPreview> {
+    if (preview.entity?.type !== 'lead' || preview.bulk) return preview;
+    // Extra help on the card, never a reason for the card to fail.
+    const identity = await leadIdentity(this.prisma, auth, preview.entity.id).catch((error: unknown) => {
+      this.logger.warn(`Could not describe lead ${preview.entity!.id} on a card: ${(error as Error).message}`);
+      return null;
+    });
+    if (!identity) return preview;
+    return { ...preview, summary: preview.summary ? `${identity}\n${preview.summary}` : identity };
+  }
+
   private assertOpen(action: AssistantAction): void {
-    if (action.tier !== 'write') throw new AppError('NOT_FOUND', 'This card is no longer available. Ask the assistant again.');
-    if (action.status !== 'proposed') throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
+    if (action.tier !== 'write') throw new AppError('NOT_FOUND', 'No such action.');
+    if (action.status !== 'proposed') throw new AppError('ACTION_DECIDED', 'This action was already handled.', undefined, 409);
   }
 
   /** A card built on data that has since changed is refreshed and shown again rather than applied blind. */
@@ -392,10 +405,10 @@ export class AssistantActionService {
 
     let preview: ActionPreview;
     try {
-      preview = await tool.preview(ctx, input);
+      preview = await this.identified(auth, await tool.preview(ctx, input));
     } catch (error) {
       await this.close(action.id, 'failed', reasonOf(error, this.logger, tool.name));
-      throw new AppError('ACTION_STALE', 'This lead changed since the card was made, so nothing was changed. Ask the assistant again.', undefined, 409);
+      throw new AppError('ACTION_STALE', 'This record changed and the action no longer applies.', undefined, 409);
     }
     await this.prisma.assistantAction.updateMany({
       where: { id: action.id, orgId: auth.organizationId, status: 'proposed' },
@@ -405,7 +418,7 @@ export class AssistantActionService {
         expiresAt: new Date(Date.now() + PROPOSAL_TTL_MS),
       },
     });
-    throw new AppError('ACTION_STALE', 'This lead changed since the card was shown. Check the updated values on the card and approve again.', undefined, 409);
+    throw new AppError('ACTION_STALE', 'This record changed since the card was shown. Check the updated values and confirm again.', undefined, 409);
   }
 
   private async close(id: string, status: Extract<AssistantActionStatus, 'expired' | 'rejected' | 'failed'>, error: string): Promise<boolean> {

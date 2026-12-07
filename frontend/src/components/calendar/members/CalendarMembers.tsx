@@ -122,7 +122,7 @@ export const CalendarMembers: React.FC<{
             </Empty>
           ) : filter === 'unlinked' ? (
             <Empty icon={Users} title="Everyone is on your team">
-              All {members.length} calendar members can sign in to EstatePulse.
+              All {members.length} calendar members can sign in to RealtyVA.
             </Empty>
           ) : (
             <Empty icon={Users} title="Nobody on your team yet">

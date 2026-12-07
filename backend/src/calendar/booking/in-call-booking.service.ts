@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { isValidEmail } from '@/ingest/processing/transforms';
+import { isValidEmail } from '@/common/utils/email';
 import { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import { fullName } from '@/lead/lead-scope';
 import { nextMeeting } from '@/lead/upcoming-meeting';
@@ -227,7 +227,7 @@ export class InCallBookingService {
 
   /** The host Calendly chose takes the lead, unless that would break their lead cap. */
   private async assign(ctx: ToolContext, userId: string, name: string): Promise<void> {
-    const during = ctx.staff ? 'through Ask EstatePulse' : `during the AI ${ctx.callId ? 'call' : 'text chat'}`;
+    const during = ctx.staff ? 'through Ask RealtyVA' : `during the AI ${ctx.callId ? 'call' : 'text chat'}`;
     try {
       await this.assignments.assign(ctx.orgId, ctx.leadId, userId, {
         actorType: 'ai',

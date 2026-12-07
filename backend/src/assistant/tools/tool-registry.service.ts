@@ -8,21 +8,17 @@ import { InCallBookingSettingsService } from '@/calendar/booking/in-call-booking
 import { InCallBookingService } from '@/calendar/booking/in-call-booking.service';
 import { LeadBookingService } from '@/calendar/booking/lead-booking.service';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
-import { CrmContactsService } from '@/crm/crm-contacts.service';
-import { CrmOutboxRunner } from '@/crm/crm-outbox.runner';
 import { EventsBus } from '@/events/events.bus';
 import { FollowupService } from '@/followup/followup.service';
 import { HistoryService } from '@/history/history.service';
-import { ConnectedAppsService } from '@/integration/connected-apps.service';
+import { GmailMailboxService } from '@/integrations/adapters/gmail/gmail-mailbox.service';
+import { ConnectedAppsService } from '@/integrations/connected-apps/connected-apps.service';
 import { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import { LeadEditService } from '@/lead/lead-edit.service';
-import { LeadNotesService } from '@/lead/lead-notes.service';
 import { LeadReviewService } from '@/lead/lead-review.service';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { ManualLeadService } from '@/lead/manual-lead.service';
 import { EngineService } from '@/telnyx/engine.service';
-import { KnowledgeService } from '@/telnyx/knowledge.service';
-import { KnowledgeSuggestionsService } from '@/telnyx/knowledge-suggestions.service';
 import { OutreachControlService } from '@/telnyx/outreach-control.service';
 import { OptOutService } from '@/telnyx/opt-out.service';
 import { SmsService } from '@/telnyx/sms.service';
@@ -35,14 +31,12 @@ import { appTools } from './app.tools';
 import { bulkTools } from './bulk.tools';
 import { calendarTools } from './calendar.tools';
 import { chatTools } from './chats.tools';
-import { crmTools } from './crm.tools';
+import { emailTools } from './email.tools';
 import { helpTools } from './help.tools';
-import { knowledgeTools } from './knowledge.tools';
 import { historyTools } from './history.tools';
 import type { LeadTextDeps } from './lead-text';
 import { leadTools, leadVersion } from './lead.tools';
 import { memoryTools } from './memory.tools';
-import { noteTools } from './notes.tools';
 import { outreachTools } from './outreach.tools';
 import type { ToolSpec } from '../providers/model-provider';
 import type { AssistantTool } from './tool';
@@ -79,11 +73,7 @@ export class ToolRegistry {
     private readonly config: AssistantConfig,
     memory: AssistantMemoryService,
     private readonly entitlements: EntitlementService,
-    crm: CrmContactsService,
-    crmOutbox: CrmOutboxRunner,
-    notes: LeadNotesService,
-    knowledge: KnowledgeService,
-    knowledgeSuggestions: KnowledgeSuggestionsService,
+    mailbox: GmailMailboxService,
   ) {
     const text: LeadTextDeps = { prisma, sms, conversations, optOuts, followup, state, events };
     const all = [
@@ -92,14 +82,12 @@ export class ToolRegistry {
       ...calendarTools({ prisma, appointments, booking, bookingSettings, leadBooking, text }),
       ...outreachTools({ prisma, engine, strategies, followup, control, text }),
       ...appTools(connectedApps),
+      ...emailTools({ prisma, mailbox }),
       ...helpTools(),
       ...chatTools(prisma),
       ...memoryTools(memory),
-      ...noteTools(prisma, notes),
-      ...knowledgeTools(knowledge, knowledgeSuggestions),
       ...activityTools(activity),
       ...bulkTools({ prisma, assignments, engine, followup, control }),
-      ...crmTools({ prisma, crm, outbox: crmOutbox }),
     ];
     this.tools = new Map(byName(all).map((t) => [t.name, t]));
     this.specs = toolSpecs(all);

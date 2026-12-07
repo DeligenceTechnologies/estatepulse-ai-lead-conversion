@@ -7,7 +7,6 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<Prisma.ModelName> =
       Prisma.ModelName.OrganizationSetting,
       Prisma.ModelName.CalendarConnection,
       Prisma.ModelName.CalendarMember,
-      Prisma.ModelName.CalendarTimeBlock,
       Prisma.ModelName.AssistantThread,
       Prisma.ModelName.AssistantMessage,
       Prisma.ModelName.AssistantAction,
@@ -23,8 +22,6 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<Prisma.ModelName> =
       Prisma.ModelName.Call,
       Prisma.ModelName.LeadEvent,
       Prisma.ModelName.CalendarMeeting,
-      Prisma.ModelName.LeadNote,
-      Prisma.ModelName.KnowledgeSuggestion,
     ]);
 
 const WHERE_OPERATIONS = new Set([

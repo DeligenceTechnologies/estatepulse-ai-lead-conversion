@@ -78,7 +78,7 @@ export const Hero: React.FC = () => {
             <span className="lp-accent-line">Before it goes cold.</span>
           </h1>
           <p className="lp-lede lp-load d2">
-            EstatePulse calls new leads with an AI voice agent, finds out what they actually want, books the
+            RealtyVA calls new leads with an AI voice agent, finds out what they actually want, books the
             meeting and hands the serious ones to the agent who covers that area.
           </p>
           <div className="lp-load d3">
@@ -92,7 +92,7 @@ export const Hero: React.FC = () => {
           </div>
         </div>
 
-        <div className="lp-stage" aria-label="Example of one lead moving through EstatePulse">
+        <div className="lp-stage" aria-label="Example of one lead moving through RealtyVA">
           <motion.div className="lp-orb-wrap" style={{ x: orbX, y: orbY }}>
             <div className="lp-orb" />
           </motion.div>

@@ -16,7 +16,6 @@ import { KnowledgeController } from './knowledge.controller';
 import { KnowledgeSourcesController } from './knowledge-sources.controller';
 import { KnowledgeSourcesService } from './knowledge-sources.service';
 import { KnowledgeService } from './knowledge.service';
-import { KnowledgeSuggestionsService } from './knowledge-suggestions.service';
 import { LeadMemoryService } from './lead-memory.service';
 import { LeadScoringService } from './lead-scoring.service';
 import { LeadWatcherService } from './lead-watcher.service';
@@ -93,7 +92,6 @@ import { VoicemailService } from './voicemail/voicemail.service';
     VoiceService,
     VoicemailService,
     KnowledgeService,
-    KnowledgeSuggestionsService,
     KnowledgeSourcesService,
     AssistantToolAuth,
     CallToolsService,
@@ -121,8 +119,6 @@ import { VoicemailService } from './voicemail/voicemail.service';
     VoiceService,
     CallToolsService,
     TransferLegs,
-    KnowledgeService,
-    KnowledgeSuggestionsService,
   ],
 })
 export class TelnyxModule {}

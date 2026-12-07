@@ -21,18 +21,8 @@ function setup(
     memoryBlock?: string;
     /** Tools the office's plan does not include. */
     plan?: string[];
-    crmSources?: object[] | Error;
-    crmGone?: string[];
-    crmPlan?: { enforced: boolean; features: string[] };
   } = {},
 ) {
-  const crm = {
-    connections: vi.fn(async () => {
-      if (opts.crmSources instanceof Error) throw opts.crmSources;
-      return opts.crmSources ?? [];
-    }),
-    disconnected: vi.fn(async () => opts.crmGone ?? []),
-  };
   const controller = new AbortController();
   const lock = { release: vi.fn(async () => undefined) };
   const turn = { signal: controller.signal, dispose: vi.fn() };
@@ -83,7 +73,7 @@ function setup(
   const service = new AssistantService(
     { enabled: true } as any,
     prisma as any,
-    { assertFeature: vi.fn(async () => undefined), get: vi.fn(async () => opts.crmPlan ?? { enforced: false, features: [] }) } as any,
+    { assertFeature: vi.fn(async () => undefined) } as any,
     limits as any,
     { assertWithinBudget: vi.fn(async () => undefined) } as any,
     threads as any,
@@ -98,11 +88,10 @@ function setup(
         opts.memoryBlock && !sent ? { block: opts.memoryBlock, sent: { hash: 'm1', ids: ['mem-1'] } } : null,
       ),
     } as any,
-    crm as any,
   );
   const events: AssistantEvent[] = [];
   const stream = { send: (e: AssistantEvent) => events.push(e) };
-  return { service, limits, lock, turn, threads, actions, orchestrator, events, stream, prisma, compactor, order, crm };
+  return { service, limits, lock, turn, threads, actions, orchestrator, events, stream, prisma, compactor, order };
 }
 
 describe('AssistantService: the office switch', () => {
@@ -278,48 +267,5 @@ describe('AssistantService.stop', () => {
     const s = setup();
     await expect(s.service.stop({ ...auth, userId: 'user-2' }, 'thread-1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(s.limits.requestStop).not.toHaveBeenCalled();
-  });
-});
-
-describe('AssistantService: the CRM line in the context block', () => {
-  const contextOf = async (s: ReturnType<typeof setup>, a: AuthContext = auth) => {
-    await s.service.send(a, { text: 'Change this lead in Airtable', threadId: 'thread-1' } as any, s.stream as any);
-    return (s.threads.append.mock.calls[0] as any[])[2].content[0].text as string;
-  };
-  const airtable = { id: 'src-1', name: 'Airtable (Buyers)', writeRefusal: null };
-
-  it('says no CRM is connected, so the model can answer at once instead of trying tools', async () => {
-    expect(await contextOf(setup())).toContain('CRM: none connected');
-  });
-
-  it('names the connected CRMs, and marks an import-only table as taking no edits', async () => {
-    const text = await contextOf(
-      setup({ crmSources: [airtable, { id: 'src-2', name: 'Airtable (Sellers)', writeRefusal: 'import only' }] }),
-      { ...auth, permissions: ['assistant.crm_write'] },
-    );
-    expect(text).toContain('CRM: Airtable (Buyers), Airtable (Sellers) (import only, no edits)');
-    expect(text).not.toContain('cannot edit');
-  });
-
-  it('says when this user may not edit CRM records, so the model does not reach for lead_update', async () => {
-    expect(await contextOf(setup({ crmSources: [airtable] }))).toContain('CRM: Airtable (Buyers). This user cannot edit CRM records from chat');
-  });
-
-  it("says when the office's plan has no Advanced CRM, without looking up connections", async () => {
-    const s = setup({ crmPlan: { enforced: true, features: ['AI_ASSISTANT'] }, crmSources: [airtable] });
-    expect(await contextOf(s)).toMatch(/CRM: not included in this office's plan/);
-    expect(s.crm.connections).not.toHaveBeenCalled();
-  });
-
-  it('names a disconnected CRM by its app, so the model neither guesses another CRM nor says "integration"', async () => {
-    const text = await contextOf(setup({ crmGone: ['Airtable (Leads Tracker › Property Leads)'] }));
-    expect(text).toContain('CRM: none connected. Disconnected (an owner can reconnect in Lead Integrations): Airtable (Leads Tracker › Property Leads)');
-    expect(text).not.toContain('HubSpot');
-  });
-
-  it('leaves the line out, and still runs the turn, when the lookup fails', async () => {
-    const s = setup({ crmSources: new Error('db down') });
-    expect(await contextOf(s)).not.toContain('CRM:');
-    expect(s.orchestrator.run).toHaveBeenCalled();
   });
 });

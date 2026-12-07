@@ -10,14 +10,12 @@ import { LeadEditService } from './lead-edit.service';
 import { LeadReviewService } from './lead-review.service';
 import { LeadTimezoneService } from './lead-timezone.service';
 import { LeadsController } from './leads.controller';
-import { LeadNotesController } from './lead-notes.controller';
-import { LeadNotesService } from './lead-notes.service';
 import { ManualLeadService } from './manual-lead.service';
 
 @Module({
   imports: [TelnyxModule],
-  controllers: [ConsentReviewController, LeadsController, LeadNotesController, DashboardController, DuplicatesController],
-  providers: [ConsentReviewService, LeadAssignmentService, LeadAssignmentNotifier, ManualLeadService, LeadTimezoneService, LeadReviewService, LeadEditService, LeadNotesService],
-  exports: [LeadAssignmentService, LeadEditService, ManualLeadService, LeadReviewService, LeadNotesService],
+  controllers: [ConsentReviewController, LeadsController, DashboardController, DuplicatesController],
+  providers: [ConsentReviewService, LeadAssignmentService, LeadAssignmentNotifier, ManualLeadService, LeadTimezoneService, LeadReviewService, LeadEditService],
+  exports: [LeadAssignmentService, LeadEditService, ManualLeadService, LeadReviewService],
 })
 export class LeadModule {}

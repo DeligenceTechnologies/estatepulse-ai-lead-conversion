@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { LeadStatus, type Prisma } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
-import { ConnectedAppsService } from '@/integration/connected-apps.service';
-import { OUTSIDE_IMPORT_REVIEW, fullName, visibleLeads } from '@/lead/lead-scope';
+import { ConnectedAppsService } from '@/integrations/connected-apps/connected-apps.service';
+import { OUTSIDE_CONSENT_REVIEW, fullName, visibleLeads } from '@/lead/lead-scope';
 import { PERMISSIONS } from '@/role/permissions';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -101,7 +101,7 @@ export class AssistantActivityService {
     const before = opts.before && opts.before < now ? opts.before : now;
     const limit = Math.min(opts.limit ?? ACTIVITY_PAGE, ACTIVITY_PAGE);
     const window = { gte: since, lt: before };
-    const leadScope: Prisma.LeadWhereInput = { ...visibleLeads(auth), ...OUTSIDE_IMPORT_REVIEW };
+    const leadScope: Prisma.LeadWhereInput = { ...visibleLeads(auth), ...OUTSIDE_CONSENT_REVIEW };
 
     const [events, booked, canceled, runs, cards, connections] = await Promise.all([
       this.prisma.leadEvent.findMany({
@@ -123,11 +123,11 @@ export class AssistantActivityService {
         select: { id: true, startsAt: true, updatedAt: true, lead: { select: LEAD_NAME } },
       }),
       auth.permissions.includes(PERMISSIONS.INTEGRATION_READ)
-        ? this.prisma.crmSyncRun.findMany({
+        ? this.prisma.integrationSyncRun.findMany({
             where: { orgId, status: { in: ['succeeded', 'failed'] }, finishedAt: window },
             orderBy: { finishedAt: 'desc' },
             take: limit,
-            select: { id: true, provider: true, status: true, created: true, updated: true, errorMessage: true, finishedAt: true },
+            select: { id: true, status: true, stats: true, errorMessage: true, finishedAt: true, connection: { select: { provider: true } } },
           })
         : Promise.resolve([]),
       this.prisma.assistantAction.findMany({
@@ -179,11 +179,14 @@ export class AssistantActivityService {
       items.push({ id: `mc:${m.id}`, kind: 'meeting_canceled', at: m.updatedAt.toISOString(), text: 'canceled their meeting', lead: nameOf(m.lead), tone: 'bad', meetingAt: m.startsAt.toISOString() });
     }
     for (const r of runs) {
-      const app = r.provider === 'HUBSPOT' ? 'HubSpot' : r.provider === 'BOLDTRAIL' ? 'BoldTrail' : r.provider.toLowerCase();
+      const app = this.apps.labelOf(r.connection.provider);
+      const stats = (r.stats ?? {}) as { created?: number; attached?: number };
+      const created = stats.created ?? 0;
+      const attached = stats.attached ?? 0;
       if (r.status === 'failed') {
         items.push({ id: `sync:${r.id}`, kind: 'sync_failed', at: r.finishedAt!.toISOString(), text: `${app} sync failed${r.errorMessage ? `: ${r.errorMessage}` : ''}`, lead: null, tone: 'bad' });
-      } else if (r.created + r.updated > 0) {
-        items.push({ id: `sync:${r.id}`, kind: 'sync_done', at: r.finishedAt!.toISOString(), text: `${app} sync: ${r.created} new, ${r.updated} updated`, lead: null, tone: 'neutral' });
+      } else if (created + attached > 0) {
+        items.push({ id: `sync:${r.id}`, kind: 'sync_done', at: r.finishedAt!.toISOString(), text: `${app} sync: ${created} new, ${attached} matched to existing leads`, lead: null, tone: 'neutral' });
       }
     }
 

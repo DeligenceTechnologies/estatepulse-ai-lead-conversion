@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { BUSY, MAX_OUTPUT_TOKENS, OUT_OF_CREDIT, UNAVAILABLE, type ModelProvider, type ModelRequest, type ModelTurn, type StoredBlock, type TokenUsage } from './model-provider';
+import { BUSY, MAX_OUTPUT_TOKENS, UNAVAILABLE, type ModelProvider, type ModelRequest, type ModelTurn, type StoredBlock, type TokenUsage } from './model-provider';
 
 const STOP: Record<string, ModelTurn['stop']> = {
   tool_use: 'tool_use',
@@ -70,8 +70,6 @@ export class ClaudeProvider implements ModelProvider {
 
   describe(error: unknown) {
     if (error instanceof Anthropic.RateLimitError) return BUSY;
-    // Anthropic answers 400 "Your credit balance is too low" when the account has no credit left.
-    if (error instanceof Anthropic.BadRequestError && /credit balance/i.test(error.message)) return OUT_OF_CREDIT;
     if (error instanceof Anthropic.APIConnectionError || (error instanceof Anthropic.APIError && (error.status ?? 0) >= 500)) return UNAVAILABLE;
     return null;
   }

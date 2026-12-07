@@ -76,7 +76,7 @@ export interface BookedMeeting {
   rescheduleUrl: string | null;
   cancelUrl: string | null;
   canceledReason: string | null;
-  /** The EstatePulse lead id the booking link carried, when it was booked from one. */
+  /** The RealtyVA lead id the booking link carried, when it was booked from one. */
   leadRef?: string | null;
 }
 
@@ -95,41 +95,8 @@ export interface WeeklySchedule {
 
 export interface CalendlyCredentials {
   accessToken: string;
-  refreshToken: string;
 }
 
 export interface CalCredentials {
   apiKey: string;
-}
-
-export interface CalendlyOAuthState {
-  orgId: string;
-  userId: string;
-  expiresAt: number;
-  /** sha256 of the nonce kept in the starting browser's cookie, so only that browser can finish the sign-in. */
-  nonceHash: string;
-}
-
-/** HttpOnly cookie that ties a Calendly sign-in to the browser that started it. */
-export const CALENDLY_OAUTH_COOKIE = 'calendly_oauth';
-
-export type BusySource = 'booking' | 'hold' | 'calendar';
-
-export type AvailabilityStatus = 'ok' | 'limited' | 'unavailable';
-
-export interface TimeRange {
-  start: string;
-  end: string;
-}
-
-export interface BusyRange extends TimeRange {
-  source: BusySource;
-}
-
-export interface MemberAvailabilitySource {
-  hours: TimeRange[] | null;
-  free: TimeRange[];
-  busy: BusyRange[];
-  status: AvailabilityStatus;
-  message: string | null;
 }

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
-import { syncCalendarAvailability } from '../../../utils/calendarApi';
+import { syncCalendar } from '../../../utils/calendarApi';
 
 const TICK_MS = 30_000;
 
@@ -44,7 +44,7 @@ export const SyncButton: React.FC<{
     setSyncing(true);
     setError(null);
     try {
-      const { outcome, sync: state } = await syncCalendarAvailability();
+      const { outcome, sync: state } = await syncCalendar();
       if (state.syncedAt) setSyncedAt(state.syncedAt);
       if (state.error) {
         setError(state.error);

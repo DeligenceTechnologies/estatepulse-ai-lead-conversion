@@ -5,10 +5,9 @@ import { AppError } from '@/common/errors/app-error';
 import { AssistantActionService } from './assistant-action.service';
 import { AssistantRefService, type RefLink } from './assistant-ref.service';
 import { SYSTEM_PROMPT } from './assistant.prompt';
-import { AssistantThreadService, isCard, toActionView, type ActionView } from './assistant-thread.service';
+import { AssistantThreadService, toActionView, type ActionView } from './assistant-thread.service';
 import { AssistantUsageService, promptTokens } from './assistant-usage.service';
-import { checkGrounding, evidenceOf, indexEvidence, type NamedRef } from './grounding';
-import { MODEL_PROVIDER, type ModelProvider, type ModelTurn, type StoredMessage, type TokenUsage } from './providers/model-provider';
+import { MODEL_PROVIDER, type ModelProvider, type ModelTurn, type TokenUsage } from './providers/model-provider';
 import { ToolRegistry } from './tools/tool-registry.service';
 
 /** Model calls per user request; a task needing more is stopped and the user asked to narrow it. */
@@ -55,7 +54,7 @@ export class AssistantOrchestrator {
   /** Runs model and tools until the model answers, a write needs confirming, or the step limit is reached. */
   async run(auth: AuthContext, threadId: string, emit: Emit, signal: AbortSignal): Promise<void> {
     const provider = this.provider;
-    if (!provider) throw new AppError('ASSISTANT_DISABLED', 'Ask EstatePulse is not available right now. Please contact support if this continues.', undefined, 503);
+    if (!provider) throw new AppError('ASSISTANT_DISABLED', 'The assistant is not switched on for this server.', undefined, 503);
     const orgId = auth.organizationId;
     const tools = this.registry.definitions();
 
@@ -64,12 +63,11 @@ export class AssistantOrchestrator {
       await this.usage.assertWithinBudget(orgId);
 
       let turn: ModelTurn;
-      const messages = await this.threads.history(orgId, threadId);
       try {
         turn = await provider.complete({
           system: SYSTEM_PROMPT,
           tools,
-          messages,
+          messages: await this.threads.history(orgId, threadId),
           onText: (text) => emit({ type: 'text', text }),
           signal,
         });
@@ -88,8 +86,7 @@ export class AssistantOrchestrator {
         stopReason: turn.stop,
       });
 
-      const named = await this.linkRefs(auth, threadId, saved.id, turn.content, emit);
-      await this.checkGrounding(orgId, threadId, saved.id, turn.content, messages, named);
+      await this.linkRefs(auth, threadId, saved.id, turn.content, emit);
 
       if (turn.stop === 'refusal') {
         emit({ type: 'error', code: 'ASSISTANT_DECLINED', message: "The assistant can't help with that request." });
@@ -105,7 +102,7 @@ export class AssistantOrchestrator {
         emit({ type: 'tool.started', toolUseId: call.id, tool: call.name, label: tool?.label ?? 'Working' });
         const action = await this.actions.handle(auth, threadId, saved.id, call);
         emit({ type: 'tool.finished', toolUseId: call.id, tool: call.name, ok: action.status !== 'failed' });
-        if (isCard(action)) emit({ type: 'action', action: toActionView(action) });
+        if (action.tier === 'write') emit({ type: 'action', action: toActionView(action) });
         if (action.status === 'proposed') awaiting = true;
       }
       if (awaiting) return emit({ type: 'done', awaitingConfirmation: true });
@@ -134,13 +131,10 @@ export class AssistantOrchestrator {
     }
   }
 
-  /**
-   * Sends links for the leads this reply names, and counts any ref it made up. Returns the leads it
-   * named, for the grounding check. Never fails the turn.
-   */
-  private async linkRefs(auth: AuthContext, threadId: string, messageId: string, content: ModelTurn['content'], emit: Emit): Promise<NamedRef[]> {
-    const text = answerText(content);
-    if (!text.includes('[')) return [];
+  /** Sends links for the leads this reply names, and counts any ref it made up. Never fails the turn. */
+  private async linkRefs(auth: AuthContext, threadId: string, messageId: string, content: ModelTurn['content'], emit: Emit): Promise<void> {
+    const text = content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
+    if (!text.includes('[')) return;
     try {
       const { links, madeUp } = await this.refs.inspect(auth, threadId, text);
       if (Object.keys(links).length) emit({ type: 'refs', refs: links });
@@ -148,40 +142,8 @@ export class AssistantOrchestrator {
         this.logger.warn(`made-up refs ${madeUp.join(', ')} in thread ${threadId}, message ${messageId}`);
         await this.usage.countMadeUpRefs(auth.organizationId, madeUp.length);
       }
-      return Object.entries(links).map(([ref, link]) => ({ ref, name: link.name }));
     } catch (error) {
       this.logger.error(`ref links for thread ${threadId}: ${(error as Error)?.message ?? String(error)}`);
-      return [];
-    }
-  }
-
-  /**
-   * The grounding check (grounding.ts): each name, number, time, date and status in the reply against
-   * what the model was given for it. Logged only for now, on the message and as a monthly count.
-   * Never fails the turn.
-   */
-  private async checkGrounding(
-    orgId: string,
-    threadId: string,
-    messageId: string,
-    content: ModelTurn['content'],
-    messages: readonly StoredMessage[],
-    named: readonly NamedRef[],
-  ): Promise<void> {
-    const text = answerText(content);
-    if (!text.trim()) return;
-    try {
-      const result = checkGrounding(text, indexEvidence(evidenceOf(messages), new Date()), named);
-      if (result.checked === 0) return;
-      await this.threads.saveGrounding(orgId, messageId, result);
-      if (result.unsupported.length) {
-        this.logger.warn(
-          `ungrounded claims in thread ${threadId}, message ${messageId}: ${result.unsupported.map((c) => `${c.kind} "${c.text}"`).join('; ')}`,
-        );
-        await this.usage.countUngroundedClaims(orgId, result.unsupported.length);
-      }
-    } catch (error) {
-      this.logger.error(`grounding check for thread ${threadId}: ${(error as Error)?.message ?? String(error)}`);
     }
   }
 
@@ -194,6 +156,3 @@ export class AssistantOrchestrator {
     return { code: 'INTERNAL', message: 'The assistant hit an unexpected error. Try again.' };
   }
 }
-
-/** The words of a reply, without its tool calls or thinking. */
-const answerText = (content: ModelTurn['content']): string => content.flatMap((b) => (b.type === 'text' ? [String(b.text)] : [])).join('');

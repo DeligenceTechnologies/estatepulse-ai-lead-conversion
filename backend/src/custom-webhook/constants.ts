@@ -1,40 +1,36 @@
-import { LeadSourceProvider } from '@prisma/client';
+/** Vocabulary for custom webhooks. */
 
-/** Vocabulary for custom webhook sources. */
+/** The public route an owner pastes into any app. Root route (outside /api), listed in root-routes.ts. */
+export const CUSTOM_WEBHOOK_INGEST_ROUTE = 'webhooks/custom';
 
-/** lead_sources.provider (and ingest_events.provider) for a custom webhook source. */
-export const CUSTOM_PROVIDER = LeadSourceProvider.CUSTOM;
+/** Owner-facing routes, under /api. */
+export const CUSTOM_WEBHOOK_ROUTE = 'v1/custom-webhooks';
 
-/** ingest_events.event_type for a plain-JSON custom delivery. */
-export const CUSTOM_EVENT_TYPE = 'custom.delivery';
+/** Prefix of every URL token, so a token of another kind is told apart without a lookup. */
+export const TOKEN_PREFIX = 'cwh_';
+/** `cwh_` + 32 random bytes in base64url (43 characters). */
+export const TOKEN_PATTERN = /^cwh_[A-Za-z0-9_-]{43}$/;
 
-/**
- * ingest_events.outcome_reason while a delivery waits for the owner to map the
- * source. Such rows are PENDING with a far-future available_at, as a paused
- * source holds its backlog, so the worker never sees them; resuming a paused
- * source does not release them either (see IngestService.releaseHeld).
- */
-export const AWAITING_MAPPING = 'awaiting_mapping';
-
-/**
- * outcome_reason once activation releases a held delivery. The worker reads it
- * back and creates the lead paused and flagged for review: a payload captured
- * before anyone had mapped the source is not something to auto-contact.
- */
-export const CAPTURED_DURING_SETUP = 'captured_during_setup';
-
-/** leads.review_reasons entry on a lead made from such a delivery. */
-export const SETUP_REVIEW_REASON = 'captured_during_setup';
+/** Why a delivery is held. */
+export const HELD_AWAITING_MAPPING = 'awaiting_mapping';
+export const HELD_PAUSED = 'paused';
 
 /**
- * How many deliveries a listening source may hold. Past this they are dropped
- * (acknowledged with 2xx so the sender stops retrying) and the source carries a
- * warning, rather than letting a forgotten setup fill the table.
+ * How many deliveries a webhook may hold. Past this they are acknowledged with
+ * a 2xx (so the sender stops retrying) but not stored, and counted on the
+ * webhook, rather than letting a forgotten setup fill the table.
  */
 export const HELD_CAP = 500;
 
-/** Mapping rows for a custom source carry the JSON path here (<= 255 chars). */
-export const MAX_PATH_CHARS = 255;
+/** How long a replaced secret keeps verifying. */
+export const SECRET_GRACE_MINUTES = 60;
 
-/** Prefix on a custom-field answer's key, so no mapping row ever matches it — see extract.ts. */
-export const CUSTOM_KEY_PREFIX = '__custom__:';
+/** On a lead made from a delivery held while the webhook was being set up: nobody has checked the mapping on it yet. */
+export const CAPTURED_DURING_SETUP_REASON = 'Received while the webhook was being set up — review before contacting';
+
+/** Mapping rows carry a JSON path of at most this many characters. */
+export const MAX_PATH_CHARS = 255;
+/** An extra field's name. */
+export const MAX_CUSTOM_NAME = 60;
+/** Held deliveries processed per batch when a webhook is switched on or resumed. */
+export const RELEASE_BATCH = 50;

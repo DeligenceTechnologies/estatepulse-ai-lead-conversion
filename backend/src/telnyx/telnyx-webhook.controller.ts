@@ -122,7 +122,7 @@ export class TelnyxWebhookController {
   ): Promise<{ dynamic_variables?: Record<string, string>; conversation?: { metadata: { ai_disabled: true } } }> {
     const p = body?.data?.payload ?? {};
     // Telnyx waits on this before the assistant speaks or texts, so it is the
-    // one EstatePulse path on a conversation's critical path. Nothing here
+    // one RealtyVA path on a conversation's critical path. Nothing here
     // changes what is returned; it only records how long it took.
     const startedAt = Date.now();
     const ms = () => Date.now() - startedAt;

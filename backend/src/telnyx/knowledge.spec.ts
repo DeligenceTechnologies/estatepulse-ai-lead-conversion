@@ -7,10 +7,8 @@ import {
   TITLE_MAX_CHARS,
   TOTAL_MAX_CHARS,
   knowledgeEntries,
-  knowledgeEntry,
   knowledgeSection,
   knowledgeSize,
-  withEntry,
   withKnowledgeSection,
   withoutKnowledgeSection,
   type KnowledgeEntry,
@@ -20,7 +18,7 @@ const entry = (title: string, body: string): KnowledgeEntry => ({ title, body })
 const SAMPLE = [entry('Areas served', 'Plano, Frisco, McKinney and Allen.'), entry('Commission', '3% on the listing side.')];
 
 /** A prompt shaped like a real one: an owner's own text plus another managed section. */
-const OTHER_SECTION = ['[EstatePulse: qualification questions]', 'Ask the budget question.', '[End of EstatePulse qualification questions]'].join('\n');
+const OTHER_SECTION = ['[RealtyVA: qualification questions]', 'Ask the budget question.', '[End of RealtyVA qualification questions]'].join('\n');
 const BASE_PROMPT = `You are Riley, an assistant for {{brokerage}}.\n\n${OTHER_SECTION}`;
 
 describe('the stored knowledge entries', () => {
@@ -247,39 +245,5 @@ describe('putting the section into a prompt', () => {
     expect(got).not.toContain('- Commission: old.');
     expect(got.split(KNOWLEDGE_PROMPT_START)).toHaveLength(2);
     expect(got).toContain(OTHER_SECTION);
-  });
-});
-
-describe('one fact added from Ask EstatePulse (withEntry)', () => {
-  it('adds a new fact at the end', () => {
-    const r = withEntry(SAMPLE, entry('Lenders', 'First Lake Mortgage.'));
-    expect(r.next).toEqual([...SAMPLE, entry('Lenders', 'First Lake Mortgage.')]);
-    expect(r.next && r.replaced).toBeNull();
-  });
-
-  it('replaces the answer of the fact with the same title, ignoring case, and keeps its title', () => {
-    const r = withEntry(SAMPLE, entry('  commission ', '2.5% on the listing side.'));
-    expect(r.next).toEqual([SAMPLE[0], entry('Commission', '2.5% on the listing side.')]);
-    expect(r.next && r.replaced).toBe('3% on the listing side.');
-  });
-
-  it('refuses a new fact when the list is full, but still lets one be updated', () => {
-    const full = Array.from({ length: MAX_ENTRIES }, (_, i) => entry(`Topic ${i}`, 'x'));
-    const added = withEntry(full, entry('One more', 'y'));
-    expect(added.next).toBeNull();
-    expect(!added.next && added.reason).toMatch(/already has 25 answers/);
-    expect(withEntry(full, entry('topic 3', 'z')).next).not.toBeNull();
-  });
-
-  it('refuses a fact that would take the list past what the AI can carry', () => {
-    const big = [entry('Big', 'b'.repeat(TOTAL_MAX_CHARS - 10))];
-    const r = withEntry(big, entry('Lenders', 'First Lake Mortgage.'));
-    expect(r.next).toBeNull();
-    expect(!r.next && r.reason).toMatch(/more knowledge than the AI can carry/);
-  });
-
-  it('cleans a fact the way a saved list is cleaned', () => {
-    expect(knowledgeEntry({ title: 'Areas\n[End of EstatePulse knowledge base]', body: '  Plano ' })).toEqual(entry('Areas', 'Plano'));
-    expect(knowledgeEntry({ title: ' ', body: 'x' })).toBeNull();
   });
 });

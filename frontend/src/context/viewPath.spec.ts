@@ -3,15 +3,15 @@ import { pathForView, viewForPath } from './AppContext';
 
 describe('view <-> path', () => {
   it('round-trips every view, underscores as hyphens', () => {
-    expect(pathForView('lead_sources')).toBe('/lead-sources');
-    expect(viewForPath('/lead-sources')).toBe('lead_sources');
+    expect(pathForView('my_availability')).toBe('/my-availability');
+    expect(viewForPath('/my-availability')).toBe('my_availability');
     expect(viewForPath('/leads/')).toBe('leads');
     expect(pathForView('assistant')).toBe('/assistant');
     expect(viewForPath('/assistant')).toBe('assistant');
   });
 
   it('rejects paths that are not a view', () => {
-    for (const p of ['/', '/xyz', '/availability', '/lead_sources/extra']) {
+    for (const p of ['/', '/xyz', '/availability', '/my_availability/extra']) {
       expect(viewForPath(p)).toBeNull();
     }
   });

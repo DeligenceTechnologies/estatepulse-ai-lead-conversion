@@ -24,8 +24,6 @@ export interface LeadToolDeps {
 }
 
 const MAX_BUDGET = 9_999_999_999;
-/** The newest team notes lead_get shows; the lead window lists the rest. */
-const TEAM_NOTES_SHOWN = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const text = (max: number) => z.string().trim().max(max);
@@ -73,11 +71,6 @@ const LEAD_DETAIL = {
   reviewReasons: true,
   phoneValid: true,
   updatedAt: true,
-  notes: {
-    orderBy: { createdAt: 'desc' },
-    take: TEAM_NOTES_SHOWN,
-    select: { body: true, createdAt: true, author: { select: { firstName: true, lastName: true } } },
-  },
 } satisfies Prisma.LeadSelect;
 
 type LeadSummaryRow = Prisma.LeadGetPayload<{ select: typeof LEAD_SUMMARY }>;
@@ -243,8 +236,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
     readTool({
       name: 'lead_get',
       label: 'Opening lead',
-      description:
-        "Full details of one lead: contact, status, what they are looking for, AI notes, the team's newest notes (teamNotes), consent and review state. `notes` is the lead's own Notes field from its form or import, which the call AI may rewrite.",
+      description: 'Full details of one lead: contact, status, what they are looking for, AI notes, consent and review state.',
       permissions: [],
       input: z.object({ lead: leadRef }).strict(),
       async run({ auth, refs }, input) {
@@ -262,7 +254,6 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
           financingStatus: l.financingStatus,
           bedrooms: l.bedrooms,
           notes: l.motivation,
-          teamNotes: l.notes.map((n) => ({ by: fullName(n.author?.firstName, n.author?.lastName, 'A former team member'), at: n.createdAt, text: n.body })),
           timezone: l.timezone,
           consentStatus: l.consentStatus,
           doNotContact: l.dncStatus,
@@ -348,7 +339,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
           const to = shown(field, input[field]);
           if (from !== to) changes.push({ field: FIELD_LABEL[field], from, to });
         }
-        if (changes.length === 0) throw new AppError('VALIDATION_ERROR', `${fullName(lead.firstName, lead.lastName, 'This lead')} already has ${changesAsked(input)}, so there is nothing to change.`);
+        if (changes.length === 0) throw new AppError('VALIDATION_ERROR', 'Those values are already on the lead; nothing would change.');
         return {
           title: `Update ${fullName(lead.firstName, lead.lastName, 'lead')}`,
           changes,
@@ -392,7 +383,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
           actorType: 'ai',
           actorId: auth.userId,
           assignmentType: AssignmentType.manual,
-          reason: 'Assigned through Ask EstatePulse',
+          reason: 'Assigned through Ask RealtyVA',
         });
         return { agent: result.agent.name, changed: result.changed };
       },
@@ -460,11 +451,4 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
 export async function leadVersion(prisma: GuardedPrisma, orgId: string, id: string): Promise<Date | null> {
   const lead = await prisma.lead.findFirst({ where: { id, orgId }, select: { updatedAt: true } });
   return lead?.updatedAt ?? null;
-}
-
-/** "a max budget of $600,000" style wording is the model's job; here, just which details were asked for. */
-function changesAsked(input: Record<string, unknown>): string {
-  const asked = (Object.keys(UPDATE_FIELDS) as UpdateField[]).filter((f) => input[f] !== undefined).map((f) => FIELD_LABEL[f].toLowerCase());
-  if (asked.length === 0) return 'those details';
-  return `that ${asked.length === 1 ? asked[0] : `${asked.slice(0, -1).join(', ')} and ${asked.at(-1)}`}`;
 }

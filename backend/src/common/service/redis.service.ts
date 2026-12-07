@@ -14,7 +14,7 @@ export class RedisService implements OnModuleDestroy {
   constructor(config: ConfigService<QueueEnv, true>) {
     this.client = new Redis({
       ...redisOptions(config.getOrThrow('REDIS_URL', { infer: true })),
-      connectionName: 'estatepulse-api',
+      connectionName: 'realtyva-api',
       maxRetriesPerRequest: 2,
     });
     this.client.on('error', (error: Error) => this.logger.warn(`Redis error: ${error.message}`));

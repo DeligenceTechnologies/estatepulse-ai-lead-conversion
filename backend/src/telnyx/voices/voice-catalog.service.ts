@@ -12,7 +12,7 @@ const TTS = 'https://api.telnyx.com/v2/text-to-speech';
 const PROVIDERS = ['telnyx', 'aws'] as const;
 const LIST_CACHE_MS = 6 * 60 * 60 * 1000;
 // v2: the first build cached raw PCM from base64_output, which no browser plays; those files are never read again.
-const PREVIEW_DIR = join(tmpdir(), 'estatepulse-voice-previews-v2');
+const PREVIEW_DIR = join(tmpdir(), 'realtyva-voice-previews-v2');
 
 /** The audio type of a clip from its first bytes, or null when it is not a file a browser can play (e.g. bare PCM). */
 export function audioType(b: Buffer): string | null {

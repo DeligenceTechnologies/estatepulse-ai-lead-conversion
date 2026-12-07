@@ -58,7 +58,7 @@ export class AssistantSettingsService {
 
   /**
    * The office's roles that may use the assistant (assistant.use), Owner first. Who may use it is
-   * set on the Roles screen; the Ask EstatePulse tab only shows it.
+   * set on the Roles screen; the Ask RealtyVA tab only shows it.
    */
   async rolesWithAccess(orgId: string): Promise<string[]> {
     const roles = await this.prisma.role.findMany({

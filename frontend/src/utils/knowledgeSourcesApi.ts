@@ -3,7 +3,7 @@ import { apiFetch, apiUpload } from '../lib/api';
 /**
  * The documents and websites the AI looks answers up in. They live in the
  * organization's own Telnyx account, which reads them and searches them during
- * a call or a text chat; EstatePulse only adds, lists and removes them.
+ * a call or a text chat; RealtyVA only adds, lists and removes them.
  */
 
 export type KnowledgeSourceStatus = 'processing' | 'ready' | 'failed';

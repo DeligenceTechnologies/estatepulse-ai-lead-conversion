@@ -16,10 +16,7 @@ const asks = (...calls: { id: string; name: string }[]): ModelTurn => ({
   usage,
 });
 
-function setup(
-  turns: ModelTurn[],
-  opts: { proposeWrites?: boolean; refuseWrites?: boolean; inspect?: { links: Record<string, unknown>; madeUp: string[] }; history?: unknown[] } = {},
-) {
+function setup(turns: ModelTurn[], opts: { proposeWrites?: boolean; inspect?: { links: Record<string, unknown>; madeUp: string[] } } = {}) {
   const script = [...turns];
   const provider = {
     name: 'claude' as const,
@@ -35,9 +32,8 @@ function setup(
     get: (name: string) => ({ name, label: name === 'lead_update' ? 'Preparing lead update' : 'Searching leads' }),
   };
   const threads = {
-    history: vi.fn(async () => opts.history ?? []),
+    history: vi.fn(async () => []),
     append: vi.fn(async () => ({ id: 'msg-1' })),
-    saveGrounding: vi.fn(async () => undefined),
   };
   const actions = {
     handle: vi.fn(async (_a: AuthContext, _t: string, messageId: string, call: { id: string; name: string }) => {
@@ -47,18 +43,16 @@ function setup(
         messageId,
         toolName: call.name,
         tier: write ? 'write' : 'read',
-        status: write && opts.refuseWrites ? 'failed' : write && opts.proposeWrites !== false ? 'proposed' : 'executed',
-        preview: write && !opts.refuseWrites ? { title: 'Update lead' } : null,
-        error: write && opts.refuseWrites ? 'Maria Lopez already has that max budget, so there is nothing to change.' : null,
+        status: write && opts.proposeWrites !== false ? 'proposed' : 'executed',
+        preview: write ? { title: 'Update lead' } : null,
+        error: null,
         expiresAt: null,
         decidedAt: null,
       };
     }),
     closeOpenCalls: vi.fn(async () => true),
   };
-  const usageService = { assertWithinBudget: vi.fn(async () => undefined), record: vi.fn(async () => undefined), countMadeUpRefs: vi.fn(async () => undefined),
-    countUngroundedClaims: vi.fn(async () => undefined),
-  };
+  const usageService = { assertWithinBudget: vi.fn(async () => undefined), record: vi.fn(async () => undefined), countMadeUpRefs: vi.fn(async () => undefined) };
   const refs = { inspect: vi.fn(async () => opts.inspect ?? { links: {}, madeUp: [] }) };
   const orchestrator = new AssistantOrchestrator(provider as any, registry as any, threads as any, actions as any, usageService as any, refs as any);
   const events: AssistantEvent[] = [];
@@ -67,26 +61,6 @@ function setup(
 }
 
 describe('AssistantOrchestrator', () => {
-  it('checks what an answer claims against what the model was given, and logs what nothing supports', async () => {
-    const history = [
-      { role: 'user', content: [{ type: 'text', text: 'How many hot leads?' }] },
-      { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'lead_search', input: {} }] },
-      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'As of 2026-12-02T05:00Z: {"total":3,"leads":[{},{},{}]}' }] },
-    ];
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const s = setup([answer('You have 3 hot leads, worth $2,400,000.')], { history });
-    await s.run();
-    expect(s.threads.saveGrounding).toHaveBeenCalledWith('org-1', 'msg-1', { checked: 2, unsupported: [{ kind: 'number', text: '$2,400,000' }] });
-    expect(s.usageService.countUngroundedClaims).toHaveBeenCalledWith('org-1', 1);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ungrounded claims in thread thread-1'));
-    warn.mockRestore();
-
-    const clean = setup([answer('You have 3 hot leads.')], { history });
-    await clean.run();
-    expect(clean.threads.saveGrounding).toHaveBeenCalledWith('org-1', 'msg-1', { checked: 1, unsupported: [] });
-    expect(clean.usageService.countUngroundedClaims).not.toHaveBeenCalled();
-  });
-
   it('streams a plain answer, stores it, records usage and finishes', async () => {
     const s = setup([answer('You have 3 hot leads.')]);
     await s.run();
@@ -208,14 +182,5 @@ describe('watching the prompt cache', () => {
     await setup([withUsage(answer('Hi'), {}, { droppedThinkingBlocks: 3 })]).run();
     expect(warn.mock.calls[0][0]).toContain('dropped 3 earlier thinking block(s) in thread thread-1');
     warn.mockRestore();
-  });
-});
-
-describe('AssistantOrchestrator: a write refused before any card', () => {
-  it('shows no "Failed" card with the tool name; the reply explains it in words', async () => {
-    const s = setup([asks({ id: 'tu-1', name: 'lead_update' }), answer('Maria already has a max budget of $600,000, so nothing needed changing.')], { refuseWrites: true });
-    await s.run();
-    expect(s.events.filter((e) => e.type === 'action')).toEqual([]);
-    expect(s.events).toContainEqual({ type: 'text', text: 'Maria already has a max budget of $600,000, so nothing needed changing.' });
   });
 });

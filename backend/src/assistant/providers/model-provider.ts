@@ -73,9 +73,4 @@ export const MODEL_PROVIDER = Symbol('MODEL_PROVIDER');
 export const MAX_OUTPUT_TOKENS = 16_000;
 
 export const BUSY = { code: 'ASSISTANT_BUSY', message: 'The assistant is busy right now. Try again in a minute.' };
-/** The AI account has run out of credit or hit its spending cap: waiting does not help, someone has to top it up. */
-export const OUT_OF_CREDIT = {
-  code: 'ASSISTANT_OUT_OF_CREDIT',
-  message: "The assistant can't answer right now because its AI account has run out of credit. Ask an owner to top it up, then try again.",
-};
 export const UNAVAILABLE = { code: 'ASSISTANT_UNAVAILABLE', message: 'The assistant is unavailable right now. Try again shortly.' };

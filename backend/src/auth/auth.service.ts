@@ -35,7 +35,7 @@ export class AuthService {
    * does that. Otherwise the address is taken as verified and a session starts.
    */
   async register(dto: RegisterDto, meta: SessionMeta) {
-    const { organizationName, password, timezone: chosenZone, ...owner } = dto;
+    const { organizationName, organizationType, password, timezone: chosenZone, ...owner } = dto;
     const verificationRequired = this.verification.required;
     const passwordHash = await hashPassword(password);
     // The office zone the form offered (America/New_York unless changed); the owner's own zone starts the same.
@@ -51,11 +51,11 @@ export class AuthService {
         const ownerRole = await tx.role.create({
           data: { ...DEFAULT_ROLES.OWNER, orgId: organization.id },
         });
-        // The Agent role is created for members added later. The owner starts with
-        // Owner only; "Assign leads to me" in Settings adds Agent if they take leads.
-        await tx.role.create({
+        const agentRole = await tx.role.create({
           data: { ...DEFAULT_ROLES.AGENT, orgId: organization.id },
         });
+        const roleIds =
+          organizationType === 'individual' ? [ownerRole.id, agentRole.id] : [ownerRole.id];
         return tx.user.create({
           data: {
             ...owner,
@@ -64,7 +64,7 @@ export class AuthService {
             password: passwordHash,
             source: 'web',
             emailVerifiedAt: verificationRequired ? null : new Date(),
-            roles: { create: [{ roleId: ownerRole.id }] },
+            roles: { create: roleIds.map((roleId) => ({ roleId })) },
           },
         });
       });

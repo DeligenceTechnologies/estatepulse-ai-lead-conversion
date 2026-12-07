@@ -68,7 +68,7 @@ describe('syncing the knowledge section to the assistant', () => {
   });
 
   it('leaves the base instructions and the other managed sections alone', async () => {
-    const existing = `# Role\nBe nice.\n\n${QUALIFICATION_PROMPT_START}\nAsk the budget.\n[End of EstatePulse qualification questions]`;
+    const existing = `# Role\nBe nice.\n\n${QUALIFICATION_PROMPT_START}\nAsk the budget.\n[End of RealtyVA qualification questions]`;
     const s = setup({ instructions: existing }, { knowledge: FACTS });
     await s.service.syncKnowledge('org-1');
 

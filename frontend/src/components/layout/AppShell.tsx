@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ChevronRight, Menu, Sparkles } from 'lucide-react';
 import { ProfileMenu } from '../auth/ProfileMenu';
-import { ConnectedApps } from './ConnectedApps';
 import { DashboardSidebar, type NavGroup } from './DashboardSidebar';
 import { AppearanceButton } from './AppearanceButton';
 import { IconButton } from '../common/Button';
@@ -71,7 +70,6 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
         mobileOpen={mobileOpen}
         onToggle={toggleCollapsed}
         onMobileClose={() => setMobileOpen(false)}
-        footer={<ConnectedApps collapsed={collapsed} onNavigate={() => setMobileOpen(false)} />}
       />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -92,7 +90,7 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            {/* Ask EstatePulse: opens the same chat panel as the icon in the corner. */}
+            {/* Ask RealtyVA: opens the same chat panel as the icon in the corner. */}
             {showAssistant && (
               <button
                 type="button"
@@ -101,7 +99,7 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
                 className="cursor-pointer mr-1.5 inline-flex items-center gap-2 h-9 rounded-full border border-slate-700 bg-slate-800/70 px-3 sm:px-4 text-sm font-semibold text-slate-200 hover:border-emerald-500/50 hover:text-white transition-colors"
               >
                 <Sparkles className="w-4 h-4 text-emerald-400" aria-hidden />
-                <span className="hidden sm:inline">Ask EstatePulse</span>
+                <span className="hidden sm:inline">Ask RealtyVA</span>
               </button>
             )}
             <AppearanceButton hasSettings={hasSettings} />

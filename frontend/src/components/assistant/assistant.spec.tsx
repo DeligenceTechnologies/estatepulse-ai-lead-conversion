@@ -133,7 +133,7 @@ describe('the chat in the corner', () => {
         <AssistantDock screen="All Leads" />
       </MemoryRouter>,
     );
-    expect(html).toContain('aria-label="Ask EstatePulse"');
+    expect(html).toContain('aria-label="Ask RealtyVA"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('Tap to ask'); // no speech recognition when rendered on the server
     expect(html).not.toContain('<section');

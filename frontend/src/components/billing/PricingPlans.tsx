@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Check, Loader2, Minus, RotateCcw, Sparkles } from 'lucide-react';
 import { Button } from '../common/Button';
+import { TestCards } from './TestCards';
 import {
   formatMoney,
   planAction,
@@ -126,11 +127,7 @@ export const PricingPlans: React.FC<PricingPlansProps> = ({
 
       <FeatureComparison catalog={catalog} />
 
-      {catalog.mode === 'test' && (
-        <p className="text-center text-2xs text-slate-500">
-          Test mode: prices are demo values and no real card is charged. Use Stripe’s test card 4242 4242 4242 4242.
-        </p>
-      )}
+      {catalog.mode === 'test' && <TestCards />}
     </div>
   );
 };

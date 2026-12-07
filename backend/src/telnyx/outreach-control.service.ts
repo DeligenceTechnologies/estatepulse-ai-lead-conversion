@@ -10,7 +10,7 @@ import { EventsBus } from '@/events/events.bus';
 import { FollowupService } from '@/followup/followup.service';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { IN_STRATEGY_STATUSES, OUTCOME_STATUSES } from '@/lead/lead-status';
-import { OUTSIDE_IMPORT_REVIEW, fullName, visibleLeads } from '@/lead/lead-scope';
+import { OUTSIDE_CONSENT_REVIEW, fullName, visibleLeads } from '@/lead/lead-scope';
 import { liveReviewReasons } from '@/lead/review-reasons';
 import { PERMISSIONS } from '@/role/permissions';
 import { EngineService } from './engine.service';
@@ -19,7 +19,7 @@ import { TextBackService } from './tools/text-back.service';
 const PAUSED = 'outreach_paused';
 const RESUMED = 'outreach_resumed';
 
-/** Who paused or resumed: a person on the lead's page, or a person through Ask EstatePulse. */
+/** Who paused or resumed: a person on the lead's page, or a person through Ask RealtyVA. */
 export type ControlSource = 'agent' | 'assistant';
 
 const LEAD = {
@@ -83,7 +83,7 @@ const ahead = (at: Date | null | undefined, now = Date.now()): at is Date => !!a
 
 /**
  * Pausing and resuming a lead's AI outreach by hand: an agent on their own leads, an admin on any
- * lead (whoever may see the lead and has lead.update), from the lead's page or Ask EstatePulse.
+ * lead (whoever may see the lead and has lead.update), from the lead's page or Ask RealtyVA.
  *
  * A pause holds everything we would start: the strategy's next steps (it is not left, so it goes
  * on from there), the follow-up sequences (paused, not stopped) and a text the AI promised, whose
@@ -272,7 +272,7 @@ export class OutreachControlService {
 
   /** The lead, if this user may see it and it is not still waiting in import or consent review. */
   private async lead(auth: AuthContext, leadId: string): Promise<ControlledLead> {
-    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...visibleLeads(auth), ...OUTSIDE_IMPORT_REVIEW }, select: LEAD });
+    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...visibleLeads(auth), ...OUTSIDE_CONSENT_REVIEW }, select: LEAD });
     if (!lead) throw new AppError('NOT_FOUND', 'Lead not found');
     return lead;
   }

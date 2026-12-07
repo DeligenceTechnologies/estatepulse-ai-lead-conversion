@@ -58,7 +58,7 @@ export function renderEmailLayout(input: EmailLayoutInput): string {
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
           <tr>
             <td style="background:#059669;padding:20px 28px;">
-              <span style="font-size:18px;font-weight:700;color:#ffffff;">EstatePulse</span>
+              <span style="font-size:18px;font-weight:700;color:#ffffff;">RealtyVA</span>
             </td>
           </tr>
           <tr>

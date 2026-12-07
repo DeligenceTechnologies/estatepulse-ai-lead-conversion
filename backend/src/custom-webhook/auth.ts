@@ -3,11 +3,11 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 /**
  * How an inbound custom delivery proves it came from the app the owner set up.
  *
- * Four modes, chosen per source and stored (non-secret parts) in
- * lead_sources.custom_config. The secret itself — the shared header value, the
- * HMAC key or the basic-auth password — lives in signing_secret_enc, encrypted
- * and AAD-bound exactly like a Tally signing secret, and a rotation keeps the
- * previous one valid for its grace window.
+ * Four modes, chosen per webhook and stored (non-secret parts) in
+ * custom_webhooks.auth. The secret itself (the shared header value, the HMAC
+ * key or the basic-auth password) lives in custom_webhooks.secret_enc, sealed
+ * and AAD-bound to its row, and a rotation keeps the previous one valid for its
+ * grace window.
  *
  * Every comparison is constant-time over a digest, so neither the length nor
  * the bytes of a secret leak through timing.
@@ -25,21 +25,6 @@ export type CustomAuth =
       prefix?: string;
     }
   | { mode: 'basic'; username: string };
-
-/** lead_sources.custom_config. */
-export interface CustomConfig {
-  auth: CustomAuth;
-  /** Header whose value is the sender's delivery id, for idempotency. Lowercase. */
-  deliveryIdHeader?: string;
-  /** Deliveries dropped at the held-backlog cap while the source was unmapped. */
-  dropped?: number;
-  /**
-   * Switched on: deliveries become leads. Until then they are held for the
-   * mapping. (Development keeps this in a lead_sources.auto_create_leads
-   * column; this schema keeps it here, beside the rest of the custom config.)
-   */
-  activated?: boolean;
-}
 
 export const needsSecret = (auth: CustomAuth): boolean => auth.mode !== 'none';
 

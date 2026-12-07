@@ -73,25 +73,23 @@ model Lead {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization    Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  leadSource      LeadSource?          @relation(fields: [leadSourceId], references: [id], onDelete: SetNull)
-  assignedTo      User?                @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  takenOverBy     User?                @relation("LeadChatTakeover", fields: [takenOverById], references: [id], onDelete: SetNull)
-  messages        Message[]
-  calls           Call[]
-  enrollments     SequenceEnrollment[]
-  ingestEvents    IngestEvent[]
-  sheetImportRows SheetImportRow[]
-  meetings        CalendarMeeting[]
-  callTransfers   CallTransfer[]
-  outreachItems   OutreachBatchLead[]
-  events          LeadEvent[]
-  notes           LeadNote[]
-  mergedInto      Lead?                @relation("LeadMergedInto", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedLeads     Lead[]               @relation("LeadMergedInto")
-  submissions     LeadSubmission[]
-  duplicatesAsA   DuplicateCandidate[] @relation("DuplicateLeadA")
-  duplicatesAsB   DuplicateCandidate[] @relation("DuplicateLeadB")
+  organization  Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  leadSource    LeadSource?          @relation(fields: [leadSourceId], references: [id], onDelete: SetNull)
+  assignedTo    User?                @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  takenOverBy   User?                @relation("LeadChatTakeover", fields: [takenOverById], references: [id], onDelete: SetNull)
+  messages      Message[]
+  calls         Call[]
+  enrollments   SequenceEnrollment[]
+  meetings      CalendarMeeting[]
+  callTransfers CallTransfer[]
+  outreachItems OutreachBatchLead[]
+  events        LeadEvent[]
+  mergedInto    Lead?                @relation("LeadMergedInto", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedLeads   Lead[]               @relation("LeadMergedInto")
+  submissions   LeadSubmission[]
+  duplicatesAsA DuplicateCandidate[] @relation("DuplicateLeadA")
+  duplicatesAsB DuplicateCandidate[] @relation("DuplicateLeadB")
+  customWebhookDeliveries CustomWebhookDelivery[]
 
   @@index([orgId, createdAt(sort: Desc)])
   @@index([orgId, status])
@@ -207,28 +205,6 @@ model LeadEvent {
   @@map("lead_events")
 }
 
-/// A note a team member wrote on a lead ("prefers texts after 5pm"), in the lead window or through Ask
-/// EstatePulse. Everyone who can see the lead sees it, and the call and text AI is given the newest ones.
-/// Unlike the lead's Notes field (motivation), which the call AI rewrites, nothing automated changes these.
-model LeadNote {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  orgId     String   @map("organization_id") @db.Uuid
-  leadId    String   @map("lead_id") @db.Uuid
-  /// Who wrote it; null once that user is removed (the note stays).
-  authorId  String?  @map("author_id") @db.Uuid
-  body      String   @db.VarChar(500)
-  /// Where it was written: app (the lead window) or assistant (an approved Ask EstatePulse card).
-  source    String   @default("app") @db.VarChar(20)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  author       User?        @relation("LeadNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-
-  @@index([leadId, createdAt(sort: Desc)])
-  @@map("lead_notes")
-}
-
 model AuditLog {
   id         String    @id @default(uuid(7)) @db.Uuid
   orgId      String?   @map("organization_id") @db.Uuid
@@ -252,21 +228,19 @@ model AuditLog {
 /// ones that matched an existing lead and were attached to it instead of creating a new one. The isOriginal row
 /// is the source the lead first came from; a merge moves the other lead's rows here too.
 model LeadSubmission {
-  id               String   @id @default(uuid(7)) @db.Uuid
-  orgId            String   @map("organization_id") @db.Uuid
-  leadId           String   @map("lead_id") @db.Uuid
-  leadSourceId     String?  @map("lead_source_id") @db.Uuid
+  id           String   @id @default(uuid(7)) @db.Uuid
+  orgId        String   @map("organization_id") @db.Uuid
+  leadId       String   @map("lead_id") @db.Uuid
+  leadSourceId String?  @map("lead_source_id") @db.Uuid
   /// webhook, manual, import, crm, sms, backfill
-  channel          String   @db.VarChar(20)
-  ingestEventId    String?  @map("ingest_event_id") @db.Uuid
-  sheetImportRowId String?  @map("sheet_import_row_id") @db.Uuid
+  channel      String   @db.VarChar(20)
   /// What matched it to an existing lead: phone or email. Null when it created the lead.
-  matchedBy        String?  @map("matched_by") @db.VarChar(10)
-  isOriginal       Boolean  @default(false) @map("is_original")
+  matchedBy    String?  @map("matched_by") @db.VarChar(10)
+  isOriginal   Boolean  @default(false) @map("is_original")
   /// The mapped values this submission carried, for the lead's source history.
-  values           Json     @default("{}")
-  submittedAt      DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  values       Json     @default("{}")
+  submittedAt  DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)

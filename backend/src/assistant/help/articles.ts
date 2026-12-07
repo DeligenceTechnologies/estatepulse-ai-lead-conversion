@@ -1,5 +1,5 @@
 /**
- * The EstatePulse help the assistant answers "how do I", "where is" and "why did the AI" questions
+ * The RealtyVA help the assistant answers "how do I", "where is" and "why did the AI" questions
  * from (help_search). Without it the model names menus and settings from imagination.
  *
  * Every page, tab and button name here is copied from the app's own code, so the assistant only
@@ -181,15 +181,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['knowledge', 'faq', 'facts', 'documents', 'upload document', 'website', 'areas served', 'fees', 'what the ai knows', 'pdf'],
     who: 'Owners (owner app); automation.update to save.',
     where: 'AI Agent > Tools & data > Knowledge',
-    body: 'Open AI Agent > Tools & data and find the Knowledge card. Write an answer: enter the question or topic and what the AI should say, then Add. Upload a document: PDF, text, HTML, CSV or JSON (save a Word file as PDF first). Add your website: the AI reads that page and pages it links to. Remove an item with its trash icon. The AI answers from these on calls and in texts, and Ask EstatePulse reads the same facts. Documents and websites need Telnyx. You can also tell Ask EstatePulse a fact ("add to Knowledge that we cover Frisco") and approve its card.',
-  },
-  {
-    id: 'knowledge-suggestions',
-    title: 'Can my team add facts to Knowledge? (Suggested by your team)',
-    keywords: ['suggest knowledge', 'suggestion', 'suggested by your team', 'approve knowledge', 'decline', 'agent add fact', 'teach the ai', 'office fact'],
-    who: 'Anyone can suggest through Ask EstatePulse; owners (automation.update) approve or decline.',
-    where: 'Ask EstatePulse chat to suggest; AI Agent > Tools & data > Knowledge > Suggested by your team to approve',
-    body: 'Someone whose role cannot edit Knowledge can tell Ask EstatePulse a fact about the office ("we work with First Lake Mortgage"). Their card says Suggest for office Knowledge; approving it sends it to an owner, and the AI does not use it yet. The owner sees it at the top of the Knowledge card under Suggested by your team, with who suggested it, and clicks Approve (it joins the list and the AI uses it from the next call or chat) or the X to decline. If a fact with the same title already exists, it shows Replaces: with the old answer. Up to 25 can wait at once.',
+    body: 'Open AI Agent > Tools & data and find the Knowledge card. Write an answer: enter the question or topic and what the AI should say, then Add. Upload a document: PDF, text, HTML, CSV or JSON (save a Word file as PDF first). Add your website: the AI reads that page and pages it links to. Remove an item with its trash icon. The AI answers from these on calls and in texts, and Ask RealtyVA reads the same facts. Documents and websites need Telnyx connected with an AI assistant.',
   },
   {
     id: 'business-details-texts',
@@ -285,7 +277,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['agent app', 'owner app', 'menu missing', 'sidebar', 'my workspace', 'view as', 'switch profile', "can't see settings"],
     who: 'Everyone.',
     where: 'Sidebar; profile menu > View as',
-    body: 'People with the Owner role get the owner app. Everyone else gets the agent app, whose sidebar (My Workspace) has Dashboard, My Leads, Conversations, Appointments and My Availability, plus Ask EstatePulse when it is on. My Leads only shows leads assigned to you, and its lead window is read-only. Someone with the Owner role and another role can switch with View as in the profile menu.',
+    body: 'People with the Owner role get the owner app. Everyone else gets the agent app, whose sidebar (My Workspace) has Dashboard, My Leads, Conversations, Appointments and My Availability, plus Ask RealtyVA when it is on. My Leads only shows leads assigned to you, and its lead window is read-only. Someone with the Owner role and another role can switch with View as in the profile menu.',
   },
   {
     id: 'plans-billing',
@@ -296,10 +288,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     body: 'Click Plans & Billing in the sidebar (the page is titled Plans & Pricing). Choose Monthly or Yearly and use Subscribe, Upgrade or Downgrade on a plan. Billing settings opens Settings > Billing: Subscription, Usage & limits and Payment history, with Change plan (Choose a plan), Manage payment method, Cancel subscription and Keep my subscription.',
   },
   {
-    id: 'ask-estatepulse-settings',
-    title: 'How do I turn Ask EstatePulse on or off, set its monthly limit or the microphone?',
+    id: 'ask-realtyva-settings',
+    title: 'How do I turn Ask RealtyVA on or off, set its monthly limit or the microphone?',
     keywords: [
-      'ask estatepulse',
+      'ask realtyva',
       'assistant settings',
       'monthly limit',
       'budget',
@@ -310,32 +302,24 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'who can use',
     ],
     who: 'Owners; viewing needs organization.read, changing needs Edit organization settings (organization.update).',
-    where: 'Settings > Ask EstatePulse',
-    body: "Open Settings > Ask EstatePulse. Ask EstatePulse for your office switches it On or Off for everyone. Who can use it lists the roles with the Use Ask EstatePulse permission (Change in Roles & Permissions). This month shows spending. Monthly limit: enter a dollar amount (at least $1) and Save, or leave it empty to use your plan's allowance. Microphone turns the mic button in the chat box On or Off. Activity log lists every look-up and change it made.",
+    where: 'Settings > Ask RealtyVA',
+    body: "Open Settings > Ask RealtyVA. Ask RealtyVA for your office switches it On or Off for everyone. Who can use it lists the roles with the Use Ask RealtyVA permission (Change in Roles & Permissions). This month shows spending. Monthly limit: enter a dollar amount (at least $1) and Save, or leave it empty to use your plan's allowance. Microphone turns the mic button in the chat box On or Off. Activity log lists every look-up and change it made.",
   },
   {
-    id: 'where-is-ask-estatepulse',
-    title: "Where do I find Ask EstatePulse, and why can't I see it?",
-    keywords: ['ask estatepulse', 'assistant', 'chat', 'ai helper', 'missing assistant', 'full chat', 'past chats', 'new chat'],
-    who: 'Users whose role has Use Ask EstatePulse (assistant.use).',
-    where: 'Overview > Ask EstatePulse; Ask EstatePulse button in the top bar; chat icon in the corner',
-    body: 'Ask EstatePulse is the home page (first in the sidebar). On other pages, open it with the Ask EstatePulse button in the top bar or the chat icon in the corner; there you have Past chats, New chat and Open in full chat. Every change it makes needs your approval. A chat left for 8 hours starts fresh: click Continue your last chat, or open it from Past chats. It is hidden when it is switched off for the office, your role lacks the Use Ask EstatePulse permission, or your plan does not include it.',
+    id: 'where-is-ask-realtyva',
+    title: "Where do I find Ask RealtyVA, and why can't I see it?",
+    keywords: ['ask realtyva', 'assistant', 'chat', 'ai helper', 'missing assistant', 'full chat', 'past chats', 'new chat'],
+    who: 'Users whose role has Use Ask RealtyVA (assistant.use).',
+    where: 'Overview > Ask RealtyVA; Ask RealtyVA button in the top bar; chat icon in the corner',
+    body: 'Ask RealtyVA is the home page (first in the sidebar). On other pages, open it with the Ask RealtyVA button in the top bar or the chat icon in the corner; there you have Past chats, New chat and Open in full chat. Every change it makes needs your approval. A chat left for 8 hours starts fresh: click Continue your last chat, or open it from Past chats. It is hidden when it is switched off for the office, your role lacks the Use Ask RealtyVA permission, or your plan does not include it.',
   },
   {
     id: 'assistant-memory',
-    title: 'How do I make Ask EstatePulse remember or forget something about me?',
+    title: 'How do I make Ask RealtyVA remember or forget something about me?',
     keywords: ['memory', 'remember', 'forget', 'yaad', 'preferences', 'my preferences', 'delete memory', 'what do you know about me'],
-    who: 'Anyone who uses Ask EstatePulse. Your memory is yours alone; nobody else, an owner included, can see it.',
-    where: 'In any Ask EstatePulse chat (there is no separate screen for it)',
-    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "aage se Hinglish me jawab dena". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead go on that lead as a team note instead (say "remember that Maria prefers texts" and it offers to add one).',
-  },
-  {
-    id: 'team-notes',
-    title: 'How do I add a note on a lead for my team and the AI?',
-    keywords: ['note', 'notes', 'team notes', 'lead note', 'add note', 'remember about lead', 'note for the ai', 'comment on lead'],
-    who: 'Anyone who can see the lead (agents: their own leads). A note is removed by whoever wrote it, or by someone with lead.update.',
-    where: "Owner app: Leads > All Leads > (open the lead) > Overview > Team notes. Agent app: My Leads > (open the lead) > Team notes",
-    body: 'Open the lead, find Team notes, type the note (up to 500 characters) and click Add note. Everyone who can see the lead sees it with your name and the time, and the call and text AI reads the newest 5 before it calls or texts the lead (it uses them, never reads them out). Remove your own note with its trash icon. Or tell Ask EstatePulse "remember that Maria prefers texts" and approve its card. Unlike the Notes field from a form, the AI never rewrites team notes. Never write about race, color, religion, sex, disability, family status or national origin.',
+    who: 'Anyone who uses Ask RealtyVA. Your memory is yours alone; nobody else, an owner included, can see it.',
+    where: 'In any Ask RealtyVA chat (there is no separate screen for it)',
+    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "aage se Hinglish me jawab dena". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead belong on that lead.',
   },
   {
     id: 'daily-summary-email',

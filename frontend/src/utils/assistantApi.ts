@@ -1,4 +1,4 @@
-// EstatePulse AI-agent (Telnyx) API — goes through the shared apiFetch (relative /api,
+// RealtyVA voice agent (Telnyx) API — goes through the shared apiFetch (relative /api,
 // Bearer token, org resolved from the JWT server-side). No provider name leaks to the browser.
 import { apiFetch } from '../lib/api';
 

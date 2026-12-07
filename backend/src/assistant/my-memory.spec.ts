@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksToForget, asksToRemember, memoryHash, memoryProblem, memoryRefsIn, myMemoryBlock, parseMemoryRef, saysYes } from './my-memory';
+import { asksToForget, asksToRemember, memoryHash, memoryProblem, memoryRefsIn, myMemoryBlock, parseMemoryRef } from './my-memory';
 
 describe('what memory may hold', () => {
   it.each([
@@ -86,25 +86,5 @@ describe('the block a chat is sent', () => {
     expect(memoryRefsIn('In Hindi [P1], as always [P1], and short [P3].')).toEqual([1, 3]);
     expect(parseMemoryRef('P2')).toBe(2);
     expect(parseMemoryRef('L2')).toBeNull();
-  });
-});
-
-describe('a yes to an offer to remember', () => {
-  it.each(['yes', 'Yes please', 'haan', 'haan ji rakh lo', 'ok', 'ok kar do', 'sure!', 'bilkul', 'हाँ', 'ji'])('takes "%s" as yes', (typed) => {
-    expect(saysYes(typed)).toBe(true);
-  });
-
-  it.each(['no', 'nahi', 'yes but not now', 'mat rakho', 'hai kya?', 'haha', 'Which leads are hot?', 'yes '.repeat(30)])('does not take "%s" as yes', (typed) => {
-    expect(saysYes(typed)).toBe(false);
-  });
-});
-
-describe('a no that uses a remember word', () => {
-  it.each(["no, don't save that", 'do not remember this', 'mat yaad rakhna', 'yaad mat rakho', 'ye yaad na rakho', 'मत याद रखना'])('"%s" does not ask to remember', (typed) => {
-    expect(asksToRemember(typed)).toBe(false);
-  });
-
-  it.each(["don't forget I'm off Mondays", 'remember that I cover Austin', 'yaad rakhna, Hinglish me jawab dena', 'save that please'])('"%s" still does', (typed) => {
-    expect(asksToRemember(typed)).toBe(true);
   });
 });

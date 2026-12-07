@@ -3,7 +3,6 @@ import { withBookingSection } from '@/calendar/booking/booking-prompt';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { knowledgeEntries, withKnowledgeSection } from './knowledge';
-import { NO_TEAM_NOTES } from '@/lead/lead-notes';
 import { memoryVariables, qualificationSection, withQualificationSection } from './qualification';
 import { QualificationQuestionsService } from './qualification-questions.service';
 import { SmsConversationService } from './sms/sms-conversation.service';
@@ -92,7 +91,7 @@ const LEGACY_ROLE =
   '# Role\nYou are a warm, professional AI assistant for a real estate brokerage. You are calling a home-buyer lead who recently enquired, to qualify them over the phone. You placed this call, so never thank them for calling in.';
 
 const DEFAULT_TEMPLATE = {
-  name: 'EstatePulse AI Agent',
+  name: 'RealtyVA Agent',
   greeting: DEFAULT_GREETING,
   instructions:
     DEFAULT_ROLE +
@@ -623,7 +622,7 @@ export class AssistantService {
 
   /** The memory variables for a lead we know nothing about: every question open. */
   private async memoryDefaults(orgId: string): Promise<Record<string, string>> {
-    return { ...memoryVariables(await this.questions.get(orgId), null), conversationSummary: 'None yet.', teamNotes: NO_TEAM_NOTES };
+    return { ...memoryVariables(await this.questions.get(orgId), null), conversationSummary: 'None yet.' };
   }
 
   async detachTool(orgId: string, toolId: string) {
