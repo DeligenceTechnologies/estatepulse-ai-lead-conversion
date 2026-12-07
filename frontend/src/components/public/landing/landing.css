@@ -39,8 +39,10 @@
   --accent-line: linear-gradient(90deg, #a99cff, #34d399);
   --glow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 30px 80px -30px rgba(139, 124, 246, 0.45);
   --nav-glow: 0 0 0 1px rgba(139, 124, 246, 0.18), 0 10px 40px -10px rgba(139, 124, 246, 0.35);
-  --brand-mark: linear-gradient(135deg, #34d399, #8b7cf6);
-  --brand-mark-ink: #07080b;
+  /* The RealtyVA mark is the same in both looks: the app sidebar's emerald square. */
+  --brand-mark: linear-gradient(135deg, #00d492, #007a55);
+  --brand-mark-ink: #ffffff;
+  --brand-va: #00d492;
   --orb: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.9), rgba(169, 156, 255, 0.85) 18%, #6d5ef0 45%, #2a1f7a 78%);
   --orb-shadow: inset -30px -40px 80px rgba(20, 10, 60, 0.7), inset 20px 20px 50px rgba(255, 255, 255, 0.25), 0 0 120px rgba(139, 124, 246, 0.5);
   --orb-ring: rgba(169, 156, 255, 0.25);
@@ -75,8 +77,9 @@
   --accent-line: linear-gradient(90deg, #b87950, #8f5a37);
   --glow: 0 0 0 1px rgba(29, 25, 21, 0.06), 0 30px 70px -30px rgba(184, 121, 80, 0.5);
   --nav-glow: 0 0 0 1px rgba(184, 121, 80, 0.22), 0 10px 40px -10px rgba(184, 121, 80, 0.35);
-  --brand-mark: linear-gradient(135deg, #b87950, #d9b08c);
+  --brand-mark: linear-gradient(135deg, #00d492, #007a55);
   --brand-mark-ink: #ffffff;
+  --brand-va: #007a55;
   --orb: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.95), #f3d9c2 18%, #d29a72 45%, #8f5a37 80%);
   --orb-shadow: inset -30px -40px 80px rgba(90, 45, 20, 0.45), inset 20px 20px 50px rgba(255, 255, 255, 0.35), 0 0 120px rgba(184, 121, 80, 0.45);
   --orb-ring: rgba(184, 121, 80, 0.3);
@@ -128,7 +131,8 @@
 .lp-nav-pill { display: flex; align-items: center; gap: 12px; height: 62px; padding: 0 10px 0 18px; border-radius: 999px; border: 1px solid transparent; transition: background-color 0.3s, border-color 0.3s, box-shadow 0.3s; }
 .lp-nav.is-scrolled .lp-nav-pill { background: color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); border-color: var(--line); box-shadow: var(--nav-glow); }
 .lp-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; text-decoration: none; white-space: nowrap; }
-.lp-brand-mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-mark); color: var(--brand-mark-ink); flex: none; }
+.lp-brand-mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-mark); color: var(--brand-mark-ink); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2); flex: none; }
+.lp-va { color: var(--brand-va); }
 .lp-brand-mark svg { width: 18px; height: 18px; }
 .lp-nav-links { display: none; gap: 28px; margin: 0 auto; font-size: 15px; font-weight: 500; }
 .lp-nav-links a { text-decoration: none; color: var(--muted); transition: color 0.2s; }
@@ -140,7 +144,7 @@
 .lp-theme-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .lp-theme-btn svg { width: 18px; height: 18px; }
 @media (min-width: 1080px) { .lp-nav-links { display: flex; } .lp-nav-cta { margin-left: 0; } }
-@media (max-width: 440px) { .lp-signin { display: none; } .lp-brand .lp-ai { display: none; } .lp-nav-pill { padding-left: 12px; } }
+@media (max-width: 440px) { .lp-signin { display: none; } .lp-nav-pill { padding-left: 12px; } }
 
 /* Hero */
 .lp-hero { position: relative; margin-top: -76px; padding-top: 76px; overflow: hidden; background: radial-gradient(60% 70% at 78% 40%, var(--hero-glow-1), transparent 70%), radial-gradient(50% 60% at 20% 0%, var(--hero-glow-2), transparent 70%), var(--bg); transition: background-color 0.3s; }
@@ -336,7 +340,7 @@
 @media (min-width: 960px) { .lp-foot-top { grid-template-columns: minmax(0, 1.25fr) minmax(0, 2fr); gap: 64px; } }
 .lp-foot-brand { display: grid; gap: 20px; justify-items: start; max-width: 400px; }
 .lp-foot-logo { display: grid; justify-items: center; gap: 14px; text-decoration: none; }
-.lp-foot-logo .lp-brand-mark { width: 76px; height: 76px; border-radius: 24px; box-shadow: var(--glow); }
+.lp-foot-logo .lp-brand-mark { width: 76px; height: 76px; border-radius: 24px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), var(--glow); }
 .lp-foot-logo .lp-brand-mark svg { width: 36px; height: 36px; }
 .lp-foot-name { font-family: var(--mono); font-size: 13px; font-weight: 500; letter-spacing: 0.34em; text-transform: uppercase; }
 .lp-foot-tagline { margin: 4px 0 0; font-family: var(--mono); font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
