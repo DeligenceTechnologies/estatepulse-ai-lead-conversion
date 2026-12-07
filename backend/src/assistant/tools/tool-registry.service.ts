@@ -81,7 +81,7 @@ export class ToolRegistry {
     notes: LeadNotesService,
     knowledge: KnowledgeService,
     knowledgeSuggestions: KnowledgeSuggestionsService,
-    mailbox: GmailMailboxService,
+    mailbox: MailboxService,
   ) {
     const text: LeadTextDeps = { prisma, sms, conversations, optOuts, followup, state, events };
     const all = [
