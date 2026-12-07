@@ -222,3 +222,11 @@ enum DuplicateCandidateStatus {
 
   @@map("duplicate_candidate_status")
 }
+
+enum KnowledgeSuggestionStatus {
+  pending
+  approved
+  declined
+
+  @@map("knowledge_suggestion_status")
+}

@@ -84,6 +84,7 @@ model Lead {
   callTransfers CallTransfer[]
   outreachItems OutreachBatchLead[]
   events        LeadEvent[]
+  notes         LeadNote[]
   mergedInto    Lead?                @relation("LeadMergedInto", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedLeads   Lead[]               @relation("LeadMergedInto")
   submissions   LeadSubmission[]
@@ -203,6 +204,28 @@ model LeadEvent {
   @@index([leadId, createdAt(sort: Desc)])
   @@index([orgId, type, createdAt(sort: Desc)])
   @@map("lead_events")
+}
+
+/// A note a team member wrote on a lead ("prefers texts after 5pm"), in the lead window or through Ask
+/// RealtyVA. Everyone who can see the lead sees it, and the call and text AI is given the newest ones.
+/// Unlike the lead's Notes field (motivation), which the call AI rewrites, nothing automated changes these.
+model LeadNote {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  orgId     String   @map("organization_id") @db.Uuid
+  leadId    String   @map("lead_id") @db.Uuid
+  /// Who wrote it; null once that user is removed (the note stays).
+  authorId  String?  @map("author_id") @db.Uuid
+  body      String   @db.VarChar(500)
+  /// Where it was written: app (the lead window) or assistant (an approved Ask RealtyVA card).
+  source    String   @default("app") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  author       User?        @relation("LeadNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt(sort: Desc)])
+  @@map("lead_notes")
 }
 
 model AuditLog {

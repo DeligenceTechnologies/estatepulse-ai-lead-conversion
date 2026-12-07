@@ -20,6 +20,8 @@ interface Row {
 
 /** An in-memory stand-in for the three tables the service touches. */
 function fakeDb(opts: { rows?: Partial<Row>[]; sentContext?: unknown; typed?: string } = {}) {
+  /** What the user typed in the chat, in order; a test pushes the next message to move the chat on. */
+  const typed: { text: string; position: number }[] = [{ text: opts.typed ?? '', position: 0 }];
   let n = 0;
   const rows: Row[] = (opts.rows ?? []).map((r, i) => ({
     id: `m${i + 1}`,
@@ -38,6 +40,7 @@ function fakeDb(opts: { rows?: Partial<Row>[]; sentContext?: unknown; typed?: st
   const db = {
     rows,
     thread,
+    typed,
     assistantMemory: {
       findMany: vi.fn(async ({ where }: any) => mine(where).map((r) => ({ ...r }))),
       create: vi.fn(async ({ data }: any) => {
@@ -63,7 +66,10 @@ function fakeDb(opts: { rows?: Partial<Row>[]; sentContext?: unknown; typed?: st
         return {};
       }),
     },
-    assistantMessage: { findFirst: vi.fn(async () => ({ text: opts.typed ?? '' })) },
+    assistantMessage: {
+      findFirst: vi.fn(async () => typed[typed.length - 1]),
+      findMany: vi.fn(async ({ where, take }: any) => typed.filter((m) => m.position > where.position.gt).slice(0, take)),
+    },
   };
   return { db, service: new AssistantMemoryService(db as any) };
 }
@@ -159,9 +165,12 @@ describe('memory in a chat', () => {
 describe('memory_save and memory_forget', () => {
   const tools = (typed: string, rows: Partial<Row>[] = []) => {
     const { service, db } = fakeDb({ rows, typed, sentContext: {} });
-    const [save, forget] = memoryTools(service);
+    const byName = Object.fromEntries(memoryTools(service).map((t) => [t.name, t]));
     const ctx = { auth: me, refs: fakeRefs(), threadId: 't1' };
-    return { db, save: (input: object) => save.run(ctx, save.input.parse(input)), forget: (input: object) => forget.run(ctx, forget.input.parse(input)) };
+    const run = (name: string) => (input: object) => byName[name].run(ctx, byName[name].input.parse(input));
+    /** The user's next message in the chat. */
+    const say = (text: string) => db.typed.push({ text, position: db.typed[db.typed.length - 1].position + 2 });
+    return { db, say, save: run('memory_save'), offer: run('memory_offer'), forget: run('memory_forget') };
   };
 
   it('saves when the user asked to remember, and answers with the new ref', async () => {
@@ -182,5 +191,37 @@ describe('memory_save and memory_forget', () => {
     const notAsked = tools('Which leads are hot?', [{ text: 'Prefers answers in Hindi' }]);
     await expect(notAsked.forget({ memory: 'P1' })).rejects.toMatchObject({ code: 'MEMORY_NOT_ASKED' });
     expect(notAsked.db.rows).toHaveLength(1);
+  });
+
+  it('offers to remember, and saves exactly the offered words when the very next message says yes', async () => {
+    const t = tools("Just so you know, I don't work on Mondays.");
+    expect(await t.offer({ text: 'Off on Mondays' })).toMatchObject({ offered: 'Off on Mondays' });
+    expect(t.db.rows).toHaveLength(0);
+    t.say('haan rakh lo');
+    expect(await t.save({ text: 'Does not work Mondays or Tuesdays' })).toEqual({ saved: 'P1', text: 'Off on Mondays' });
+    expect((t.db.thread.sentContext as any).memoryOffer).toBeUndefined();
+  });
+
+  it('saves nothing when the answer is no, or the yes comes later', async () => {
+    const no = tools("I don't work on Mondays.");
+    await no.offer({ text: 'Off on Mondays' });
+    no.say('no thanks');
+    await expect(no.save({ text: 'Off on Mondays' })).rejects.toMatchObject({ code: 'MEMORY_NOT_ASKED' });
+
+    const later = tools("I don't work on Mondays.");
+    await later.offer({ text: 'Off on Mondays' });
+    later.say('Which leads are hot?');
+    later.say('yes');
+    await expect(later.save({ text: 'Off on Mondays' })).rejects.toMatchObject({ code: 'MEMORY_NOT_ASKED' });
+    expect(later.db.rows).toHaveLength(0);
+  });
+
+  it('does not offer what was asked for, what is already remembered, what memory may not hold, or a fourth time', async () => {
+    await expect(tools('remember I am off on Mondays').offer({ text: 'Off on Mondays' })).rejects.toMatchObject({ code: 'MEMORY_ASKED' });
+    await expect(tools('I am off Mondays', [{ text: 'off on mondays' }]).offer({ text: 'Off on Mondays' })).rejects.toMatchObject({ code: 'MEMORY_ALREADY_SAVED' });
+    await expect(tools('my cell is 512 555 0101').offer({ text: 'Cell 512 555 0101' })).rejects.toMatchObject({ code: 'MEMORY_NOT_ALLOWED' });
+    const t = tools('I cover Austin.');
+    for (const text of ['Covers Austin', 'Off on Mondays', 'Likes short answers']) await t.offer({ text });
+    await expect(t.offer({ text: 'Works from home' })).rejects.toMatchObject({ code: 'MEMORY_OFFER_LIMIT' });
   });
 });

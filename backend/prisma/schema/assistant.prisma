@@ -82,6 +82,9 @@ model AssistantMessage {
   /// Of outputTokens, spent thinking.
   thinkingTokens   Int           @default(0) @map("thinking_tokens")
   stopReason       String?       @map("stop_reason") @db.VarChar(32)
+  /// The grounding check of an assistant answer (grounding.ts): { checked, unsupported: [{ kind, text }] }.
+  /// Logged only for now; null when the answer had no text or made no claim.
+  grounding        Json?
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -192,6 +195,8 @@ model AssistantUsage {
   requests         Int      @default(0)
   /// Refs answers named that their chat never issued (made up by the model), a quality alarm.
   madeUpRefs       Int      @default(0) @map("made_up_refs")
+  /// Names, numbers, times, dates and statuses in answers that nothing the model was given supports.
+  ungroundedClaims Int      @default(0) @map("ungrounded_claims")
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)

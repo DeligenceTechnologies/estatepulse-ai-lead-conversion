@@ -1,3 +1,5 @@
+import { withCurrentMarkers } from '../prompt-markers';
+
 export const SMS_PROMPT_START = '[RealtyVA: text conversations — added by "Let this agent handle SMS" in AI Settings; turn it off there to remove]';
 export const SMS_PROMPT_END = '[End of RealtyVA text conversations]';
 
@@ -34,6 +36,7 @@ export function smsSection(): string {
 }
 
 export function withoutSmsSection(instructions: string): string {
+  instructions = withCurrentMarkers(instructions);
   const start = instructions.indexOf(SMS_PROMPT_START);
   if (start < 0) return instructions;
   const endAt = instructions.indexOf(SMS_PROMPT_END, start);
@@ -45,7 +48,7 @@ export function withoutSmsSection(instructions: string): string {
 
 /** Adds the section at the end, or rewrites it where it already is, so a newer release's text replaces the old one in place. */
 export function withSmsSection(instructions: string): string {
-  const text = instructions ?? '';
+  const text = withCurrentMarkers(instructions ?? '');
   const start = text.indexOf(SMS_PROMPT_START);
   if (start >= 0) {
     const endAt = text.indexOf(SMS_PROMPT_END, start);

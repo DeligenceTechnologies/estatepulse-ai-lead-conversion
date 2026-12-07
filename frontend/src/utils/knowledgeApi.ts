@@ -43,3 +43,26 @@ export const saveKnowledge = (entries: KnowledgeEntry[]) =>
 /** What the entries cost against `totalMaxChars`, for the editor's counter. */
 export const knowledgeSize = (entries: KnowledgeEntry[]): number =>
   entries.reduce((n, e) => n + e.title.trim().length + e.body.trim().length, 0);
+
+/**
+ * A fact a team member asked Ask RealtyVA to add when their role cannot edit Knowledge. It waits
+ * here until an owner approves it (it joins the list above) or declines it.
+ */
+export interface KnowledgeSuggestion {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  /** Null once the person has left the team. */
+  suggestedBy: string | null;
+  /** The answer it would replace: a fact with the same title is already in the list. */
+  replaces: string | null;
+}
+
+export const getKnowledgeSuggestions = () => apiFetch<KnowledgeSuggestion[]>('/knowledge/suggestions', { auth: true });
+
+export const approveKnowledgeSuggestion = (id: string) =>
+  apiFetch<KnowledgeStatus & { warning: string | null }>(`/knowledge/suggestions/${id}/approve`, { method: 'POST', auth: true });
+
+export const declineKnowledgeSuggestion = (id: string) =>
+  apiFetch<void>(`/knowledge/suggestions/${id}/decline`, { method: 'POST', auth: true });

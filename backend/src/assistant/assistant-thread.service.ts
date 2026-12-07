@@ -6,6 +6,7 @@ import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.servic
 import type { StoredBlock, StoredMessage, TokenUsage } from './providers/model-provider';
 import { AssistantRefService } from './assistant-ref.service';
 import { replayed, summaryMessages, type ReplayRow } from './chat-summary';
+import type { Grounding } from './grounding';
 import { officeFactsIn, type SentContext } from './office-knowledge';
 import { TurnSources, type AnswerSource } from './sources';
 import type { ActionPreview } from './tools/tool';
@@ -66,6 +67,26 @@ export interface MessageView {
   earlierSummarized?: true;
 }
 
+/**
+ * Whether the user sees this write as a card. A write the tool refused before a card was ever built
+ * (nothing to change, no CRM connected, a lead it cannot find) never asked the user anything: the
+ * assistant's reply explains it in words, so showing it as a "Failed" card with the tool's name only adds noise.
+ */
+export const isCard = (a: Pick<AssistantAction, 'tier' | 'status' | 'preview'>): boolean =>
+  a.tier === 'write' && !(a.status === 'failed' && (a.preview === null || a.preview === undefined));
+
+/** Words meant for the AI, not a person: tool names (lead_update), chat refs (L3, R12) and tool inputs. */
+const FOR_THE_MODEL = /\b[a-z]+_[a-z_]+\b|\b[LUCMSTR]\d+\b|\binput\b|^Invalid input/;
+
+/**
+ * The error a card shows. Most are written for people already; one written for the AI is replaced
+ * with a plain line, and the assistant's reply, which comes right after, says what happened.
+ */
+export const cardError = (error: string | null): string | null => {
+  if (!error) return null;
+  return FOR_THE_MODEL.test(error) ? "This couldn't be done, so nothing was changed. The reply below explains why." : error;
+};
+
 export const toActionView = (a: AssistantAction): ActionView => {
   const preview = (a.preview ?? null) as Partial<ActionPreview> | null;
   return {
@@ -76,7 +97,7 @@ export const toActionView = (a: AssistantAction): ActionView => {
     title: preview?.title ?? a.toolName,
     summary: preview?.summary ?? null,
     changes: preview?.changes ?? [],
-    error: a.error,
+    error: cardError(a.error),
     expiresAt: a.expiresAt,
     decidedAt: a.decidedAt,
     ...(a.bulkTotal !== null
@@ -181,7 +202,7 @@ export class AssistantThreadService {
     const summarizedBefore = sent?.summary ? sent.summaryBefore : null;
     const feedback = new Map(ratings.map((r) => [r.messageId, { rating: r.rating, reason: r.reason as FeedbackReason | null, comment: r.comment }]));
     const byMessage = new Map<string, ActionView[]>();
-    for (const a of actions) byMessage.set(a.messageId, [...(byMessage.get(a.messageId) ?? []), toActionView(a)]);
+    for (const a of actions.filter(isCard)) byMessage.set(a.messageId, [...(byMessage.get(a.messageId) ?? []), toActionView(a)]);
 
     const views: MessageView[] = [];
     let turn = new TurnSources();
@@ -274,6 +295,14 @@ export class AssistantThreadService {
       where: { orgId, threadId },
       orderBy: { position: 'desc' },
       select: { id: true, role: true, content: true },
+    });
+  }
+
+  /** The grounding check of an answer. Only this column changes: the message's content stays as it was sent. */
+  async saveGrounding(orgId: string, messageId: string, grounding: Grounding): Promise<void> {
+    await this.prisma.assistantMessage.updateMany({
+      where: { id: messageId, orgId },
+      data: { grounding: grounding as unknown as Prisma.InputJsonValue },
     });
   }
 

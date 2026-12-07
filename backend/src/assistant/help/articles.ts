@@ -181,7 +181,15 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['knowledge', 'faq', 'facts', 'documents', 'upload document', 'website', 'areas served', 'fees', 'what the ai knows', 'pdf'],
     who: 'Owners (owner app); automation.update to save.',
     where: 'AI Agent > Tools & data > Knowledge',
-    body: 'Open AI Agent > Tools & data and find the Knowledge card. Write an answer: enter the question or topic and what the AI should say, then Add. Upload a document: PDF, text, HTML, CSV or JSON (save a Word file as PDF first). Add your website: the AI reads that page and pages it links to. Remove an item with its trash icon. The AI answers from these on calls and in texts, and Ask RealtyVA reads the same facts. Documents and websites need Telnyx connected with an AI assistant.',
+    body: 'Open AI Agent > Tools & data and find the Knowledge card. Write an answer: enter the question or topic and what the AI should say, then Add. Upload a document: PDF, text, HTML, CSV or JSON (save a Word file as PDF first). Add your website: the AI reads that page and pages it links to. Remove an item with its trash icon. The AI answers from these on calls and in texts, and Ask RealtyVA reads the same facts. Documents and websites need Telnyx. You can also tell Ask RealtyVA a fact ("add to Knowledge that we cover Frisco") and approve its card.',
+  },
+  {
+    id: 'knowledge-suggestions',
+    title: 'Can my team add facts to Knowledge? (Suggested by your team)',
+    keywords: ['suggest knowledge', 'suggestion', 'suggested by your team', 'approve knowledge', 'decline', 'agent add fact', 'teach the ai', 'office fact'],
+    who: 'Anyone can suggest through Ask RealtyVA; owners (automation.update) approve or decline.',
+    where: 'Ask RealtyVA chat to suggest; AI Agent > Tools & data > Knowledge > Suggested by your team to approve',
+    body: 'Someone whose role cannot edit Knowledge can tell Ask RealtyVA a fact about the office ("we work with First Lake Mortgage"). Their card says Suggest for office Knowledge; approving it sends it to an owner, and the AI does not use it yet. The owner sees it at the top of the Knowledge card under Suggested by your team, with who suggested it, and clicks Approve (it joins the list and the AI uses it from the next call or chat) or the X to decline. If a fact with the same title already exists, it shows Replaces: with the old answer. Up to 25 can wait at once.',
   },
   {
     id: 'business-details-texts',
@@ -319,7 +327,15 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['memory', 'remember', 'forget', 'yaad', 'preferences', 'my preferences', 'delete memory', 'what do you know about me'],
     who: 'Anyone who uses Ask RealtyVA. Your memory is yours alone; nobody else, an owner included, can see it.',
     where: 'In any Ask RealtyVA chat (there is no separate screen for it)',
-    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "aage se Hinglish me jawab dena". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead belong on that lead.',
+    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "aage se Hinglish me jawab dena". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead go on that lead as a team note instead (say "remember that Maria prefers texts" and it offers to add one).',
+  },
+  {
+    id: 'team-notes',
+    title: 'How do I add a note on a lead for my team and the AI?',
+    keywords: ['note', 'notes', 'team notes', 'lead note', 'add note', 'remember about lead', 'note for the ai', 'comment on lead'],
+    who: 'Anyone who can see the lead (agents: their own leads). A note is removed by whoever wrote it, or by someone with lead.update.',
+    where: "Owner app: Leads > All Leads > (open the lead) > Overview > Team notes. Agent app: My Leads > (open the lead) > Team notes",
+    body: 'Open the lead, find Team notes, type the note (up to 500 characters) and click Add note. Everyone who can see the lead sees it with your name and the time, and the call and text AI reads the newest 5 before it calls or texts the lead (it uses them, never reads them out). Remove your own note with its trash icon. Or tell Ask RealtyVA "remember that Maria prefers texts" and approve its card. Unlike the Notes field from a form, the AI never rewrites team notes. Never write about race, color, religion, sex, disability, family status or national origin.',
   },
   {
     id: 'daily-summary-email',

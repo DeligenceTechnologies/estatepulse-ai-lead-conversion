@@ -230,7 +230,7 @@ export class AssistantService {
   }
 
   private async admit(auth: AuthContext): Promise<void> {
-    if (!this.config.enabled) throw new AppError('ASSISTANT_DISABLED', 'The assistant is not switched on for this server.', undefined, 503);
+    if (!this.config.enabled) throw new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
     if (!(await this.settings.get(auth.organizationId)).enabled) {
       throw new AppError('ASSISTANT_OFF_FOR_OFFICE', 'Your office has turned the assistant off. An owner can turn it on in Settings > Ask RealtyVA.', undefined, 403);
     }

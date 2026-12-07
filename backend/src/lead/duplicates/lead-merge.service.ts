@@ -10,7 +10,7 @@ import { MERGE_LEAD_SELECT, resolveMerge, restoreFromSnapshot, snapshotForUndo }
 type Tx = Prisma.TransactionClient;
 
 /** Child tables whose rows simply follow the person: moved to the survivor, moved back on undo. */
-const MOVABLE = ['message', 'call', 'leadEvent', 'callTransfer', 'calendarMeeting', 'leadSubmission', 'sequenceEnrollment'] as const;
+const MOVABLE = ['message', 'call', 'leadEvent', 'leadNote', 'callTransfer', 'calendarMeeting', 'leadSubmission', 'sequenceEnrollment'] as const;
 type Movable = (typeof MOVABLE)[number];
 type MovedRows = Partial<Record<Movable | 'outreachBatchLead', string[]>> & { mergedLeads?: string[] };
 
