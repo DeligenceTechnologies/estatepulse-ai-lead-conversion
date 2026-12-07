@@ -20,13 +20,14 @@ import {
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { messageFor } from '../../lib/api';
-import { integrationsApi, type MarketplaceList, type MarketplaceProvider } from '../../utils/integrationsApi';
+import { integrationsApi, type IntegrationConnection, type MarketplaceList, type MarketplaceProvider } from '../../utils/integrationsApi';
 import { Button } from '../common/Button';
 import { Notice, SearchField } from '../calendar/shared/ui';
 import { ProviderCard, ProviderCardSkeleton } from '../integrations/marketplace/ProviderCard';
 import { NangoAdminModal } from '../integrations/marketplace/NangoAdminModal';
 import { ComingSoonCard, type CustomIntegration } from '../integrations/marketplace/ComingSoonCard';
 import { ProviderDetailsModal } from '../integrations/marketplace/ProviderDetailsModal';
+import { CustomEmailConnectModal } from '../integrations/marketplace/CustomEmailConnectModal';
 import { CustomWebhookCard } from '../integrations/customwebhook/CustomWebhookCard';
 import { CustomWebhooksModal } from '../integrations/customwebhook/CustomWebhooksModal';
 import { CustomWebhookWizard } from '../integrations/customwebhook/CustomWebhookWizard';
@@ -129,6 +130,8 @@ export const IntegrationsView: React.FC = () => {
   const requestId = useRef(0);
 
   const { connect, reconnect, busyKey } = useNangoConnect();
+  /** The login form of a provider connected with a typed login (custom email): a new account, or one to update. */
+  const [loginFor, setLoginFor] = useState<{ providerId: string; connection: IntegrationConnection | null } | null>(null);
 
   // Custom webhooks: the card's summary, the manage list and the setup wizard.
   const [webhooks, setWebhooks] = useState<CustomWebhook[] | null>(null);
@@ -260,9 +263,21 @@ export const IntegrationsView: React.FC = () => {
     refreshAll();
   };
 
-  const startConnect = async (providerId: string) => afterConnect(await connect(providerId), providerId);
-  const startReconnect = async (connectionId: string) => {
-    const outcome = await reconnect(connectionId);
+  const byLogin = (providerId: string) => items.find((p) => p.id === providerId)?.connectMode === 'credentials';
+
+  const startConnect = async (providerId: string) => {
+    if (byLogin(providerId)) {
+      setLoginFor({ providerId, connection: null });
+      return;
+    }
+    afterConnect(await connect(providerId), providerId);
+  };
+  const startReconnect = async (connection: IntegrationConnection) => {
+    if (byLogin(connection.provider)) {
+      setLoginFor({ providerId: connection.provider, connection });
+      return;
+    }
+    const outcome = await reconnect(connection.id);
     if (outcome.kind !== 'connected') {
       afterConnect(outcome, null);
       return;
@@ -448,6 +463,21 @@ export const IntegrationsView: React.FC = () => {
         />
       )}
 
+      {loginFor && (
+        <CustomEmailConnectModal
+          providerId={loginFor.providerId}
+          connection={loginFor.connection}
+          onClose={() => setLoginFor(null)}
+          onDone={(saved) => {
+            const updating = Boolean(loginFor.connection);
+            setLoginFor(null);
+            toast.success(updating ? `Login updated for ${saved.accountEmail ?? saved.providerName}.` : `${saved.accountEmail ?? saved.providerName} connected. Ask RealtyVA can use it now.`);
+            if (!updating) open(saved.provider);
+            refreshAll();
+          }}
+        />
+      )}
+
       {openId && (
         <ProviderDetailsModal
           key={openId}
@@ -457,7 +487,7 @@ export const IntegrationsView: React.FC = () => {
           busyKey={busyKey}
           refreshKey={detailRefresh}
           onConnect={(id) => void startConnect(id)}
-          onReconnect={(id) => void startReconnect(id)}
+          onReconnect={(c) => void startReconnect(c)}
           onChanged={() => void load()}
           onClose={close}
         />
