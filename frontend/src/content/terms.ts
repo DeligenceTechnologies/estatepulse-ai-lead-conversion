@@ -1,6 +1,6 @@
 import { LEGAL_ENTITY, type LegalDocument } from './legal';
 
-const { productName, companyName, contactEmail, postalAddress, governingLaw } = LEGAL_ENTITY;
+const { productName, companyName, contactEmail } = LEGAL_ENTITY;
 
 /**
  * Terms & Conditions shown at /terms.
@@ -147,13 +147,6 @@ export const TERMS: LegalDocument = {
       ],
     },
     {
-      id: 'governing-law',
-      heading: 'Governing law',
-      body: [
-        `These terms are governed by the laws of ${governingLaw}, and the courts of ${governingLaw} have jurisdiction over any dispute, unless the law where you live requires otherwise.`,
-      ],
-    },
-    {
       id: 'changes',
       heading: 'Changes to these terms',
       body: [
@@ -163,7 +156,7 @@ export const TERMS: LegalDocument = {
     {
       id: 'contact',
       heading: 'Contact',
-      body: [`Questions about these terms can be sent to ${contactEmail}, or by post to ${companyName}, ${postalAddress}.`],
+      body: [`Questions about these terms can be sent to ${contactEmail}.`],
     },
   ],
 };
