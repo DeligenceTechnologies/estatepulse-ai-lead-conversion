@@ -1,6 +1,6 @@
 import { LEGAL_ENTITY, type LegalDocument } from './legal';
 
-const { productName, companyName, contactEmail, postalAddress } = LEGAL_ENTITY;
+const { productName, companyName, contactEmail } = LEGAL_ENTITY;
 
 /**
  * Privacy Policy shown at /privacy.
@@ -16,7 +16,7 @@ export const PRIVACY: LegalDocument = {
     {
       id: 'who-we-are',
       heading: 'Who we are',
-      body: [`${productName} is provided by ${companyName}, ${postalAddress}. You can reach us about privacy at ${contactEmail}.`],
+      body: [`${productName} is provided by ${companyName}. You can reach us about privacy at ${contactEmail}.`],
     },
     {
       id: 'whose-information',
@@ -120,7 +120,7 @@ export const PRIVACY: LegalDocument = {
     {
       id: 'contact',
       heading: 'Contact',
-      body: [`Questions or requests about privacy can be sent to ${contactEmail}, or by post to ${companyName}, ${postalAddress}.`],
+      body: [`Questions or requests about privacy can be sent to ${contactEmail}.`],
     },
   ],
 };
