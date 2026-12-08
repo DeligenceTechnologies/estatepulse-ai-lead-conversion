@@ -27,7 +27,7 @@ export interface KnowledgeSuggestionView {
 export const canEditKnowledge = (auth: AuthContext): boolean => auth.permissions.includes(PERMISSIONS.AUTOMATION_UPDATE);
 
 /**
- * Office Knowledge written from Ask EstatePulse. Someone who may edit Knowledge adds a fact at once;
+ * Office Knowledge written from Ask RealtyVA. Someone who may edit Knowledge adds a fact at once;
  * anyone else suggests it, and it waits on the Knowledge card until an owner approves or declines it.
  * Either way the facts end up in the one list the call and text AI answer leads from.
  */

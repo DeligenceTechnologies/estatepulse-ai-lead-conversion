@@ -37,11 +37,10 @@ model User {
   takenOverLeads      Lead[]                @relation("LeadChatTakeover")
   sentMessages        Message[]
   enrollments         SequenceEnrollment[]
-  reviewedImportRows  SheetImportRow[]
-  crmSyncRuns         CrmSyncRun[]
   hostedMeetings      CalendarMeeting[]
   transferAttempts    TransferAttempt[]
   assistantThreads    AssistantThread[]
+  slackLinks          SlackUserLink[]
   assistantMemories   AssistantMemory[]
   leadNotes           LeadNote[]            @relation("LeadNoteAuthor")
   suggestedKnowledge  KnowledgeSuggestion[] @relation("KnowledgeSuggestedBy")

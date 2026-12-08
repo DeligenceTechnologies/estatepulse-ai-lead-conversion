@@ -84,7 +84,7 @@ describe('InCallBookingService.book', () => {
     expect(s.assignments.assign).toHaveBeenCalledWith('org-1', LEAD, SANJAY.id, expect.objectContaining({ reason: expect.stringContaining('AI call') }));
   });
 
-  it('through Ask EstatePulse: recorded as booked by the assistant, with the person who confirmed it', async () => {
+  it('through Ask RealtyVA: recorded as booked by the assistant, with the person who confirmed it', async () => {
     const s = setup();
     await s.service.book({ ...s.ctx(null), staff: { userId: 'owner-1' } }, { start_time: START });
 
@@ -96,7 +96,7 @@ describe('InCallBookingService.book', () => {
       'org-1',
       LEAD,
       SANJAY.id,
-      expect.objectContaining({ actorId: 'owner-1', reason: 'Booked through Ask EstatePulse; Calendly round robin chose Sanjay K' }),
+      expect.objectContaining({ actorId: 'owner-1', reason: 'Booked through Ask RealtyVA; Calendly round robin chose Sanjay K' }),
     );
   });
 

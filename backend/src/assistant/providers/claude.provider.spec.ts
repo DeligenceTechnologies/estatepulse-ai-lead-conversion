@@ -21,14 +21,14 @@ const reply = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const request = { system: 'You are Ask EstatePulse.', tools: [{ name: 'lead_search', description: 'Find leads', inputSchema: { type: 'object' } }], messages: [], onText: () => undefined, signal: new AbortController().signal };
+const request = { system: 'You are Ask RealtyVA.', tools: [{ name: 'lead_search', description: 'Find leads', inputSchema: { type: 'object' } }], messages: [], onText: () => undefined, signal: new AbortController().signal };
 
 describe('ClaudeProvider request', () => {
   it('caches the shared prefix for an hour and the chat for five minutes, after it', async () => {
     const { client, stream } = fakeClient(reply());
     await new ClaudeProvider('key', 'claude-opus-5-5', client).complete(request);
     const params = stream.mock.calls[0][0];
-    expect(params.system).toEqual([{ type: 'text', text: 'You are Ask EstatePulse.', cache_control: { type: 'ephemeral', ttl: '1h' } }]);
+    expect(params.system).toEqual([{ type: 'text', text: 'You are Ask RealtyVA.', cache_control: { type: 'ephemeral', ttl: '1h' } }]);
     expect(params.cache_control).toEqual({ type: 'ephemeral' });
   });
 

@@ -22,9 +22,9 @@ describe('TeamNotesList', () => {
     expect(html).toContain('Priya Shah');
   });
 
-  it('marks a note added through Ask EstatePulse, and names a writer who has left', () => {
+  it('marks a note added through Ask RealtyVA, and names a writer who has left', () => {
     const html = render([note({ source: 'assistant', author: null })]);
-    expect(html).toContain('Ask EstatePulse');
+    expect(html).toContain('Ask RealtyVA');
     expect(html).toContain('A former team member');
   });
 

@@ -31,7 +31,7 @@ enum AssistantActionStatus {
   @@map("assistant_action_status")
 }
 
-/// One Ask EstatePulse conversation of one user.
+/// One Ask RealtyVA conversation of one user.
 model AssistantThread {
   id            String    @id @default(uuid(7)) @db.Uuid
   orgId         String    @map("organization_id") @db.Uuid

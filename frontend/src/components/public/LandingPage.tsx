@@ -130,7 +130,7 @@ export const LandingPage: React.FC = () => {
             <Reveal className="lp-sec-head center">
               <span className="lp-eyebrow">FAQ</span>
               <h2 className="lp-h2">Frequently asked questions</h2>
-              <p className="lp-lede">How EstatePulse works, before you sign up.</p>
+              <p className="lp-lede">How RealtyVA works, before you sign up.</p>
             </Reveal>
             <Reveal delay={0.05}>
               <Faq />

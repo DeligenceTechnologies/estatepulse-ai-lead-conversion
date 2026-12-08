@@ -19,6 +19,7 @@ import { helpReply, optOutConfirmation, saidInFrench, smsKeyword, type KeywordMa
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { CallToolsService } from './tools/call-tools.service';
 import { TextBackService } from './tools/text-back.service';
+import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 
 /** How many earlier texts the intent check reads with the newest one. */
 const INTENT_CONTEXT = 6;
@@ -69,6 +70,7 @@ export class InboundSmsService {
     private readonly optOuts: OptOutService,
     private readonly sms: SmsService,
     private readonly assistants: AssistantService,
+    private readonly slack: SlackAlerts,
   ) {}
 
   async onMessageReceived(payload: any): Promise<void> {
@@ -330,6 +332,7 @@ export class InboundSmsService {
     await this.conversations
       .appendToChat(orgId, from, 'user', text, receivedAt)
       .catch((error) => this.logger.warn(`lead ${leadId}: adding a text to the paused AI chat failed: ${(error as Error).message}`));
+    this.slack.agentChatReply(orgId, leadId, text, receivedAt);
   }
 
   /**
@@ -346,6 +349,8 @@ export class InboundSmsService {
     await this.followup.pauseForLead(orgId, leadId);
 
     const result = await this.readIntent(orgId, leadId, text, receivedAt);
+    // Someone has to answer, unless the lead asked to stop (an unreadable text still needs a person).
+    if (result?.intent !== 'opt_out') this.slack.leadReplied(orgId, leadId, text, receivedAt);
     if (!result) return this.unchecked(orgId, leadId);
     if (result.intent !== 'opt_out') return;
     this.state.quietly({ orgId, leadId, type: 'sms_intent', source: 'sms_reply', channel: 'sms', reason: result.reason, payload: { intent: result.intent } });

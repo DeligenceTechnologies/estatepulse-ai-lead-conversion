@@ -1,4 +1,4 @@
-import { SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+ import { SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { PAID_ACCESS_STATUSES } from './billing.constants';
 
 export interface AccessInput {

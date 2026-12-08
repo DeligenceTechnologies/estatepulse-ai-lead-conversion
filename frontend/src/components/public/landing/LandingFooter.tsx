@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Zap } from 'lucide-react';
+import { Activity } from 'lucide-react';
 
 /**
  * Every link goes somewhere that exists: real routes and sections of the home
@@ -39,11 +39,11 @@ export const LandingFooter: React.FC = () => (
     <div className="lp-wrap">
       <div className="lp-foot-top">
         <div className="lp-foot-brand">
-          <Link className="lp-foot-logo" to="/#top" aria-label="EstatePulse AI home">
+          <Link className="lp-foot-logo" to="/#top" aria-label="RealtyVA home">
             <span className="lp-brand-mark">
-              <Zap />
+              <Activity strokeWidth={2.6} aria-hidden />
             </span>
-            <span className="lp-foot-name">EstatePulse AI</span>
+            <span className="lp-foot-name">Realty<span className="lp-va">VA</span></span>
           </Link>
           <p className="lp-foot-tagline">Every lead, answered</p>
           <p className="lp-foot-about">
@@ -69,7 +69,7 @@ export const LandingFooter: React.FC = () => (
       </div>
 
       <div className="lp-foot-bottom">
-        <p>© {new Date().getFullYear()} EstatePulse AI. All rights reserved.</p>
+        <p>© {new Date().getFullYear()} RealtyVA. All rights reserved.</p>
         <p>Built for real estate teams.</p>
       </div>
     </div>

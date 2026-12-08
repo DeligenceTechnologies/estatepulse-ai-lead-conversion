@@ -1,6 +1,6 @@
 import type { CalendarProvider } from '@prisma/client';
 
-export const LEAD_BOOKING_UTM_SOURCE = 'estatepulse';
+export const LEAD_BOOKING_UTM_SOURCE = 'realtyva';
 
 /**
  * An event type's booking page with the lead's name and email filled in and

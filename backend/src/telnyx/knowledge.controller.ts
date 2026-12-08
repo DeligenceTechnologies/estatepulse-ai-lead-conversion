@@ -22,7 +22,7 @@ export class KnowledgeController {
     private readonly suggestions: KnowledgeSuggestionsService,
   ) {}
 
-  /** Facts team members suggested through Ask EstatePulse, waiting for an owner. */
+  /** Facts team members suggested through Ask RealtyVA, waiting for an owner. */
   @Get('suggestions')
   @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
   pending(@CurrentAuth() auth: AuthContext) {

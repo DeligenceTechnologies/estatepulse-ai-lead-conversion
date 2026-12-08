@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CircleAlert, Clock, Loader2, ShieldCheck } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
 import { formatDateTime } from '../../lib/datetime';
 import { useLiveEvents } from '../../lib/liveEvents';
 import { getActivity, type ActivityFeed, type ActivityItem } from '../../utils/activityApi';
@@ -93,8 +92,9 @@ export const ActivityView: React.FC<{ feed: ActivityFeed; onOpenChat: (threadId:
   onMore,
   loadingMore,
 }) => {
-  const { setSelectedLeadId } = useApp();
   const navigate = useNavigate();
+  // The link chat answers use: both the agent app and the full app open the lead from it.
+  const openLead = (id: string) => navigate(`/leads?lead=${encodeURIComponent(id)}`);
 
   return (
     <div className="p-3 space-y-4">
@@ -158,7 +158,7 @@ export const ActivityView: React.FC<{ feed: ActivityFeed; onOpenChat: (threadId:
                 <span aria-hidden className={`shrink-0 mt-1.5 w-1.5 h-1.5 rounded-full ${TONE[i.tone]}`} />
                 <span className="flex-1 min-w-0 text-xs leading-relaxed text-slate-300">
                   {i.lead && (
-                    <button type="button" onClick={() => setSelectedLeadId(i.lead!.id)} className="cursor-pointer font-semibold text-slate-100 hover:text-emerald-300">
+                    <button type="button" onClick={() => openLead(i.lead!.id)} className="cursor-pointer font-semibold text-slate-100 hover:text-emerald-300">
                       {i.lead.name}
                     </button>
                   )}

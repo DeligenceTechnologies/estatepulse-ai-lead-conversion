@@ -100,8 +100,8 @@ describe('lead tools: who sees what', () => {
     await s.tools.lead_search.run({ auth: agent, refs: s.refs }, { temperature: 'hot', limit: 10 });
     const scope = scopeOf(s.prisma.lead.findMany.mock.calls[0]);
     expect(scope).toMatchObject({ orgId: ORG, mergedIntoId: null, assignedToId: AGENT });
-    // Leads still in import review stay out too.
-    expect(scope).toHaveProperty('sheetImportRows');
+    // Leads still awaiting consent review stay out too.
+    expect(scope).toHaveProperty('NOT');
   });
 
   it('an owner with lead.read searches every lead of the office, and only that office', async () => {

@@ -392,7 +392,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
           actorType: 'ai',
           actorId: auth.userId,
           assignmentType: AssignmentType.manual,
-          reason: 'Assigned through Ask EstatePulse',
+          reason: 'Assigned through Ask RealtyVA',
         });
         return { agent: result.agent.name, changed: result.changed };
       },

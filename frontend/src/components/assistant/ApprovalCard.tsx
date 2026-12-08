@@ -76,7 +76,7 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ action, disabled, on
           </dl>
         )}
 
-        {action.summary && <p className="text-xs text-slate-400">{action.summary}</p>}
+        {action.summary && <p className="text-xs text-slate-400 whitespace-pre-line">{action.summary}</p>}
         {action.status === 'failed' && action.error && <p className="text-xs text-rose-300">{action.error}</p>}
         {running && <BulkProgressPanel actionId={action.id} initialStatus={action.bulk!.status} total={total} />}
       </div>

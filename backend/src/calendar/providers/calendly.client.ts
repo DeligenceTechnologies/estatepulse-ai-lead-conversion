@@ -1,7 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type { IntegrationEnv } from '@/common/utils/interface';
-import type { BusySource } from '../calendar.types';
 import type {
   BookedMeeting,
   PoolingType,
@@ -14,7 +11,6 @@ import { LEAD_BOOKING_UTM_SOURCE } from '../booking/lead-booking-link';
 import { hexColor, mapLimit, meetingPlace } from './meeting-location';
 import { ProviderHttpError, requestJson } from './provider-http';
 
-const AUTH_BASE = 'https://auth.calendly.com';
 const API_BASE = 'https://api.calendly.com';
 const PROVIDER = 'Calendly';
 const PAGE_SIZE = 100;
@@ -24,15 +20,6 @@ const MAX_PAGES = 50;
 const MAX_MEETING_PAGES = 10;
 const INVITEE_CONCURRENCY = 4;
 
-interface TokenResponse {
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  owner: string;
-  organization: string;
-  scope?: string;
-}
-
 interface CalendlyUser {
   uri: string;
   name: string;
@@ -40,6 +27,17 @@ interface CalendlyUser {
   scheduling_url: string | null;
   timezone: string | null;
   slug: string | null;
+}
+
+/** `GET /users/me` adds the organization the user is currently in. */
+interface CalendlyMe extends CalendlyUser {
+  current_organization: string;
+}
+
+export interface CalendlyAccount extends ProviderAccount {
+  organizationUri: string;
+  timezone: string | null;
+  schedulingUrl: string | null;
 }
 
 interface CalendlyMembership {
@@ -114,14 +112,6 @@ interface CalendlyAvailabilitySchedule {
   }[];
 }
 
-interface CalendlyBusyTime {
-  type: string;
-  start_time: string;
-  end_time: string;
-  buffered_start_time?: string | null;
-  buffered_end_time?: string | null;
-}
-
 export interface ScheduleInterval {
   from: string;
   to: string;
@@ -135,14 +125,6 @@ export interface CalendlySchedule {
 
 const WEBHOOK_EVENTS = ['invitee.created', 'invitee.canceled'];
 
-export interface CalendlyBusy {
-  start: number;
-  end: number;
-  blockedStart: number;
-  blockedEnd: number;
-  source: BusySource;
-}
-
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 interface Page<T> {
@@ -150,89 +132,24 @@ interface Page<T> {
   pagination: { next_page: string | null };
 }
 
-export interface CalendlyGrant {
-  accessToken: string;
-  refreshToken: string;
-  expiresAt: Date;
-  userUri: string;
-  organizationUri: string;
-  /** Scopes the token holds; null when Calendly did not say (an app with full access). */
-  scope: string | null;
-}
-
 @Injectable()
 export class CalendlyClient {
   private readonly logger = new Logger(CalendlyClient.name);
-  private readonly clientId?: string;
-  private readonly clientSecret?: string;
-  private readonly redirectUri?: string;
-  private readonly scopes: string | null;
-  readonly appUrl?: string;
 
-  constructor(config: ConfigService<IntegrationEnv, true>) {
-    this.clientId = config.get('CALENDLY_CLIENT_ID', { infer: true });
-    this.clientSecret = config.get('CALENDLY_CLIENT_SECRET', { infer: true });
-    this.redirectUri = config.get('CALENDLY_REDIRECT_URI', { infer: true });
-    this.appUrl = config.get('APP_URL', { infer: true });
-    this.scopes = config.get('CALENDLY_SCOPES', { infer: true })?.trim().split(/\s+/).join(' ') || null;
-  }
-
-  get missingConfig(): string[] {
-    const required = {
-      CALENDLY_CLIENT_ID: this.clientId,
-      CALENDLY_CLIENT_SECRET: this.clientSecret,
-      CALENDLY_REDIRECT_URI: this.redirectUri,
-      APP_URL: this.appUrl,
+  /** The token's user and the Calendly organization they are currently in. */
+  async currentUser(accessToken: string): Promise<CalendlyAccount> {
+    const { resource } = await this.get<{ resource: CalendlyMe }>(accessToken, `${API_BASE}/users/me`);
+    return {
+      id: resource.uri,
+      email: resource.email,
+      name: resource.name,
+      organizationUri: resource.current_organization,
+      timezone: resource.timezone,
+      schedulingUrl: resource.scheduling_url,
     };
-    return Object.entries(required)
-      .filter(([, value]) => !value)
-      .map(([name]) => name);
   }
 
-  get configured(): boolean {
-    return this.missingConfig.length === 0;
-  }
-
-  /** Calendly requires PKCE (S256) for apps created since it tightened OAuth; older apps accept it too. */
-  authorizeUrl(state: string, codeChallenge: string): string {
-    const params = new URLSearchParams({
-      client_id: this.clientId ?? '',
-      response_type: 'code',
-      redirect_uri: this.redirectUri ?? '',
-      state,
-      code_challenge: codeChallenge,
-      code_challenge_method: 'S256',
-      ...(this.scopes ? { scope: this.scopes } : {}),
-    });
-    return `${AUTH_BASE}/oauth/authorize?${params}`;
-  }
-
-  exchangeCode(code: string, codeVerifier: string): Promise<CalendlyGrant> {
-    return this.token({
-      grant_type: 'authorization_code',
-      code,
-      code_verifier: codeVerifier,
-      redirect_uri: this.redirectUri ?? '',
-    });
-  }
-
-  refresh(refreshToken: string): Promise<CalendlyGrant> {
-    return this.token({ grant_type: 'refresh_token', refresh_token: refreshToken });
-  }
-
-  async revoke(token: string): Promise<void> {
-    await requestJson(PROVIDER, `${AUTH_BASE}/oauth/revoke`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ token, client_id: this.clientId ?? '', client_secret: this.clientSecret ?? '' }),
-    });
-  }
-
-  async currentUser(accessToken: string): Promise<ProviderAccount> {
-    const { resource } = await this.get<{ resource: CalendlyUser }>(accessToken, `${API_BASE}/users/me`);
-    return { id: resource.uri, email: resource.email, name: resource.name };
-  }
-
+  /** The user's role in the organization, or null when they are not a member. */
   async roleOf(accessToken: string, organizationUri: string, userUri: string): Promise<WorkspaceRole | null> {
     const url = `${API_BASE}/organization_memberships?${new URLSearchParams({ organization: organizationUri, user: userUri })}`;
     const page = await this.get<Page<CalendlyMembership>>(accessToken, url);
@@ -342,25 +259,6 @@ export class CalendlyClient {
       }
     }
     return { timezone: schedule.timezone, weekly, dates };
-  }
-
-  async busyTimes(accessToken: string, userUri: string, start: Date, end: Date): Promise<CalendlyBusy[]> {
-    const query = new URLSearchParams({ user: userUri, start_time: start.toISOString(), end_time: end.toISOString() });
-    const { collection } = await this.get<{ collection: CalendlyBusyTime[] }>(
-      accessToken,
-      `${API_BASE}/user_busy_times?${query}`,
-    );
-    return collection.map((busy) => {
-      const startMs = Date.parse(busy.start_time);
-      const endMs = Date.parse(busy.end_time);
-      return {
-        start: startMs,
-        end: endMs,
-        blockedStart: busy.buffered_start_time ? Date.parse(busy.buffered_start_time) : startMs,
-        blockedEnd: busy.buffered_end_time ? Date.parse(busy.buffered_end_time) : endMs,
-        source: busy.type === 'external' ? 'calendar' : busy.type === 'reserved' ? 'hold' : 'booking',
-      };
-    });
   }
 
   /**
@@ -483,21 +381,6 @@ export class CalendlyClient {
     await requestJson(PROVIDER, webhookUri, { method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } });
   }
 
-  private async token(grant: Record<string, string>): Promise<CalendlyGrant> {
-    const body = await requestJson<TokenResponse>(PROVIDER, `${AUTH_BASE}/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ ...grant, client_id: this.clientId ?? '', client_secret: this.clientSecret ?? '' }),
-    });
-    return {
-      accessToken: body.access_token,
-      refreshToken: body.refresh_token,
-      expiresAt: new Date(Date.now() + body.expires_in * 1000),
-      userUri: body.owner,
-      organizationUri: body.organization,
-      scope: body.scope ?? null,
-    };
-  }
 
   private get<T>(accessToken: string, url: string): Promise<T> {
     return requestJson<T>(PROVIDER, url, { headers: { Authorization: `Bearer ${accessToken}` } });

@@ -1,26 +1,18 @@
-import { CUSTOM_TARGET, FULL_NAME_TARGET, transformFor } from '@/google-sheets/sheet-rows';
-import type { NormalizedAnswer } from '@/ingest/adapters/types';
-import { CANONICAL_FIELDS } from '@/ingest/processing/canonical-fields';
-import { suggestMappings, type Suggestion } from '@/ingest/processing/heuristics';
-import type { Transform } from '@/ingest/processing/transforms';
-import { MAX_PATH_CHARS } from './constants';
-import { isValidPath, parsePath, type Leaf } from './flatten';
+import { canonicalZone } from '@/common/utils/lead-timezone';
+import { normalizeEmail, normalizePhone } from '@/lead/duplicates/identity';
+import { PHONE_UNPARSED_REASON } from '@/lead/review-reasons';
+import { splitName } from '@/integrations/adapters/airtable/airtable.mapping';
+import { MAX_CUSTOM_NAME, MAX_PATH_CHARS } from './constants';
+import { isValidPath, parsePath, valueAt, type Leaf } from './flatten';
 
 /**
- * The mapping an owner saves for a webhook: source field -> lead field.
- *
- * The source field is a JSON path for a plain payload, or a question key for a
- * form provider's payload (see detect.ts). Stored in lead_source_field_mappings
- * exactly as the form and sheet pipelines store theirs (source_field_key,
- * target_field, transform JSON), so the worker applies it with the same code.
- * A full name and a budget range expand into two rows each; a custom field
- * keeps the owner's name for it in transform.label, as a sheet mapping does.
+ * The mapping an owner saves for a webhook (JSON path in the payload -> lead
+ * field) and the one function that applies it. The live preview, the dry run
+ * and the real delivery all go through `mapPayload`, so what the owner sees on
+ * screen is exactly what a delivery makes. Pure: no I/O.
  */
 
-/** Fixed-vocabulary fields. Only a choice question with known options can fill one, through an option map. */
-export const ENUM_TARGETS = ['timeline', 'buying_intent', 'financing_status'] as const;
-
-export const CUSTOM_TARGETS = [
+export const TARGETS = [
   'full_name',
   'first_name',
   'last_name',
@@ -28,272 +20,407 @@ export const CUSTOM_TARGETS = [
   'email',
   'timezone',
   'location',
+  'timeline',
   'budget_range',
   'min_budget',
   'max_budget',
   'bedrooms',
   'motivation',
-  'consent_status',
+  'consent',
   'utm_source',
   'utm_medium',
   'utm_campaign',
-  ...ENUM_TARGETS,
-  CUSTOM_TARGET,
+  'custom',
 ] as const;
-export type CustomTarget = (typeof CUSTOM_TARGETS)[number];
-
-export const BUDGET_RANGE_TARGET = 'budget_range';
-
-/** The one transform an owner may send: the option-text map a choice question carries. */
-export interface EnumMapTransform {
-  kind: 'enum_map';
-  byOptionText: Record<string, string>;
-  fallback?: string | null;
-}
+export type Target = (typeof TARGETS)[number];
 
 export interface MappingField {
   path: string;
-  target: CustomTarget;
-  /** The custom field's name; required when target is __custom__. */
+  target: Target;
+  /** The extra field's name; only, and always, with target `custom`. */
   customName?: string;
-  /** Required for an ENUM_TARGETS target; refused on any other. */
-  transform?: EnumMapTransform;
 }
 
-/** A lead_source_field_mappings row, as stored for a custom source. */
-export interface StoredMapping {
-  source_field_key: string;
-  target_field: string;
-  transform: Transform & { label?: string };
+/** The lead columns a target fills; a custom field fills none. */
+const CLAIMS: Record<Target, string[]> = {
+  full_name: ['first_name', 'last_name'],
+  first_name: ['first_name'],
+  last_name: ['last_name'],
+  phone: ['phone'],
+  email: ['email'],
+  timezone: ['timezone'],
+  location: ['location'],
+  timeline: ['timeline'],
+  budget_range: ['min_budget', 'max_budget'],
+  min_budget: ['min_budget'],
+  max_budget: ['max_budget'],
+  bedrooms: ['bedrooms'],
+  motivation: ['motivation'],
+  consent: ['consent'],
+  utm_source: ['utm_source'],
+  utm_medium: ['utm_medium'],
+  utm_campaign: ['utm_campaign'],
+  custom: [],
+};
+
+const COLUMN_LABEL: Record<string, string> = {
+  first_name: 'First name',
+  last_name: 'Last name',
+  phone: 'Phone',
+  email: 'Email',
+  timezone: 'Time zone',
+  location: 'Location',
+  timeline: 'Timeline',
+  min_budget: 'Budget minimum',
+  max_budget: 'Budget maximum',
+  bedrooms: 'Bedrooms',
+  motivation: 'Notes',
+  consent: 'Consent',
+  utm_source: 'UTM source',
+  utm_medium: 'UTM medium',
+  utm_campaign: 'UTM campaign',
+};
+
+export interface FieldError {
+  path: string;
+  message: string;
 }
 
-/** A lead_source_field_mappings row (camelCase, from Prisma) as a StoredMapping. */
-export function toStoredMapping(r: { sourceFieldKey: string; targetField: string; transform: unknown }): StoredMapping {
-  return {
-    source_field_key: r.sourceFieldKey,
-    target_field: r.targetField,
-    transform: r.transform as StoredMapping['transform'],
-  };
-}
-
-export const MAX_CUSTOM_NAME = 60;
-
-const isEnumTarget = (t: string): t is (typeof ENUM_TARGETS)[number] => (ENUM_TARGETS as readonly string[]).includes(t);
-
-/** Which lead columns a target claims; a custom field claims none. */
-export function claimsOf(target: CustomTarget): string[] {
-  if (target === FULL_NAME_TARGET) return ['first_name', 'last_name'];
-  if (target === BUDGET_RANGE_TARGET) return ['min_budget', 'max_budget'];
-  if (target === CUSTOM_TARGET) return [];
-  return [target];
-}
-
-/**
- * Every rule a mapping must pass before it is saved. Field errors, not one
- * message, so the UI can point at the row that is wrong.
- */
-export function validateFields(fields: MappingField[]): { path: string; message: string }[] {
-  const errors: { path: string; message: string }[] = [];
-  const claimed = new Map<string, number>();
-  const customNames = new Map<string, number>();
-  const pairs = new Set<string>();
+/** Every rule a mapping must pass before it is saved or tried. Field errors, so the UI can point at the row. */
+export function validateFields(fields: MappingField[]): FieldError[] {
+  const errors: FieldError[] = [];
+  const claimed = new Set<string>();
+  const customNames = new Set<string>();
+  const paths = new Set<string>();
 
   fields.forEach((f, i) => {
     const at = `fields.${i}`;
     if (f.path.length > MAX_PATH_CHARS) errors.push({ path: `${at}.path`, message: `Path is longer than ${MAX_PATH_CHARS} characters` });
     else if (!isValidPath(f.path)) errors.push({ path: `${at}.path`, message: `"${f.path}" is not a path we can read (use a.b, a[0].b or ["a key"])` });
+    if (paths.has(f.path)) errors.push({ path: `${at}.path`, message: `"${f.path}" is mapped twice` });
+    paths.add(f.path);
 
-    if (!(CUSTOM_TARGETS as readonly string[]).includes(f.target)) {
-      errors.push({ path: `${at}.target`, message: `"${f.target}" is not a field a webhook value can fill` });
-      return;
-    }
-
-    const pair = `${f.path}\u0000${f.target}\u0000${f.target === CUSTOM_TARGET ? (f.customName ?? '').toLowerCase() : ''}`;
-    if (pairs.has(pair)) errors.push({ path: at, message: 'The same path is mapped to the same field twice' });
-    pairs.add(pair);
-
-    if (f.target === CUSTOM_TARGET) {
+    if (f.target === 'custom') {
       const name = (f.customName ?? '').trim();
       if (!name) errors.push({ path: `${at}.customName`, message: 'Give the extra field a name' });
       else if (name.length > MAX_CUSTOM_NAME) errors.push({ path: `${at}.customName`, message: `Keep the name under ${MAX_CUSTOM_NAME} characters` });
-      else if (customNames.has(name.toLowerCase())) errors.push({ path: `${at}.customName`, message: `Two paths are both named "${name}"` });
-      else customNames.set(name.toLowerCase(), i);
+      else if (customNames.has(name.toLowerCase())) errors.push({ path: `${at}.customName`, message: `Two fields are both named "${name}"` });
+      else customNames.add(name.toLowerCase());
       return;
     }
     if (f.customName) errors.push({ path: `${at}.customName`, message: 'Only an extra field takes a name' });
 
-    if (isEnumTarget(f.target)) {
-      const allowed = CANONICAL_FIELDS[f.target]?.enumValues ?? [];
-      if (!f.transform) {
-        errors.push({ path: `${at}.transform`, message: `${CANONICAL_FIELDS[f.target]?.label ?? f.target} needs an option map; only a form's choice question can fill it` });
-      } else {
-        const bad = Object.values(f.transform.byOptionText).find((v) => !allowed.includes(v));
-        if (bad !== undefined) errors.push({ path: `${at}.transform`, message: `"${bad}" is not one of: ${allowed.join(', ')}` });
-        if (f.transform.fallback && !allowed.includes(f.transform.fallback)) {
-          errors.push({ path: `${at}.transform`, message: `Fallback "${f.transform.fallback}" is not one of: ${allowed.join(', ')}` });
-        }
-      }
-    } else if (f.transform) {
-      errors.push({ path: `${at}.transform`, message: 'Only a timeline, intent or financing field takes an option map' });
-    }
-
-    for (const column of claimsOf(f.target)) {
-      if (claimed.has(column)) {
-        errors.push({ path: `${at}.target`, message: `${CANONICAL_FIELDS[column]?.label ?? column} is already filled from another path` });
-      }
-      claimed.set(column, i);
+    for (const column of CLAIMS[f.target]) {
+      if (claimed.has(column)) errors.push({ path: `${at}.target`, message: `${COLUMN_LABEL[column] ?? column} is already filled from another field` });
+      claimed.add(column);
     }
   });
 
-  if (!claimed.has('phone') && !claimed.has('email')) {
-    errors.push({ path: 'fields', message: 'Map at least one contact field: phone or email' });
-  }
+  if (!claimed.has('phone') && !claimed.has('email')) errors.push({ path: 'fields', message: 'Map at least one contact field: phone or email' });
   return errors;
 }
 
-function transformForTarget(target: CustomTarget, fromFullName: boolean): Transform {
-  switch (target) {
-    case 'consent_status':
-      return { kind: 'boolean' };
-    case 'utm_source':
-    case 'utm_medium':
-    case 'utm_campaign':
-      return { kind: 'text', maxLen: 255 };
-    case 'motivation':
-      return { kind: 'text' };
-    case 'full_name':
-    case 'budget_range':
-      // Expanded by the caller; never stored as such.
-      return { kind: 'text' };
-    case CUSTOM_TARGET:
-      return transformFor(CUSTOM_TARGET, false);
-    case 'timeline':
-    case 'buying_intent':
-    case 'financing_status':
-      // Only reachable with the owner's map, which expandFields uses instead.
-      return { kind: 'enum_map', byOptionText: {}, fallback: null };
-    default:
-      return transformFor(target, fromFullName);
-  }
+// --- Reading values -----------------------------------------------------------
+
+const MAX_TEXT = 255;
+const MAX_NOTES = 5_000;
+const MAX_CUSTOM_FIELDS = 50;
+const MAX_CUSTOM_VALUE = 1_000;
+
+const cap = (v: string, max: number): string => (v.length > max ? v.slice(0, max) : v);
+
+/** "₹45,00,000", "$450k", "1.2M", "45 lakh", "1.5 Cr" -> a number; anything else -> null. */
+export function parseMoney(text: string): number | null {
+  const m = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|m|mn|million|l|lac|lakh|lakhs|cr|crore|crores)?\b/i.exec(text.replace(/\s+/g, ' '));
+  if (!m) return null;
+  const base = Number(m[1].replace(/,/g, ''));
+  if (!Number.isFinite(base)) return null;
+  const unit = (m[2] ?? '').toLowerCase();
+  const factor =
+    unit === 'k' || unit === 'thousand'
+      ? 1e3
+      : unit === 'm' || unit === 'mn' || unit === 'million'
+        ? 1e6
+        : unit.startsWith('l')
+          ? 1e5
+          : unit.startsWith('cr')
+            ? 1e7
+            : 1;
+  const value = base * factor;
+  // numeric(14,2) on the lead.
+  return value >= 0 && value < 1e12 ? Math.round(value * 100) / 100 : null;
 }
 
-/** Saved fields -> stored rows. */
-export function expandFields(fields: MappingField[]): StoredMapping[] {
-  const out: StoredMapping[] = [];
-  for (const f of fields) {
-    if (f.target === FULL_NAME_TARGET) {
-      out.push({ source_field_key: f.path, target_field: 'first_name', transform: transformFor('first_name', true) });
-      out.push({ source_field_key: f.path, target_field: 'last_name', transform: transformFor('last_name', true) });
-    } else if (f.target === BUDGET_RANGE_TARGET) {
-      out.push({ source_field_key: f.path, target_field: 'min_budget', transform: { kind: 'currency_range', part: 'min' } });
-      out.push({ source_field_key: f.path, target_field: 'max_budget', transform: { kind: 'currency_range', part: 'max' } });
-    } else if (f.target === CUSTOM_TARGET) {
-      out.push({
-        source_field_key: f.path,
-        target_field: CUSTOM_TARGET,
-        transform: { ...transformForTarget(CUSTOM_TARGET, false), label: (f.customName ?? '').trim() },
-      });
-    } else if (isEnumTarget(f.target) && f.transform) {
-      out.push({
-        source_field_key: f.path,
-        target_field: f.target,
-        transform: { kind: 'enum_map', byOptionText: f.transform.byOptionText, fallback: f.transform.fallback ?? null },
-      });
-    } else {
-      out.push({ source_field_key: f.path, target_field: f.target, transform: transformForTarget(f.target, false) });
-    }
+/**
+ * A budget as min and max. "300k - 500k" and "300k to 500k" are a range; "under
+ * 500k" / "up to 500k" a maximum; "500k+" / "over 500k" a minimum; a single
+ * amount is read as the maximum the person can spend.
+ */
+export function parseBudgetRange(text: string): { min: number | null; max: number | null } {
+  const parts = text.split(/\s*(?:-|–|—|\bto\b)\s*/i).filter((p) => /\d/.test(p));
+  if (parts.length >= 2) {
+    // "3-5 lakh": the unit is written once, on the upper end, and applies to both.
+    const unit = /\d\s*([a-z]+)/i.exec(parts[1])?.[1] ?? '';
+    const lower = unit && !/\d\s*[a-z]/i.test(parts[0]) ? `${parts[0]} ${unit}` : parts[0];
+    const a = parseMoney(lower);
+    const b = parseMoney(parts[1]);
+    if (a !== null && b !== null) return a <= b ? { min: a, max: b } : { min: b, max: a };
   }
-  return out;
+  const one = parseMoney(text);
+  if (one === null) return { min: null, max: null };
+  if (/\b(over|above|from|min(imum)?|at least)\b|\+\s*$/i.test(text)) return { min: one, max: null };
+  return { min: null, max: one };
 }
 
-/** Stored rows -> the fields the UI edits (the inverse of expandFields). */
-export function fieldsFromRows(rows: StoredMapping[]): MappingField[] {
-  const byPath = new Map<string, StoredMapping[]>();
-  for (const r of rows) byPath.set(r.source_field_key, [...(byPath.get(r.source_field_key) ?? []), r]);
-  const out: MappingField[] = [];
-  for (const [path, list] of byPath) {
-    const targets = new Set(list.map((r) => r.target_field));
-    const splitName = list.some((r) => r.target_field === 'first_name' && r.transform.kind === 'name_split');
-    if (targets.has('first_name') && targets.has('last_name') && splitName) {
-      out.push({ path, target: 'full_name' });
-      targets.delete('first_name');
-      targets.delete('last_name');
-    }
-    if (targets.has('min_budget') && targets.has('max_budget')) {
-      out.push({ path, target: BUDGET_RANGE_TARGET });
-      targets.delete('min_budget');
-      targets.delete('max_budget');
-    }
-    for (const r of list) {
-      if (!targets.has(r.target_field)) continue;
-      if (r.target_field === CUSTOM_TARGET) out.push({ path, target: CUSTOM_TARGET, customName: r.transform.label ?? path });
-      else if (isEnumTarget(r.target_field) && r.transform.kind === 'enum_map') {
-        out.push({ path, target: r.target_field, transform: { kind: 'enum_map', byOptionText: r.transform.byOptionText, fallback: r.transform.fallback ?? null } });
-      } else if ((CUSTOM_TARGETS as readonly string[]).includes(r.target_field)) out.push({ path, target: r.target_field as CustomTarget });
-    }
-  }
-  return out;
-}
+const TRUTHY = new Set(['true', 'yes', 'y', '1', 'on', 'checked', 'agree', 'agreed', 'accepted', 'granted', 'opt-in', 'optin', 'opted in']);
 
-/** The last named segment of a path, as words: "contact.phone_number" -> "phone number". */
-function labelOf(path: string): string {
-  let tokens: (string | number)[];
+function isTimeZone(zone: string): boolean {
   try {
-    tokens = parsePath(path);
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
   } catch {
-    return path;
+    return false;
   }
-  const named = tokens.filter((t): t is string => typeof t === 'string');
-  return (named[named.length - 1] ?? path).replace(/[_\-.]+/g, ' ');
 }
 
-/**
- * Heuristic suggestions -> one field per source key. A name split into first
- * and last reads back as a full name, a budget feeding both ends as a range.
- * Fixed-vocabulary targets are kept only with their option map (a form's
- * choice question), never from free text.
- */
-function fieldsFromSuggestions(suggestions: Suggestion[], allowEnums: boolean): MappingField[] {
-  const byKey = new Map<string, Suggestion[]>();
-  for (const s of suggestions) byKey.set(s.sourceFieldKey, [...(byKey.get(s.sourceFieldKey) ?? []), s]);
-  const out: MappingField[] = [];
-  for (const [path, list] of byKey) {
-    const targets = new Map(list.map((s) => [s.targetField as string, s]));
-    if (targets.has('first_name') && targets.has('last_name') && list.some((s) => s.targetField === 'first_name' && s.transform.kind === 'name_split')) {
-      out.push({ path, target: 'full_name' });
-      targets.delete('first_name');
-      targets.delete('last_name');
+/** The lead a payload maps to, before anything is written. */
+export interface MappedLead {
+  values: {
+    firstName: string | null;
+    lastName: string | null;
+    email: string | null;
+    phone: string | null;
+    timezone: string | null;
+    location: string | null;
+    timeline: string | null;
+    minBudget: number | null;
+    maxBudget: number | null;
+    bedrooms: number | null;
+    motivation: string | null;
+    utmSource: string | null;
+    utmMedium: string | null;
+    utmCampaign: string | null;
+  };
+  /** True when a mapped consent field says yes; false when it says anything else; null when none is mapped or it is empty. */
+  consent: boolean | null;
+  customFields: Record<string, string>;
+  normalizedPhone: string | null;
+  normalizedEmail: string | null;
+  /** A lead is made only with a phone or a valid email. */
+  wouldCreate: boolean;
+  /** Put on the lead's review list. */
+  reviewReasons: string[];
+  /** Shown to the owner on the preview; not stored. */
+  warnings: string[];
+}
+
+/** Applies `fields` to one payload. */
+export function mapPayload(payload: unknown, fields: MappingField[]): MappedLead {
+  const values: MappedLead['values'] = {
+    firstName: null,
+    lastName: null,
+    email: null,
+    phone: null,
+    timezone: null,
+    location: null,
+    timeline: null,
+    minBudget: null,
+    maxBudget: null,
+    bedrooms: null,
+    motivation: null,
+    utmSource: null,
+    utmMedium: null,
+    utmCampaign: null,
+  };
+  const customFields: Record<string, string> = {};
+  const warnings: string[] = [];
+  let consent: boolean | null = null;
+  let fullName: string | null = null;
+
+  const keep = (name: string, value: string) => {
+    if (Object.keys(customFields).length < MAX_CUSTOM_FIELDS) customFields[cap(name, MAX_CUSTOM_NAME)] = cap(value, MAX_CUSTOM_VALUE);
+  };
+
+  for (const f of fields) {
+    let text: string;
+    try {
+      text = valueAt(payload, f.path).value.trim();
+    } catch {
+      text = '';
     }
-    if (targets.has('min_budget') && targets.has('max_budget')) {
-      out.push({ path, target: BUDGET_RANGE_TARGET });
-      targets.delete('min_budget');
-      targets.delete('max_budget');
-    }
-    for (const [t, s] of targets) {
-      if (isEnumTarget(t)) {
-        if (allowEnums && s.transform.kind === 'enum_map' && Object.keys(s.transform.byOptionText).length > 0) {
-          out.push({ path, target: t, transform: { kind: 'enum_map', byOptionText: s.transform.byOptionText, fallback: null } });
+    if (!text) continue;
+
+    switch (f.target) {
+      case 'full_name':
+        fullName = cap(text, 201);
+        break;
+      case 'first_name':
+        values.firstName = cap(text, 100);
+        break;
+      case 'last_name':
+        values.lastName = cap(text, 100);
+        break;
+      case 'phone':
+        values.phone = cap(text, 50);
+        break;
+      case 'email':
+        values.email = cap(text, 255);
+        break;
+      case 'timezone':
+        if (isTimeZone(text)) values.timezone = cap(canonicalZone(text), 100);
+        else {
+          warnings.push(`"${text}" is not a time zone we know (use a name like America/Chicago); kept as an extra field`);
+          keep('Time zone (as sent)', text);
         }
-        continue;
+        break;
+      case 'location':
+        values.location = cap(text, MAX_TEXT);
+        break;
+      case 'timeline':
+        values.timeline = cap(text, 100);
+        break;
+      case 'motivation':
+        values.motivation = cap(text, MAX_NOTES);
+        break;
+      case 'utm_source':
+        values.utmSource = cap(text, MAX_TEXT);
+        break;
+      case 'utm_medium':
+        values.utmMedium = cap(text, MAX_TEXT);
+        break;
+      case 'utm_campaign':
+        values.utmCampaign = cap(text, MAX_TEXT);
+        break;
+      case 'min_budget':
+      case 'max_budget': {
+        const n = parseMoney(text);
+        if (n === null) {
+          warnings.push(`${COLUMN_LABEL[f.target]}: "${text}" is not an amount; kept as an extra field`);
+          keep(COLUMN_LABEL[f.target], text);
+        } else if (f.target === 'min_budget') values.minBudget = n;
+        else values.maxBudget = n;
+        break;
       }
-      if ((CUSTOM_TARGETS as readonly string[]).includes(t) && t !== CUSTOM_TARGET) out.push({ path, target: t as CustomTarget });
+      case 'budget_range': {
+        const { min, max } = parseBudgetRange(text);
+        if (min === null && max === null) {
+          warnings.push(`Budget: "${text}" is not an amount or a range; kept as an extra field`);
+          keep('Budget', text);
+        } else {
+          values.minBudget = min;
+          values.maxBudget = max;
+        }
+        break;
+      }
+      case 'bedrooms': {
+        const m = /\d+/.exec(text);
+        const n = m ? Number(m[0]) : NaN;
+        if (Number.isInteger(n) && n >= 0 && n <= 50) values.bedrooms = n;
+        else {
+          warnings.push(`Bedrooms: "${text}" is not a number of bedrooms; kept as an extra field`);
+          keep('Bedrooms', text);
+        }
+        break;
+      }
+      case 'consent':
+        consent = TRUTHY.has(text.toLowerCase());
+        break;
+      case 'custom':
+        keep((f.customName ?? f.path).trim() || f.path, text);
+        break;
     }
+  }
+
+  if (fullName && !values.firstName) {
+    const split = splitName(fullName);
+    values.firstName = cap(split.firstName, 100);
+    values.lastName = values.lastName ?? (split.lastName ? cap(split.lastName, 100) : null);
+  }
+
+  const normalizedPhone = normalizePhone(values.phone);
+  const normalizedEmail = normalizeEmail(values.email);
+  const reviewReasons: string[] = [];
+  if (values.phone && !normalizedPhone) {
+    reviewReasons.push(PHONE_UNPARSED_REASON);
+    warnings.push(`Phone "${values.phone}" could not be read as a dialable number; include the country code (+1 512 555 0101)`);
+  }
+  if (values.email && !normalizedEmail) warnings.push(`"${values.email}" is not a valid email address`);
+  if (values.minBudget !== null && values.maxBudget !== null && values.minBudget > values.maxBudget) {
+    warnings.push('Budget minimum is more than the maximum; both kept as sent');
+  }
+
+  return {
+    values,
+    consent,
+    customFields,
+    normalizedPhone,
+    normalizedEmail,
+    wouldCreate: Boolean(values.phone || normalizedEmail),
+    reviewReasons,
+    warnings,
+  };
+}
+
+// --- Suggestions --------------------------------------------------------------
+
+/** Hints on the last named segment of a path, lowercased with punctuation removed. */
+const HINTS: [Exclude<Target, 'custom'>, RegExp][] = [
+  ['email', /^(e?mail|emailaddress|youremail|contactemail|workemail)$/],
+  ['phone', /phone|mobile|cell|whatsapp|contactnumber|contactno|telephone|^tel$/],
+  ['first_name', /^(first|given)name$|^fname$|^first$/],
+  ['last_name', /^(last|family|sur)name$|^lname$|^surname$|^last$/],
+  ['full_name', /^(your)?(full)?name$|^(contact|lead|client|customer|buyer)name$/],
+  ['utm_source', /^utmsource$/],
+  ['utm_medium', /^utmmedium$/],
+  ['utm_campaign', /^utmcampaign$/],
+  ['timezone', /^(time)?zone$|^tz$|^timezone$/],
+  ['consent', /consent|optin|agreetocontact|smsconsent|tcpa/],
+  ['budget_range', /^budget(range)?$|^pricerange$/],
+  ['min_budget', /^(min|minimum)(budget|price)$|^budgetmin$/],
+  ['max_budget', /^(max|maximum)(budget|price)$|^budgetmax$/],
+  ['bedrooms', /^bed(room)?s?$|^bhk$|^beds$/],
+  ['location', /^(preferred)?(location|city|area|address|neighbou?rhood|region|locality)$/],
+  ['timeline', /timeline|timeframe|movein|whentobuy|purchasetime|howsoon/],
+  ['motivation', /^(notes?|message|comments?|motivation|requirements?|remarks?|details)$/],
+];
+
+const EMAIL_VALUE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function lastName(path: string): string {
+  try {
+    const named = parsePath(path).filter((t): t is string => typeof t === 'string');
+    return (named[named.length - 1] ?? path).toLowerCase().replace(/[^a-z0-9]/g, '');
+  } catch {
+    return '';
+  }
+}
+
+/** A first guess from a payload's leaves. Only a prefill: the owner confirms it. */
+export function suggestFields(leaves: Leaf[]): MappingField[] {
+  const readable = leaves.filter((l) => l.type !== 'object' && l.type !== 'empty' && l.type !== 'null');
+  const out: MappingField[] = [];
+  const usedPaths = new Set<string>();
+  const usedColumns = new Set<string>();
+
+  const take = (target: Exclude<Target, 'custom'>, leaf: Leaf) => {
+    if (CLAIMS[target].some((c) => usedColumns.has(c))) return;
+    out.push({ path: leaf.path, target });
+    usedPaths.add(leaf.path);
+    CLAIMS[target].forEach((c) => usedColumns.add(c));
+  };
+
+  for (const [target, hint] of HINTS) {
+    const hit = readable.find((l) => !usedPaths.has(l.path) && hint.test(lastName(l.path)));
+    if (hit) take(target, hit);
+  }
+  // A name split into first and last makes a full name redundant.
+  if (usedColumns.has('first_name') && out.some((f) => f.target === 'full_name') && out.some((f) => f.target === 'first_name')) {
+    out.splice(out.findIndex((f) => f.target === 'full_name'), 1);
+  }
+  // No field called "email": the first value that is one.
+  if (!usedColumns.has('email')) {
+    const byValue = readable.find((l) => !usedPaths.has(l.path) && EMAIL_VALUE.test(l.value.trim()));
+    if (byValue) take('email', byValue);
   }
   return out;
-}
-
-/** A first guess for a plain-JSON payload, from its paths and values. Only a prefill. */
-export function suggestFields(leaves: Leaf[]): MappingField[] {
-  const answers: NormalizedAnswer[] = leaves
-    .filter((l) => l.type !== 'object' && l.type !== 'empty')
-    .map((l) => ({ key: l.path, label: labelOf(l.path), type: 'TEXT', raw: l.value, textValues: l.value ? [l.value] : [], scalarText: l.value }));
-  return fieldsFromSuggestions(suggestMappings(answers), false);
-}
-
-/**
- * A first guess for a form provider's payload, from its questions — the same
- * heuristics the provider's own route applies, option maps included.
- */
-export function suggestFromAnswers(answers: NormalizedAnswer[]): MappingField[] {
-  return fieldsFromSuggestions(suggestMappings(answers), true);
 }

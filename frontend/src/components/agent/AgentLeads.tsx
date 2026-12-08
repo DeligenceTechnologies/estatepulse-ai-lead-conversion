@@ -77,7 +77,7 @@ const LeadDetailModal: React.FC<{ leadId: string; onClose: () => void }> = ({ le
     };
   }, [leadId]);
 
-  // While this lead is open, "this lead" in Ask EstatePulse means it.
+  // While this lead is open, "this lead" in Ask RealtyVA means it.
   useAssistantOpenLead(lead ? { id: lead.id, name: leadName(lead) } : null);
 
   return (

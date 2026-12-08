@@ -93,6 +93,7 @@ function setup(
   const memory = { onLeadText: vi.fn() };
   const sms = { sendSms: vi.fn(async (_org: string, _to: string, text: string) => ({ id: 'sent-1', text })) };
   const state = new LeadStateService(prisma as any);
+  const slack = { leadReplied: vi.fn(), agentChatReply: vi.fn() };
   const service = new InboundSmsService(
     prisma as any,
     creds as any,
@@ -108,6 +109,7 @@ function setup(
     new OptOutService(prisma as any, state, followup as any),
     sms as any,
     assistants as any,
+    slack as any,
   );
   const receive = (text: string, extra: Record<string, unknown> = {}) =>
     service.onMessageReceived({ id: 'm-1', text, from: { phone_number: PHONE }, to: [{ phone_number: OUR_NUMBER }], ...extra });
@@ -118,7 +120,7 @@ function setup(
   const notices = () => sms.sendSms.mock.calls.map((c: any[]) => c[2] as string);
   const finalize = (id: string, status = 'delivered', text = 'Great, when are you hoping to move?') =>
     service.onMessageFinalized('org-1', { id, text, from: { phone_number: OUR_NUMBER }, to: [{ phone_number: PHONE, status }] });
-  return { receive, finalize, service, prisma, followup, engine, intents, lead, leads, events, optedIn, optedOut, notices, suppressed, sms, textBacks, callTools, assistants, conversations, bus, memory };
+  return { receive, finalize, service, prisma, followup, engine, intents, lead, leads, events, optedIn, optedOut, notices, suppressed, sms, textBacks, callTools, assistants, conversations, bus, memory, slack };
 }
 
 describe('InboundSmsService', () => {
@@ -129,6 +131,7 @@ describe('InboundSmsService', () => {
     expect(s.prisma.lead.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ automationPaused: true }) }));
     expect(s.followup.pauseForLead).toHaveBeenCalledWith('org-1', 'lead-1');
     expect(s.optedIn()).toBe(false);
+    expect(s.slack.leadReplied).toHaveBeenCalledWith('org-1', 'lead-1', 'Yes', expect.any(Date));
   });
 
   it('reopens a lead that had gone silent when it finally replies', async () => {
@@ -477,6 +480,8 @@ describe('InboundSmsService', () => {
       expect(s.intents.classify).toHaveBeenCalledOnce();
       expect(s.optedOut()).toEqual(['lead-1']);
       expect(s.notices()).toHaveLength(1);
+      // An opt-out needs nobody to answer it: no Slack alert.
+      expect(s.slack.leadReplied).not.toHaveBeenCalled();
     });
 
     it('leaves a "no thanks" to the person reading it when the AI is off', async () => {

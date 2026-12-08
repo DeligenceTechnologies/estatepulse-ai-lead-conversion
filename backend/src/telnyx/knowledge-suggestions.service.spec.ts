@@ -31,7 +31,7 @@ function setup(opts: { waiting?: { title: string; body: string }[]; pendingRow?:
   return { prisma, assistants, service, saved: () => saved };
 }
 
-describe('office Knowledge from Ask EstatePulse', () => {
+describe('office Knowledge from Ask RealtyVA', () => {
   it('lets someone who may edit Knowledge add a fact at once, and writes it into the AI prompt', async () => {
     const s = setup();
     expect(await s.service.addFact(owner, { title: 'Lenders', body: 'First Lake Mortgage.' })).toEqual({ title: 'Lenders', replaced: false, warning: null });

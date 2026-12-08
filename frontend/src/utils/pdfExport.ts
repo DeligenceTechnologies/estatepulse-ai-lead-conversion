@@ -94,7 +94,7 @@ export function generateMonthlyPerformancePDF(data: ReportData): void {
     // Right-aligned Meta
     doc.setFontSize(8);
     doc.setTextColor(52, 211, 153); // emerald-400
-    doc.text(`ESTATEPULSE AI REPORT`, pageWidth - margin, 11, { align: 'right' });
+    doc.text(`REALTYVA REPORT`, pageWidth - margin, 11, { align: 'right' });
     doc.setTextColor(203, 213, 225);
     doc.text(`Exported: ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`, pageWidth - margin, 18, { align: 'right' });
 
@@ -108,7 +108,7 @@ export function generateMonthlyPerformancePDF(data: ReportData): void {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(148, 163, 184);
-    doc.text(`Confidential • ${data.config.brokerageName} • Generated via EstatePulse AI Autonomous Lead Engine`, margin, pageHeight - 7);
+    doc.text(`Confidential • ${data.config.brokerageName} • Generated via RealtyVA Autonomous Lead Engine`, margin, pageHeight - 7);
     doc.text(`Page ${pageNum} of ${totalPages}`, pageWidth - margin, pageHeight - 7, { align: 'right' });
   };
 

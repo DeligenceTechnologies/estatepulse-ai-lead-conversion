@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ConnectedAppsService } from '@/integration/connected-apps.service';
+import type { ConnectedAppsService } from '@/integrations/connected-apps/connected-apps.service';
 import { readTool, type AssistantTool } from './tool';
 
 /** The screen a connection is fixed on, as the user finds it in the app. */

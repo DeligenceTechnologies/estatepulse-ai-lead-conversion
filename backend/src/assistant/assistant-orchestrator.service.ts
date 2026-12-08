@@ -55,7 +55,7 @@ export class AssistantOrchestrator {
   /** Runs model and tools until the model answers, a write needs confirming, or the step limit is reached. */
   async run(auth: AuthContext, threadId: string, emit: Emit, signal: AbortSignal): Promise<void> {
     const provider = this.provider;
-    if (!provider) throw new AppError('ASSISTANT_DISABLED', 'Ask EstatePulse is not available right now. Please contact support if this continues.', undefined, 503);
+    if (!provider) throw new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
     const orgId = auth.organizationId;
     const tools = this.registry.definitions();
 

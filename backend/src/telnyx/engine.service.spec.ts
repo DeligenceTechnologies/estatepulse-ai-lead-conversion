@@ -74,7 +74,8 @@ function setup(steps: StrategyStep[] = SCREENSHOT, guardrails: Record<string, un
   const optOuts = { optOut: vi.fn(async () => [LEAD]) };
   // An organization that can send: a Telnyx key and a from-number. Tests of the wait override it.
   const creds = { getCreds: vi.fn(async (): Promise<{ apiKey: string; fromNumber: string } | null> => ({ apiKey: 'KEY', fromNumber: '+14155550123' })) };
-  const engine = new EngineService(prisma as any, strategies as any, smsService as any, queue as any, activity as any, followup as any, state, conversations as any, optOuts as any, creds as any);
+  const slack = { leadHot: vi.fn(), meetingBooked: vi.fn(), meetingCanceled: vi.fn() };
+  const engine = new EngineService(prisma as any, strategies as any, smsService as any, queue as any, activity as any, followup as any, state, conversations as any, optOuts as any, creds as any, slack as any);
   const text = (direction: 'inbound' | 'outbound') => texts.push({ direction, createdAt: new Date() });
   const dial = (status: string, durationSeconds: number | null = null, disposition?: string) => {
     const ended = !['ringing', 'in_progress', 'queued'].includes(status);

@@ -19,6 +19,7 @@ import { CONVERSATION_MIN_SECS } from './calls/call.types';
 import { SmsConversationService } from './sms/sms-conversation.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { fillTemplate } from './template';
+import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 
 const FINALIZE_AFTER_MS = 90_000;
 /** A step held behind an open call looks again this often, and goes ahead anyway after the longest hold. */
@@ -157,6 +158,7 @@ export class EngineService implements OnModuleDestroy {
     private readonly conversations: SmsConversationService,
     private readonly optOuts: OptOutService,
     private readonly creds: TelnyxCredentialsService,
+    private readonly slack: SlackAlerts,
   ) {}
 
   /**
@@ -361,6 +363,8 @@ export class EngineService implements OnModuleDestroy {
       return;
     }
     this.stopFor(leadId);
+    // A person who marked it hot already knows.
+    if (isHot && !manual) this.slack.leadHot(orgId, leadId);
 
     try {
       const code =
@@ -378,6 +382,7 @@ export class EngineService implements OnModuleDestroy {
     if (!lead) return;
     const { moved } = await this.state.move(leadId, LeadStatus.appointment_booked, { source, reason: 'Appointment booked' });
     if (!moved) return;
+    this.slack.meetingBooked(orgId, leadId);
     if (this.active.has(leadId)) {
       this.stopFor(leadId);
       this.state.quietly({ orgId, leadId, type: 'strategy_stopped', source, reason: 'Appointment booked' });
@@ -403,6 +408,7 @@ export class EngineService implements OnModuleDestroy {
       data: { followUpReason: FollowUpReason.appointment_canceled },
     });
     if (!moved) return false;
+    this.slack.meetingCanceled(orgId, leadId);
     await this.enrolOnFollowUp(orgId, leadId);
     return true;
   }

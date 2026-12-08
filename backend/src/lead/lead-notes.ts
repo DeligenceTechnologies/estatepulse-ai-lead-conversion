@@ -2,7 +2,7 @@ import { safeName, safeText } from '@/telnyx/lead-data';
 
 /**
  * Team notes on a lead: what an agent wants the team and the AI to know ("prefers texts after 5pm",
- * "her husband decides"). Written in the lead window or through an approved Ask EstatePulse card;
+ * "her husband decides"). Written in the lead window or through an approved Ask RealtyVA card;
  * nothing automated ever changes them, unlike the lead's Notes field, which the call AI rewrites.
  */
 

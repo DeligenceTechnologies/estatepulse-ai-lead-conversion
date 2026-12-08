@@ -1,3 +1,5 @@
+import { withCurrentMarkers } from './prompt-markers';
+
 /**
  * The organization's knowledge base: the business facts the AI answers a lead's
  * questions from — areas served, commission, lender partners, common objections.
@@ -29,22 +31,23 @@ export const BODY_MAX_CHARS = 400;
 export const TOTAL_MAX_CHARS = 4000;
 
 export const KNOWLEDGE_PROMPT_START =
-  '[EstatePulse: knowledge base — managed from Knowledge in AI Settings; edit the facts there]';
-export const KNOWLEDGE_PROMPT_END = '[End of EstatePulse knowledge base]';
+  '[RealtyVA: knowledge base — managed from Knowledge in AI Settings; edit the facts there]';
+export const KNOWLEDGE_PROMPT_END = '[End of RealtyVA knowledge base]';
 
 /**
  * One line, no section markers. An entry is owner-written but still untrusted
  * text that lands in the prompt: a newline would let it forge a heading, and a
  * copy of a marker would let it close this section early or impersonate another
  * managed one (qualification, texting, call tools, booking). Every
- * `[EstatePulse: …]` / `[End of EstatePulse …]` breadcrumb is removed, not just
- * this section's pair.
+ * `[RealtyVA: …]` / `[End of RealtyVA …]` breadcrumb is removed, not just
+ * this section's pair, and so is one with the old name EstatePulse (withCurrentMarkers
+ * would turn it into a live marker).
  *
  * This is structural only. It stops an entry changing the SHAPE of the prompt;
  * it does not stop one containing persuasive text, which is what the fence
  * sentence in the section is for.
  */
-const MARKER = /\[(?:End of )?EstatePulse[^\]]*\]/gi;
+const MARKER = /\[(?:End of )?(?:RealtyVA|EstatePulse)[^\]]*\]/gi;
 
 function oneLine(value: string): string {
   return value.replace(MARKER, ' ').replace(/\s+/g, ' ').trim();
@@ -191,6 +194,7 @@ export function knowledgeSection(entries: KnowledgeEntry[], options: KnowledgeSe
 }
 
 export function withoutKnowledgeSection(instructions: string): string {
+  instructions = withCurrentMarkers(instructions);
   const start = instructions.indexOf(KNOWLEDGE_PROMPT_START);
   if (start < 0) return instructions;
   const endAt = instructions.indexOf(KNOWLEDGE_PROMPT_END, start);

@@ -16,7 +16,7 @@ function clock(value: unknown): string | null {
 }
 
 /**
- * A calendar's weekly schedule as EstatePulse working hours: one span per day,
+ * A calendar's weekly schedule as RealtyVA working hours: one span per day,
  * from the first interval's start to the last one's end (a lunch break stays
  * inside the working day). Days that are off keep `fallback`'s times so that
  * switching them on later starts from something sensible.

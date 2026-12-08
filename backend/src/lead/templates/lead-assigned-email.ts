@@ -70,7 +70,7 @@ export function leadAssignedEmail(input: LeadAssignedEmailInput): { subject: str
       ]),
     ...(input.leadUrl ? { button: { label: 'Open lead', url: input.leadUrl } } : {}),
     afterButtonHtml: note('Reach out soon: leads go cold fast. The lead stays in your list under <em>My Leads</em>.'),
-    footer: `You received this email because a lead was assigned to you in ${input.organizationName} on EstatePulse.`,
+    footer: `You received this email because a lead was assigned to you in ${input.organizationName} on RealtyVA.`,
   });
 
   const text = [

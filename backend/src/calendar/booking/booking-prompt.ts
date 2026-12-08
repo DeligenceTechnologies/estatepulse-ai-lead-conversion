@@ -1,5 +1,7 @@
-export const BOOKING_PROMPT_START = '[EstatePulse: appointment booking — added by In-call booking in AI Settings; turn it off there to remove]';
-export const BOOKING_PROMPT_END = '[End of EstatePulse appointment booking]';
+import { withCurrentMarkers } from '@/telnyx/prompt-markers';
+
+export const BOOKING_PROMPT_START = '[RealtyVA: appointment booking — added by In-call booking in AI Settings; turn it off there to remove]';
+export const BOOKING_PROMPT_END = '[End of RealtyVA appointment booking]';
 
 export function bookingSection(eventTypeName: string, durationMinutes: number): string {
   return [
@@ -19,6 +21,7 @@ export function bookingSection(eventTypeName: string, durationMinutes: number): 
 }
 
 export function withoutBookingSection(instructions: string): string {
+  instructions = withCurrentMarkers(instructions);
   const start = instructions.indexOf(BOOKING_PROMPT_START);
   if (start < 0) return instructions;
   const endAt = instructions.indexOf(BOOKING_PROMPT_END, start);

@@ -30,11 +30,15 @@ function setup(opts: { events?: object[]; booked?: object[]; canceled?: object[]
   const prisma = {
     leadEvent: { findMany: vi.fn(async () => opts.events ?? []) },
     calendarMeeting: { findMany: vi.fn(async (args: any) => (args.where.status === 'canceled' ? (opts.canceled ?? []) : (opts.booked ?? []))) },
-    crmSyncRun: { findMany: vi.fn(async () => opts.runs ?? []) },
+    integrationSyncRun: { findMany: vi.fn(async () => opts.runs ?? []) },
     assistantAction: { findMany: vi.fn(async () => opts.cards ?? []) },
     user: { findMany: vi.fn(async () => [{ id: 'owner-1', firstName: 'Sunny', lastName: 'Patel', email: 's@x.test' }]) },
   };
-  const apps = { list: vi.fn(async (auth: AuthContext) => ({ apps: opts.apps ?? [], canReconnect: auth.permissions.includes('integration.update') })) };
+  const labels: Record<string, string> = { hubspot: 'HubSpot', airtable: 'Airtable' };
+  const apps = {
+    list: vi.fn(async (auth: AuthContext) => ({ apps: opts.apps ?? [], canReconnect: auth.permissions.includes('integration.update') })),
+    labelOf: (provider: string) => labels[provider] ?? provider,
+  };
   return { prisma, apps, service: new AssistantActivityService(prisma as any, apps as any) };
 }
 
@@ -75,17 +79,17 @@ describe('activity feed', () => {
     expect((s.prisma.calendarMeeting.findMany.mock.calls[0] as any[])[0].where.lead).toMatchObject({ assignedToId: 'agent-1' });
   });
 
-  it('shows CRM syncs with new or changed leads, and failures, only to people who may see integrations', async () => {
+  it('shows integration syncs with new or matched leads, and failures, only to people who may see integrations', async () => {
     const runs = [
-      { id: 'r1', provider: 'HUBSPOT', status: 'succeeded', created: 3, updated: 1, errorMessage: null, finishedAt: ago(2) },
-      { id: 'r2', provider: 'HUBSPOT', status: 'succeeded', created: 0, updated: 0, errorMessage: null, finishedAt: ago(3) },
-      { id: 'r3', provider: 'BOLDTRAIL', status: 'failed', created: 0, updated: 0, errorMessage: 'Token expired', finishedAt: ago(4) },
+      { id: 'r1', status: 'succeeded', stats: { created: 3, attached: 1 }, errorMessage: null, finishedAt: ago(2), connection: { provider: 'hubspot' } },
+      { id: 'r2', status: 'succeeded', stats: { created: 0, attached: 0 }, errorMessage: null, finishedAt: ago(3), connection: { provider: 'hubspot' } },
+      { id: 'r3', status: 'failed', stats: {}, errorMessage: 'Token expired', finishedAt: ago(4), connection: { provider: 'airtable' } },
     ];
     const forOwner = await setup({ runs }).service.feed(owner);
-    expect(forOwner.items.map((i) => i.text)).toEqual(['HubSpot sync: 3 new, 1 updated', 'BoldTrail sync failed: Token expired']);
+    expect(forOwner.items.map((i) => i.text)).toEqual(['HubSpot sync: 3 new, 1 matched to existing leads', 'Airtable sync failed: Token expired']);
     const forAgent = setup({ runs });
     expect((await forAgent.service.feed(agent)).items).toEqual([]);
-    expect(forAgent.prisma.crmSyncRun.findMany).not.toHaveBeenCalled();
+    expect(forAgent.prisma.integrationSyncRun.findMany).not.toHaveBeenCalled();
   });
 
   it("puts this user's open approval cards and broken apps on top", async () => {

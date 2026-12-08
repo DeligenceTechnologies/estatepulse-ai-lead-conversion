@@ -10,7 +10,7 @@ const SOURCES: Array<{ name: string; Icon: React.FC }> = [
   { name: 'HubSpot', Icon: Hexagon },
   { name: 'Airtable', Icon: Table2 },
   { name: 'Calendly', Icon: CalendarDays },
-  { name: 'Custom webhook', Icon: Webhook },
+  { name: 'Webhook', Icon: Webhook },
   { name: 'CSV / Excel import', Icon: Upload },
 ];
 

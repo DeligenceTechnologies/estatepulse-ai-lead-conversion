@@ -6,6 +6,7 @@
  *   pnpm seed:demo                      # create (or recreate) the demo org
  *   pnpm seed:demo -- --remove          # delete the demo org and everything in it
  *   pnpm seed:demo -- --allow-remote    # DATABASE_URL is not on this machine
+ *                                       # (or SEED_ALLOW_REMOTE=true in .env)
  *
  * Sign in with DEMO_EMAIL / DEMO_PASSWORD (defaults below). The email is
  * already verified, so no confirmation mail is needed.
@@ -14,22 +15,24 @@
  * email, which it deletes and builds again. Nothing else in the database is
  * read or changed.
  *
- * Nobody real can be contacted: every phone is a reserved fictional
- * 555-01xx number, every email is @example.com, and every lead has
- * automation paused, so no AI call or text is ever started for them.
+ * Indian demo data (names, cities, +91 numbers, Asia/Kolkata). India has no
+ * reserved fictional range, so the numbers follow an easy-to-read pattern
+ * (+91 98000 00101 ...) that may still belong to someone: every email is
+ * @example.com and every lead has automation paused, so no AI call or text
+ * is ever started for them. Do not resume outreach on demo leads.
  *
  * Guards: refuses a database whose name contains "prod", and a database on
- * another machine unless --allow-remote is passed.
+ * another machine unless --allow-remote is passed (or SEED_ALLOW_REMOTE=true).
  */
 import 'dotenv/config';
 import { randomBytes, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import { PrismaClient } from '@prisma/client';
 
-const DEMO_EMAIL = process.env.DEMO_EMAIL ?? 'demo@estatepulse.local';
+const DEMO_EMAIL = process.env.DEMO_EMAIL ?? 'demo@realtyva.local';
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo@12345';
 const ORG_NAME = 'Demo Realty';
-const TIMEZONE = 'America/New_York';
+const TIMEZONE = 'Asia/Kolkata';
 
 const args = new Set(process.argv.slice(2));
 
@@ -52,8 +55,12 @@ function checkDatabase() {
     fail(`Refusing to seed demo data into "${db}": the name looks like production.`);
   }
   const local = ['localhost', '127.0.0.1', '::1', '[::1]', 'postgres', 'db'].includes(host);
-  if (!local && !args.has('--allow-remote')) {
-    fail(`DATABASE_URL points at ${host}, not this machine. Re-run with --allow-remote if that is intended.`);
+  // A shared dev database (not on this machine) is allowed by the flag, or once and for all by SEED_ALLOW_REMOTE=true in .env.
+  const allowRemote = args.has('--allow-remote') || process.env.SEED_ALLOW_REMOTE === 'true';
+  if (!local && !allowRemote) {
+    fail(
+      `DATABASE_URL points at ${host}, not this machine.\n  Run: pnpm seed:demo --allow-remote\n  Or set SEED_ALLOW_REMOTE=true in backend/.env to always allow this database.`,
+    );
   }
   return `${host}/${db}`;
 }
@@ -91,12 +98,12 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const ago = (ms) => new Date(now - ms);
 
-/** Reserved fictional numbers (555-0100 … 555-0199): they never reach a real phone. */
-const AREA_CODES = ['212', '305', '310', '512', '617', '702', '720', '312'];
+/** Indian mobile numbers in an easy-to-read pattern: +91 98000 00101, +91 97000 00102 ... */
+const MOBILE_PREFIXES = ['98', '97', '99', '96', '88', '87', '79', '70'];
 const fakePhone = (i) => {
-  const area = AREA_CODES[i % AREA_CODES.length];
-  const line = String(100 + (i % 100)).padStart(4, '0');
-  return { display: `+1 (${area}) 555-${line}`, e164: `+1${area}555${line}` };
+  const prefix = MOBILE_PREFIXES[i % MOBILE_PREFIXES.length];
+  const line = String(100 + (i % 900)).padStart(5, '0');
+  return { display: `+91 ${prefix}000 ${line}`, e164: `+91${prefix}000${line}` };
 };
 
 // ---------------------------------------------------------------------------
@@ -104,28 +111,29 @@ const fakePhone = (i) => {
 // ---------------------------------------------------------------------------
 
 const AGENTS = [
-  { firstName: 'Sarah', lastName: 'Mitchell' },
-  { firstName: 'David', lastName: 'Chen' },
+  { firstName: 'Neha', lastName: 'Kapoor' },
+  { firstName: 'Vikram', lastName: 'Singh' },
   { firstName: 'Priya', lastName: 'Sharma' },
-  { firstName: 'Marcus', lastName: 'Johnson' },
+  { firstName: 'Karan', lastName: 'Malhotra' },
 ];
 
-const FIRST = ['Emily', 'James', 'Olivia', 'Michael', 'Sophia', 'Daniel', 'Ava', 'Matthew', 'Isabella', 'Ryan',
-  'Mia', 'Ethan', 'Charlotte', 'Noah', 'Amelia', 'Lucas', 'Harper', 'Benjamin', 'Ella', 'Henry', 'Grace',
-  'Jack', 'Chloe', 'Samuel', 'Zoe', 'Owen', 'Lily', 'Nathan', 'Aria', 'Leo', 'Nora', 'Caleb', 'Hannah',
-  'Aaron', 'Layla', 'Isaac', 'Ruby', 'Gabriel', 'Stella', 'Julian'];
-const LAST = ['Carter', 'Nguyen', 'Patel', 'Rodriguez', 'Thompson', 'Kim', 'Walker', 'Martinez', 'Brooks',
-  'Foster', 'Reed', 'Hughes', 'Price', 'Bennett', 'Russell', 'Coleman', 'Hayes', 'Ward', 'Ross', 'Perry'];
+const FIRST = ['Aarav', 'Ananya', 'Rahul', 'Sneha', 'Amit', 'Pooja', 'Rohan', 'Kavya', 'Sanjay', 'Divya',
+  'Arjun', 'Meera', 'Vivek', 'Isha', 'Nikhil', 'Riya', 'Manish', 'Anjali', 'Suresh', 'Nisha', 'Deepak',
+  'Shreya', 'Ajay', 'Tanvi', 'Ravi', 'Simran', 'Varun', 'Aditi', 'Harsh', 'Komal', 'Gaurav', 'Swati',
+  'Yash', 'Payal', 'Kunal', 'Neeraj', 'Sakshi', 'Akash', 'Jyoti', 'Mohit'];
+const LAST = ['Sharma', 'Verma', 'Gupta', 'Patel', 'Reddy', 'Iyer', 'Nair', 'Joshi', 'Mehta', 'Agarwal',
+  'Kumar', 'Rao', 'Desai', 'Chopra', 'Bose', 'Pillai', 'Saxena', 'Mishra', 'Bansal', 'Khanna'];
 
-const LOCATIONS = ['Austin, TX', 'Miami, FL', 'Denver, CO', 'Boston, MA', 'Los Angeles, CA', 'Chicago, IL',
-  'Las Vegas, NV', 'Brooklyn, NY', 'Round Rock, TX', 'Coral Gables, FL'];
+const LOCATIONS = ['Gurugram, Haryana', 'Noida, UP', 'Bengaluru, Karnataka', 'Pune, Maharashtra', 'Mumbai, Maharashtra',
+  'Hyderabad, Telangana', 'Chennai, Tamil Nadu', 'Jaipur, Rajasthan', 'Ahmedabad, Gujarat', 'Chandigarh'];
 const INTENTS = ['buy', 'sell', 'buy', 'rent', 'buy', 'invest'];
 const TIMELINES = ['ASAP', 'Within 30 days', '1-3 months', '3-6 months', '6+ months'];
-const FINANCING = ['Pre-approved', 'Cash buyer', 'Talking to a lender', 'Not started'];
+const FINANCING = ['Home loan pre-approved', 'Cash buyer', 'Talking to a bank', 'Not started'];
 const UTM = [
-  { utmSource: 'facebook', utmMedium: 'paid_social', utmCampaign: 'spring_open_house' },
-  { utmSource: 'google', utmMedium: 'cpc', utmCampaign: 'homes_for_sale' },
-  { utmSource: 'zillow', utmMedium: 'referral', utmCampaign: null },
+  { utmSource: 'facebook', utmMedium: 'paid_social', utmCampaign: 'diwali_offer' },
+  { utmSource: 'google', utmMedium: 'cpc', utmCampaign: 'flats_for_sale' },
+  { utmSource: '99acres', utmMedium: 'referral', utmCampaign: null },
+  { utmSource: 'magicbricks', utmMedium: 'referral', utmCampaign: null },
   { utmSource: 'website', utmMedium: 'organic', utmCampaign: null },
 ];
 
@@ -146,22 +154,22 @@ const PLAN = [
 const FOLLOW_UP_REASONS = ['no_answer', 'not_ready', 'callback_requested', 'needs_time'];
 
 const SUMMARIES = {
-  engaged: 'Replied by text and is looking at {beds}-bedroom homes in {loc}. Budget around {budget}. Wants to know about schools nearby.',
-  follow_up: 'Interested but not ready yet. Asked to be contacted again in a couple of weeks once their lease situation is clear.',
-  interested: 'Strong buyer: {fin}, {beds} bedrooms in {loc}, budget up to {budget}. Wants to see listings this week.',
-  appointment_requested: 'Asked for a showing in {loc}. Prefers weekday evenings. {fin}.',
-  appointment_booked: 'Showing booked for a {beds}-bedroom home in {loc}. {fin}, timeline {timeline}.',
+  engaged: 'Replied by text and is looking at {beds} BHK flats in {loc}. Budget around {budget}. Wants to know about schools nearby.',
+  follow_up: 'Interested but not ready yet. Asked to be contacted again in a couple of weeks, after discussing with family.',
+  interested: 'Strong buyer: {fin}, {beds} BHK in {loc}, budget up to {budget}. Wants to see listings this week.',
+  appointment_requested: 'Asked for a site visit in {loc}. Prefers weekend mornings. {fin}.',
+  appointment_booked: 'Site visit booked for a {beds} BHK flat in {loc}. {fin}, timeline {timeline}.',
   not_interested: 'Said they already bought through another agent. Polite, no further contact wanted.',
-  closed: 'Closed on a {beds}-bedroom home in {loc}. Very happy with the process; open to referrals.',
+  closed: 'Bought a {beds} BHK flat in {loc}. Very happy with the process; open to referrals.',
 };
 
 const TRANSCRIPT = (lead, agentLine) =>
   [
-    `AI: Hi ${lead.firstName}, this is the EstatePulse assistant calling for ${ORG_NAME}. You asked about homes in ${lead.location} — is now a good time?`,
+    `AI: Hi ${lead.firstName}, this is the RealtyVA assistant calling for ${ORG_NAME}. You asked about homes in ${lead.location} — is now a good time?`,
     `${lead.firstName}: Yes, sure, I have a few minutes.`,
-    `AI: Great. Are you looking to buy soon, and how many bedrooms do you need?`,
-    `${lead.firstName}: Within the next couple of months, ideally ${lead.bedrooms} bedrooms.`,
-    `AI: And do you have a budget in mind, or have you spoken with a lender yet?`,
+    `AI: Great. Are you looking to buy soon, and how many BHK do you need?`,
+    `${lead.firstName}: Within the next couple of months, ideally ${lead.bedrooms} BHK.`,
+    `AI: And do you have a budget in mind, or have you spoken with a bank for a home loan?`,
     `${lead.firstName}: ${lead.financingStatus}. Somewhere around ${money(lead.maxBudget)}.`,
     `AI: ${agentLine}`,
   ].join('\n');
@@ -202,8 +210,8 @@ async function buildDemo(prisma) {
   const owner = await prisma.user.create({
     data: {
       orgId: org.id,
-      firstName: 'Alex',
-      lastName: 'Morgan',
+      firstName: 'Arjun',
+      lastName: 'Mehta',
       email: DEMO_EMAIL,
       phone: fakePhone(0).display,
       password,
@@ -239,10 +247,6 @@ async function buildDemo(prisma) {
       code: 'demo-import',
       provider: 'FILE_UPLOAD',
       connectionMethod: 'UPLOAD',
-      ingestStatus: 'COMPLETED',
-      mappingStatus: 'CONFIGURED',
-      lastEventAt: ago(2 * HOUR),
-      lastSuccessAt: ago(2 * HOUR),
     },
   });
 
@@ -258,7 +262,7 @@ async function buildDemo(prisma) {
       const createdAt = ago(between(1, 21) * DAY + between(0, 23) * HOUR);
       const minBudget = between(30, 90) * 10_000;
       const maxBudget = minBudget + between(5, 30) * 10_000;
-      const bedrooms = between(1, 5);
+      const bedrooms = between(1, 4);
       const location = pick(LOCATIONS);
       const financingStatus = pick(FINANCING);
       const timeline = pick(TIMELINES);
@@ -341,9 +345,9 @@ async function buildDemo(prisma) {
         ];
         if (talked) {
           thread.push(
-            { direction: 'inbound', senderType: 'lead', body: `Hi! Yes, looking for ${bedrooms} bedrooms, around ${money(maxBudget)}.`, at: new Date(first.getTime() + 25 * MIN) },
+            { direction: 'inbound', senderType: 'lead', body: `Hi! Yes, looking for a ${bedrooms} BHK, around ${money(maxBudget)}.`, at: new Date(first.getTime() + 25 * MIN) },
             { direction: 'outbound', senderType: 'ai', body: `Great — I'll pull together a few options in ${location}. Is a quick call later today okay?`, at: new Date(first.getTime() + 26 * MIN) },
-            { direction: 'inbound', senderType: 'lead', body: pick(['Sure, after 5pm works.', 'Yes please!', 'Tomorrow morning is better.']), at: new Date(first.getTime() + 40 * MIN) },
+            { direction: 'inbound', senderType: 'lead', body: pick(['Sure, after 6pm works.', 'Yes please!', 'Tomorrow morning is better.']), at: new Date(first.getTime() + 40 * MIN) },
           );
         }
         if (agent && ['appointment_booked', 'closed'].includes(plan.status)) {
@@ -351,7 +355,7 @@ async function buildDemo(prisma) {
             direction: 'outbound',
             senderType: 'user',
             senderUserId: agent.id,
-            body: `Hi ${firstName}, ${agent.firstName} here from ${ORG_NAME}. Looking forward to showing you the place!`,
+            body: `Hi ${firstName}, ${agent.firstName} here from ${ORG_NAME}. See you at the site visit!`,
             at: new Date(first.getTime() + 3 * HOUR),
           });
         }

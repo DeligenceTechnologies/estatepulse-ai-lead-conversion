@@ -73,7 +73,7 @@ export interface AssistantThreadSummary {
 export interface AssistantStatus {
   /** On for this server and for this office. */
   enabled: boolean;
-  /** The owner's switch in Settings > Ask EstatePulse. */
+  /** The owner's switch in Settings > Ask RealtyVA. */
   officeEnabled?: boolean;
   /** The office's microphone setting. */
   voiceEnabled?: boolean;

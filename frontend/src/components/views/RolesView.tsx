@@ -59,7 +59,7 @@ const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && 
  * build on: you cannot edit users you cannot see. Granting any other permission
  * of a module grants its read too, and revoking read revokes the module.
  */
-/** A module's base permission, which its others need: .read, or assistant.use for Ask EstatePulse. */
+/** A module's base permission, which its others need: .read, or assistant.use for Ask RealtyVA. */
 const readKeyOf = (group: PermissionGroup): string | undefined =>
   group.permissions.find((p) => p.key.endsWith('.read') || p.key === 'assistant.use')?.key;
 

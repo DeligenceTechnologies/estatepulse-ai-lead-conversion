@@ -49,7 +49,7 @@ const Section: React.FC<{ title: string; hint: string; icon: React.ReactNode; as
 );
 
 /**
- * Settings > Ask EstatePulse: the owner's switch for the whole office, a monthly spending limit
+ * Settings > Ask RealtyVA: the owner's switch for the whole office, a monthly spending limit
  * under the plan's allowance (with what was spent this month), the microphone, and a log of
  * everything the assistant did. Anyone with organization.read can look; changing needs
  * organization.update, which the server checks.
@@ -101,7 +101,7 @@ export const AssistantSettings: React.FC = () => {
       )}
 
       <Section
-        title="Ask EstatePulse for your office"
+        title="Ask RealtyVA for your office"
         hint={`When off, nobody in the office can use the assistant. Chats are kept${view.chatRetentionDays ? ` for ${view.chatRetentionDays} days after their last message` : ''}.`}
         icon={<Sparkles className="w-4 h-4" />}
         aside={
@@ -180,7 +180,7 @@ export const WhoCanUse: React.FC<{ roles?: string[] }> = ({ roles }) => {
   return (
     <Section
       title="Who can use it"
-      hint="Roles with the “Use Ask EstatePulse” permission. Approving a change to more than 10 leads at once needs its own permission."
+      hint="Roles with the “Use Ask RealtyVA” permission. Approving a change to more than 10 leads at once needs its own permission."
       icon={<Users className="w-4 h-4" />}
     >
       <p className="text-sm text-slate-200">{roles.length > 0 ? roles.join(', ') : 'No role yet.'}</p>

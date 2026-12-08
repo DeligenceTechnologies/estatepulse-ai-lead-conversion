@@ -12,7 +12,7 @@ interface ComposerProps {
   large?: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
-  /** The office's microphone setting (Settings > Ask EstatePulse); on unless turned off. */
+  /** The office's microphone setting (Settings > Ask RealtyVA); on unless turned off. */
   voice?: boolean;
 }
 

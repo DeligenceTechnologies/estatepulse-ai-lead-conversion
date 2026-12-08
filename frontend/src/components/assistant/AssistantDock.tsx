@@ -24,14 +24,14 @@ interface AssistantDockProps {
 
 /**
  * The assistant on every page but the home page: a button in the corner that opens a small chat
- * over the page. Tap it to type; hold it to speak, and the words land in the box to send. It is the
+ * rising from the bottom of the page; the button hides while it is open. Tap it to type; hold it to speak, and the words land in the box to send. It is the
  * same chat as the home page, so "Open in full chat" carries on there.
  */
 export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
   const a = useAssistant();
   const { can } = useAuth();
   const navigate = useNavigate();
-  // Shared with the header's Ask EstatePulse button, which opens the same panel.
+  // Shared with the header's Ask RealtyVA button, which opens the same panel.
   const { dockOpen: open, setDockOpen: setOpen } = a;
   const [showHistory, setShowHistory] = useState(false);
   const [holding, setHolding] = useState(false);
@@ -130,12 +130,12 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
     <>
       {open && (
         <section
-          aria-label="Ask EstatePulse"
-          className="fixed z-50 inset-0 sm:inset-auto sm:right-5 sm:bottom-24 sm:w-[420px] sm:h-[min(640px,calc(100vh-8rem))] flex flex-col bg-slate-950 border border-slate-800 sm:rounded-2xl shadow-2xl overflow-hidden"
+          aria-label="Ask RealtyVA"
+          className="fixed z-50 inset-0 sm:inset-auto sm:right-5 sm:bottom-0 sm:w-[420px] sm:h-[min(640px,calc(100vh-4.5rem))] flex flex-col bg-slate-950 border border-slate-800 sm:border-b-0 sm:rounded-t-2xl shadow-2xl overflow-hidden animate-slide-in-up"
         >
           <header className="flex items-center gap-1.5 px-4 h-12 border-b border-slate-800 shrink-0">
             <Sparkles className="w-4 h-4 text-emerald-400" aria-hidden />
-            <h2 className="text-sm font-bold text-slate-100 flex-1 truncate">Ask EstatePulse</h2>
+            <h2 className="text-sm font-bold text-slate-100 flex-1 truncate">Ask RealtyVA</h2>
             <IconButton size="sm" aria-label="Past chats" title="Past chats" icon={<History />} onClick={() => setShowHistory((s) => !s)} aria-pressed={showHistory} />
             <IconButton
               size="sm"
@@ -230,7 +230,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
               ref={composer}
               busy={a.busy}
               disabled={a.overBudget}
-              placeholder={a.openLead ? `Ask about ${a.openLead.name}…` : screen ? `Ask about ${screen.toLowerCase()}…` : 'Ask EstatePulse…'}
+              placeholder={a.openLead ? `Ask about ${a.openLead.name}…` : screen ? `Ask about ${screen.toLowerCase()}…` : 'Ask RealtyVA…'}
               onSend={(text) => {
                 setShowHistory(false);
                 a.send(text, screen);
@@ -242,22 +242,24 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
         </section>
       )}
 
+      {/* Hidden while the panel is open: its header has Close, so no second X sits under it. */}
+      {!open && (
       <div className="fixed z-40 right-[max(1.25rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col items-end gap-1.5 select-none">
         <button
           type="button"
           onClick={onClick}
           onPointerDown={onPointerDown}
           onContextMenu={(e) => e.preventDefault()}
-          aria-label={open ? 'Close Ask EstatePulse' : 'Ask EstatePulse'}
+          aria-label="Ask RealtyVA"
           aria-expanded={open}
-          title={`Ask EstatePulse · ${dockHint(canSpeak)}`}
+          title={`Ask RealtyVA · ${dockHint(canSpeak)}`}
           className={`cursor-pointer h-14 w-14 rounded-full bg-brand-600 text-on-accent shadow-lg shadow-black/40 hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 flex items-center justify-center transition-colors touch-none ${
             holding ? 'ring-4 ring-emerald-400/40 animate-pulse' : ''
           }`}
         >
-          {holding ? <Mic className="w-6 h-6" aria-hidden /> : open ? <X className="w-6 h-6" aria-hidden /> : <Sparkles className="w-6 h-6" aria-hidden />}
+          {holding ? <Mic className="w-6 h-6" aria-hidden /> : <Sparkles className="w-6 h-6" aria-hidden />}
         </button>
-        {!open && (
+        {!holding && (
           <span className="hidden sm:block rounded-full bg-slate-950/85 px-2 py-0.5 text-2xs text-slate-400 backdrop-blur pointer-events-none">
             {dockHint(canSpeak)}
           </span>
@@ -268,6 +270,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
           </span>
         )}
       </div>
+      )}
     </>
   );
 };

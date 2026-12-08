@@ -1,3 +1,5 @@
+import { withCurrentMarkers } from '../prompt-markers';
+
 /**
  * The assistant's call-outcome tools: schedule_callback (an exact time the
  * lead asked to be called back), schedule_text (a time they asked to be
@@ -88,8 +90,8 @@ export function callToolsSettings(raw: unknown): CallToolsSettings & { telnyx: C
   };
 }
 
-export const CALL_TOOLS_PROMPT_START = '[EstatePulse: callbacks and outcomes — added by "Callbacks and outcomes" in AI Settings; turn it off there to remove]';
-export const CALL_TOOLS_PROMPT_END = '[End of EstatePulse callbacks and outcomes]';
+export const CALL_TOOLS_PROMPT_START = '[RealtyVA: callbacks and outcomes — added by "Callbacks and outcomes" in AI Settings; turn it off there to remove]';
+export const CALL_TOOLS_PROMPT_END = '[End of RealtyVA callbacks and outcomes]';
 
 /** With the switch off: only the opt-out, so "stop calling me" is recorded on the call whatever else is off. */
 function optOutSection(): string {
@@ -134,6 +136,7 @@ export function callToolsSection(full = true, transfer: TransferTriggers | null 
 }
 
 export function withoutCallToolsSection(instructions: string): string {
+  instructions = withCurrentMarkers(instructions);
   const start = instructions.indexOf(CALL_TOOLS_PROMPT_START);
   if (start < 0) return instructions;
   const endAt = instructions.indexOf(CALL_TOOLS_PROMPT_END, start);
@@ -170,7 +173,7 @@ export function callToolDefinitions(apiUrl: string, secretIdentifier: string, fu
     return [
       {
         type: 'webhook',
-        display_name: 'EstatePulse: opt-out',
+        display_name: 'RealtyVA: opt-out',
         timeout_ms: 10000,
         webhook: {
           ...shared,
@@ -193,7 +196,7 @@ export function callToolDefinitions(apiUrl: string, secretIdentifier: string, fu
   }
   const transferTool = {
     type: 'webhook',
-    display_name: 'EstatePulse: transfer to an agent',
+    display_name: 'RealtyVA: transfer to an agent',
     timeout_ms: 15000,
     webhook: {
       ...shared,
@@ -221,7 +224,7 @@ export function callToolDefinitions(apiUrl: string, secretIdentifier: string, fu
     ...(transfer ? [transferTool] : []),
     {
       type: 'webhook',
-      display_name: 'EstatePulse: schedule a callback',
+      display_name: 'RealtyVA: schedule a callback',
       timeout_ms: 10000,
       webhook: {
         ...shared,
@@ -246,7 +249,7 @@ export function callToolDefinitions(apiUrl: string, secretIdentifier: string, fu
     },
     {
       type: 'webhook',
-      display_name: 'EstatePulse: schedule a text',
+      display_name: 'RealtyVA: schedule a text',
       timeout_ms: 10000,
       webhook: {
         ...shared,
@@ -272,7 +275,7 @@ export function callToolDefinitions(apiUrl: string, secretIdentifier: string, fu
     },
     {
       type: 'webhook',
-      display_name: 'EstatePulse: record the outcome',
+      display_name: 'RealtyVA: record the outcome',
       timeout_ms: 10000,
       webhook: {
         ...shared,
@@ -294,7 +297,7 @@ export function callToolDefinitions(apiUrl: string, secretIdentifier: string, fu
     },
     {
       type: 'webhook',
-      display_name: 'EstatePulse: look up their meeting',
+      display_name: 'RealtyVA: look up their meeting',
       timeout_ms: 10000,
       webhook: {
         ...shared,

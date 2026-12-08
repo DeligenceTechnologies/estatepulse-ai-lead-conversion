@@ -8,7 +8,7 @@ export interface PasswordResetEmailInput {
 
 /** The "forgot password" link. Says how long it lasts and that ignoring it is safe. */
 export function passwordResetEmail(input: PasswordResetEmailInput): { subject: string; html: string; text: string } {
-  const subject = 'Reset your EstatePulse password';
+  const subject = 'Reset your RealtyVA password';
   const minutes = `${input.expiresInMinutes} minutes`;
 
   const html = renderEmailLayout({
@@ -16,7 +16,7 @@ export function passwordResetEmail(input: PasswordResetEmailInput): { subject: s
     preheader: `Use this link within ${minutes} to choose a new password.`,
     heading: `Hi ${input.firstName},`,
     bodyHtml: paragraph(
-      'We received a request to reset the password for your EstatePulse account. ' +
+      'We received a request to reset the password for your RealtyVA account. ' +
         `Click the button below to choose a new one. The link works once and expires in <strong>${escapeHtml(minutes)}</strong>.`,
     ),
     button: { label: 'Reset password', url: input.resetUrl },
@@ -24,13 +24,13 @@ export function passwordResetEmail(input: PasswordResetEmailInput): { subject: s
       'If you did not ask for this, you can ignore this email: your password stays the same. ' +
         'Never share this link with anyone.',
     ),
-    footer: 'You received this email because a password reset was requested for your EstatePulse account.',
+    footer: 'You received this email because a password reset was requested for your RealtyVA account.',
   });
 
   const text = [
     `Hi ${input.firstName},`,
     '',
-    'We received a request to reset the password for your EstatePulse account.',
+    'We received a request to reset the password for your RealtyVA account.',
     `Open this link to choose a new one (it works once and expires in ${minutes}):`,
     '',
     input.resetUrl,

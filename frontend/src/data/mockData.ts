@@ -478,7 +478,7 @@ export const INITIAL_CALLS: CallRecord[] = [
     status: 'completed',
     outcome: 'APPOINTMENT_BOOKED',
     durationSeconds: 184,
-    recordingUrl: 'https://cdn.estatepulse.ai/recordings/demo_sarah_call.mp3',
+    recordingUrl: 'https://cdn.realtyva.ai/recordings/demo_sarah_call.mp3',
     startedAt: '2026-09-10T19:35:20Z',
     endedAt: '2026-09-10T19:38:24Z',
     summary: 'Lead answered voice AI call promptly. Sarah confirmed relocation from Dallas within 60 days. Stated budget of $500k-$650k, 4 bedrooms needed for growing kids in North Austin or Round Rock. Expressed interest in lender recommendations. Consultation confirmed for 10:00 AM tomorrow.',
@@ -643,7 +643,7 @@ export const INITIAL_INTEGRATIONS: IntegrationStatus[] = [
     description: 'Syncs new leads, conversation transcripts, lead scores, and booked appointments automatically.',
     config: {
       apiKeySet: true,
-      webhookUrl: 'https://api.estatepulse.ai/v1/webhooks/fub_incoming',
+      webhookUrl: 'https://api.realtyva.ai/v1/webhooks/fub_incoming',
       accountReference: 'FUB-ORG-84812',
     }
   },
@@ -658,7 +658,7 @@ export const INITIAL_INTEGRATIONS: IntegrationStatus[] = [
     description: 'Powers ultra-low-latency, human-like voice conversations, live transfer, and structured qualification extraction.',
     config: {
       apiKeySet: true,
-      webhookUrl: 'https://api.estatepulse.ai/v1/webhooks/retell_events',
+      webhookUrl: 'https://api.realtyva.ai/v1/webhooks/retell_events',
       accountReference: 'agent_retell_alex_v1',
     }
   },
@@ -673,7 +673,7 @@ export const INITIAL_INTEGRATIONS: IntegrationStatus[] = [
     description: 'Provides 10DLC compliant outbound & inbound SMS messaging with automatic STOP/DNC opt-out suppression.',
     config: {
       apiKeySet: true,
-      webhookUrl: 'https://api.estatepulse.ai/v1/webhooks/twilio_status',
+      webhookUrl: 'https://api.realtyva.ai/v1/webhooks/twilio_status',
       accountReference: '+1 (512) 842-9900',
     }
   },
@@ -688,7 +688,7 @@ export const INITIAL_INTEGRATIONS: IntegrationStatus[] = [
     description: 'Enables autonomous appointment booking directly onto the assigned agent calendar.',
     config: {
       apiKeySet: true,
-      webhookUrl: 'https://api.estatepulse.ai/v1/webhooks/calendly_invites',
+      webhookUrl: 'https://api.realtyva.ai/v1/webhooks/calendly_invites',
       accountReference: 'user_cal_austin_master',
     }
   },
@@ -703,7 +703,7 @@ export const INITIAL_INTEGRATIONS: IntegrationStatus[] = [
     description: 'Alternative CRM synchronization for agency workflows, pipeline stages, and contact custom fields.',
     config: {
       apiKeySet: false,
-      webhookUrl: 'https://api.estatepulse.ai/v1/webhooks/ghl_incoming',
+      webhookUrl: 'https://api.realtyva.ai/v1/webhooks/ghl_incoming',
     }
   }
 ];

@@ -165,7 +165,7 @@ export const FeatureAccordion: React.FC = () => {
             <i />
             <i />
             <i />
-            <span className="url">app.estatepulse.ai{feature.path}</span>
+            <span className="url">app.realtyva.ai{feature.path}</span>
           </div>
           <ClipVideo
             name={feature.clip}

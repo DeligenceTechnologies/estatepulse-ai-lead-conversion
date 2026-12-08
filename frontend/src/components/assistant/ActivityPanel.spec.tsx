@@ -1,10 +1,8 @@
 import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ActivityFeed } from '../../utils/activityApi';
 import { ActivityView } from './ActivityPanel';
-
-vi.mock('../../context/AppContext', () => ({ useApp: () => ({ setSelectedLeadId: () => undefined }) }));
 
 const feed = (over: Partial<ActivityFeed> = {}): ActivityFeed => ({ needsYou: [], alerts: [], canReconnect: false, items: [], nextCursor: null, ...over });
 const render = (f: ActivityFeed) =>

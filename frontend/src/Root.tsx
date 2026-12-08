@@ -14,6 +14,7 @@ import { LandingPage } from './components/public/LandingPage';
 import { PrivacyPage } from './components/public/PrivacyPage';
 import { TermsPage } from './components/public/TermsPage';
 import { BillingCancelPage, BillingSuccessPage } from './components/billing/BillingReturnPage';
+import { SlackLinkPage } from './components/slack/SlackLinkPage';
 import { useAuth } from './context/AuthContext';
 
 /**
@@ -96,6 +97,15 @@ export const Root: React.FC = () => (
       element={
         <RequireAuth>
           <BillingCancelPage />
+        </RequireAuth>
+      }
+    />
+    {/* The "Link my account" button in a Slack DM. Signed in, outside the shells. */}
+    <Route
+      path="/slack/link"
+      element={
+        <RequireAuth>
+          <SlackLinkPage />
         </RequireAuth>
       }
     />

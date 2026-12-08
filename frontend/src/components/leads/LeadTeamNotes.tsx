@@ -9,7 +9,7 @@ import { Button, IconButton } from '../common/Button';
 /**
  * Team notes in the lead window, in the owner app and the agent app alike: the notes, newest first,
  * and a box to add one. The call and text AI reads the newest few before it talks to the lead, so the
- * hint under the box says so. A note added through Ask EstatePulse shows a small mark.
+ * hint under the box says so. A note added through Ask RealtyVA shows a small mark.
  */
 export const LeadTeamNotes: React.FC<{ leadId: string }> = ({ leadId }) => {
   const [notes, setNotes] = useState<LeadNote[] | null>(null);
@@ -110,8 +110,8 @@ export const TeamNotesList: React.FC<{ notes: LeadNote[]; removing: string | nul
           <p className="text-2xs text-slate-500 mt-1 flex flex-wrap items-center gap-1">
             {n.author?.name ?? 'A former team member'} · {formatDateTime(n.createdAt)}
             {n.source === 'assistant' && (
-              <span className="inline-flex items-center gap-0.5" title="Added through Ask EstatePulse">
-                · <Sparkles className="w-3 h-3" /> Ask EstatePulse
+              <span className="inline-flex items-center gap-0.5" title="Added through Ask RealtyVA">
+                · <Sparkles className="w-3 h-3" /> Ask RealtyVA
               </span>
             )}
           </p>

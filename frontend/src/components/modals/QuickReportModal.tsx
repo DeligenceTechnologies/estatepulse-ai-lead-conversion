@@ -118,7 +118,7 @@ export const QuickReportModal: React.FC<QuickReportModalProps> = ({
       const reportConfig: ReportConfig = {
         reportMonth: selectedMonth,
         brokerageName: orgSettings?.name || 'Austin Home Advisors',
-        preparedBy: `${orgSettings?.aiAgentName || 'Alex'} (EstatePulse AI Lead Engine)`,
+        preparedBy: `${orgSettings?.aiAgentName || 'Alex'} (RealtyVA Lead Engine)`,
         notes: executiveNotes,
         includeExecutiveSummary,
         includeSpeedToLead,
@@ -413,7 +413,7 @@ export const QuickReportModal: React.FC<QuickReportModalProps> = ({
                     {orgSettings?.name || 'Austin Home Advisors'} — Monthly Performance Report
                   </div>
                   <div className="text-xs text-slate-400">
-                    Period: <strong className="text-emerald-300">{selectedMonth}</strong> | Prepared by: {orgSettings?.aiAgentName || 'Alex'} (EstatePulse AI)
+                    Period: <strong className="text-emerald-300">{selectedMonth}</strong> | Prepared by: {orgSettings?.aiAgentName || 'Alex'} (RealtyVA)
                   </div>
                 </div>
                 <div className="text-right text-2xs text-slate-400 font-mono">

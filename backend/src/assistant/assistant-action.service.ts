@@ -10,6 +10,7 @@ import { AssistantRefService } from './assistant-ref.service';
 import { AssistantThreadService } from './assistant-thread.service';
 import type { StoredBlock, ToolCall } from './providers/model-provider';
 import { TYPED_CONFIRM_ABOVE } from './tools/bulk';
+import { leadIdentity } from './tools/lead-access';
 import type { ActionPreview, AssistantTool, ToolContext } from './tools/tool';
 import { ToolRegistry } from './tools/tool-registry.service';
 
@@ -113,7 +114,7 @@ export class AssistantActionService {
 
     let preview: ActionPreview;
     try {
-      preview = await tool.preview(this.context(auth, threadId), parsed.data);
+      preview = await this.identified(auth, await tool.preview(this.context(auth, threadId), parsed.data));
     } catch (error) {
       return this.prisma.assistantAction.create({ data: { ...base, tier: 'write', status: 'failed', error: reasonOf(error, this.logger, tool.name) } });
     }
@@ -378,6 +379,18 @@ export class AssistantActionService {
     return true;
   }
 
+  /** A card about one lead says which lead (phone, area, agent), and warns when others share its name. */
+  private async identified(auth: AuthContext, preview: ActionPreview): Promise<ActionPreview> {
+    if (preview.entity?.type !== 'lead' || preview.bulk) return preview;
+    // Extra help on the card, never a reason for the card to fail.
+    const identity = await leadIdentity(this.prisma, auth, preview.entity.id).catch((error: unknown) => {
+      this.logger.warn(`Could not describe lead ${preview.entity!.id} on a card: ${(error as Error).message}`);
+      return null;
+    });
+    if (!identity) return preview;
+    return { ...preview, summary: preview.summary ? `${identity}\n${preview.summary}` : identity };
+  }
+
   private assertOpen(action: AssistantAction): void {
     if (action.tier !== 'write') throw new AppError('NOT_FOUND', 'This card is no longer available. Ask the assistant again.');
     if (action.status !== 'proposed') throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
@@ -392,7 +405,7 @@ export class AssistantActionService {
 
     let preview: ActionPreview;
     try {
-      preview = await tool.preview(ctx, input);
+      preview = await this.identified(auth, await tool.preview(ctx, input));
     } catch (error) {
       await this.close(action.id, 'failed', reasonOf(error, this.logger, tool.name));
       throw new AppError('ACTION_STALE', 'This lead changed since the card was made, so nothing was changed. Ask the assistant again.', undefined, 409);

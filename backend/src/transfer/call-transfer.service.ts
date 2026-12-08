@@ -12,6 +12,7 @@ import { TransferLegs } from '@/telnyx/transfer-legs';
 import { VoiceService } from '@/telnyx/voice.service';
 import { AgentRouterService, type PickedAgent } from './agent-router.service';
 import { liveTransferSettings, transferToolWanted, type LiveTransferSettings, type TransferFacts, type TransferReason } from './live-transfer';
+import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 
 /** What the transfer tool answers the assistant: always a 200, with what to say. */
 export interface TransferToolAnswer {
@@ -121,6 +122,7 @@ export class CallTransferService implements OnModuleInit, TransferLegHandler {
     private readonly assignments: LeadAssignmentService,
     private readonly audit: AuditService,
     private readonly legs: TransferLegs,
+    private readonly slack: SlackAlerts,
   ) {}
 
   onModuleInit(): void {
@@ -191,6 +193,7 @@ export class CallTransferService implements OnModuleInit, TransferLegHandler {
         data: { status: CallTransferStatus.no_agent, fallback, endedAt: new Date() },
       });
       this.record(transfer, 'call.transfer_no_agent', { reason, rung: 0, fallback });
+      this.slack.transferMissed(transfer.orgId, transfer.leadId, transfer.id);
       return { ok: false, reason: 'no_agent', say: FALLBACK_SAY[fallback] };
     }
 
@@ -266,6 +269,7 @@ export class CallTransferService implements OnModuleInit, TransferLegHandler {
     });
     if (!count) return;
     this.record(t, 'call.transfer_no_agent', { rung: t.attempts?.length ?? null, fallback, status });
+    this.slack.transferMissed(t.orgId, t.leadId, t.id);
     const back = await this.activity.resumeAssistant(t.orgId, t.leadId, t.leadCcid, FALLBACK_CONTEXT[fallback], FALLBACK_GREETING[fallback]);
     if (back) return;
     this.logger.warn(`transfer ${t.id}: the assistant would not restart; saying goodbye`);

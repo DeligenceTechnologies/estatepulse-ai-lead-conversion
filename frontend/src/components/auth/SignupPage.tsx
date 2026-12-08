@@ -7,7 +7,7 @@ import type { CheckEmailState } from './CheckEmailPage';
 import { TimezoneSelect } from '../common/TimezoneSelect';
 import { AuthLayout, Checkbox, Field, FormError, MIN_PASSWORD_LENGTH, PasswordField, SubmitButton, inputClass } from './AuthLayout';
 
-/** Offered first: the leads EstatePulse calls are in North America. The owner changes it here or later in Settings. */
+/** Offered first: the leads RealtyVA calls are in North America. The owner changes it here or later in Settings. */
 const DEFAULT_TIMEZONE = 'America/New_York';
 
 export const SignupPage: React.FC = () => {
@@ -68,7 +68,7 @@ export const SignupPage: React.FC = () => {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Set up EstatePulse for your business. You can add your team later."
+      subtitle="Set up RealtyVA for your business. You can add your team later."
       footer={
         <>
             Already have an account?{' '}

@@ -11,7 +11,7 @@ export const NOTE_MAX_CHARS = 500;
 export interface LeadNote {
   id: string;
   body: string;
-  /** 'app' (the lead window) or 'assistant' (an approved Ask EstatePulse card). */
+  /** 'app' (the lead window) or 'assistant' (an approved Ask RealtyVA card). */
   source: string;
   createdAt: string;
   /** Null once the writer has left the team. */

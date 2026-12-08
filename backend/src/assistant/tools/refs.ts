@@ -10,8 +10,11 @@ import { z } from 'zod';
  *
  * A CRM contact's ref stands for `${leadSourceId}:${externalId}`, the record in one connected CRM
  * (crmContactId). The CRM's own id never reaches the model either.
+ *
+ * An email's ref stands for `${connectionId}:${gmailMessageId}` (emailId): one message in one
+ * connected mailbox. Gmail's id never reaches the model.
  */
-export const REF_LETTER = { lead: 'L', user: 'U', call: 'C', meeting: 'M', sequence: 'S', slot: 'T', crm_contact: 'R' } as const;
+export const REF_LETTER = { lead: 'L', user: 'U', call: 'C', meeting: 'M', sequence: 'S', slot: 'T', crm_contact: 'R', email: 'E' } as const;
 
 export type RefKind = keyof typeof REF_LETTER;
 
@@ -44,6 +47,14 @@ export const callRef = refInput('call', 'call', 'from call_list');
 export const sequenceRef = refInput('sequence', 'sequence', 'from sequence_list');
 export const slotRef = refInput('slot', 'time slot', 'from meeting_slots');
 export const crmContactRef = refInput('crm_contact', 'CRM contact', 'from crm_contact_search');
+export const emailRef = refInput('email', 'email', 'from email_search');
+
+/** The ref entity id of an email: the mailbox (connection) and Gmail's message id. */
+export const emailId = (connectionId: string, messageId: string): string => `${connectionId}:${messageId}`;
+export function parseEmailId(id: string): { connectionId: string; messageId: string } {
+  const at = id.indexOf(':');
+  return { connectionId: id.slice(0, at), messageId: id.slice(at + 1) };
+}
 
 /** The ref entity id of a CRM record: the lead source (which CRM, which Airtable table) and the provider's record id. */
 export const crmContactId = (sourceId: string, externalId: string): string => `${sourceId}:${externalId}`;

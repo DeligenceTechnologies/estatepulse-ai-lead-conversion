@@ -92,7 +92,7 @@ export class KnowledgeService {
   }
 
   /**
-   * Adds one fact, or replaces the answer of the fact with the same title. For Ask EstatePulse and for
+   * Adds one fact, or replaces the answer of the fact with the same title. For Ask RealtyVA and for
    * approving a suggestion; the editor saves the whole list with set(). Same last-write-wins caveat.
    */
   async upsert(orgId: string, raw: { title: string; body: string }): Promise<{ status: KnowledgeStatus; entry: KnowledgeEntry; replaced: string | null }> {

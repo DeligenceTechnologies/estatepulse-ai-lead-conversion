@@ -1,6 +1,6 @@
 import parsePhoneNumberFromString from 'libphonenumber-js';
 import { AppError } from '@/common/errors/app-error';
-import { isValidEmail } from '@/ingest/processing/transforms';
+import { isValidEmail } from '@/common/utils/email';
 
 /** Lead contact fields a person may correct from Import Review, by the lead field each one fills. */
 export const CONTACT_EDIT_TARGETS = ['first_name', 'last_name', 'phone', 'email', 'timezone'] as const;
@@ -18,7 +18,7 @@ const INPUT_TARGET = { firstName: 'first_name', lastName: 'last_name', phone: 'p
 
 /**
  * The values to write back to a lead's source, by target: only the ones sent, trimmed, the phone in
- * E.164. Checked as a person typing them can fix them, before anything leaves EstatePulse — the same
+ * E.164. Checked as a person typing them can fix them, before anything leaves RealtyVA — the same
  * rules whether the source is a sheet or a CRM.
  */
 export function validatedContactEdit(input: ContactEditInput, lead: { phone: string | null; email: string | null }): Map<ContactEditTarget, string> {

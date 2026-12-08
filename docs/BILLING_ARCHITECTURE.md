@@ -1,6 +1,6 @@
 # Billing architecture
 
-EstatePulse bills **organizations**, not users. Each organization has at most one
+RealtyVA bills **organizations**, not users. Each organization has at most one
 subscription, paid through Stripe. Stripe is the source of truth for money; the
 database mirrors only the references and state the app needs to decide what an
 organization may use.

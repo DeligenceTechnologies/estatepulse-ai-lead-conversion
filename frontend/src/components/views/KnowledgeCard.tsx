@@ -33,7 +33,7 @@ import { Button, IconButton } from '../common/Button';
  * the organization's Telnyx knowledge base. The owner does not need to know the
  * difference, so this card does not show it.
  *
- * Facts team members suggested through Ask EstatePulse (their role cannot edit Knowledge) wait at
+ * Facts team members suggested through Ask RealtyVA (their role cannot edit Knowledge) wait at
  * the top under "Suggested by your team" until the owner approves or declines each one.
  *
  * The card is rendered inside the AI Settings page's own form element, so it holds no
@@ -263,7 +263,7 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
                 <Lightbulb className="w-4 h-4" />
                 Suggested by your team ({suggestions.length})
               </p>
-              <p className="text-[11px] text-slate-400">Asked for in Ask EstatePulse. The AI does not use these until you approve them.</p>
+              <p className="text-[11px] text-slate-400">Asked for in Ask RealtyVA. The AI does not use these until you approve them.</p>
               <ul className="space-y-2">
                 {suggestions.map((s) => (
                   <li key={s.id} className={rowClass}>

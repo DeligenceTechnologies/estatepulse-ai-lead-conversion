@@ -1,326 +1,338 @@
 import { Injectable, Logger } from '@nestjs/common';
-import {
-  DeliveryOutcome,
-  IngestStatus,
-  MappingOrigin,
-  MappingStatus,
-  Prisma,
-  QueueState,
-  SignatureState,
-  type LeadSource,
-} from '@prisma/client';
-import { randomUUID } from 'node:crypto';
-import { AuditService } from '@/audit/audit.service';
+import { CustomWebhookDeliveryStatus, CustomWebhookStatus, Prisma, type CustomWebhook } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { SecretBoxService } from '@/common/service/secret-box.service';
-import { aad, looksLikeIngestToken, sha256Hex } from '@/common/utils/crypto';
+import { aad, sha256Hex } from '@/common/utils/crypto';
 import { EventsBus } from '@/events/events.bus';
-import type { NormalizedDelivery } from '@/ingest/adapters/types';
-import { HELD_UNTIL } from '@/ingest/ingest.service';
-import { authHeaderName, headerValue, verifyCustomAuth, type CustomConfig } from './auth';
-import { AWAITING_MAPPING, CUSTOM_EVENT_TYPE, CUSTOM_PROVIDER, HELD_CAP } from './constants';
-import { detectAdapter } from './detect';
-import { expandFields, suggestFromAnswers, validateFields } from './mapping';
-import { parseConfig } from './schemas';
+import { authHeaderName, headerValue, verifyCustomAuth, type CustomAuth } from './auth';
+import { HELD_AWAITING_MAPPING, HELD_CAP, HELD_PAUSED, RELEASE_BATCH, TOKEN_PATTERN } from './constants';
+import { CustomWebhookLeadsService, type LeadOutcome } from './custom-webhook-leads.service';
+import { parseAuth, parseMapping } from './schemas';
 
 /**
- * Outcome of the synchronous half of a custom delivery. The controller maps
- * these onto HTTP statuses; nothing here throws for ordinary business failures.
+ * Outcome of one request to a webhook URL. The controller maps these onto HTTP
+ * statuses; nothing here throws for an ordinary business failure.
  */
 export type CustomIngestResult =
-  | { kind: 'accepted'; eventId: string }
-  | { kind: 'duplicate'; eventId: string }
-  | { kind: 'held'; eventId: string; reason: 'awaiting_mapping' | 'source_paused' }
-  | { kind: 'dropped'; reason: 'setup_backlog_full' }
-  | { kind: 'quarantined'; eventId: string; reason: 'invalid_signature' | 'signature_required' }
-  | { kind: 'invalid_payload'; eventId: string; detail: string }
-  | { kind: 'unknown_token' }
-  | { kind: 'archived' };
+  | { kind: 'processed'; deliveryId: string; outcome: LeadOutcome['kind'] }
+  | { kind: 'duplicate'; deliveryId: string }
+  | { kind: 'held'; deliveryId: string; reason: typeof HELD_AWAITING_MAPPING | typeof HELD_PAUSED }
+  | { kind: 'dropped'; reason: 'held_backlog_full' }
+  | { kind: 'rejected'; reason: 'invalid_signature' | 'signature_required' }
+  | { kind: 'invalid_payload'; detail: string }
+  | { kind: 'failed'; deliveryId: string }
+  | { kind: 'unknown_token' };
+
+/** A delivery that failed this many times is left for the owner to look at. */
+const MAX_ATTEMPTS = 5;
+/** A delivery claimed longer ago than this and still not finished was interrupted (a restart): it may be claimed again. */
+const STALE_CLAIM_MS = 2 * 60_000;
+/** Marks a delivery claimed for processing; replaced by the outcome or the error once it finishes. */
+const IN_PROGRESS = 'Processing was interrupted; it will be retried';
 
 const KEPT_HEADERS = ['content-type', 'content-length', 'user-agent', 'x-forwarded-for'];
 
 /**
- * Store only headers worth reading in support. The auth header is a secret (or
- * a MAC over the body) and is kept as a marker; the delivery-id header, when
- * one is configured, is kept because it is the sender's own reference.
+ * Only headers worth reading in support. The auth header carries a secret (or a
+ * MAC over the body) and is stored as a marker; the delivery-id header, when one
+ * is configured, is kept because it is the sender's own reference.
  */
-function redactHeaders(headers: Record<string, unknown>, cfg: CustomConfig | null): Record<string, string> {
+function redactHeaders(headers: Record<string, unknown>, auth: CustomAuth | null, deliveryIdHeader: string | null): Record<string, string> {
   const keep = new Set(KEPT_HEADERS);
-  if (cfg?.deliveryIdHeader) keep.add(cfg.deliveryIdHeader);
-  const secretHeader = cfg ? authHeaderName(cfg.auth) : null;
+  if (deliveryIdHeader) keep.add(deliveryIdHeader);
+  const secretHeader = auth ? authHeaderName(auth) : null;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(headers)) {
     const key = k.toLowerCase();
     if (key === secretHeader) out[key] = '[present, redacted]';
-    else if (keep.has(key)) out[key] = Array.isArray(v) ? v.join(', ') : String(v);
+    else if (keep.has(key)) out[key] = (Array.isArray(v) ? v.join(', ') : String(v)).slice(0, 500);
   }
   return out;
 }
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 500);
+
+type WebhookWithSource = CustomWebhook & { leadSource: { id: string; name: string; archivedAt: Date | null } };
+
 /**
  * The public side of a custom webhook: resolve the token, prove the sender,
- * store the bytes, answer fast.
- *
- * A separate class from IngestService rather than a branch in it, so the form
- * provider routes stay as they are. The row it writes is the same ingest_events
- * shape — raw body, dedupe key, queue state, hold — so the worker and the
- * deliveries screen need no second code path for storage.
+ * store the delivery, and (when the webhook is on) make the lead before
+ * answering. Deliveries that arrive while the webhook is being set up or is
+ * paused are stored and held; switching it on or resuming releases them.
  */
 @Injectable()
 export class CustomWebhookIngestService {
   private readonly logger = new Logger(CustomWebhookIngestService.name);
+  /** Webhooks whose held deliveries this process is releasing, so two releases never overlap. */
+  private readonly releasing = new Set<string>();
 
   constructor(
-    // Unscoped by necessity, as IngestService is: the token in the URL is how
-    // the tenant is discovered. Everything after the lookup stays inside it.
+    // Unscoped by necessity: the token in the URL is how the organization is found. Everything after the lookup stays inside it.
     private readonly prisma: PrismaService,
     private readonly secrets: SecretBoxService,
     private readonly events: EventsBus,
-    private readonly audit: AuditService,
+    private readonly leads: CustomWebhookLeadsService,
   ) {}
 
-  async receive(params: {
-    token: string;
-    rawBody: Buffer;
-    /** Already parsed by the body parser: JSON or form fields. */
-    body: unknown;
-    headers: Record<string, unknown>;
-  }): Promise<CustomIngestResult> {
+  async receive(params: { token: string; rawBody: Buffer; body: unknown; headers: Record<string, unknown> }): Promise<CustomIngestResult> {
     const { token, rawBody, body, headers } = params;
+    if (!TOKEN_PATTERN.test(token)) return { kind: 'unknown_token' };
 
-    if (!looksLikeIngestToken(token)) return { kind: 'unknown_token' };
+    const webhook = await this.prisma.customWebhook.findUnique({
+      where: { tokenHash: sha256Hex(token) },
+      include: { leadSource: { select: { id: true, name: true, archivedAt: true } } },
+    });
+    if (!webhook || webhook.leadSource.archivedAt) return { kind: 'unknown_token' };
 
-    const source = await this.prisma.leadSource.findUnique({ where: { ingestTokenHash: sha256Hex(token) } });
-    // A token of another kind (a Tally one, say) is not ours to accept on this
-    // route; 404 keeps the token spaces apart and confirms nothing.
-    if (!source || source.provider !== CUSTOM_PROVIDER) {
-      this.logger.warn(`Custom ingest rejected: unknown token ${token.slice(0, 12)}…`);
-      return { kind: 'unknown_token' };
+    // --- Authentication: fails closed on a config it cannot read. --------------
+    const auth = parseAuth(webhook.auth);
+    const verdict = this.verify(webhook, auth, rawBody, headers);
+    if (!verdict.ok) {
+      await this.prisma.customWebhook.update({
+        where: { id: webhook.id },
+        data: { lastRejectedAt: new Date(), lastRejectedReason: verdict.reason },
+      });
+      this.logger.warn(`Custom webhook ${webhook.id} refused a delivery: ${verdict.reason}`);
+      return { kind: 'rejected', reason: verdict.reason };
     }
-    if (source.archivedAt) return { kind: 'archived' };
 
-    // --- Authentication ----------------------------------------------------
-    const cfg = parseConfig(source.customConfig);
-    const sig = this.evaluate(source, cfg, rawBody, headers);
+    if (!isPlainObject(body)) return { kind: 'invalid_payload', detail: 'The body must be a JSON object or form fields' };
 
-    // --- Shape -------------------------------------------------------------
-    const invalidDetail = body !== null && typeof body === 'object' ? null : 'The body must be a JSON object or form fields';
-
-    // A form provider's payload on this URL (a Tally submission, say) carries
-    // its own ids: kept for dedupe and for the deliveries screen, exactly as
-    // the provider's own route keeps them.
-    const adapter = invalidDetail ? null : detectAdapter(body);
-    const known = adapter ? adapter.parse(body) : null;
-
+    const deliveryId = webhook.deliveryIdHeader ? headerValue(headers, webhook.deliveryIdHeader)?.trim() || null : null;
     const payloadHash = sha256Hex(rawBody);
-    const deliveryId = cfg?.deliveryIdHeader ? headerValue(headers, cfg.deliveryIdHeader)?.trim() : null;
-    // The sender's delivery id when it sends one, else the form provider's
-    // event id, else the bytes themselves — either way a retry of a delivery
-    // we hold is a no-op, per source.
-    const dedupeKey = deliveryId
-      ? `custom:${deliveryId.slice(0, 100)}`
-      : known?.providerEventId
-        ? `${adapter!.provider.toLowerCase()}:${known.providerEventId}`.slice(0, 128)
-        : `sha256:${payloadHash}`;
+    // The sender's delivery id when it sends one, else the bytes themselves: a retry of a delivery we hold is a no-op.
+    const dedupeKey = deliveryId ? `id:${deliveryId.slice(0, 120)}` : `sha256:${payloadHash}`;
 
-    const paused = source.ingestStatus === IngestStatus.PAUSED || !source.isActive;
-    // Listening until the owner maps the source and switches it on.
-    let listening = !cfg?.activated;
-    // A form we know, on a webhook nobody has mapped yet: the form's own
-    // heuristics write the mapping and switch the source on right here, as the
-    // provider's own route would — the owner reviews it rather than builds it.
-    // Without a contact field among the questions the payload is held as usual.
-    if (cfg && listening && !paused && known && adapter && !sig.quarantine && !invalidDetail) {
-      if (await this.autoActivate(source, cfg, adapter.provider, known)) listening = false;
-    }
+    const heldReason =
+      webhook.status === CustomWebhookStatus.listening
+        ? HELD_AWAITING_MAPPING
+        : webhook.status === CustomWebhookStatus.paused
+          ? HELD_PAUSED
+          : null;
 
-    const outcome = sig.quarantine
-      ? DeliveryOutcome.QUARANTINED_SIGNATURE
-      : invalidDetail
-        ? DeliveryOutcome.INVALID_PAYLOAD
-        : null;
-    const held = !outcome && (paused || listening);
-
-    // A forgotten setup must not fill the table: past the cap the delivery is
-    // acknowledged (so the sender stops retrying) and counted on the source.
-    if (!outcome && listening && !paused) {
-      const backlog = await this.prisma.ingestEvent.count({
-        where: { leadSourceId: source.id, queueState: QueueState.PENDING, outcomeReason: AWAITING_MAPPING },
+    if (heldReason) {
+      const backlog = await this.prisma.customWebhookDelivery.count({
+        where: { webhookId: webhook.id, status: CustomWebhookDeliveryStatus.held },
       });
       if (backlog >= HELD_CAP) {
-        await this.recordDrop(source.id, cfg);
-        this.events.publish({ organizationId: source.orgId, type: 'delivery.received', leadSourceId: source.id });
-        this.logger.warn(`Custom source ${source.id} dropped a delivery: ${backlog} held while unmapped`);
-        return { kind: 'dropped', reason: 'setup_backlog_full' };
+        // Unless it is a retry of one we already hold, which costs nothing.
+        const known = await this.prisma.customWebhookDelivery.findUnique({
+          where: { webhookId_dedupeKey: { webhookId: webhook.id, dedupeKey } },
+          select: { id: true },
+        });
+        if (known) return { kind: 'duplicate', deliveryId: known.id };
+        await this.prisma.customWebhook.update({ where: { id: webhook.id }, data: { droppedCount: { increment: 1 } } });
+        this.events.publish({ organizationId: webhook.orgId, type: 'delivery.received', leadSourceId: webhook.leadSourceId });
+        this.logger.warn(`Custom webhook ${webhook.id} dropped a delivery: ${backlog} already held`);
+        return { kind: 'dropped', reason: 'held_backlog_full' };
       }
     }
 
-    const eventId = randomUUID();
-    const created = await this.prisma.ingestEvent.createMany({
+    const now = new Date();
+    const created = await this.prisma.customWebhookDelivery.createManyAndReturn({
       data: [
         {
-          id: eventId,
-          orgId: source.orgId,
-          leadSourceId: source.id,
-          provider: CUSTOM_PROVIDER,
-          eventType: known?.eventType ?? CUSTOM_EVENT_TYPE,
+          orgId: webhook.orgId,
+          webhookId: webhook.id,
           dedupeKey,
-          providerEventId: known?.providerEventId ?? null,
-          providerSubmissionId: known?.providerSubmissionId ?? null,
-          providerFormId: known?.providerFormId ?? null,
-          providerCreatedAt: known?.submittedAt ?? null,
-          rawBody: rawBody.toString('utf8'),
-          payload: (body ?? {}) as Prisma.InputJsonValue,
+          status: CustomWebhookDeliveryStatus.held,
+          heldReason,
+          payload: body as Prisma.InputJsonValue,
           payloadHash,
-          headers: redactHeaders(headers, cfg),
+          headers: redactHeaders(headers, auth, webhook.deliveryIdHeader),
           contentLength: rawBody.byteLength,
-          signatureState: sig.state,
-          usedPreviousSecret: sig.usedPrevious,
-          queueState: outcome ? QueueState.FAILED : QueueState.PENDING,
-          outcome,
-          outcomeReason: sig.quarantine
-            ? sig.reason
-            : invalidDetail
-              ? 'invalid_payload'
-              : paused
-                ? 'source_paused'
-                : listening
-                  ? AWAITING_MAPPING
-                  : null,
-          errorMessage: invalidDetail,
-          // The same hold a paused source uses; a delivery held for its
-          // mapping is told apart by its outcome reason.
-          availableAt: held ? HELD_UNTIL : new Date(),
+          usedPreviousSecret: verdict.usedPrevious,
+          receivedAt: now,
         },
       ],
-      // ON CONFLICT DO NOTHING against (lead_source_id, dedupe_key).
+      // ON CONFLICT (webhook_id, dedupe_key) DO NOTHING.
       skipDuplicates: true,
+      select: { id: true },
     });
 
-    if (created.count === 0) {
-      const existing = await this.prisma.ingestEvent.findUnique({
-        where: { leadSourceId_dedupeKey: { leadSourceId: source.id, dedupeKey } },
-        select: { id: true },
+    if (created.length === 0) {
+      const existing = await this.prisma.customWebhookDelivery.findUnique({
+        where: { webhookId_dedupeKey: { webhookId: webhook.id, dedupeKey } },
+        select: { id: true, status: true },
       });
-      return { kind: 'duplicate', eventId: existing?.id ?? eventId };
+      if (!existing) return { kind: 'failed', deliveryId: '' };
+      // A retry of a delivery that failed: the sender is giving us another go.
+      if (existing.status === CustomWebhookDeliveryStatus.failed && !heldReason) {
+        return this.processLive(webhook, existing.id, deliveryId);
+      }
+      return { kind: 'duplicate', deliveryId: existing.id };
     }
 
-    await this.prisma.leadSource.update({
-      where: { id: source.id },
-      data: {
-        lastEventAt: new Date(),
-        // The first usable payload moves the source on to mapping.
-        ...(!outcome && listening && source.ingestStatus === IngestStatus.AWAITING_FIRST_EVENT
-          ? { ingestStatus: IngestStatus.NEEDS_MAPPING }
-          : {}),
-      },
-    });
+    const id = created[0].id;
+    await this.prisma.customWebhook.update({ where: { id: webhook.id }, data: { lastDeliveryAt: now } });
+    this.events.publish({ organizationId: webhook.orgId, type: 'delivery.received', leadSourceId: webhook.leadSourceId });
 
-    this.events.publish({ organizationId: source.orgId, type: 'delivery.received', leadSourceId: source.id });
-
-    if (sig.quarantine) {
-      this.logger.warn(`Quarantined custom delivery ${eventId} for source ${source.id}: ${sig.reason}`);
-      return { kind: 'quarantined', eventId, reason: sig.reason! };
-    }
-    if (invalidDetail) return { kind: 'invalid_payload', eventId, detail: invalidDetail };
-    if (held) return { kind: 'held', eventId, reason: paused ? 'source_paused' : 'awaiting_mapping' };
-    return { kind: 'accepted', eventId };
+    if (heldReason) return { kind: 'held', deliveryId: id, reason: heldReason };
+    return this.processLive(webhook, id, deliveryId);
   }
 
   /**
-   * The verdict, in the same terms the form routes record. A source whose
-   * config cannot be read fails closed: required and missing, never accepted.
+   * Processes the held (and earlier failed) deliveries of a webhook that is on,
+   * oldest first. Safe to call at any time: each delivery is claimed before it
+   * is processed, so no delivery makes two leads. Returns how many it processed.
    */
-  private evaluate(
-    source: LeadSource,
-    cfg: CustomConfig | null,
+  async releaseHeld(webhookId: string): Promise<number> {
+    if (this.releasing.has(webhookId)) return 0;
+    this.releasing.add(webhookId);
+    let processed = 0;
+    let anyLead = false;
+    let orgId: string | null = null;
+    let leadSourceId: string | null = null;
+    try {
+      for (;;) {
+        const webhook = await this.prisma.customWebhook.findUnique({
+          where: { id: webhookId },
+          include: { leadSource: { select: { id: true, name: true, archivedAt: true } } },
+        });
+        if (!webhook || webhook.status !== CustomWebhookStatus.active || webhook.leadSource.archivedAt) break;
+        orgId = webhook.orgId;
+        leadSourceId = webhook.leadSourceId;
+
+        const batch = await this.prisma.customWebhookDelivery.findMany({
+          where: {
+            webhookId,
+            OR: [
+              { status: CustomWebhookDeliveryStatus.held },
+              { status: CustomWebhookDeliveryStatus.failed, attempts: { lt: MAX_ATTEMPTS }, processedAt: { lt: new Date(Date.now() - STALE_CLAIM_MS) } },
+            ],
+          },
+          orderBy: { receivedAt: 'asc' },
+          take: RELEASE_BATCH,
+          select: { id: true },
+        });
+        if (batch.length === 0) break;
+
+        let progressed = 0;
+        for (const { id } of batch) {
+          const result = await this.processOne(webhook, id, { force: false });
+          if (result === 'not_claimed') continue;
+          progressed++;
+          processed++;
+          if (result === 'created' || result === 'attached') anyLead = true;
+        }
+        // Everything in the batch was taken by someone else: let them finish.
+        if (progressed === 0) break;
+      }
+    } finally {
+      this.releasing.delete(webhookId);
+    }
+    if (anyLead && orgId) this.events.publish({ organizationId: orgId, type: 'lead.created', leadSourceId });
+    if (processed > 0) this.logger.log(`Custom webhook ${webhookId}: released ${processed} held deliveries`);
+    return processed;
+  }
+
+  // --- helpers ----------------------------------------------------------------
+
+  private async processLive(webhook: WebhookWithSource, deliveryRowId: string, senderId: string | null): Promise<CustomIngestResult> {
+    const result = await this.processOne(webhook, deliveryRowId, { force: true, senderId });
+    if (result === 'failed' || result === 'not_claimed') return { kind: 'failed', deliveryId: deliveryRowId };
+    if (result !== 'no_contact') this.events.publish({ organizationId: webhook.orgId, type: 'lead.created', leadSourceId: webhook.leadSourceId });
+    return { kind: 'processed', deliveryId: deliveryRowId, outcome: result };
+  }
+
+  /**
+   * Claims one delivery (held, or failed and not being worked on), turns it
+   * into a lead and records what happened. `force` lets the sender's own retry
+   * claim a delivery that failed moments ago.
+   */
+  private async processOne(
+    webhook: WebhookWithSource,
+    deliveryRowId: string,
+    opts: { force: boolean; senderId?: string | null },
+  ): Promise<LeadOutcome['kind'] | 'failed' | 'not_claimed'> {
+    const now = new Date();
+    const claimable: Prisma.CustomWebhookDeliveryWhereInput[] = [
+      { status: CustomWebhookDeliveryStatus.held },
+      opts.force
+        ? { status: CustomWebhookDeliveryStatus.failed }
+        : { status: CustomWebhookDeliveryStatus.failed, processedAt: { lt: new Date(now.getTime() - STALE_CLAIM_MS) } },
+    ];
+    const delivery = await this.prisma.customWebhookDelivery.findFirst({
+      where: { id: deliveryRowId, webhookId: webhook.id, OR: claimable },
+      select: { id: true, payload: true, heldReason: true, receivedAt: true, headers: true },
+    });
+    if (!delivery) return 'not_claimed';
+    const claim = await this.prisma.customWebhookDelivery.updateMany({
+      where: { id: delivery.id, OR: claimable },
+      data: { status: CustomWebhookDeliveryStatus.failed, errorMessage: IN_PROGRESS, processedAt: now, attempts: { increment: 1 } },
+    });
+    if (claim.count === 0) return 'not_claimed';
+
+    const fields = parseMapping(webhook.mapping);
+    try {
+      if (fields.length === 0) throw new Error('The webhook has no saved mapping');
+      const senderId =
+        opts.senderId ??
+        (webhook.deliveryIdHeader && isPlainObject(delivery.headers) ? (delivery.headers[webhook.deliveryIdHeader] as string | undefined) ?? null : null);
+      const outcome = await this.leads.fromPayload(
+        {
+          orgId: webhook.orgId,
+          leadSourceId: webhook.leadSourceId,
+          sourceName: webhook.leadSource.name,
+          fields,
+          externalId: senderId,
+          capturedDuringSetup: delivery.heldReason === HELD_AWAITING_MAPPING,
+          receivedAt: delivery.receivedAt,
+        },
+        delivery.payload,
+      );
+      const done = new Date();
+      await this.prisma.$transaction([
+        this.prisma.customWebhookDelivery.update({
+          where: { id: delivery.id },
+          data: {
+            status: outcome.kind === 'no_contact' ? CustomWebhookDeliveryStatus.skipped : CustomWebhookDeliveryStatus.processed,
+            outcome: outcome.kind,
+            leadId: outcome.kind === 'no_contact' ? null : outcome.leadId,
+            errorMessage: null,
+            processedAt: done,
+          },
+        }),
+        ...(outcome.kind === 'no_contact'
+          ? []
+          : [this.prisma.customWebhook.update({ where: { id: webhook.id }, data: { lastLeadAt: done } })]),
+      ]);
+      return outcome.kind;
+    } catch (error) {
+      this.logger.error(`Custom webhook ${webhook.id} delivery ${delivery.id} failed: ${errorText(error)}`);
+      await this.prisma.customWebhookDelivery
+        .update({ where: { id: delivery.id }, data: { status: CustomWebhookDeliveryStatus.failed, errorMessage: errorText(error), processedAt: new Date() } })
+        .catch((e) => this.logger.error(`Could not record the failure of delivery ${delivery.id}: ${errorText(e)}`));
+      return 'failed';
+    }
+  }
+
+  private verify(
+    webhook: CustomWebhook,
+    auth: CustomAuth | null,
     rawBody: Buffer,
     headers: Record<string, unknown>,
-  ): { state: SignatureState; usedPrevious: boolean; quarantine: boolean; reason?: 'invalid_signature' | 'signature_required' } {
-    if (!cfg) return { state: SignatureState.MISSING, usedPrevious: false, quarantine: true, reason: 'signature_required' };
-    if (cfg.auth.mode === 'none') return { state: SignatureState.NOT_CONFIGURED, usedPrevious: false, quarantine: false };
+  ): { ok: true; usedPrevious: boolean } | { ok: false; reason: 'invalid_signature' | 'signature_required' } {
+    if (!auth) return { ok: false, reason: 'signature_required' };
+    if (auth.mode === 'none') return { ok: true, usedPrevious: false };
 
-    const secretAad = aad.signingSecret(source.orgId, source.id);
-    const current = source.signingSecretEnc ? this.secrets.open(source.signingSecretEnc, secretAad) : null;
-    const graceOpen = source.previousSecretEnc && source.previousSecretValidUntil && source.previousSecretValidUntil > new Date();
-    const previous = graceOpen ? this.secrets.open(source.previousSecretEnc!, secretAad) : null;
-
-    const verdict = verifyCustomAuth(cfg.auth, { current, previous }, rawBody, headers);
-    if (verdict.ok) return { state: SignatureState.VALID, usedPrevious: verdict.usedPrevious, quarantine: false };
-    return {
-      state: verdict.reason === 'signature_required' ? SignatureState.MISSING : SignatureState.INVALID,
-      usedPrevious: false,
-      quarantine: true,
-      reason: verdict.reason,
+    const secretAad = aad.customWebhookSecret(webhook.orgId, webhook.id);
+    const open = (sealed: string | null): string | null => {
+      if (!sealed) return null;
+      try {
+        return this.secrets.open(sealed, secretAad);
+      } catch (error) {
+        this.logger.error(`Custom webhook ${webhook.id}: a stored secret could not be opened: ${errorText(error)}`);
+        return null;
+      }
     };
-  }
+    const current = open(webhook.secretEnc);
+    const graceOpen = webhook.previousSecretValidUntil !== null && webhook.previousSecretValidUntil > new Date();
+    const previous = graceOpen ? open(webhook.previousSecretEnc) : null;
 
-  /**
-   * Map a listening source from a known form's first payload and switch it on.
-   * Only when nothing has been mapped yet and the heuristics find a phone or an
-   * email; the mapping is HEURISTIC with status NEEDS_REVIEW, so new questions
-   * keep auto-mapping until the owner signs it off, exactly as on the Tally
-   * route. Returns false to leave the payload held for the owner.
-   */
-  private async autoActivate(source: LeadSource, cfg: CustomConfig, provider: string, known: NormalizedDelivery): Promise<boolean> {
-    if (source.mappingStatus === MappingStatus.CONFIGURED) return false;
-    const existing = await this.prisma.leadSourceFieldMapping.count({ where: { leadSourceId: source.id } });
-    if (existing > 0) return false;
-
-    const fields = suggestFromAnswers(known.answers);
-    if (fields.length === 0 || validateFields(fields).length > 0) return false;
-    const rows = expandFields(fields);
-
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.leadSourceFieldMapping.createMany({
-          data: rows.map((r) => ({
-            orgId: source.orgId,
-            leadSourceId: source.id,
-            sourceFieldKey: r.source_field_key,
-            targetField: r.target_field,
-            transform: r.transform as unknown as Prisma.InputJsonValue,
-            isActive: true,
-            origin: MappingOrigin.HEURISTIC,
-          })),
-        });
-        await tx.leadSource.update({
-          where: { id: source.id },
-          data: {
-            mappingStatus: MappingStatus.NEEDS_REVIEW,
-            mappingVersion: { increment: 1 },
-            ingestStatus: IngestStatus.ACTIVE,
-            customConfig: { ...cfg, activated: true } as unknown as Prisma.InputJsonValue,
-          },
-        });
-        await this.audit.record(
-          {
-            orgId: source.orgId,
-            actorType: 'system',
-            action: 'custom_webhook.auto_activated',
-            entityType: 'lead_source',
-            entityId: source.id,
-            payload: { provider, fields: fields.map((f) => `${f.path} -> ${f.target}`) },
-          },
-          tx,
-        );
-      });
-    } catch (e) {
-      // Two first deliveries at once: the other one wrote the mapping, which is
-      // the same outcome.
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return true;
-      throw e;
-    }
-    this.logger.log(`Custom source ${source.id} mapped from a ${provider} payload and switched on (${rows.length} rows)`);
-    return true;
-  }
-
-  private async recordDrop(sourceId: string, cfg: CustomConfig | null): Promise<void> {
-    const next: CustomConfig = { ...(cfg ?? { auth: { mode: 'none' } }), dropped: (cfg?.dropped ?? 0) + 1 };
-    await this.prisma.leadSource.update({
-      where: { id: sourceId },
-      data: { customConfig: next as unknown as Prisma.InputJsonValue, lastFailureAt: new Date() },
-    });
+    const verdict = verifyCustomAuth(auth, { current, previous }, rawBody, headers);
+    return verdict.ok ? { ok: true, usedPrevious: verdict.usedPrevious } : { ok: false, reason: verdict.reason };
   }
 }
-

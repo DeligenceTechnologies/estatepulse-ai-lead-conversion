@@ -45,7 +45,7 @@ export const knowledgeSize = (entries: KnowledgeEntry[]): number =>
   entries.reduce((n, e) => n + e.title.trim().length + e.body.trim().length, 0);
 
 /**
- * A fact a team member asked Ask EstatePulse to add when their role cannot edit Knowledge. It waits
+ * A fact a team member asked Ask RealtyVA to add when their role cannot edit Knowledge. It waits
  * here until an owner approves it (it joins the list above) or declines it.
  */
 export interface KnowledgeSuggestion {

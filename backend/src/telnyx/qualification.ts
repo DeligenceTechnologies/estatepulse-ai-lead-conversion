@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EXTRACTION_INSTRUCTIONS, EXTRACTION_JSON_SCHEMA } from './lead-scoring';
+import { withCurrentMarkers } from './prompt-markers';
 
 /**
  * Each org's qualification questions, and the lead's memory of them: what the
@@ -287,8 +288,8 @@ export function memoryVariables(questions: Question[], lead: LeadMemoryFields | 
 }
 
 export const QUALIFICATION_PROMPT_START =
-  '[EstatePulse: qualification questions — managed from Qualification questions in AI Settings; edit the questions there]';
-export const QUALIFICATION_PROMPT_END = '[End of EstatePulse qualification questions]';
+  '[RealtyVA: qualification questions — managed from Qualification questions in AI Settings; edit the questions there]';
+export const QUALIFICATION_PROMPT_END = '[End of RealtyVA qualification questions]';
 
 export function qualificationSection(): string {
   return [
@@ -309,6 +310,7 @@ export function qualificationSection(): string {
 }
 
 export function withoutQualificationSection(instructions: string): string {
+  instructions = withCurrentMarkers(instructions);
   const start = instructions.indexOf(QUALIFICATION_PROMPT_START);
   if (start < 0) return instructions;
   const endAt = instructions.indexOf(QUALIFICATION_PROMPT_END, start);

@@ -243,7 +243,7 @@ export class InCallBookingSettingsService {
     return [
       {
         type: 'webhook',
-        display_name: 'EstatePulse: check appointment availability',
+        display_name: 'RealtyVA: check appointment availability',
         timeout_ms: 15000,
         webhook: {
           ...shared,
@@ -270,7 +270,7 @@ export class InCallBookingSettingsService {
       },
       {
         type: 'webhook',
-        display_name: 'EstatePulse: book appointment',
+        display_name: 'RealtyVA: book appointment',
         timeout_ms: 20000,
         webhook: {
           ...shared,

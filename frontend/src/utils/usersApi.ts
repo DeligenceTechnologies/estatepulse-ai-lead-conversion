@@ -19,11 +19,11 @@ export interface RoleSummary {
   isSystem: boolean;
 }
 
-/** Where the account was created: in EstatePulse, or added from the connected Calendly / Cal.com. */
+/** Where the account was created: in RealtyVA, or added from the connected Calendly / Cal.com. */
 export type UserSource = 'web' | 'calendly' | 'cal';
 
 export const USER_SOURCE_LABEL: Record<UserSource, string> = {
-  web: 'EstatePulse',
+  web: 'RealtyVA',
   calendly: 'Calendly',
   cal: 'Cal.com',
 };

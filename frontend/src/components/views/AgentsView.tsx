@@ -65,11 +65,12 @@ function useDebounced<T>(value: T, delay: number): T {
   return debounced;
 }
 
+/** List by default; Grid only once the user picks it (remembered per browser). */
 function readView(): ViewMode {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid';
+    return localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list';
   } catch {
-    return 'grid';
+    return 'list';
   }
 }
 
@@ -94,8 +95,8 @@ function readPageSize(): number {
 }
 
 /**
- * The organization's team: every user, agents and owners alike, as a grid of
- * cards or a list (remembered per browser). Each shows only name, roles,
+ * The organization's team: every user, agents and owners alike, as a list
+ * (the default) or a grid of cards (remembered per browser). Each shows only name, roles,
  * status, mobile and member since, with View / Edit / Delete last; clicking a
  * member opens MemberDrawer with everything else (lead load, working hours,
  * timezone, sign-in history). Search,
@@ -393,8 +394,8 @@ export const AgentsView: React.FC = () => {
               >
                 {(
                   [
-                    { mode: 'grid', label: 'Grid', icon: LayoutGrid },
                     { mode: 'list', label: 'List', icon: List },
+                    { mode: 'grid', label: 'Grid', icon: LayoutGrid },
                   ] as const
                 ).map(({ mode, label, icon: Icon }) => (
                   <button

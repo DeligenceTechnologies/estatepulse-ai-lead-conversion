@@ -15,7 +15,6 @@ const API_BASE = 'https://api.cal.com/v2';
 const BOOKING_BASE = 'https://cal.com';
 const PROVIDER = 'Cal.com';
 const EVENT_TYPES_API_VERSION = '2024-06-14';
-const SLOTS_API_VERSION = '2024-09-04';
 const BOOKINGS_API_VERSION = '2024-08-13';
 const SCHEDULES_API_VERSION = '2024-06-11';
 const WEEKDAY_INDEX: Record<string, number> = {
@@ -95,17 +94,6 @@ interface CalBooking {
   hosts?: { id: number; name?: string | null; email?: string | null; timeZone?: string | null }[];
   attendees?: { name?: string | null; email?: string | null; timeZone?: string | null }[];
   metadata?: { leadId?: unknown } | null;
-}
-
-export interface CalBookingWindow {
-  start: number;
-  end: number;
-  hostIds: string[];
-}
-
-export interface CalBookableEventType {
-  id: number;
-  lengthInMinutes: number;
 }
 
 @Injectable()
@@ -196,39 +184,6 @@ export class CalClient {
   async memberEventTypes(apiKey: string, username: string): Promise<SchedulingEventType[]> {
     const own = (await this.userEventTypes(apiKey, username)).filter((eventType) => !eventType.schedulingType);
     return toEventTypes(own, `${BOOKING_BASE}/${username}`);
-  }
-
-  async shortestEventType(apiKey: string, username: string): Promise<CalBookableEventType | null> {
-    const visible = (await this.userEventTypes(apiKey, username)).filter((eventType) => !eventType.hidden);
-    if (!visible.length) return null;
-    const { id, lengthInMinutes } = visible.reduce((a, b) => (b.lengthInMinutes < a.lengthInMinutes ? b : a));
-    return { id, lengthInMinutes };
-  }
-
-  async slots(apiKey: string, eventTypeId: number, start: Date, end: Date): Promise<{ start: number; end: number }[]> {
-    const query = new URLSearchParams({
-      eventTypeId: String(eventTypeId),
-      start: start.toISOString(),
-      end: end.toISOString(),
-      format: 'range',
-    });
-    const byDate = await this.get<Record<string, { start: string; end: string }[]>>(apiKey, `/slots?${query}`, {
-      'cal-api-version': SLOTS_API_VERSION,
-    });
-    return Object.values(byDate ?? {})
-      .flat()
-      .map((slot) => ({ start: Date.parse(slot.start), end: Date.parse(slot.end) }));
-  }
-
-  async bookings(apiKey: string, start: Date, end: Date, teamId: string | null): Promise<CalBookingWindow[]> {
-    const bookings = await this.listBookings(apiKey, start, end, teamId, 'upcoming,unconfirmed');
-    return bookings
-      .filter((booking) => booking.status === 'accepted' || booking.status === 'pending')
-      .map((booking) => ({
-        start: Date.parse(booking.start),
-        end: Date.parse(booking.end),
-        hostIds: (booking.hosts ?? []).map((host) => String(host.id)),
-      }));
   }
 
   /** Every booking (past, upcoming, cancelled) starting between `start` and `end`, with who booked it. */

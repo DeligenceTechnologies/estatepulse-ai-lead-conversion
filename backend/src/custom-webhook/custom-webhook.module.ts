@@ -1,23 +1,21 @@
 import { Module } from '@nestjs/common';
-import { IngestModule } from '@/ingest/ingest.module';
-import { LeadSourceModule } from '@/lead-source/lead-source.module';
+import { EventsModule } from '@/events/events.module';
 import { CustomWebhookIngestController } from './custom-webhook-ingest.controller';
 import { CustomWebhookIngestService } from './custom-webhook-ingest.service';
+import { CustomWebhookLeadsService } from './custom-webhook-leads.service';
 import { CustomWebhookController } from './custom-webhook.controller';
 import { CustomWebhookService } from './custom-webhook.service';
 
 /**
- * Custom webhook sources: a URL any app can post a lead to, mapped by the
- * owner from the first payload that arrives.
- *
- * Its own module, beside the form-provider ingestion rather than inside it, so
- * the Tally and Typeform routes are untouched. The worker, the normalizers, the
- * mapping tables and the deliveries screen are shared — a custom delivery is an
- * ingest_events row like any other once it is in.
+ * Custom webhooks: a URL any app, form or website can post a lead to, mapped by
+ * the owner from the first payload that arrives. Built by RealtyVA rather
+ * than through Nango (there is no third-party account to connect), so it lives
+ * beside the integrations module, not inside it. PrismaService, SecretBoxService,
+ * AuditService and LeadIntakeService come from the global ServiceProviderModule.
  */
 @Module({
-  imports: [IngestModule, LeadSourceModule],
+  imports: [EventsModule],
   controllers: [CustomWebhookIngestController, CustomWebhookController],
-  providers: [CustomWebhookIngestService, CustomWebhookService],
+  providers: [CustomWebhookIngestService, CustomWebhookLeadsService, CustomWebhookService],
 })
 export class CustomWebhookModule {}

@@ -3,7 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService, TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
 import { TenantContext } from '@/common/prisma/tenant-context';
-import { OUTSIDE_IMPORT_REVIEW, visibleLeads } from '@/lead/lead-scope';
+import { OUTSIDE_CONSENT_REVIEW, visibleLeads } from '@/lead/lead-scope';
 import { PERMISSIONS, effectivePermissions } from '@/role/permissions';
 import { AssistantRefService } from './assistant-ref.service';
 import { TYPED_CONFIRM_ABOVE } from './tools/bulk';
@@ -161,7 +161,7 @@ export class AssistantBulkRunner implements OnApplicationBootstrap, OnModuleDest
 
   /** One lead: still visible to the approver, then the tool's own step. */
   private async runOne(ctx: ToolContext, tool: WriteTool, input: unknown, leadId: string): Promise<ItemOutcome> {
-    const lead = await this.db.lead.findFirst({ where: { id: leadId, ...visibleLeads(ctx.auth), ...OUTSIDE_IMPORT_REVIEW }, select: { id: true } });
+    const lead = await this.db.lead.findFirst({ where: { id: leadId, ...visibleLeads(ctx.auth), ...OUTSIDE_CONSENT_REVIEW }, select: { id: true } });
     if (!lead) return { status: 'skipped', reason: 'No longer visible to the approver (reassigned, merged or deleted)' };
     try {
       const result = await tool.bulk!.runOne(ctx, input, leadId);

@@ -291,13 +291,6 @@
   --scrim: color-mix(in srgb, var(--neutral-dark-950) 80%, transparent);
   /* The mobile sidebar drawer. */
   --shadow-drawer: 2px 0 16px color-mix(in srgb, var(--black) 12%, transparent);
-
-  /* Team availability timeline. */
-  --timeline-edge: inset 0 1px 0 color-mix(in srgb, var(--white) 28%, transparent),
-    inset -1px 0 0 color-mix(in srgb, var(--neutral-950) 35%, transparent);
-  --timeline-working: inset 0 2px 0 color-mix(in srgb, var(--info-400) 55%, transparent),
-    inset 0 -2px 0 color-mix(in srgb, var(--info-400) 55%, transparent);
-  --timeline-now-glow: 0 0 8px color-mix(in srgb, var(--info-400) 90%, transparent);
 }
 
 :root[data-theme="light"] {

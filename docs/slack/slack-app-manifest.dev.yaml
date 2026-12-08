@@ -1,0 +1,78 @@
+# Slack app manifest for the DEVELOPMENT app "RealtyVA (Dev)".
+# Create it at https://api.slack.com/apps -> Create New App -> From a manifest,
+# pick your test workspace, paste everything below, then Create.
+#
+# Already created the app? Paste this into the app's App Manifest page instead, and Save.
+#
+# agent_view is Slack's AI side panel (split view, suggested prompts, "is thinking" status).
+# Turning it on cannot be undone, and it adds the assistant:write scope: reconnect Slack in
+# RealtyVA after saving, so the token carries it.
+#
+# Not in here on purpose:
+# - token_rotation_enabled: true cannot be turned off again. Decide before turning it on.
+#
+# Keep the bot scopes here identical to SlackAdapter.requiredScopes in the backend.
+# The production app gets its own manifest later (Nango is local-only for now).
+
+_metadata:
+  major_version: 2
+  minor_version: 1
+
+display_information:
+  name: RealtyVA (Dev)
+  description: Development build. Lead alerts in Slack and a DM chat with the RealtyVA assistant.
+  background_color: "#1f3a5f"
+
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: RealtyVA Dev
+    always_online: true
+  agent_view:
+    agent_description: Ask about your leads, calls and meetings. I answer with what you can see in RealtyVA, and I ask before I change anything.
+    suggested_prompts:
+      - title: My hot leads
+        message: Show my hot leads
+      - title: Waiting on a reply
+        message: Which of my leads replied and are waiting for an answer?
+      - title: Tomorrow's meetings
+        message: What meetings do I have tomorrow?
+      - title: Unassigned leads
+        message: Which new leads are not assigned to anyone yet?
+
+oauth_config:
+  redirect_urls:
+    - https://nango.realtyva.ai/oauth/callback
+  scopes:
+    bot:
+      - app_mentions:read   # @mention in a channel: answered in a thread, or "message me in DM" when the office keeps it off
+      - assistant:write     # Slack's AI side panel (agent_view) and its "is thinking" status
+      - channels:read       # channel picker for alerts (public channels)
+      - chat:write          # post alerts and assistant replies
+      - chat:write.public   # post alerts to a public channel without inviting the bot
+      - groups:read         # channel picker: private channels the bot was invited to
+      - im:history          # receive DMs sent to the bot (message.im)
+      - im:write            # open a DM with an agent for personal alerts and the link button
+      - users:read          # needed with users:read.email
+      - users:read.email    # find an agent's Slack user by email for DM alerts
+
+settings:
+  # The Request URLs are the ngrok dev domain that points at the local backend (port 4000).
+  # Slack checks the events URL when this is saved, so the backend and ngrok must be running.
+  event_subscriptions:
+    request_url: https://scrophulariaceous-vina-unenclosed.ngrok-free.dev/webhooks/slack/events
+    bot_events:
+      - app_home_opened     # agent_view asks for it (someone opened the app's panel); acknowledged, nothing else
+      - app_mention
+      - message.im
+      - app_uninstalled
+      - tokens_revoked
+  interactivity:
+    is_enabled: true
+    request_url: https://scrophulariaceous-vina-unenclosed.ngrok-free.dev/webhooks/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

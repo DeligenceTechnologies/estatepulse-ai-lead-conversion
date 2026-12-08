@@ -130,7 +130,25 @@ function errorMessage(body: unknown): string | null {
   }
   for (const key of ['message', 'error_description', 'title', 'error']) {
     const value = record[key];
-    if (typeof value === 'string') return value;
+    if (typeof value === 'string') return withDetails(value, record.details);
   }
   return null;
+}
+
+/**
+ * Calendly's 400s say only "The supplied parameters are invalid." and put the
+ * reason in `details: [{ parameter, message }]`; without it the log can't say what to fix.
+ */
+function withDetails(message: string, details: unknown): string {
+  if (!Array.isArray(details)) return message;
+  const parts = details
+    .map((d) => {
+      if (!d || typeof d !== 'object') return null;
+      const { parameter, message: text } = d as Record<string, unknown>;
+      if (typeof text !== 'string') return null;
+      return typeof parameter === 'string' ? `${parameter}: ${text}` : text;
+    })
+    .filter((p): p is string => Boolean(p))
+    .slice(0, 5);
+  return parts.length ? `${message} (${parts.join('; ')})` : message;
 }

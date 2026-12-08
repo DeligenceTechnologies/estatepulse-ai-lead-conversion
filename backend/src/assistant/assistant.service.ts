@@ -1,12 +1,11 @@
 import { AssistantSettingsService } from './assistant-settings.service';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { AssistantRole, type Prisma } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
 import { Feature } from '@/billing/billing-plans';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { CrmContactsService } from '@/crm/crm-contacts.service';
 import { fullName } from '@/lead/lead-scope';
 import { PERMISSIONS } from '@/role/permissions';
 import { AssistantActionService } from './assistant-action.service';
@@ -20,7 +19,7 @@ import { contextBlock } from './assistant.prompt';
 import { AssistantThreadService, MAX_THREAD_MESSAGES, toActionView } from './assistant-thread.service';
 import { AssistantUsageService } from './assistant-usage.service';
 import type { SendMessageDto } from './dto/send-message.dto';
-import type { EventStream } from './event-stream';
+import type { EventSink } from './event-stream';
 import { knowledgeSnapshot, officeKnowledgeBlock, type SentContext } from './office-knowledge';
 import { leadName, visible } from './tools/lead-access';
 import { refOf, type RefTable } from './tools/refs';
@@ -38,8 +37,6 @@ const SUMMARY_STEP = 'chat_summary';
  */
 @Injectable()
 export class AssistantService {
-  private readonly logger = new Logger(AssistantService.name);
-
   constructor(
     private readonly config: AssistantConfig,
     private readonly prisma: PrismaService,
@@ -54,7 +51,6 @@ export class AssistantService {
     private readonly registry: ToolRegistry,
     private readonly compactor: AssistantCompactor,
     private readonly memory: AssistantMemoryService,
-    private readonly crm: CrmContactsService,
   ) {}
 
   async status(auth: AuthContext) {
@@ -75,7 +71,7 @@ export class AssistantService {
     };
   }
 
-  async send(auth: AuthContext, input: SendMessageDto, stream: EventStream): Promise<void> {
+  async send(auth: AuthContext, input: SendMessageDto, stream: EventSink): Promise<void> {
     await this.admit(auth);
     const thread = input.threadId ? await this.threads.require(auth, input.threadId) : await this.threads.create(auth, input.text);
     if (thread.messageCount >= MAX_THREAD_MESSAGES - TURN_HEADROOM) {
@@ -110,7 +106,6 @@ export class AssistantService {
         screen: input.screen,
         deniedTools: denied.role,
         planTools: denied.plan,
-        crm: await this.crmLine(auth),
       });
       const once = await this.sentOnce(auth, thread.id);
       await this.threads.append(auth.organizationId, thread.id, {
@@ -133,7 +128,7 @@ export class AssistantService {
     }
   }
 
-  async decide(auth: AuthContext, actionId: string, decision: 'confirm' | 'reject', stream: EventStream, count?: number): Promise<void> {
+  async decide(auth: AuthContext, actionId: string, decision: 'confirm' | 'reject', stream: EventSink, count?: number): Promise<void> {
     await this.admit(auth);
     const pending = await this.actions.require(auth, actionId);
 
@@ -159,7 +154,7 @@ export class AssistantService {
   }
 
   /** A long chat's notes, shown as a step while they are written. When they fail, the chat simply carries on whole. */
-  private async summarize(auth: AuthContext, threadId: string, stream: EventStream, signal: AbortSignal): Promise<void> {
+  private async summarize(auth: AuthContext, threadId: string, stream: EventSink, signal: AbortSignal): Promise<void> {
     const step = { toolUseId: SUMMARY_STEP, tool: SUMMARY_STEP };
     stream.send({ type: 'tool.started', ...step, label: 'Summarizing the earlier messages' });
     const ok = await this.compactor.compact(auth, threadId, signal);
@@ -228,29 +223,6 @@ export class AssistantService {
     return { name: leadName(lead), ref: await refOf(refs, 'lead', lead.id) };
   }
 
-  /**
-   * Which CRMs this office has connected, for the <context> block, so a request like "change this
-   * lead in Airtable" is answered at once when Airtable is not connected, without tool calls.
-   * Never fails the turn: without it the CRM tools still refuse with the same reasons.
-   */
-  private async crmLine(auth: AuthContext): Promise<string | undefined> {
-    try {
-      const e = await this.entitlements.get(auth.organizationId);
-      if (e.enforced && !e.features.includes(Feature.ADVANCED_CRM)) {
-        return "not included in this office's plan (Advanced CRM), so CRM records cannot be read or changed from chat";
-      }
-      const [sources, gone] = await Promise.all([this.crm.connections(auth.organizationId), this.crm.disconnected(auth.organizationId)]);
-      const off = gone.length ? `. Disconnected (an owner can reconnect in Lead Integrations): ${gone.join(', ')}` : '';
-      if (sources.length === 0) return `none connected${off}`;
-      const names = sources.map((s) => (s.writeRefusal ? `${s.name} (import only, no edits)` : s.name)).join(', ');
-      const canEdit = auth.permissions.includes(PERMISSIONS.ASSISTANT_CRM_WRITE);
-      return `${names}${off}${canEdit ? '' : '. This user cannot edit CRM records from chat'}`;
-    } catch (error) {
-      this.logger.warn(`CRM line for org ${auth.organizationId}: ${(error as Error)?.message ?? String(error)}`);
-      return undefined;
-    }
-  }
-
   /** Stops the turn running in one of the user's chats, after the step it is on. A write already confirmed still finishes. */
   async stop(auth: AuthContext, threadId: string): Promise<void> {
     await this.threads.require(auth, threadId);
@@ -258,11 +230,10 @@ export class AssistantService {
   }
 
   private async admit(auth: AuthContext): Promise<void> {
-    if (!this.config.enabled) throw new AppError('ASSISTANT_DISABLED', 'Ask EstatePulse is not available right now. Please contact support if this continues.', undefined, 503);
+    if (!this.config.enabled) throw new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
     if (!(await this.settings.get(auth.organizationId)).enabled) {
-      throw new AppError('ASSISTANT_OFF_FOR_OFFICE', 'Your office has turned the assistant off. An owner can turn it on in Settings > Ask EstatePulse.', undefined, 403);
+      throw new AppError('ASSISTANT_OFF_FOR_OFFICE', 'Your office has turned the assistant off. An owner can turn it on in Settings > Ask RealtyVA.', undefined, 403);
     }
-    await this.entitlements.assertFeature(auth.organizationId, Feature.AI_ASSISTANT);
     await this.limits.consume(auth.userId);
     await this.usage.assertWithinBudget(auth.organizationId);
   }
