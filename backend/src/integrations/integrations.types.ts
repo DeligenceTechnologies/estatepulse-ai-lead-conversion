@@ -34,6 +34,8 @@ export interface MarketplaceProvider {
   readinessMessage: string | null;
   connectionCount: number;
   connectionSummary: ProviderConnectionSummary;
+  /** nango: Connect opens Nango's Connect UI. credentials: RealtyVA's own login form (custom-email). */
+  connectMode: 'nango' | 'credentials';
 }
 
 export interface MarketplaceProviderDetail extends MarketplaceProvider {
@@ -116,6 +118,11 @@ export interface ConnectionView {
   canBePrimary: boolean;
   connectedAt: string;
   disconnectedAt: string | null;
+  /**
+   * A direct connection's stored login without its password (custom-email:
+   * address, username, IMAP/SMTP servers), to pre-fill "Update login". Null otherwise.
+   */
+  login: Record<string, unknown> | null;
 }
 
 /** What POST /integrations/:providerId/connect answers: only what Nango's Connect UI needs. */

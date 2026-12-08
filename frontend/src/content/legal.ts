@@ -1,16 +1,14 @@
 /**
  * Shared shape and company details for the public legal pages (/terms, /privacy).
  *
- * LEGAL_ENTITY is the one place the company's own details live. The bracketed
- * values are placeholders: they must be replaced with the real details, and the
- * documents reviewed by a lawyer, before these pages are relied on in production.
+ * LEGAL_ENTITY is the one place the company's own details live. The documents
+ * state no postal address and no governing law yet; both are to be added once
+ * they are decided, and the documents reviewed by a lawyer.
  */
 export const LEGAL_ENTITY = {
   productName: 'RealtyVA',
-  companyName: '[Company legal name]',
-  contactEmail: '[contact email]',
-  postalAddress: '[Company postal address]',
-  governingLaw: '[governing jurisdiction]',
+  companyName: 'Deligence Technologies Inc',
+  contactEmail: 'sales@deligence.com',
   lastUpdated: '23 November 2026',
 } as const;
 

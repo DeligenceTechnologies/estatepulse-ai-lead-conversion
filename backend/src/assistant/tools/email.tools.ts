@@ -1,20 +1,21 @@
 import { z } from 'zod';
 import { AppError } from '@/common/errors/app-error';
 import type { GuardedPrisma } from '@/common/prisma/prisma.service';
-import type { GmailMailboxService, Mailbox } from '@/integrations/adapters/gmail/gmail-mailbox.service';
+import type { MailboxService } from '@/integrations/mailbox/mailbox.service';
+import type { Mailbox } from '@/integrations/mailbox/mailbox.types';
 import { findVisibleLead, leadName } from './lead-access';
 import { emailId, emailRef, leadRef, parseEmailId, refOf, type RefTable } from './refs';
 import { readTool, writeTool, type AssistantTool, type ToolContext } from './tool';
 
 export interface EmailToolDeps {
   prisma: GuardedPrisma;
-  mailbox: GmailMailboxService;
+  mailbox: MailboxService;
 }
 
 const address = z.string().trim().max(320);
-const mailboxInput = z.string().trim().max(320).optional().describe('Which connected Gmail address to use, only when the user has several');
+const mailboxInput = z.string().trim().max(320).optional().describe('Which connected mailbox address to use, only when the user has several');
 
-/** The mailbox and Gmail id behind an email ref, checked again for this user. */
+/** The mailbox and message id behind an email ref, checked again for this user. */
 async function emailOf(deps: EmailToolDeps, ctx: ToolContext, ref: string): Promise<{ box: Mailbox; messageId: string }> {
   const { connectionId, messageId } = parseEmailId(await ctx.refs.resolve('email', ref));
   return { box: await deps.mailbox.byConnection(ctx.auth, connectionId), messageId };
@@ -68,7 +69,7 @@ export function emailTools(deps: EmailToolDeps): AssistantTool[] {
       name: 'email_search',
       label: 'Searching email',
       description:
-        "Search the user's connected Gmail, newest first. `query` uses Gmail search syntax (from:jane@x.com, subject:offer, newer_than:7d, is:unread, has:attachment); leave it empty for the latest emails. Returns E refs to read or reply to.",
+        "Search the user's connected mailbox (Gmail or another email account), newest first. `query` uses Gmail-style search (from:jane@x.com, subject:offer, newer_than:7d, is:unread, in:sent; Gmail mailboxes also take has:attachment and the rest of Gmail's syntax); leave it empty for the latest emails. Returns E refs to read or reply to.",
       permissions: [],
       input: z
         .object({
@@ -79,7 +80,7 @@ export function emailTools(deps: EmailToolDeps): AssistantTool[] {
         .strict(),
       async run(ctx, input) {
         const box = await deps.mailbox.pick(ctx.auth, input.mailbox);
-        const found = await deps.mailbox.search(box, input.query ?? '', input.limit ?? 10);
+        const { emails: found, ignored } = await deps.mailbox.search(box, input.query ?? '', input.limit ?? 10);
         const refs = await ctx.refs.issue('email', found.map((m) => emailId(box.connectionId, m.id)));
         return {
           mailbox: box.address,
@@ -93,6 +94,7 @@ export function emailTools(deps: EmailToolDeps): AssistantTool[] {
             snippet: m.snippet,
           })),
           ...(found.length === 0 ? { note: 'No email matches.' } : {}),
+          ...(ignored.length ? { ignoredTerms: ignored, ignoredNote: 'This mailbox cannot search by these terms; they were left out.' } : {}),
         };
       },
     }),
@@ -125,7 +127,7 @@ export function emailTools(deps: EmailToolDeps): AssistantTool[] {
       name: 'email_send',
       label: 'Preparing email',
       description:
-        "Send an email from the user's connected Gmail: to a lead (lead ref), to addresses, or as a reply (replyTo with an E ref, which keeps the thread). Write the exact text; the card shows it before anything is sent.",
+        "Send an email from the user's connected mailbox (Gmail or another email account): to a lead (lead ref), to addresses, or as a reply (replyTo with an E ref, which keeps the thread). Write the exact text; the card shows it before anything is sent.",
       permissions: [],
       input: sendInput,
       async preview(ctx, input) {
@@ -139,7 +141,7 @@ export function emailTools(deps: EmailToolDeps): AssistantTool[] {
             { field: 'Subject', from: null, to: mail.subject },
             { field: 'Message', from: null, to: mail.body },
           ],
-          summary: 'Sent from Gmail right away; it appears in the Sent folder.',
+          summary: box.kind === 'gmail' ? 'Sent from Gmail right away; it appears in the Sent folder.' : `Sent from ${box.address} right away; a copy is filed in its Sent folder.`,
           ...(lead ? { entity: { type: 'lead' as const, id: lead.id, version: lead.updatedAt } } : {}),
         };
       },
@@ -147,7 +149,13 @@ export function emailTools(deps: EmailToolDeps): AssistantTool[] {
         // Checked again: the lead, the mailbox and the addresses may have changed since the card.
         const { box, mail } = await draft(deps, ctx, input);
         const sent = await deps.mailbox.send(box, mail);
-        return { sent: true, from: box.address, to: mail.to, subject: mail.subject, ref: await refOf(ctx.refs as RefTable, 'email', emailId(box.connectionId, sent.id)) };
+        return {
+          sent: true,
+          from: box.address,
+          to: mail.to,
+          subject: mail.subject,
+          ...(sent.id ? { ref: await refOf(ctx.refs as RefTable, 'email', emailId(box.connectionId, sent.id)) } : {}),
+        };
       },
     }),
   ];

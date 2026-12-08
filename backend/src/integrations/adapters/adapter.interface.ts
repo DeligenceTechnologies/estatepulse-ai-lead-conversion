@@ -126,6 +126,24 @@ export interface AdapterSetup {
   saveSettings(ctx: AdapterContext, input: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
+/**
+ * A provider RealtyVA connects itself instead of through Nango (custom-email:
+ * IMAP/SMTP has no OAuth and no HTTP API Nango could proxy). The owner types a
+ * login; the engine seals what `verify` returns (DirectCredentialsService) on a
+ * row whose nangoConnectionId is a synthetic "direct_<uuid>". `ctx.client` must
+ * never be called for such a connection: the adapter opens its own login by
+ * `ctx.connectionId`. Failures are thrown as NangoError so status handling is shared.
+ */
+export interface AdapterDirectAuth {
+  /**
+   * Checks a typed login against the provider (logs in) and returns what to
+   * store and who the account is. `previous` is the stored login on a reconnect.
+   */
+  verify(input: Record<string, unknown>, previous: unknown | null): Promise<{ secret: unknown; identity: AccountIdentity }>;
+  /** What the settings screen may show of a stored login: never a password or token. */
+  view(secret: unknown): Record<string, unknown>;
+}
+
 /** Reads the provider page by page. The engine owns idempotency, leads and bookkeeping. */
 export interface AdapterImport<Cursor = unknown> {
   /** A label for leads imported this way ("Airtable · Buyers"). */
@@ -164,6 +182,8 @@ export interface IntegrationAdapter {
   readonly lifecycle?: AdapterLifecycle;
   /** Primary sync: this app can hold the organization's copy of its approved leads (primary/primary.types.ts). */
   readonly primary?: AdapterPrimary;
+  /** Set when RealtyVA connects this provider itself (a typed login), not through Nango. */
+  readonly direct?: AdapterDirectAuth;
 }
 
 /**

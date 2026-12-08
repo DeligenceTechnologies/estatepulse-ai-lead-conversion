@@ -3,6 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
 import { fullName, visibleLeads } from '@/lead/lead-scope';
+import { MAILBOX_PROVIDERS } from '@/integrations/mailbox/mailbox.types';
 import { PERMISSIONS } from '@/role/permissions';
 import { memoryRefsIn } from './my-memory';
 import { officeFactsIn, type SentContext } from './office-knowledge';
@@ -200,13 +201,13 @@ class ThreadRefs implements RefTable {
         return (await this.db.leadSource.count({ where: { id: sourceId, orgId, archivedAt: null } })) > 0;
       }
       case 'email': {
-        // In a Gmail mailbox still connected to this office that they connected, or, for a user who
-        // manages the office's integrations, any of them. Same rule as GmailMailboxService.mailboxes.
+        // In a mailbox (Gmail or custom IMAP) still connected to this office that they connected, or, for a
+        // user who manages the office's integrations, any of them. Same rule as MailboxService.mailboxes.
         const { connectionId } = parseEmailId(id);
         const manager = this.auth.permissions.includes(PERMISSIONS.INTEGRATION_UPDATE);
         return (
           (await this.db.integrationConnection.count({
-            where: { id: connectionId, orgId, provider: 'google-mail', status: { not: 'disconnected' }, ...(manager ? {} : { connectedById: this.auth.userId }) },
+            where: { id: connectionId, orgId, provider: { in: [...MAILBOX_PROVIDERS] }, status: { not: 'disconnected' }, ...(manager ? {} : { connectedById: this.auth.userId }) },
           })) > 0
         );
       }

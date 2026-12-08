@@ -16,19 +16,41 @@ interface PreviewDetail {
 const LOOKBACK_OPTIONS = [7, 14, 30, 60, 90] as const;
 const MAX_QUERY = 300;
 
+/** What differs between a Gmail label and a custom mailbox's IMAP folder. */
+interface MailSource {
+  /** The setup resource kind the server lists. */
+  kind: 'labels' | 'folders';
+  /** The settings key the choice is saved under. */
+  key: 'labelId' | 'folder';
+  /** The choice that imports every sender (warned about). */
+  inbox: string;
+  provider: string;
+  pickWord: string;
+}
+
+const GMAIL: MailSource = { kind: 'labels', key: 'labelId', inbox: 'INBOX', provider: 'Gmail', pickWord: 'label' };
+const IMAP: MailSource = { kind: 'folders', key: 'folder', inbox: 'INBOX', provider: 'your mailbox', pickWord: 'folder' };
+
+type SetupProps = {
+  connection: IntegrationConnection;
+  onSaved: (connection: IntegrationConnection) => void;
+  onCancel: () => void;
+};
+
 /**
  * Gmail lead import (optional: the mailbox works for Ask RealtyVA without it).
  * Pick a label, optionally narrow it with a Gmail search, preview, save. "Off"
  * stops importing. The server re-checks everything against the mailbox.
  */
-export const GmailSetup: React.FC<{
-  connection: IntegrationConnection;
-  onSaved: (connection: IntegrationConnection) => void;
-  onCancel: () => void;
-}> = ({ connection, onSaved, onCancel }) => {
-  const saved = connection.settings as { labelId?: string; query?: string; lookbackDays?: number };
+export const GmailSetup: React.FC<SetupProps> = (props) => <MailImportSetup {...props} source={GMAIL} />;
+
+/** The same for a custom (IMAP) mailbox: a folder instead of a label; the search takes from:, to:, subject: and words. */
+export const CustomEmailSetup: React.FC<SetupProps> = (props) => <MailImportSetup {...props} source={IMAP} />;
+
+const MailImportSetup: React.FC<SetupProps & { source: MailSource }> = ({ connection, onSaved, onCancel, source }) => {
+  const saved = connection.settings as { labelId?: string; folder?: string; query?: string; lookbackDays?: number };
   const [labels, setLabels] = useState<SetupResource[] | null>(null);
-  const [labelId, setLabelId] = useState(saved.labelId ?? '');
+  const [labelId, setLabelId] = useState((source.key === 'folder' ? saved.folder : saved.labelId) ?? '');
   const [query, setQuery] = useState(saved.query ?? '');
   const [lookbackDays, setLookbackDays] = useState<number>(saved.lookbackDays ?? 30);
   const [preview, setPreview] = useState<SetupResource[] | null>(null);
@@ -41,7 +63,7 @@ export const GmailSetup: React.FC<{
     let cancelled = false;
     setLoading(true);
     integrationsApi
-      .resources(connection.id, 'labels')
+      .resources(connection.id, source.kind)
       .then((list) => {
         if (cancelled) return;
         setLabels(list);
@@ -52,7 +74,7 @@ export const GmailSetup: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [connection.id]);
+  }, [connection.id, source.kind]);
 
   useEffect(() => setPreview(null), [labelId, query, lookbackDays]);
 
@@ -63,7 +85,7 @@ export const GmailSetup: React.FC<{
     setPreviewing(true);
     setError(null);
     try {
-      setPreview(await integrationsApi.resources(connection.id, 'preview', JSON.stringify({ labelId, query, lookbackDays })));
+      setPreview(await integrationsApi.resources(connection.id, 'preview', JSON.stringify({ [source.key]: labelId, query, lookbackDays })));
     } catch (e) {
       setError(messageFor(e));
     } finally {
@@ -75,8 +97,8 @@ export const GmailSetup: React.FC<{
     setSaving(true);
     setError(null);
     try {
-      const updated = await integrationsApi.updateSettings(connection.id, on ? { labelId, query: query.trim(), lookbackDays } : { labelId: '' });
-      toast.success(on ? 'Saved. Importing leads from Gmail.' : 'Lead import is off.');
+      const updated = await integrationsApi.updateSettings(connection.id, on ? { [source.key]: labelId, query: query.trim(), lookbackDays } : { [source.key]: '' });
+      toast.success(on ? `Saved. Importing leads from ${source.provider}.` : 'Lead import is off.');
       onSaved(updated);
     } catch (e) {
       setError(messageFor(e));
@@ -138,13 +160,13 @@ export const GmailSetup: React.FC<{
             maxLength={MAX_QUERY}
             disabled={busy}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="from:zillow.com OR from:realtor.com"
+            placeholder={source.key === 'folder' ? 'from:zillow.com' : 'from:zillow.com OR from:realtor.com'}
             className={input}
           />
         </div>
       )}
 
-      {labelId === 'INBOX' && !query.trim() && <Notice tone="warning">Every Inbox sender becomes a lead. Pick a label or add a search.</Notice>}
+      {labelId.toUpperCase() === source.inbox && !query.trim() && <Notice tone="warning">Every Inbox sender becomes a lead. Pick a {source.pickWord} or add a search.</Notice>}
 
       {preview && (
         <ul className="divide-y divide-slate-800 rounded-lg border border-slate-800">

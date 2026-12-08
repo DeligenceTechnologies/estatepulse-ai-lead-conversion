@@ -15,6 +15,7 @@ import type {
 import { clientIdProblem, credentialKindOf, isGoogleOAuth } from '../nango/credentials';
 import { NangoService } from '../nango/nango.service';
 import { OAuthEnvCredentials } from '../nango/oauth-env';
+import { DirectCredentialsService } from '../connections/direct-credentials.service';
 
 export interface ProviderQuery {
   search?: string;
@@ -62,6 +63,7 @@ export class ProvidersService {
     private readonly adapters: AdapterRegistry,
     private readonly prisma: PrismaService,
     private readonly envApps: OAuthEnvCredentials,
+    private readonly direct: DirectCredentialsService,
   ) {}
 
   async list(orgId: string, query: ProviderQuery): Promise<MarketplaceList> {
@@ -124,6 +126,7 @@ export class ProvidersService {
    */
   async connectable(providerId: string): Promise<{ adapter: IntegrationAdapter; integration: ApiPublicIntegration }> {
     const facts = await this.factsFor(providerId);
+    if (facts.adapter?.direct) throw new ProviderNotReadyError(`${facts.adapter.displayName} is connected with its login, not through Nango.`, 'unsupported');
     const { readiness, message } = readinessOf(facts, this.nango.configured, this.envKeys(facts));
     if (readiness !== 'ready' || !facts.adapter) {
       throw new ProviderNotReadyError(message ?? 'This integration cannot be connected yet.', readiness);
@@ -214,7 +217,7 @@ export class ProvidersService {
   }
 
   private view(f: ProviderFacts, count: { live: number; attention: number }): MarketplaceProvider {
-    const { readiness, message } = readinessOf(f, this.nango.configured, this.envKeys(f));
+    const { readiness, message } = f.adapter?.direct ? directReadiness(this.direct.enabled) : readinessOf(f, this.nango.configured, this.envKeys(f));
     const summary: ProviderConnectionSummary = count.attention > 0 ? 'attention' : count.live > 0 ? 'connected' : 'not_connected';
     return {
       id: this.idOf(f),
@@ -232,6 +235,7 @@ export class ProvidersService {
       readinessMessage: message,
       connectionCount: count.live,
       connectionSummary: summary,
+      connectMode: f.adapter?.direct ? 'credentials' : 'nango',
     };
   }
 
@@ -291,6 +295,13 @@ function readinessOf(f: ProviderFacts, nangoConfigured: boolean, envKeys = false
     return { readiness: 'configuration_required', message: `${f.adapter.displayName} is missing configuration in Nango (${f.integration.missing_fields.join(', ')}).` };
   }
   return { readiness: 'ready', message: null };
+}
+
+/** A provider connected with a typed login: ready whenever logins can be sealed. Nango plays no part. */
+function directReadiness(sealing: boolean): { readiness: ProviderReadiness; message: string | null } {
+  return sealing
+    ? { readiness: 'ready', message: null }
+    : { readiness: 'configuration_required', message: 'Integrations are not configured on this server (INTEGRATION_ENCRYPTION_KEY is missing). Please contact support.' };
 }
 
 const READINESS_ORDER: Record<ProviderReadiness, number> = { ready: 0, configuration_required: 1, unsupported: 2 };
