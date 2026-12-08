@@ -22,12 +22,21 @@ export type NangoErrorKind = 'REAUTH' | 'RATE_LIMITED' | 'UNAVAILABLE' | 'MISCON
  */
 function providerDetail(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
-  const e = (data as { error?: unknown }).error;
+  const d = data as { error?: unknown; message?: unknown; category?: unknown; errorMessage?: unknown };
+  const e = d.error;
   if (typeof e === 'string') return e.slice(0, 200);
-  if (!e || typeof e !== 'object') return null;
-  const { type, message } = e as { type?: unknown; message?: unknown };
-  const parts = [typeof type === 'string' ? type : null, typeof message === 'string' ? message : null].filter(Boolean);
-  return parts.length ? parts.join(': ').slice(0, 300) : null;
+  if (e && typeof e === 'object') {
+    const { type, message } = e as { type?: unknown; message?: unknown };
+    const parts = [typeof type === 'string' ? type : null, typeof message === 'string' ? message : null].filter(Boolean);
+    if (parts.length) return parts.join(': ').slice(0, 300);
+  }
+  // HubSpot: { category: "CONFLICT", message: "Contact already exists. Existing ID: 123" }.
+  if (typeof d.message === 'string' && d.message.trim()) {
+    return [typeof d.category === 'string' ? d.category : null, d.message.trim()].filter(Boolean).join(': ').slice(0, 300);
+  }
+  // Follow Up Boss: { errorMessage: "..." }.
+  if (typeof d.errorMessage === 'string' && d.errorMessage.trim()) return d.errorMessage.trim().slice(0, 300);
+  return null;
 }
 
 export class NangoError extends Error {

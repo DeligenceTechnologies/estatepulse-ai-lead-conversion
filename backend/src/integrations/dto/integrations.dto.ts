@@ -79,11 +79,6 @@ export class DirectLoginDto {
   login!: Record<string, unknown>;
 }
 
-export class UpdateWriteBackDto {
-  @IsBoolean()
-  enabled!: boolean;
-}
-
 export class ListResourcesQueryDto {
   @IsString()
   @Matches(/^[a-z_]{1,30}$/)
@@ -95,48 +90,6 @@ export class ListResourcesQueryDto {
   parentId?: string;
 }
 
-export class UpdateLeadPushDto {
-  @IsBoolean()
-  enabled!: boolean;
-
-  @IsOptional()
-  @IsString()
-  @Matches(/^[A-Za-z0-9]{3,32}$/)
-  baseId?: string;
-
-  @IsOptional()
-  @IsString()
-  @Matches(/^[A-Za-z0-9]{3,32}$/)
-  tableId?: string;
-
-  /** Push field key -> provider column id; checked against the provider by the adapter. */
-  @IsOptional()
-  @IsObject()
-  columns?: Record<string, string>;
-
-  /** Null or absent = every source. */
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(200)
-  /** Lead source ids, plus "manual" for leads with no source (typed in, AI assistant). */
-  @Matches(/^(manual|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i, { each: true })
-  sourceIds?: string[] | null;
-
-  @IsOptional()
-  @IsBoolean()
-  includeExisting?: boolean;
-}
-
-export class CreateResourceDto {
-  @IsString()
-  @Matches(/^[a-z_]{1,30}$/)
-  kind!: string;
-
-  /** Provider-specific; the adapter validates it against the provider. */
-  @IsObject()
-  input!: Record<string, unknown>;
-}
-
 export class ListRunsQueryDto {
   @IsOptional()
   @Type(() => Number)
@@ -144,4 +97,29 @@ export class ListRunsQueryDto {
   @Min(1)
   @Max(100)
   limit: number = 20;
+}
+
+/** PUT /integrations/primary-sync: make an account the primary app, or change its fields. */
+export class ChoosePrimarySyncDto {
+  @IsString()
+  @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+  connectionId!: string;
+
+  /** What the owner picked first (an Airtable base id); checked live against the provider. */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9._-]{1,100}$/)
+  optionId?: string | null;
+
+  /** Lead fields to copy; required fields are always added. Absent or null = every field. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(60)
+  @IsString({ each: true })
+  @Matches(/^[A-Za-z]{1,40}$/, { each: true })
+  keys?: string[] | null;
+
+  /** The owner ticked "I understand my lead data will be written to this app". Refused unless true. */
+  @IsBoolean()
+  confirm!: boolean;
 }

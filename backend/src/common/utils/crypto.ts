@@ -67,3 +67,46 @@ export function verifySlackSignature(input: {
   const expected = `v0=${createHmac('sha256', signingSecret).update(Buffer.concat([Buffer.from(`v0:${timestamp}:`), rawBody])).digest('hex')}`;
   return safeEqual(expected, signature);
 }
+
+const HUBSPOT_TOLERANCE_MS = 5 * 60_000;
+/** The only escapes HubSpot decodes in the query string before signing. */
+const HUBSPOT_QUERY_DECODE: Record<string, string> = {
+  '%3A': ':', '%2F': '/', '%3F': '?', '%40': '@', '%21': '!', '%24': '$', '%27': "'", '%28': '(', '%29': ')', '%2A': '*', '%2C': ',', '%3B': ';',
+};
+
+/** The request URI as HubSpot signs it: the query string with those escapes decoded, the rest as is. */
+export function hubspotSignedUri(url: string): string {
+  const q = url.indexOf('?');
+  if (q < 0) return url;
+  return url.slice(0, q + 1) + url.slice(q + 1).replace(/%(3A|2F|3F|40|21|24|27|28|29|2A|2C|3B)/gi, (m) => HUBSPOT_QUERY_DECODE[m.toUpperCase()]);
+}
+
+/**
+ * HubSpot's v3 request signature: base64 HMAC-SHA256, keyed with the app's
+ * client secret, of method + full request URI + raw body + timestamp, sent as
+ * X-HubSpot-Signature-v3 with X-HubSpot-Request-Timestamp (milliseconds).
+ * Requests more than 5 minutes old are refused. `uris` are the URLs the request
+ * may have been sent to (behind a proxy or tunnel the server cannot see which
+ * one HubSpot used); every one still needs the secret.
+ */
+export function verifyHubSpotSignatureV3(input: {
+  clientSecret: string;
+  signature: string | undefined;
+  timestamp: string | undefined;
+  method: string;
+  uris: string[];
+  rawBody: Buffer | undefined;
+  nowMs?: number;
+}): boolean {
+  const { clientSecret, signature, timestamp, method, rawBody } = input;
+  if (!clientSecret || !signature || !timestamp || !rawBody) return false;
+  if (!/^\d{1,15}$/.test(timestamp)) return false;
+  const now = input.nowMs ?? Date.now();
+  if (Math.abs(now - Number(timestamp)) > HUBSPOT_TOLERANCE_MS) return false;
+  return [...new Set(input.uris)].some((uri) => {
+    const expected = createHmac('sha256', clientSecret)
+      .update(Buffer.concat([Buffer.from(`${method.toUpperCase()}${hubspotSignedUri(uri)}`, 'utf8'), rawBody, Buffer.from(timestamp, 'utf8')]))
+      .digest('base64');
+    return safeEqual(expected, signature);
+  });
+}

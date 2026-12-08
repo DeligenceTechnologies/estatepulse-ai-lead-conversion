@@ -1,6 +1,5 @@
 import type { LeadSourceProvider } from '@prisma/client';
-import type { ExportValue } from '../sync/lead-export';
-import type { SyncField, SyncValues } from '../sync/two-way';
+import type { AdapterPrimary } from '../primary/primary.types';
 import type { ProviderClient } from './provider-client';
 
 /**
@@ -77,26 +76,8 @@ export interface ImportedRecord {
   bedrooms?: number | null;
   /** Everything else worth keeping on the lead, verbatim. */
   customFields?: Record<string, string>;
-  /** Provider facts a later write-back needs (never shown, never a secret), e.g. `{ phoneProperty: 'mobilephone' }`. */
+  /** Provider facts about the record (never shown, never a secret), e.g. `{ phoneProperty: 'mobilephone' }`. Not content. */
   meta?: Record<string, string>;
-  /**
-   * Lead fields whose provider column RealtyVA itself created (empty). An
-   * empty cell there is filled from the lead by two-way sync instead of being
-   * taken as the provider's value. Not content: never part of the record hash.
-   */
-  blankFields?: SyncField[];
-  /**
-   * Current cells of the extra lead-field columns RealtyVA sends one way
-   * (status, score...), by export key. Never imported, never part of the hash.
-   */
-  exported?: Record<string, unknown>;
-}
-
-/** One row's extra lead fields to write (only the ones that differ). */
-export interface ExportRow {
-  objectType: string;
-  externalId: string;
-  values: Record<string, ExportValue>;
 }
 
 /** What one sync page hands back; `next` = null means the last page. */
@@ -143,25 +124,6 @@ export interface AdapterSetup {
   listResources(ctx: AdapterContext, kind: string, parentId: string | null): Promise<SetupResource[]>;
   /** Validates the owner's input against the provider and returns the settings to store. */
   saveSettings(ctx: AdapterContext, input: Record<string, unknown>): Promise<Record<string, unknown>>;
-  /**
-   * Creates something in the provider from the setup screen (Airtable columns).
-   * Returns the refreshed resource to show and the settings to store (the
-   * adapter may remember what it created; everything else stays as it was).
-   */
-  createResource?(ctx: AdapterContext, kind: string, input: Record<string, unknown>): Promise<{ resource: SetupResource; settings: Record<string, unknown> }>;
-}
-
-/**
- * Stored by an adapter's saveSettings as `settings.pendingFill` when the owner
- * mapped lead fields onto empty columns RealtyVA created. After the next
- * successful sync (so rows are linked to leads), the worker writes each empty
- * cell once: the linked lead's value, else the default. Then it is removed.
- */
-export interface PendingFill {
-  objectType: string;
-  fields: SyncField[];
-  /** Written where the row has no lead or the lead has no value. */
-  defaults: Partial<Record<SyncField, string | number | null>>;
 }
 
 /**
@@ -218,69 +180,10 @@ export interface IntegrationAdapter {
   readonly setup?: AdapterSetup;
   readonly import?: AdapterImport;
   readonly lifecycle?: AdapterLifecycle;
-  /** Two-way sync: writes lead changes back to the record the lead came from. */
-  readonly writeBack?: AdapterWriteBack;
-  /** "Send leads": every RealtyVA lead becomes a row in a table the owner picked (sync/lead-mirror.ts). */
-  readonly mirror?: AdapterMirror;
+  /** Primary sync: this app can hold the organization's copy of its approved leads (primary/primary.types.ts). */
+  readonly primary?: AdapterPrimary;
   /** Set when RealtyVA connects this provider itself (a typed login), not through Nango. */
   readonly direct?: AdapterDirectAuth;
-}
-
-/** What the owner asked to send, before the adapter checked it with the provider. */
-export interface MirrorTargetInput {
-  baseId?: unknown;
-  tableId?: unknown;
-  /** Push field key -> provider column id. */
-  columns?: unknown;
-}
-
-/**
- * One-way lead rows in a provider table. The engine decides which leads are
- * new or changed and keeps the links; the adapter only checks the target and
- * writes rows. Writes throw NangoError on a provider refusal.
- */
-export interface AdapterMirror {
-  /** Checks the target against the provider (it must exist, columns must fit their fields). */
-  validate(ctx: AdapterContext, input: MirrorTargetInput): Promise<{ target: Record<string, unknown> & { columns: Record<string, string> }; summary: string }>;
-  /** The link type of rows sent to `target`, e.g. "airtable-out:tblXXX". */
-  objectType(target: Record<string, unknown>): string;
-  /** The link type of rows the import reads from the same table, so those leads are not sent back as new rows. */
-  importObjectType(target: Record<string, unknown>): string;
-  /** Creates one row per value set; returns the new row ids in the same order. */
-  createRows(ctx: AdapterContext, target: Record<string, unknown>, rows: Record<string, ExportValue>[]): Promise<string[]>;
-  /** Updates rows; `values` are keyed by push field. */
-  updateRows(ctx: AdapterContext, target: Record<string, unknown>, rows: { externalId: string; values: Record<string, ExportValue> }[]): Promise<void>;
-  /** Most rows one create/update request takes. */
-  readonly batchSize: number;
-}
-
-/** Which provider record a lead came from. */
-export interface WriteTarget {
-  objectType: string;
-  externalId: string;
-  meta: Record<string, string>;
-}
-
-/**
- * Two-way sync for an importing adapter. The engine decides WHAT changed
- * (per-field bases on both sides, see sync/two-way.ts); the adapter only
- * knows which fields it exchanges and how to write them.
- */
-export interface AdapterWriteBack {
-  /** Scopes the grant needs to write (shown when a write is refused). */
-  readonly writeScopes: readonly string[];
-  /** Lead fields this connection exchanges, given its settings. The import also merges these per field. */
-  fields(settings: Record<string, unknown>): readonly SyncField[];
-  /** Which of `fields` the provider accepts writes to right now (an Airtable formula column does not). */
-  writableFields(ctx: AdapterContext): Promise<readonly SyncField[]>;
-  /**
-   * Writes `changes` to the record. `current` is the lead's value of every
-   * synced field, for providers that store several lead fields in one column
-   * (a full-name column). Throws NangoError on a provider refusal.
-   */
-  push(ctx: AdapterContext, target: WriteTarget, changes: SyncValues, current: SyncValues): Promise<void>;
-  /** Writes extra lead fields (sync/lead-export.ts) to rows, batched as the provider allows. */
-  exportRows?(ctx: AdapterContext, rows: ExportRow[]): Promise<void>;
 }
 
 /**
