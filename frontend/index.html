@@ -9,7 +9,7 @@
       try {
         var d = document.documentElement.dataset;
         var a = JSON.parse(localStorage.getItem('ep_appearance') || 'null');
-        if (!a && localStorage.getItem('ep_theme') === 'light') a = { mode: 'light' };
+        if (!a && (localStorage.getItem('ep_theme') === 'light' || localStorage.getItem('ep_landing_look') === 'beige')) a = { mode: 'light' };
         if (a) {
           var light = a.mode === 'light' || (a.mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
           if (light) d.theme = 'light';

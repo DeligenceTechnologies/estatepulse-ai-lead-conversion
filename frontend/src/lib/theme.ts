@@ -63,6 +63,8 @@ export const DEFAULT_APPEARANCE: Appearance = { mode: 'dark', accent: 'emerald',
 const KEY = 'ep_appearance';
 /** The old key, from when only light/dark could be chosen. */
 const LEGACY_KEY = 'ep_theme';
+/** The home page's old separate toggle ('midnight' | 'beige'); beige is the light theme. */
+const LANDING_KEY = 'ep_landing_look';
 
 const MODES: ThemeMode[] = ['dark', 'light', 'system'];
 const SHAPES: ButtonShape[] = ['rounded', 'pill', 'sharp'];
@@ -87,7 +89,8 @@ function read(): Appearance {
         buttonStyle: pick(v.buttonStyle, STYLES, DEFAULT_APPEARANCE.buttonStyle),
       };
     }
-    if (localStorage.getItem(LEGACY_KEY) === 'light') return { ...DEFAULT_APPEARANCE, mode: 'light' };
+    if (localStorage.getItem(LEGACY_KEY) === 'light' || localStorage.getItem(LANDING_KEY) === 'beige')
+      return { ...DEFAULT_APPEARANCE, mode: 'light' };
   } catch {
     // Private mode or a corrupt value: fall back to the default look.
   }
@@ -129,6 +132,7 @@ export function setAppearance(patch: Partial<Appearance>): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
     localStorage.removeItem(LEGACY_KEY);
+    localStorage.removeItem(LANDING_KEY);
   } catch {
     // Not remembered, but still applied for this page view.
   }
@@ -144,11 +148,12 @@ const subscribe = (listener: () => void) => {
 
 /** The saved appearance and a setter that applies it everywhere at once. */
 export function useAppearance(): [Appearance, (patch: Partial<Appearance>) => void] {
-  const value = useSyncExternalStore(subscribe, () => state);
+  // Same snapshot on the server, so public pages can be rendered to a string.
+  const value = useSyncExternalStore(subscribe, () => state, () => state);
   return [value, setAppearance];
 }
 
-/** The theme on screen right now, and a one-click flip (the navbar toggle). */
+/** The theme on screen right now, and a one-click flip (home page and sign-in toggles). */
 export function useTheme(): [Theme, () => void] {
   const [appearance] = useAppearance();
   const theme = resolveTheme(appearance.mode);

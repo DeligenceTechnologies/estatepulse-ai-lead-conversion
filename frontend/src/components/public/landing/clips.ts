@@ -15,7 +15,10 @@ export type ClipName =
   | 'conversations'
   | 'followups'
   | 'scheduling'
-  | 'routing';
+  | 'routing'
+  /** Ask RealtyVA answering a question, recorded from the demo org in each theme (see AssistantSection). */
+  | 'assistant-dark'
+  | 'assistant-light';
 
 const CLIP_BASE = '/videos/clips';
 

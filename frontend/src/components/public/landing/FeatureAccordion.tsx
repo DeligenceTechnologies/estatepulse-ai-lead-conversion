@@ -9,6 +9,7 @@ import {
 } from 'motion/react';
 import { Plus } from 'lucide-react';
 import { ClipVideo } from './ClipVideo';
+import { LandingFrame } from './LandingFrame';
 import type { ClipName } from './clips';
 
 const FEATURES: Array<{ clip: ClipName; name: string; path: string; text: string; peek: [string, string] }> = [
@@ -16,7 +17,7 @@ const FEATURES: Array<{ clip: ClipName; name: string; path: string; text: string
     clip: 'intake',
     name: 'Capture',
     path: '/leads',
-    text: 'Leads land the moment they’re submitted. Connect Google Forms, Sheets, HubSpot, Airtable or a webhook, and each new lead shows up live, tagged with where it came from.',
+    text: 'Leads land the moment they’re submitted. Connect your forms (Google Forms, Tally, Jotform), your CRM or a webhook, and each new lead shows up live, tagged with where it came from.',
     peek: ['Source', 'Website form · just now'],
   },
   {
@@ -44,7 +45,7 @@ const FEATURES: Array<{ clip: ClipName; name: string; path: string; text: string
     clip: 'scheduling',
     name: 'Book the meeting',
     path: '/appointments',
-    text: 'The AI checks your Calendly for a free slot and books the consultation. The meeting syncs straight onto the lead.',
+    text: 'The AI checks your Calendly for a free slot and books the consultation. The meeting shows up on the lead.',
     peek: ['Booked', 'Tue · 10:30 AM'],
   },
   {
@@ -95,7 +96,7 @@ export const FeatureAccordion: React.FC = () => {
     animateFrame(
       frameScope.current,
       { scale: [0.94, 1], rotateX: [8, 0], opacity: [0.35, 1] },
-      { duration: 0.45, ease: [0.2, 1.1, 0.35, 1] },
+      { duration: 0.28, ease: [0.2, 1.1, 0.35, 1] },
     );
   }, [active, restart, reduce, animateFrame, frameScope]);
 
@@ -153,20 +154,14 @@ export const FeatureAccordion: React.FC = () => {
         <motion.div
           className="lp-shape s1"
           animate={{ x: active % 2 ? -18 : 12, y: (active % 3) * 12 - 12, scale: 1 + (active % 3) * 0.06 }}
-          transition={{ type: 'spring', stiffness: 60, damping: 16 }}
+          transition={{ type: 'spring', stiffness: 140, damping: 20 }}
         />
         <motion.div
           className="lp-shape s2"
           animate={{ x: active % 2 ? 18 : -8, y: active * -6, scale: 1 + ((active + 1) % 3) * 0.08 }}
-          transition={{ type: 'spring', stiffness: 60, damping: 16 }}
+          transition={{ type: 'spring', stiffness: 140, damping: 20 }}
         />
-        <div ref={frameScope} className="lp-frame">
-          <div className="lp-frame-bar">
-            <i />
-            <i />
-            <i />
-            <span className="url">app.realtyva.ai{feature.path}</span>
-          </div>
+        <LandingFrame frameRef={frameScope} path={feature.path}>
           <ClipVideo
             name={feature.clip}
             label={`${feature.name} — product clip`}
@@ -177,7 +172,7 @@ export const FeatureAccordion: React.FC = () => {
             onUnavailable={() => setClipMissing(true)}
             className="lp-clip"
           />
-        </div>
+        </LandingFrame>
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
             key={active}
@@ -185,7 +180,7 @@ export const FeatureAccordion: React.FC = () => {
             initial={reduce ? false : { opacity: 0, x: 18, y: 14, scale: 0.92 }}
             animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12 } }}
-            transition={{ delay: 0.15, type: 'spring', stiffness: 300, damping: 22 }}
+            transition={{ delay: 0.06, type: 'spring', stiffness: 420, damping: 28 }}
           >
             <div className="lp-k">{feature.peek[0]}</div>
             <div className="v">{feature.peek[1]}</div>

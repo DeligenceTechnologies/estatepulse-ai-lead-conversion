@@ -1,31 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useInView } from 'motion/react';
+import { useTheme } from '../../../lib/theme';
 
 /** The home page's two colour sets; tokens live in landing.css under `.lp[data-look]`. */
 export type LandingLook = 'midnight' | 'beige';
 
-const KEY = 'ep_landing_look';
 /** Page background per look, mirrored onto <body> so overscroll matches. */
 const PAGE_BG: Record<LandingLook, string> = { midnight: '#07080b', beige: '#f1f0eb' };
 
-function readSaved(): LandingLook {
-  try {
-    return localStorage.getItem(KEY) === 'beige' ? 'beige' : 'midnight';
-  } catch {
-    return 'midnight';
-  }
-}
-
-/** Midnight by default; the visitor's choice is remembered on this device. */
+/**
+ * The home page look is the app theme under another name: beige is light,
+ * midnight is dark. Flipping it here flips sign-in and the app too, and
+ * Settings → Appearance flips it back, all through one saved setting.
+ */
 export function useLandingLook() {
-  const [look, setLook] = useState<LandingLook>(readSaved);
+  const [theme, toggle] = useTheme();
+  const look: LandingLook = theme === 'light' ? 'beige' : 'midnight';
 
   useEffect(() => {
-    try {
-      localStorage.setItem(KEY, look);
-    } catch {
-      /* storage blocked — the toggle still works for this visit */
-    }
     const body = document.body.style;
     const previous = body.backgroundColor;
     body.backgroundColor = PAGE_BG[look];
@@ -34,7 +26,6 @@ export function useLandingLook() {
     };
   }, [look]);
 
-  const toggle = useCallback(() => setLook((l) => (l === 'midnight' ? 'beige' : 'midnight')), []);
   return { look, toggle };
 }
 
