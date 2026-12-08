@@ -165,6 +165,8 @@ enum LeadSourceProvider {
   JOTFORM
   /// Emails in a Gmail label (lead-portal notifications, enquiries), read through Nango.
   GMAIL
+  /// Emails in a folder of any IMAP mailbox (cPanel, Roundcube, Zoho, Outlook…), read directly over IMAP.
+  CUSTOM_EMAIL
 
   @@map("lead_source_provider")
 }

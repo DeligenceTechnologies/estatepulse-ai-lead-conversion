@@ -114,6 +114,9 @@ export const envValidationSchema = Joi.object({
     INTEGRATION_SYNC_MAX_RECORDS: Joi.number().integer().min(100).max(200_000).default(20_000),
     // Seconds between automatic syncs of every connected account (provider -> RealtyVA). 0 or empty = off.
     INTEGRATION_SYNC_INTERVAL_SECONDS: Joi.number().integer().min(0).max(86_400).empty('').default(0),
+    // Custom email (IMAP/SMTP): allow mail servers on private, loopback or link-local addresses and any
+    // port. Development only (a local GreenMail/Mailpit); in production it would let users probe the internal network.
+    CUSTOM_EMAIL_ALLOW_PRIVATE_HOSTS: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
 
     // Public https address of this API, e.g. https://api.example.com. When set, Calendly and Cal.com
     // push booking changes to POST /calendar-webhooks/:connectionId; without it availability is polled only.

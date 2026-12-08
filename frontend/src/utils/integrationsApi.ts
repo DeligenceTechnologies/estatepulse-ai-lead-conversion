@@ -29,6 +29,8 @@ export interface MarketplaceProvider {
   readinessMessage: string | null;
   connectionCount: number;
   connectionSummary: ProviderConnectionSummary;
+  /** nango: Connect opens Nango's Connect UI. credentials: RealtyVA's own login form (custom email). */
+  connectMode: 'nango' | 'credentials';
 }
 
 export interface MarketplaceCategory {
@@ -96,6 +98,31 @@ export interface IntegrationConnection {
   twoWay: TwoWaySync | null;
   connectedAt: string;
   disconnectedAt: string | null;
+  /** Custom email only: the stored login without its password, to pre-fill "Update login". */
+  login: MailLoginView | null;
+}
+
+export interface MailServer {
+  host: string;
+  port: number;
+  secure: boolean;
+}
+
+/** A custom (IMAP/SMTP) mailbox login as the server shows it: never the password. */
+export interface MailLoginView {
+  email: string;
+  username: string;
+  imap: MailServer;
+  smtp: MailServer;
+}
+
+/** What the connect form sends. An empty password on an update keeps the stored one; no servers on a new account: the server finds them. */
+export interface MailLoginInput {
+  email: string;
+  username?: string;
+  password: string;
+  imap?: Partial<MailServer>;
+  smtp?: Partial<MailServer>;
 }
 
 export interface TwoWaySync {
@@ -182,6 +209,15 @@ export const integrationsApi = {
   /** What Connect UI reported; the server verifies it with Nango before linking. */
   confirm: (providerConfigKey: string, connectionId: string) =>
     apiFetch<IntegrationConnection>(`${BASE}/connections/confirm`, { method: 'POST', body: { providerConfigKey, connectionId }, auth: true }),
+  /** Custom email: logs in with the typed login and says whether it works. Stores nothing. */
+  testLogin: (providerId: string, login: MailLoginInput) =>
+    apiFetch<{ ok: true; account: string | null; login?: MailLoginView }>(`${BASE}/${id(providerId)}/direct/test`, { method: 'POST', body: { login }, auth: true }),
+  /** Custom email: checks the login, then connects it as a new account. */
+  connectWithLogin: (providerId: string, login: MailLoginInput) =>
+    apiFetch<IntegrationConnection>(`${BASE}/${id(providerId)}/direct/connect`, { method: 'POST', body: { login }, auth: true }),
+  /** Custom email: a new password or server for an existing account. */
+  updateLogin: (connectionId: string, login: MailLoginInput) =>
+    apiFetch<IntegrationConnection>(`${BASE}/connections/${id(connectionId)}/login`, { method: 'PUT', body: { login }, auth: true }),
   connections: (filter: { provider?: string; status?: ConnectionStatus } = {}) => {
     const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();
     return apiFetch<IntegrationConnection[]>(`${BASE}/connections${q ? `?${q}` : ''}`, { auth: true });

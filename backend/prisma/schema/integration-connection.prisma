@@ -32,7 +32,8 @@ enum IntegrationSyncTrigger {
 /// One third-party account an organization connected through Nango. An
 /// organization may connect several accounts of the same provider, so nothing
 /// here is unique per (organization, provider). Nango holds the credentials;
-/// this row holds only the Nango connection id and safe account details.
+/// this row holds only the Nango connection id and safe account details. The
+/// exception is a direct connection (custom-email), whose sealed login is in `credentials`.
 model IntegrationConnection {
   id                String                      @id @default(uuid(7)) @db.Uuid
   orgId             String                      @map("organization_id") @db.Uuid
@@ -41,7 +42,12 @@ model IntegrationConnection {
   /// The Nango integration's unique key in our environment.
   providerConfigKey String                      @map("provider_config_key") @db.VarChar(255)
   /// The Nango connection id. Globally unique: Nango generates it per connect session.
+  /// A direct connection (custom-email: IMAP/SMTP, not through Nango) has a
+  /// synthetic "direct_<uuid>" here, which Nango never knows or sends.
   nangoConnectionId String                      @unique @map("nango_connection_id") @db.VarChar(255)
+  /// Direct connections only: the account's login (host, port, user, password),
+  /// sealed with SecretBox (AES-256-GCM, AAD bound to this row). Null for Nango connections.
+  credentials       String?
   status            IntegrationConnectionStatus @default(connected)
   accountName       String?                     @map("account_name") @db.VarChar(255)
   accountEmail      String?                     @map("account_email") @db.VarChar(255)
