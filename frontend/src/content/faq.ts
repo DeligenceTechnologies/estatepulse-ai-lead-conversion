@@ -22,13 +22,13 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'lead-sources',
     question: 'How do leads get into RealtyVA?',
     answer:
-      'You connect the forms your leads already come through, such as Tally, Typeform or Jotform, or upload a CSV or Excel file. Every delivery is logged, so you can see what arrived and when.',
+      'You connect the tools your leads already come through, such as a form, a CRM or a webhook, from one page in the app. Every delivery is logged, so you can see what arrived and when.',
   },
   {
     id: 'call-questions',
     question: 'What does the AI ask on the call?',
     answer:
-      'It confirms the lead is looking to buy, then asks about budget, preferred area, timeline and why they are moving. The answers and a summary of the call are saved on the lead record for your agent.',
+      'It confirms the lead is looking to buy, then asks about area, budget, timeline, property type and financing. You can change the questions. The answers and a summary of the call are saved on the lead record, and the lead gets a hot, warm or cold score.',
   },
   {
     id: 'ai-disclosure',
@@ -64,12 +64,6 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'texting-and-booking',
     question: 'Can RealtyVA text leads and book meetings?',
     answer:
-      'Yes. It can text leads and reply to their messages, and when you connect a scheduling tool such as Calendly the assistant can offer to book a consultation with an agent.',
-  },
-  {
-    id: 'data-separation',
-    question: 'Is my data kept separate from other offices?',
-    answer:
-      'Yes. Each organization is isolated at the database level, and an agent only ever sees the leads assigned to them.',
+      'Yes. It can text leads and reply to their messages, and when you connect Calendly or Cal.com the AI can offer a consultation on the call or by text and book it into an agent’s calendar.',
   },
 ];

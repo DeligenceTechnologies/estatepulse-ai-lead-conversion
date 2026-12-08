@@ -21,7 +21,7 @@ const CARDS = [
   },
   {
     old: ['Budget? Timeline? Nobody asked', 'Notes in a spreadsheet.'],
-    neu: ['Qualified', 'Answers saved on the lead.'],
+    neu: ['Qualified and scored', 'Answers saved, lead marked hot, warm or cold.'],
     Icon: CheckCircle2,
   },
   {
@@ -31,7 +31,7 @@ const CARDS = [
   },
   {
     old: ['Who is handling this lead?', 'Two agents call, or none.'],
-    neu: ['Right agent assigned', 'By area and capacity.'],
+    neu: ['Right agent, right away', 'Assigned by area, or transferred live on the call.'],
     Icon: UserCheck,
   },
 ];

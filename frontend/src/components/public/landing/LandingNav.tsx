@@ -12,6 +12,8 @@ import type { LandingLook } from './useLandingLook';
 export const NAV_LINKS = [
   { to: '/#product', label: 'Product' },
   { to: '/#how-it-works', label: 'How it works' },
+  { to: '/#assistant', label: 'Assistant' },
+  { to: '/#integrations', label: 'Integrations' },
   { to: '/#faq', label: 'FAQ' },
   { to: '/terms', label: 'Terms & Conditions' },
 ];

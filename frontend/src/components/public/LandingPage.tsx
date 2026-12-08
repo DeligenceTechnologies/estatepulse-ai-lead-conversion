@@ -1,21 +1,27 @@
 import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Check, ClipboardList, Eye, Send, ShieldCheck } from 'lucide-react';
+import { AssistantSection } from './landing/AssistantSection';
 import { CallDemo } from './landing/CallDemo';
 import { Faq } from './landing/Faq';
 import { FeatureAccordion } from './landing/FeatureAccordion';
 import { Hero } from './landing/Hero';
+import { IntegrationsGrid } from './landing/IntegrationsGrid';
 import { LandingShell } from './landing/LandingShell';
-import { LeadTimeline } from './landing/LeadTimeline';
+import { MemorySection } from './landing/MemorySection';
+import { MoreFeatures } from './landing/MoreFeatures';
 import { OldWayNewWay } from './landing/OldWayNewWay';
 import { Reveal } from './landing/Reveal';
-import { SourcesMarquee } from './landing/SourcesMarquee';
 
 /**
  * The public home page, shown at `/` to anyone who is not signed in.
  *
- * Claims only what the product does today: lead capture from real sources, an
- * AI qualification call, follow-ups, booking and handoff to an agent. No
+ * Each feature is told once, in one section; the FAQ only answers what no
+ * section covers. Claims only what the product does today: lead capture from real sources, an
+ * AI qualification call, follow-ups, booking, live transfer and handoff to an
+ * agent, the Ask RealtyVA assistant, integrations (landing/integrations.ts) and
+ * the smaller features in MoreFeatures. Screenshots come from public/screens
+ * (see LandingShot). No
  * invented metrics, testimonials, customer logos or pricing. The example lead
  * and the scripted call are labelled as examples.
  *
@@ -44,7 +50,6 @@ export const LandingPage: React.FC = () => {
 
       <main>
         <Hero />
-        <SourcesMarquee />
         <OldWayNewWay />
 
         <section className="lp-feat-band" id="product">
@@ -62,6 +67,9 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
         </section>
+
+        <AssistantSection />
+        <MemorySection />
 
         <section className="lp-section lp-call-band" aria-label="Example AI call">
           <div className="lp-wrap lp-call-grid">
@@ -95,15 +103,8 @@ export const LandingPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="lp-section" aria-label="A lead's first minutes">
-          <div className="lp-wrap">
-            <Reveal className="lp-sec-head center">
-              <span className="lp-eyebrow">A lead’s first minutes</span>
-              <h2 className="lp-h2">What happens after someone hits “Submit”.</h2>
-            </Reveal>
-            <LeadTimeline />
-          </div>
-        </section>
+        <IntegrationsGrid />
+        <MoreFeatures />
 
         <section className="lp-section lp-trust" aria-label="Built for teams">
           <div className="lp-wrap">

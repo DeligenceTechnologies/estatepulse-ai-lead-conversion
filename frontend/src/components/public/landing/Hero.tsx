@@ -31,7 +31,7 @@ const FloatCard: React.FC<{
       <motion.div
         initial={{ opacity: 0, scale: 0.88, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ delay, type: 'spring', stiffness: 260, damping: 22 }}
+        transition={{ delay: delay * 0.5, type: 'spring', stiffness: 400, damping: 28 }}
       >
         <div className="lp-fcard-body lp-float" style={{ animationDelay: `${-delay * 3}s` }}>
           {children}
