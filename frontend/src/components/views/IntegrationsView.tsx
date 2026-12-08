@@ -20,13 +20,15 @@ import {
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { messageFor } from '../../lib/api';
-import { integrationsApi, type MarketplaceList, type MarketplaceProvider } from '../../utils/integrationsApi';
+import { integrationsApi, primarySyncApi, type MarketplaceList, type MarketplaceProvider, type PrimarySyncView } from '../../utils/integrationsApi';
 import { Button } from '../common/Button';
 import { Notice, SearchField } from '../calendar/shared/ui';
 import { ProviderCard, ProviderCardSkeleton } from '../integrations/marketplace/ProviderCard';
 import { NangoAdminModal } from '../integrations/marketplace/NangoAdminModal';
 import { ComingSoonCard, type CustomIntegration } from '../integrations/marketplace/ComingSoonCard';
 import { ProviderDetailsModal } from '../integrations/marketplace/ProviderDetailsModal';
+import { PrimarySyncCard } from '../integrations/marketplace/PrimarySyncCard';
+import { PrimarySyncDialog } from '../integrations/marketplace/PrimarySyncDialog';
 import { CustomWebhookCard } from '../integrations/customwebhook/CustomWebhookCard';
 import { CustomWebhooksModal } from '../integrations/customwebhook/CustomWebhooksModal';
 import { CustomWebhookWizard } from '../integrations/customwebhook/CustomWebhookWizard';
@@ -36,10 +38,12 @@ import { useNangoConnect, type ConnectOutcome } from '../integrations/marketplac
 
 /** The backend's page cap; RealtyVA supports far fewer providers than this. */
 const LIMIT = 200;
+/** How often the primary sync card re-reads while leads are still being sent. */
+const PRIMARY_POLL_MS = 10_000;
 
 type Tab = 'all' | 'calendar' | 'crm' | 'messaging' | 'other' | 'custom';
 
-/** Used as a CRM by offices (two-way record sync) though the catalog files it elsewhere. */
+/** Used as a CRM by offices (it can be the primary sync app) though the catalog files it elsewhere. */
 const CRM_IDS = new Set(['airtable']);
 
 /** Which tab a provider lives under: what it does, not the catalog's category list. */
@@ -55,7 +59,7 @@ const tabOf = (p: MarketplaceProvider): Exclude<Tab, 'all' | 'custom'> =>
 const TABS: { id: Tab; label: string; icon: LucideIcon; blurb: string }[] = [
   { id: 'all', label: 'All', icon: LayoutGrid, blurb: 'Every app RealtyVA connects to.' },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays, blurb: 'Let the AI agent book meetings into your calendar, with availability kept in sync.' },
-  { id: 'crm', label: 'CRM', icon: Contact, blurb: 'Import contacts from your CRM and keep lead status in sync both ways.' },
+  { id: 'crm', label: 'CRM', icon: Contact, blurb: 'Import contacts from your CRM. Choose one app for primary sync to keep an up-to-date copy of your approved leads there.' },
   { id: 'messaging', label: 'Messaging', icon: MessageSquare, blurb: 'Lead alerts in your team chat, and the RealtyVA assistant in a direct message.' },
   { id: 'other', label: 'Other', icon: Shapes, blurb: 'Forms, sheets and tables that send new leads straight to RealtyVA.' },
   { id: 'custom', label: 'Custom', icon: Wrench, blurb: 'Integrations built by RealtyVA for apps outside the marketplace.' },
@@ -129,6 +133,31 @@ export const IntegrationsView: React.FC = () => {
   const requestId = useRef(0);
 
   const { connect, reconnect, busyKey } = useNangoConnect();
+
+  // Primary sync: the one app that keeps a copy of the organization's approved leads.
+  const [primaryView, setPrimaryView] = useState<PrimarySyncView | null>(null);
+  /** The open primary sync dialog; returnTo reopens that provider's details when it closes. */
+  const [primaryDialog, setPrimaryDialog] = useState<{ connectionId: string | null; mode: 'change' | 'connect'; returnTo: string | null } | null>(null);
+  const loadPrimary = useCallback(async (): Promise<PrimarySyncView | null> => {
+    try {
+      const next = await primarySyncApi.view();
+      setPrimaryView(next);
+      return next;
+    } catch {
+      // The card is extra: the page works without it.
+      setPrimaryView(null);
+      return null;
+    }
+  }, []);
+  useEffect(() => {
+    void loadPrimary();
+  }, [loadPrimary]);
+  const copying = Boolean(primaryView?.primary && !primaryView.primary.error && primaryView.primary.counts.waiting > 0);
+  useEffect(() => {
+    if (!copying || primaryDialog) return;
+    const t = window.setTimeout(() => void loadPrimary(), PRIMARY_POLL_MS);
+    return () => window.clearTimeout(t);
+  }, [copying, primaryDialog, primaryView, loadPrimary]);
 
   // Custom webhooks: the card's summary, the manage list and the setup wizard.
   const [webhooks, setWebhooks] = useState<CustomWebhook[] | null>(null);
@@ -231,8 +260,25 @@ export const IntegrationsView: React.FC = () => {
 
   const refreshAll = () => {
     void load();
+    void loadPrimary();
     loadWebhooks();
     setDetailRefresh((n) => n + 1);
+  };
+
+  /** Right after connecting an app that can be primary, ask whether to use it; then show its details. */
+  const offerPrimary = async (connectionId: string, providerId: string | null) => {
+    const next = await loadPrimary();
+    if (next?.candidates.some((c) => c.connectionId === connectionId)) {
+      setPrimaryDialog({ connectionId, mode: 'connect', returnTo: providerId });
+    } else if (providerId) {
+      open(providerId);
+    }
+  };
+
+  const closePrimaryDialog = () => {
+    const returnTo = primaryDialog?.returnTo ?? null;
+    setPrimaryDialog(null);
+    if (returnTo) open(returnTo);
   };
 
   const afterConnect = (outcome: ConnectOutcome, providerId: string | null) => {
@@ -243,7 +289,8 @@ export const IntegrationsView: React.FC = () => {
             ? `${outcome.connection.providerName} connected. Finish setup to start importing.`
             : `${outcome.connection.providerName} connected.`,
         );
-        if (providerId) open(providerId);
+        if (canEdit && outcome.connection.canBePrimary) void offerPrimary(outcome.connection.id, providerId);
+        else if (providerId) open(providerId);
         break;
       case 'pending':
         toast.info(outcome.message);
@@ -315,6 +362,18 @@ export const IntegrationsView: React.FC = () => {
       </header>
 
       {data && !data.nango.configured && <Notice tone="warning">Integrations aren’t available yet. Please contact support.</Notice>}
+
+      {primaryView && (
+        <PrimarySyncCard
+          view={primaryView}
+          canEdit={canEdit}
+          onChoose={(connectionId) => setPrimaryDialog({ connectionId, mode: 'change', returnTo: null })}
+          onChanged={(next) => {
+            setPrimaryView(next);
+            setDetailRefresh((n) => n + 1);
+          }}
+        />
+      )}
 
       {(items.length > 0 || !loading) && (
         <div className="space-y-3">
@@ -458,8 +517,35 @@ export const IntegrationsView: React.FC = () => {
           refreshKey={detailRefresh}
           onConnect={(id) => void startConnect(id)}
           onReconnect={(id) => void startReconnect(id)}
-          onChanged={() => void load()}
+          onChanged={() => {
+            void load();
+            void loadPrimary();
+          }}
+          onMakePrimary={
+            canEdit
+              ? (connectionId) => {
+                  const returnTo = openId;
+                  close();
+                  setPrimaryDialog({ connectionId, mode: 'change', returnTo });
+                }
+              : undefined
+          }
           onClose={close}
+        />
+      )}
+
+      {primaryDialog && primaryView && (
+        <PrimarySyncDialog
+          view={primaryView}
+          connectionId={primaryDialog.connectionId}
+          mode={primaryDialog.mode}
+          onClose={closePrimaryDialog}
+          onSaved={(next) => {
+            setPrimaryView(next);
+            setDetailRefresh((n) => n + 1);
+            void load();
+            closePrimaryDialog();
+          }}
         />
       )}
     </div>

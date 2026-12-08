@@ -58,11 +58,22 @@ model IntegrationConnection {
   lastErrorMessage  String?                     @map("last_error_message") @db.VarChar(500)
   lastErrorAt       DateTime?                   @map("last_error_at") @db.Timestamptz(6)
   disconnectedAt    DateTime?                   @map("disconnected_at") @db.Timestamptz(6)
-  /// Two-way sync: RealtyVA writes lead changes back to the provider record.
+  /// Legacy per-source two-way sync. Nothing writes with it any more (primary sync replaced it); a true value
+  /// only shows the owner a one-time notice, and is cleared when they pick a primary app or close the notice.
   writeBackEnabled  Boolean   @default(false) @map("write_back_enabled")
   /// Why writing back is paused (e.g. the grant lacks write access); cleared on reconnect.
   writeBackError    String?   @map("write_back_error") @db.VarChar(500)
   writeBackErrorAt  DateTime? @map("write_back_error_at") @db.Timestamptz(6)
+  /// Primary sync: this account holds the organization's copy of its approved leads. At most one per organization.
+  primarySync       Boolean   @default(false) @map("primary_sync")
+  /// When this account last became the primary one.
+  primarySince      DateTime? @map("primary_since") @db.Timestamptz(6)
+  /// Where the copy lives and which fields it carries (integrations/primary/primary.types.ts). Kept after a
+  /// switch, so choosing this account again reuses the same table, fields and links. Never a credential.
+  primaryTarget     Json?     @map("primary_target")
+  /// Why copying stopped (no write access, table deleted...). Cleared on retry or reconnect.
+  primaryError      String?   @map("primary_error") @db.VarChar(500)
+  primaryErrorAt    DateTime? @map("primary_error_at") @db.Timestamptz(6)
   createdAt         DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
 

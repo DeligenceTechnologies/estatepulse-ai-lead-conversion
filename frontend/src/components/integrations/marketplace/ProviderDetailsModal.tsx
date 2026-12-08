@@ -21,8 +21,10 @@ export const ProviderDetailsModal: React.FC<{
   onConnect: (providerId: string) => void;
   onReconnect: (connectionId: string) => void;
   onChanged: () => void;
+  /** Opens the primary sync dialog for one of this provider's accounts. */
+  onMakePrimary?: (connectionId: string) => void;
   onClose: () => void;
-}> = ({ providerId, categoryLabel, canEdit, busyKey, refreshKey, onConnect, onReconnect, onChanged, onClose }) => {
+}> = ({ providerId, categoryLabel, canEdit, busyKey, refreshKey, onConnect, onReconnect, onChanged, onMakePrimary, onClose }) => {
   const [detail, setDetail] = useState<MarketplaceProviderDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -161,6 +163,7 @@ export const ProviderDetailsModal: React.FC<{
                       connectBusy={busyKey !== null}
                       onReconnect={() => onReconnect(c.id)}
                       onChanged={changed}
+                      onMakePrimary={onMakePrimary ? () => onMakePrimary(c.id) : undefined}
                     />
                   ))}
                 </ul>

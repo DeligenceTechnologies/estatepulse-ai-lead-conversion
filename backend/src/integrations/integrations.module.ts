@@ -26,19 +26,19 @@ import { NangoAdminController } from './nango-admin/nango-admin.controller';
 import { NangoAdminService } from './nango-admin/nango-admin.service';
 import { OAuthEnvCredentials } from './nango/oauth-env';
 import { NangoEnvCredentialsSync } from './nango/env-credentials-sync.service';
+import { PrimarySyncController } from './primary/primary-sync.controller';
+import { PrimarySyncService } from './primary/primary-sync.service';
 import { ProvidersController } from './providers/providers.controller';
 import { ProvidersService } from './providers/providers.service';
-import { ColumnFillService } from './sync/column-fill.service';
-import { LeadExportService } from './sync/lead-export.service';
 import { LeadImporterService } from './sync/lead-importer.service';
-import { LeadMirrorService } from './sync/lead-mirror.service';
 import { SyncController } from './sync/sync.controller';
 import { SyncService } from './sync/sync.service';
 import { SyncScheduler } from './sync/sync.scheduler';
-import { WriteBackService } from './sync/write-back.service';
 import { IntegrationSyncWorker } from './sync/sync.worker';
 import { NangoWebhooksController } from './webhooks/webhooks.controller';
 import { NangoWebhooksService } from './webhooks/webhooks.service';
+import { HubSpotWebhooksController } from './webhooks/hubspot-webhooks.controller';
+import { HubSpotWebhooksService } from './webhooks/hubspot-webhooks.service';
 
 /**
  * The providers RealtyVA implements. Adding one = write an adapter
@@ -54,7 +54,16 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
  */
 @Module({
   imports: [EventsModule, NangoModule, CalendarModule],
-  controllers: [ConnectedAppsController, ProvidersController, ConnectionsController, SyncController, NangoWebhooksController, NangoAdminController],
+  controllers: [
+    ConnectedAppsController,
+    ProvidersController,
+    PrimarySyncController,
+    ConnectionsController,
+    SyncController,
+    NangoWebhooksController,
+    HubSpotWebhooksController,
+    NangoAdminController,
+  ],
   providers: [
     ...ADAPTERS,
     {
@@ -67,13 +76,11 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     ConnectionsService,
     SyncService,
     LeadImporterService,
-    ColumnFillService,
-    LeadExportService,
-    LeadMirrorService,
-    WriteBackService,
+    PrimarySyncService,
     SyncScheduler,
     IntegrationSyncWorker,
     NangoWebhooksService,
+    HubSpotWebhooksService,
     NangoAdminService,
     OAuthEnvCredentials,
     NangoEnvCredentialsSync,

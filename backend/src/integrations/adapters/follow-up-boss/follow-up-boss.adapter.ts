@@ -3,13 +3,12 @@ import type {
   AccountIdentity,
   AdapterContext,
   AdapterImport,
-  AdapterWriteBack,
   ImportPage,
   IntegrationAdapter,
 } from '../adapter.interface';
 import { NangoError } from '../../nango/nango.service';
-import { WriteRefused, type SyncField, type SyncValue } from '../../sync/two-way';
-import { personToRecord, replacePoint, SKIPPED_STAGES, type FubPerson } from './follow-up-boss.mapping';
+import { personToRecord, SKIPPED_STAGES, type FubPerson } from './follow-up-boss.mapping';
+import { FollowUpBossPrimary } from './follow-up-boss.primary';
 
 /**
  * Follow Up Boss through Nango. Nango's "followupboss" provider (OAuth 2)
@@ -18,8 +17,6 @@ import { personToRecord, replacePoint, SKIPPED_STAGES, type FubPerson } from './
  * Endpoints (FUB API v1):
  *  - GET /v1/identity                              the account and the signed-in user
  *  - GET /v1/people?limit=&next=&fields=allFields  people, paged by FUB's `next` token
- *  - GET /v1/people/{id}?fields=allFields          one person, before a write-back
- *  - PUT /v1/people/{id}                           two-way write-back
  *
  * The record mapping lives in follow-up-boss.mapping.ts (pure, no HTTP).
  * People in the "Trash" stage are never imported.
@@ -43,8 +40,6 @@ interface FubPeoplePage {
   _metadata?: { next?: string | null; total?: number };
 }
 
-const PERSON_ID = /^\d{1,20}$/;
-
 @Injectable()
 export class FollowUpBossAdapter implements IntegrationAdapter {
   private readonly logger = new Logger(FollowUpBossAdapter.name);
@@ -52,12 +47,12 @@ export class FollowUpBossAdapter implements IntegrationAdapter {
   readonly provider = FOLLOW_UP_BOSS_PROVIDER;
   readonly displayName = 'Follow Up Boss';
   readonly description =
-    'Sync Follow Up Boss people with your leads, both ways. New people are imported as leads and changes made in RealtyVA are written back.';
+    'Import Follow Up Boss people as leads, or use Follow Up Boss for primary sync to keep an up-to-date copy of your approved leads there.';
   readonly features = [
     'Imports people with name, email, phone (mobile first) and address',
     'Stage, source, assigned agent, tags and custom fields are kept on the lead',
     'Background, timeframe and price come in as motivation, timeline and budget',
-    'Two-way sync: name, email, phone, background and price are written back to Follow Up Boss',
+    'Primary sync: your approved leads kept up to date in Follow Up Boss, tagged "RealtyVA"',
     'People in the Trash stage are skipped',
     'Unchanged people are skipped on every re-sync; a person already in RealtyVA is never duplicated',
   ] as const;
@@ -67,6 +62,9 @@ export class FollowUpBossAdapter implements IntegrationAdapter {
   readonly requiredScopes: readonly string[] = [];
   /** No Follow Up Boss value in the lead_source_provider enum yet: leads are attributed by the source's name. */
   readonly leadSourceProvider = null;
+
+  /** Primary sync: RealtyVA custom fields and the "RealtyVA" tag on people (follow-up-boss.primary.ts). */
+  readonly primary = new FollowUpBossPrimary();
 
   async identify(ctx: AdapterContext): Promise<AccountIdentity> {
     try {
@@ -109,51 +107,6 @@ export class FollowUpBossAdapter implements IntegrationAdapter {
       const people = (page.people ?? []).filter((p) => !SKIPPED_STAGES.has((p.stage ?? '').trim().toLowerCase()));
       const next = page._metadata?.next;
       return { records: people.map(personToRecord), next: next ? { next } : null };
-    },
-  };
-
-  readonly writeBack: AdapterWriteBack = {
-    writeScopes: [],
-
-    // Location is read from the address list; FUB has no single field to write it to.
-    fields: () => ['firstName', 'lastName', 'email', 'phone', 'location', 'timeline', 'motivation', 'maxBudget'],
-
-    writableFields: async () => ['firstName', 'lastName', 'email', 'phone', 'motivation', 'maxBudget'],
-
-    push: async (ctx, target, changes) => {
-      if (target.objectType !== 'followupboss:person') throw new WriteRefused('Only Follow Up Boss people are written back.');
-      if (!PERSON_ID.test(target.externalId)) throw new WriteRefused('This Follow Up Boss person id is not valid.');
-
-      const body: Record<string, unknown> = {};
-      let person: FubPerson | null = null;
-      // FUB replaces the whole email / phone list on PUT, so read the current one first.
-      const current = async () => (person ??= await ctx.client.get<FubPerson>(`/v1/people/${target.externalId}`, { fields: 'allFields' }));
-
-      for (const [field, value] of Object.entries(changes) as [SyncField, SyncValue][]) {
-        switch (field) {
-          case 'firstName':
-          case 'lastName':
-            body[field] = value === null ? '' : String(value);
-            break;
-          case 'motivation':
-            body.background = value === null ? '' : String(value);
-            break;
-          case 'maxBudget':
-            body.price = value === null ? 0 : Number(value);
-            break;
-          case 'email':
-          case 'phone': {
-            if (value === null || value === '') continue; // Never wipe a contact point from FUB.
-            const list = field === 'email' ? (await current()).emails : (await current()).phones;
-            body[field === 'email' ? 'emails' : 'phones'] = replacePoint(list, target.meta[field], String(value), field);
-            break;
-          }
-          default:
-            break;
-        }
-      }
-      if (!Object.keys(body).length) return;
-      await ctx.client.put(`/v1/people/${target.externalId}`, body);
     },
   };
 }

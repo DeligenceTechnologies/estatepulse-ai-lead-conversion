@@ -14,7 +14,6 @@ import { NangoEnvCredentialsSync } from '../nango/env-credentials-sync.service';
 import { NangoError, NangoService, type SessionOwner } from '../nango/nango.service';
 import { ProviderNotReadyError, ProvidersService } from '../providers/providers.service';
 import { SyncService, runView } from '../sync/sync.service';
-import { WriteBackService } from '../sync/write-back.service';
 
 export interface ConnectionFilter {
   provider?: string;
@@ -59,7 +58,6 @@ export class ConnectionsService {
     private readonly adapters: AdapterRegistry,
     private readonly sync: SyncService,
     private readonly audit: AuditService,
-    private readonly writeBack: WriteBackService,
     private readonly envSync: NangoEnvCredentialsSync,
   ) {}
 
@@ -173,9 +171,9 @@ export class ConnectionsService {
           lastErrorCode: null,
           lastErrorMessage: null,
           lastErrorAt: null,
-          // A reconnect is how an owner grants the write scope: a paused write-back resumes.
-          writeBackError: null,
-          writeBackErrorAt: null,
+          // A reconnect is how an owner grants missing access: a paused primary sync resumes (and stops again if still refused).
+          primaryError: null,
+          primaryErrorAt: null,
         },
         include: CONNECTION_INCLUDE,
       });
@@ -209,8 +207,6 @@ export class ConnectionsService {
             ...accountData,
             leadSourceId,
             connectedById: actorId,
-            // Two-way from the start where the provider supports it; a grant without write access pauses it with the reason.
-            writeBackEnabled: Boolean(adapter.writeBack),
           },
           include: CONNECTION_INCLUDE,
         });
@@ -270,33 +266,12 @@ export class ConnectionsService {
     return this.callProvider(connection, adapter, () => adapter.setup!.listResources(this.context(connection), kind, parentId));
   }
 
-  /** Creates something in the provider from the setup screen, e.g. Airtable columns (kind=columns). */
-  async createResource(auth: AuthContext, id: string, kind: string, input: Record<string, unknown>): Promise<SetupResource> {
-    const connection = await this.usable(auth.organizationId, id);
-    const adapter = this.adapterOf(connection);
-    if (!adapter.setup?.createResource) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} cannot create anything from RealtyVA.`);
-    const out = await this.callProvider(connection, adapter, () => adapter.setup!.createResource!(this.context(connection, auth.userId), kind, input));
-    await this.prisma.integrationConnection.update({ where: { id: connection.id }, data: { settings: out.settings as Prisma.InputJsonValue } });
-    this.audit.quietly({
-      orgId: auth.organizationId,
-      actorType: 'user',
-      actorId: auth.userId,
-      action: 'integration.resource_created',
-      entityType: 'integration_connection',
-      entityId: connection.id,
-      payload: { provider: adapter.provider, kind },
-    });
-    // Set up already: sync now, so new columns fill without waiting for the timer.
-    if (adapter.import && adapter.setup.state(out.settings).complete) await this.queueQuietly(auth.organizationId, connection.id, 'manual', auth.userId);
-    return out.resource;
-  }
-
   async updateSettings(auth: AuthContext, id: string, input: Record<string, unknown>): Promise<ConnectionView> {
     const connection = await this.usable(auth.organizationId, id);
     const adapter = this.adapterOf(connection);
     if (!adapter.setup) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} has nothing to set up.`);
     const saved = await this.callProvider(connection, adapter, () => adapter.setup!.saveSettings(this.context(connection, auth.userId), input));
-    // "Send leads" has its own screen and is kept as it is.
+    // Kept from before primary sync: the import skips the columns "Send leads" filled (airtable.adapter.ts ownColumnsOf).
     const leadPush = (connection.settings as Record<string, unknown> | null)?.leadPush;
     const settings = leadPush === undefined ? saved : { ...saved, leadPush };
     const sourceName = adapter.import?.sourceName(settings);
@@ -361,7 +336,8 @@ export class ConnectionsService {
     await this.prisma.$transaction(async (tx) => {
       await tx.integrationConnection.update({
         where: { id: connection.id },
-        data: { status: 'disconnected', disconnectedAt: new Date() },
+        // A disconnected account is no longer the primary app: nothing is written to it.
+        data: { status: 'disconnected', disconnectedAt: new Date(), primarySync: false },
       });
       if (connection.leadSourceId) {
         await tx.leadSource.update({ where: { id: connection.leadSourceId }, data: { isActive: false, archivedAt: new Date() } });
@@ -438,7 +414,14 @@ export class ConnectionsService {
     await this.prisma.$transaction(async (tx) => {
       await tx.integrationConnection.update({
         where: { id: row.id },
-        data: { status: 'disconnected', disconnectedAt: new Date(), lastErrorCode: 'REMOVED_IN_NANGO', lastErrorMessage: reason.slice(0, 500), lastErrorAt: new Date() },
+        data: {
+          status: 'disconnected',
+          disconnectedAt: new Date(),
+          primarySync: false,
+          lastErrorCode: 'REMOVED_IN_NANGO',
+          lastErrorMessage: reason.slice(0, 500),
+          lastErrorAt: new Date(),
+        },
       });
       if (row.leadSourceId) {
         await tx.leadSource.update({ where: { id: row.leadSourceId }, data: { isActive: false, archivedAt: new Date() } });
@@ -518,7 +501,8 @@ export class ConnectionsService {
         : null,
       latestRun: latest ? runView(latest) : null,
       leadSource: row.leadSource,
-      twoWay: await this.writeBack.view(row),
+      isPrimary: row.primarySync,
+      canBePrimary: Boolean(adapter?.primary),
       connectedAt: row.createdAt.toISOString(),
       disconnectedAt: row.disconnectedAt?.toISOString() ?? null,
     };

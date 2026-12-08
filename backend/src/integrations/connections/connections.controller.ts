@@ -4,20 +4,9 @@ import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import type { SetupResource } from '../adapters/adapter.interface';
-import {
-  ConfirmConnectionDto,
-  CreateResourceDto,
-  UpdateLeadPushDto,
-  ListConnectionsQueryDto,
-  ListResourcesQueryDto,
-  PROVIDER_ID,
-  UpdateSettingsDto,
-  UpdateWriteBackDto,
-} from '../dto/integrations.dto';
+import { ConfirmConnectionDto, ListConnectionsQueryDto, ListResourcesQueryDto, PROVIDER_ID, UpdateSettingsDto } from '../dto/integrations.dto';
 import { INTEGRATIONS_ROUTE } from '../integrations.constants';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
-import { LeadMirrorService, type LeadPushView } from '../sync/lead-mirror.service';
-import { WriteBackService } from '../sync/write-back.service';
 import { ConnectionsService } from './connections.service';
 
 /**
@@ -27,11 +16,7 @@ import { ConnectionsService } from './connections.service';
  */
 @Controller(INTEGRATIONS_ROUTE)
 export class ConnectionsController {
-  constructor(
-    private readonly connections: ConnectionsService,
-    private readonly writeBack: WriteBackService,
-    private readonly mirror: LeadMirrorService,
-  ) {}
+  constructor(private readonly connections: ConnectionsService) {}
 
   /** A Nango Connect session for one more account of this provider. */
   @Post(':providerId/connect')
@@ -88,18 +73,6 @@ export class ConnectionsController {
     return this.connections.listResources(auth.organizationId, id, query.kind, query.parentId ?? null);
   }
 
-  /** Creates something in the provider from setup, e.g. Airtable columns (kind=columns). Returns the refreshed resource. */
-  @Post('connections/:id/resources')
-  @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
-  createResource(
-    @CurrentAuth() auth: AuthContext,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: CreateResourceDto,
-  ): Promise<SetupResource> {
-    return this.connections.createResource(auth, id, body.kind, body.input);
-  }
-
   @Patch('connections/:id/settings')
   @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
   updateSettings(
@@ -108,30 +81,5 @@ export class ConnectionsController {
     @Body() body: UpdateSettingsDto,
   ): Promise<ConnectionView> {
     return this.connections.updateSettings(auth, id, body.settings);
-  }
-
-  /** "Send leads to <provider>": where, which leads and which fields, with how many were sent. */
-  @Get('connections/:id/lead-push')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
-  leadPush(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<LeadPushView> {
-    return this.mirror.view(auth.organizationId, id);
-  }
-
-  @Patch('connections/:id/lead-push')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
-  updateLeadPush(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateLeadPushDto): Promise<LeadPushView> {
-    return this.mirror.update(auth, id, body);
-  }
-
-  /** Two-way sync on or off for one account. */
-  @Patch('connections/:id/write-back')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
-  async updateWriteBack(
-    @CurrentAuth() auth: AuthContext,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: UpdateWriteBackDto,
-  ): Promise<ConnectionView> {
-    await this.writeBack.setEnabled(auth, id, body.enabled);
-    return this.connections.get(auth.organizationId, id);
   }
 }

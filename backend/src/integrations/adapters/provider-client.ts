@@ -35,7 +35,7 @@ export class ProviderClient {
   }
 
   /** A full-record update (Follow Up Boss). Idempotent like PATCH, so retried. */
-  put<T>(endpoint: string, data: unknown, headers?: Headers): Promise<T> {
+  put<T>(endpoint: string, data: unknown, headers?: Headers, params?: Params): Promise<T> {
     return this.nango.proxy<T>({
       method: 'PUT',
       endpoint,
@@ -43,6 +43,7 @@ export class ProviderClient {
       connectionId: this.nangoConnectionId,
       data,
       ...(headers ? { headers } : {}),
+      ...(params ? { params } : {}),
       retries: 3,
     });
   }
@@ -59,17 +60,30 @@ export class ProviderClient {
     });
   }
 
+  /** Removes a record. Deleting twice ends the same way (the second answers 404), so retried. */
+  delete<T>(endpoint: string, params?: Params): Promise<T> {
+    return this.nango.proxy<T>({
+      method: 'DELETE',
+      endpoint,
+      providerConfigKey: this.providerConfigKey,
+      connectionId: this.nangoConnectionId,
+      ...(params ? { params } : {}),
+      retries: 3,
+    });
+  }
+
   /**
    * `retries: 0` for a create that must not run twice (a retried POST after a
    * lost response would add a second row); the caller's queue retries instead.
    */
-  post<T>(endpoint: string, data: unknown, opts: { retries?: number } = {}): Promise<T> {
+  post<T>(endpoint: string, data: unknown, opts: { retries?: number; params?: Params } = {}): Promise<T> {
     return this.nango.proxy<T>({
       method: 'POST',
       endpoint,
       providerConfigKey: this.providerConfigKey,
       connectionId: this.nangoConnectionId,
       data,
+      ...(opts.params ? { params: opts.params } : {}),
       retries: opts.retries ?? 3,
     });
   }

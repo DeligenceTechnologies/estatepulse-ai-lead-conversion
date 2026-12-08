@@ -6,7 +6,6 @@ import type {
   AdapterContext,
   AdapterImport,
   AdapterSetup,
-  AdapterWriteBack,
   ImportPage,
   ImportedRecord,
   IntegrationAdapter,
@@ -14,7 +13,7 @@ import type {
   SetupState,
 } from '../adapter.interface';
 import { NangoError } from '../../nango/nango.service';
-import { WriteRefused, type SyncField, type SyncValue } from '../../sync/two-way';
+import { HubSpotPrimary } from './hubspot.primary';
 
 /**
  * HubSpot through Nango. Nango's "hubspot" provider proxies to
@@ -24,7 +23,6 @@ import { WriteRefused, type SyncField, type SyncValue } from '../../sync/two-way
  *  - GET   /account-info/v3/details                  portal id, time zone (any OAuth token)
  *  - GET   /crm/v3/objects/contacts?limit=&after=&properties=&archived=false   (crm.objects.contacts.read)
  *  - GET   /crm/v3/properties/contacts               contact properties, for the mapping (crm.schemas.contacts.read)
- *  - PATCH /crm/v3/objects/contacts/{id}             two-way write-back (crm.objects.contacts.write)
  *
  * Contacts only. Companies and deals are NOT synced yet; they need their own
  * scopes and a product decision on how they map to leads, so they are not advertised.
@@ -52,14 +50,6 @@ export const MAPPABLE_TARGETS = ['minBudget', 'maxBudget', 'bedrooms', 'timeline
 type MappableTarget = (typeof MAPPABLE_TARGETS)[number];
 const NUMERIC_TARGETS: ReadonlySet<MappableTarget> = new Set(['minBudget', 'maxBudget', 'bedrooms']);
 export type PropertyMap = Partial<Record<MappableTarget, string>>;
-
-/** Lead fields always exchanged with their standard HubSpot property. */
-const STANDARD: Partial<Record<SyncField, string>> = {
-  firstName: 'firstname',
-  lastName: 'lastname',
-  email: 'email',
-  motivation: 'message',
-};
 
 const PROPERTY_NAME = /^[a-z0-9_]{1,100}$/;
 
@@ -135,6 +125,8 @@ export function contactToRecord(contact: HubSpotContact, map: PropertyMap = {}):
 
 /** Properties the owner may map: visible, writable, and of a type the lead field fits. */
 function mappable(property: HubSpotProperty, target: MappableTarget): boolean {
+  // RealtyVA's own primary sync properties hold values it wrote: importing them back would loop.
+  if (property.name.startsWith('realtyva_')) return false;
   if (property.hidden || property.calculated || property.modificationMetadata?.readOnlyValue) return false;
   if (NUMERIC_TARGETS.has(target)) return property.type === 'number';
   return property.type === 'string' && (property.fieldType === 'text' || property.fieldType === 'textarea');
@@ -147,19 +139,36 @@ export class HubSpotAdapter implements IntegrationAdapter {
   readonly provider = 'hubspot';
   readonly displayName = 'HubSpot';
   readonly description =
-    'Sync HubSpot contacts with your leads, both ways. Connect one or several HubSpot portals; each one syncs on its own.';
+    'Import HubSpot contacts as leads, or use HubSpot for primary sync to keep an up-to-date copy of your approved leads there. Connect one or several HubSpot portals; each one syncs on its own.';
   readonly features = [
     'Connect several HubSpot portals',
     'Imports contacts with name, email, phone (mobile first) and location',
     'Map budget, bedrooms, timeline and more to your own HubSpot properties',
-    'Two-way sync: changes made in RealtyVA are written back to the HubSpot contact',
+    'Primary sync: your approved leads kept up to date in HubSpot, in a "RealtyVA Leads" list',
     'Lifecycle stage and lead status are kept on the lead',
     'Unchanged contacts are skipped on every re-sync; a person already in RealtyVA is never duplicated',
   ] as const;
   readonly capabilities = ['lead_import', 'contacts'] as const;
   readonly fallbackCategories = ['crm', 'marketing'] as const;
-  readonly requiredScopes = ['oauth', 'crm.objects.contacts.read', 'crm.schemas.contacts.read'] as const;
+  /**
+   * Import needs the read scopes; primary sync (hubspot.primary.ts) the write,
+   * schema and list ones. Every scope here must be declared on the HubSpot app
+   * (requiredScopes or conditionallyRequiredScopes in app-hsmeta.json) before
+   * this ships: HubSpot refuses an authorize URL that asks for one it lacks.
+   */
+  readonly requiredScopes = [
+    'oauth',
+    'crm.objects.contacts.read',
+    'crm.schemas.contacts.read',
+    'crm.objects.contacts.write',
+    'crm.schemas.contacts.write',
+    'crm.lists.read',
+    'crm.lists.write',
+  ] as const;
   readonly leadSourceProvider = LeadSourceProvider.HUBSPOT;
+
+  /** Primary sync: RealtyVA properties and a "RealtyVA Leads" list on contacts (hubspot.primary.ts). */
+  readonly primary = new HubSpotPrimary();
 
   async identify(ctx: AdapterContext): Promise<AccountIdentity> {
     try {
@@ -252,45 +261,6 @@ export class HubSpotAdapter implements IntegrationAdapter {
       );
       const after = page.paging?.next?.after;
       return { records: (page.results ?? []).map((c) => contactToRecord(c, map)), next: after ? { after } : null };
-    },
-  };
-
-  readonly writeBack: AdapterWriteBack = {
-    writeScopes: ['crm.objects.contacts.write'],
-
-    fields: (settings) => {
-      const map = readPropertyMap(settings);
-      // Location without a mapped property is city/state/country joined: read, never written.
-      return ['firstName', 'lastName', 'email', 'phone', 'motivation', 'location', ...(Object.keys(map) as SyncField[])].filter(
-        (f, i, all) => all.indexOf(f) === i,
-      ) as SyncField[];
-    },
-
-    writableFields: async (ctx) => {
-      const map = readPropertyMap(ctx.settings);
-      const out: SyncField[] = ['firstName', 'lastName', 'email', 'phone', 'motivation'];
-      for (const target of Object.keys(map) as MappableTarget[]) if (!out.includes(target)) out.push(target);
-      return out;
-    },
-
-    push: async (ctx, target, changes) => {
-      if (target.objectType !== 'hubspot:contact') throw new WriteRefused('Only HubSpot contacts are written back.');
-      if (!/^\d{1,30}$/.test(target.externalId)) throw new WriteRefused('This HubSpot contact id is not valid.');
-      const map = readPropertyMap(ctx.settings);
-      const properties: Record<string, string> = {};
-      for (const [field, value] of Object.entries(changes) as [SyncField, SyncValue][]) {
-        const name =
-          field === 'phone'
-            ? target.meta.phoneProperty === 'mobilephone'
-              ? 'mobilephone'
-              : 'phone'
-            : (map[field as MappableTarget] ?? STANDARD[field]);
-        if (!name) continue;
-        // HubSpot clears a property set to an empty string.
-        properties[name] = value === null ? '' : String(value);
-      }
-      if (!Object.keys(properties).length) return;
-      await ctx.client.patch(`/crm/v3/objects/contacts/${target.externalId}`, { properties });
     },
   };
 
