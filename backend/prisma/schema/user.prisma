@@ -21,6 +21,10 @@ model User {
 
   passwordChangedAt DateTime? @map("password_changed_at") @db.Timestamptz(6)
   emailVerifiedAt   DateTime? @map("email_verified_at") @db.Timestamptz(6)
+  /// SHA-256 of the secret the sign-up tab holds: once the emailed link is opened (in any tab or on any
+  /// device), that tab trades it for a session, once. Cleared when used or when a new sign-in starts.
+  signupClaimHash      String?   @unique @map("signup_claim_hash") @db.VarChar(64)
+  signupClaimExpiresAt DateTime? @map("signup_claim_expires_at") @db.Timestamptz(6)
   lastLoginAt       DateTime? @map("last_login_at") @db.Timestamptz(6)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

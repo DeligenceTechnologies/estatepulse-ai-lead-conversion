@@ -15,8 +15,6 @@ export const aad = {
   integration: (orgId: string, integrationId: string) => `${orgId}:${integrationId}:integration`,
   customWebhookToken: (orgId: string, webhookId: string) => `${orgId}:${webhookId}:custom_webhook_token`,
   customWebhookSecret: (orgId: string, webhookId: string) => `${orgId}:${webhookId}:custom_webhook_secret`,
-  /** A direct integration connection's login (custom-email IMAP/SMTP). */
-  connectionCredentials: (orgId: string, connectionId: string) => `${orgId}:${connectionId}:connection_credentials`,
 };
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');

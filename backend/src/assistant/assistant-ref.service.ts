@@ -201,7 +201,7 @@ class ThreadRefs implements RefTable {
         return (await this.db.leadSource.count({ where: { id: sourceId, orgId, archivedAt: null } })) > 0;
       }
       case 'email': {
-        // In a mailbox (Gmail or custom IMAP) still connected to this office that they connected, or, for a
+        // In a Gmail mailbox still connected to this office that they connected, or, for a
         // user who manages the office's integrations, any of them. Same rule as MailboxService.mailboxes.
         const { connectionId } = parseEmailId(id);
         const manager = this.auth.permissions.includes(PERMISSIONS.INTEGRATION_UPDATE);

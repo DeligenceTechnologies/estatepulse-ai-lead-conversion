@@ -92,8 +92,6 @@ self-hosted instance: their owners are asked to reconnect.
 | `INTEGRATION_WORKER_ENABLED` | no (true) | Runs the import worker on this instance. |
 | `INTEGRATION_WORKER_CONCURRENCY` | no (2) | Imports processed at once. |
 | `INTEGRATION_SYNC_MAX_RECORDS` | no (20000) | Records read per sync at most. The run is marked truncated if the limit is hit. |
-| `INTEGRATION_ENCRYPTION_KEY` | for custom email | 32 bytes, base64 (`openssl rand -base64 32`). Seals custom-email logins. Changing it makes every stored login unreadable: those accounts ask for "Update login". |
-| `CUSTOM_EMAIL_ALLOW_PRIVATE_HOSTS` | no (false) | **Development only.** Allows mail servers on private/loopback addresses and any port (a local GreenMail or Mailpit). Never set it in production: it would let users probe the internal network. |
 
 The browser receives a Nango **connect session token** only. It is short-lived
 and limited to one integration.
@@ -322,58 +320,6 @@ Put each OAuth app's keys in the backend `.env` once: `<PROVIDER>_CLIENT_ID` / `
 - **Answers.** All answers are text (`textAnswers.answers[].value`); checkbox answers are joined with ", ". Budget ranges are not guessed as a number. File uploads are not kept (they are Drive file ids).
 - **Errors.** 400/404: "check the link". 403: not an editor, or the Forms API is not enabled on the Google Cloud project. Mapped email and phone questions both deleted fails the run with "check the mapping"; other deleted questions just leave that lead field empty (logged). A revoked grant marks the account `reauth_required`.
 - **Not done yet.** No real-time import (Forms API watches need a Cloud Pub/Sub topic): responses arrive with **Sync** or the `INTEGRATION_SYNC_INTERVAL_SECONDS` timer.
-
-## Custom email (IMAP/SMTP)
-
-Any mailbox with IMAP and SMTP: cPanel/Roundcube hosting, Zoho Mail, Outlook.com,
-Yahoo, Fastmail and others. **Not through Nango**: Nango only proxies HTTP APIs,
-and IMAP/SMTP are raw TCP protocols. RealtyVA connects directly (`imapflow` for IMAP,
-`nodemailer` for SMTP) and the provider is listed as `custom-email` with
-`connectMode: 'credentials'`, so Connect opens RealtyVA's own login form instead of
-Connect UI. Nothing to set up in the Nango dashboard; only `INTEGRATION_ENCRYPTION_KEY`.
-
-- **Connect**: the owner types only the address and password. The backend finds the
-  servers itself (`adapters/custom-email/mail-discovery.ts`), first answer wins:
-  1. well-known providers by domain (Yahoo, iCloud, Zoho, Outlook.com…);
-  2. by MX (Google Workspace, Microsoft 365, Zoho custom domains);
-  3. the domain's autoconfig file (`autoconfig.<domain>`, `/.well-known/autoconfig`);
-  4. SRV records (RFC 6186);
-  5. TLS probes, with the certificate checked, of `mail.`/`imap.`/`smtp.<domain>`, the
-     domain, the MX hosts and the **reverse-DNS names of the MX addresses**. That last
-     source finds cPanel/VPS hosting whose `mail.<domain>` sits behind Cloudflare
-     (e.g. `vps123.inmotionhosting.com`).
-
-  All probes go through the private-address guard and use mail ports only, with 4 s
-  timeouts. The domain is never sent to a third-party lookup service. The form shows
-  server settings only when discovery fails or the server can't be reached
-  (`INTEGRATION_LOGIN_NOT_FOUND`, `_UNREACHABLE`, `_TLS_FAILED`); servers typed there
-  always win. `POST /integrations/custom-email/direct/test`
-  checks a login without storing it; `.../direct/connect` logs in to **both** IMAP and SMTP,
-  then stores the login sealed (AES-256-GCM, AAD bound to org + row) in
-  `integration_connections.credentials`. The row's `nango_connection_id` is a synthetic
-  `direct_<uuid>`; reconcile and webhooks never touch it. One address per organization.
-- **Update login** (`PUT /integrations/connections/:id/login`): new password or servers; an
-  empty password keeps the stored one. A refused login during a sync or a setup call marks
-  the account `reauth_required` with the server's reason.
-- **Disconnect** wipes the stored login. Leads stay.
-- **Ask RealtyVA** uses it exactly like Gmail (`email_search`, `email_read`, `email_send`,
-  same access rule, every send approved on a card). Search takes the Gmail-style subset
-  `from: to: cc: subject: newer_than: older_than: after: before: is:unread|read|starred in:sent|<folder>`
-  plus words; anything else (`has:attachment`, `OR`) is reported back as ignored. IMAP
-  sessions are read-only (nothing is marked read). A reply threads with `In-Reply-To` /
-  `References`, and the sent message is also appended to the Sent folder, because most
-  hosts don't file SMTP-sent mail on their own (best effort: a failed append never fails the send).
-- **Lead import** (optional): pick a folder (+ search), parsed by the same rules as Gmail.
-  Incremental by IMAP UID; a UIDVALIDITY change re-reads the window, and records are keyed by
-  the Message-ID header, so that never duplicates a lead.
-- **Safety**: the host is resolved once and refused if any address is private, loopback,
-  link-local or reserved; the connection then goes to that checked IP (TLS still verifies the
-  host name), so DNS rebinding cannot reach internal services. Only ports 993/143 (IMAP) and
-  465/587/25/2525 (SMTP) are accepted. 20 login attempts per organization per 10 minutes.
-- **Certificates**: TLS certificates are always verified. Shared cPanel hosts often have a
-  certificate for the server's own name (`server123.host.com`), not `mail.<domain>`: use the
-  name cPanel shows under Email Accounts → Connect Devices.
-- **Passwords**: cPanel/Roundcube mailboxes use the normal webmail password. Only mailboxes with two-step sign-in (Yahoo, Zoho, iCloud) need an app password. Outlook / Microsoft 365 may not allow password (basic) sign-in for IMAP at all.
 
 ## Cal.com, Calendly and the calendar module
 

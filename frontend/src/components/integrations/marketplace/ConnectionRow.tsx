@@ -6,7 +6,7 @@ import { integrationsApi, isSyncActive, type IntegrationConnection } from '../..
 import { Button } from '../../common/Button';
 import { AirtableSetup } from './AirtableSetup';
 import { CalendarSetup } from './CalendarSetup';
-import { CustomEmailSetup, GmailSetup } from './GmailSetup';
+import { GmailSetup } from './GmailSetup';
 import { GoogleFormsSetup } from './GoogleFormsSetup';
 import { GoogleSheetsSetup } from './GoogleSheetsSetup';
 import { HubSpotSetup } from './HubSpotSetup';
@@ -23,7 +23,6 @@ const SETUP_PANELS: Partial<Record<string, React.FC<{ connection: IntegrationCon
   airtable: AirtableSetup,
   'cal-com-v2': CalendarSetup,
   calendly: CalendarSetup,
-  'custom-email': CustomEmailSetup,
   'google-forms': GoogleFormsSetup,
   'google-mail': GmailSetup,
   'google-sheet': GoogleSheetsSetup,
@@ -53,12 +52,8 @@ export const ConnectionRow: React.FC<{
   const needsSetup = Boolean(c.setup && !c.setup.complete);
   // The primary app works without an import of its own (an Airtable base may hold only the RealtyVA copy).
   const importOptional = needsSetup && c.isPrimary;
-  // A mailbox (Gmail or custom) works for Ask RealtyVA without lead import; with none chosen there is nothing to sync.
-  const mailbox = c.provider === 'google-mail' || c.provider === 'custom-email';
-  const settings = (c.settings ?? {}) as { labelId?: string; folder?: string };
-  const importOff = (c.provider === 'google-mail' && !settings.labelId) || (c.provider === 'custom-email' && !settings.folder);
-  // A custom mailbox has a typed login, changed here rather than through Nango.
-  const typedLogin = c.provider === 'custom-email';
+  // Gmail works for Ask RealtyVA without a label; with none chosen there is nothing to sync.
+  const importOff = c.provider === 'google-mail' && !((c.settings ?? {}) as { labelId?: string }).labelId;
   const [settingUp, setSettingUp] = useState(needsSetup && !importOptional && c.status === 'connected');
   const active = isSyncActive(c.latestRun);
   const broken = c.status === 'reauth_required' || c.status === 'error';
@@ -136,16 +131,9 @@ export const ConnectionRow: React.FC<{
 
         {canEdit && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {(broken || typedLogin) && (
-              <Button
-                size="sm"
-                variant={broken ? 'primary' : 'ghost'}
-                icon={<KeyRound />}
-                onClick={onReconnect}
-                loading={reconnecting}
-                disabled={connectBusy && !reconnecting}
-              >
-                {typedLogin ? 'Update login' : 'Reconnect'}
+            {broken && (
+              <Button size="sm" icon={<KeyRound />} onClick={onReconnect} loading={reconnecting} disabled={connectBusy && !reconnecting}>
+                Reconnect
               </Button>
             )}
             {/* Slack asks again for its permissions here when RealtyVA adds one, keeping the alerts and switches. */}
@@ -169,7 +157,7 @@ export const ConnectionRow: React.FC<{
             )}
             {Setup && c.status === 'connected' && !settingUp && (
               <Button size="sm" variant="outline" icon={<Settings2 />} onClick={() => setSettingUp(true)}>
-                {importOptional ? 'Import a table' : needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : messaging ? 'Alerts' : mailbox ? 'Lead import' : 'Change'}
+                {importOptional ? 'Import a table' : needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : messaging ? 'Alerts' : c.provider === 'google-mail' ? 'Lead import' : 'Change'}
               </Button>
             )}
             {/* Only providers that import leads sync; Cal.com is synced by the calendar module itself. */}

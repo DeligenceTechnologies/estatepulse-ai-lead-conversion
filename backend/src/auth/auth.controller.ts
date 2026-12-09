@@ -13,7 +13,7 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto, ResetTokenDto } from './dto/reset-password.dto';
-import { ResendVerificationDto, VerifyEmailDto } from './dto/verify-email.dto';
+import { ResendVerificationDto, SignupClaimDto, VerifyEmailDto } from './dto/verify-email.dto';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordResetService } from './password-reset.service';
 
@@ -45,6 +45,20 @@ export class AuthController {
   async verifyEmail(@Body() dto: VerifyEmailDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const { user, ...tokens } = await this.authService.verifyEmail(dto.token, sessionMeta(req));
     return { ...this.sendTokens(res, tokens), user };
+  }
+
+  /**
+   * Asked by the tab that signed up, every few seconds: `{ verified: false }` until the
+   * emailed link is opened anywhere, then a session (and its refresh cookie) for that tab.
+   */
+  @Public()
+  @Post('signup-claim')
+  @HttpCode(HttpStatus.OK)
+  async signupClaim(@Body() dto: SignupClaimDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const result = await this.authService.claimSignup(dto.claim, sessionMeta(req));
+    if (!result.verified) return result;
+    const { verified, user, ...tokens } = result;
+    return { verified, ...this.sendTokens(res, tokens), user };
   }
 
   /** The same answer for every address, registered or not. */

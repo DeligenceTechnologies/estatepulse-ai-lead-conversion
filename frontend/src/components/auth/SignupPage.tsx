@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { messageFor } from '../../lib/api';
+import { rememberSignupClaim } from '../../lib/verifyHandoff';
 import type { CheckEmailState } from './CheckEmailPage';
 import { TimezoneSelect } from '../common/TimezoneSelect';
 import { AuthLayout, Checkbox, Field, FormError, MIN_PASSWORD_LENGTH, PasswordField, SubmitButton, inputClass } from './AuthLayout';
@@ -44,7 +45,7 @@ export const SignupPage: React.FC = () => {
     setError(null);
     setBusy(true);
     try {
-      const { verificationRequired } = await signup({
+      const { verificationRequired, claim } = await signup({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         organizationName: organizationName.trim(),
@@ -54,6 +55,7 @@ export const SignupPage: React.FC = () => {
         timezone,
       });
       if (verificationRequired) {
+        if (claim) rememberSignupClaim(claim);
         navigate('/check-email', { replace: true, state: { email: email.trim(), from: 'signup' } satisfies CheckEmailState });
       } else {
         navigate('/', { replace: true });

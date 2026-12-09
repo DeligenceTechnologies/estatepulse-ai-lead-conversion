@@ -3,13 +3,12 @@ import { isEmail } from '../adapters/gmail/gmail.mapping';
 import type { ProviderClient } from '../adapters/provider-client';
 
 /**
- * The assistant's mailboxes, whatever is behind them: a Gmail connection
- * (through Nango) or a custom IMAP/SMTP mailbox (direct). The email tools only
- * see these shapes; MailboxService routes each call to the right provider.
+ * The assistant's mailboxes: Gmail connections (through Nango). The email tools
+ * only see these shapes; MailboxService routes each call to the provider.
  */
 
-/** Connection providers the assistant can use as a mailbox: Gmail (Nango) and custom IMAP/SMTP (direct). */
-export const MAILBOX_PROVIDERS = ['google-mail', 'custom-email'] as const;
+/** Connection providers the assistant can use as a mailbox. */
+export const MAILBOX_PROVIDERS = ['google-mail'] as const;
 
 export interface GmailBox {
   kind: 'gmail';
@@ -19,14 +18,7 @@ export interface GmailBox {
   client: ProviderClient;
 }
 
-export interface ImapBox {
-  kind: 'imap';
-  connectionId: string;
-  orgId: string;
-  address: string;
-}
-
-export type Mailbox = GmailBox | ImapBox;
+export type Mailbox = GmailBox;
 
 export interface MailSummary {
   id: string;

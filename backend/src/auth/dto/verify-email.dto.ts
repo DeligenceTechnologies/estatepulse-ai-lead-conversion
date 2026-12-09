@@ -8,6 +8,13 @@ export class VerifyEmailDto {
   token!: string;
 }
 
+/** The secret the sign-up tab was given, traded for a session once the address is confirmed. */
+export class SignupClaimDto {
+  @IsString()
+  @Matches(LINK_TOKEN, { message: 'This sign-up is not valid' })
+  claim!: string;
+}
+
 export class ResendVerificationDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   @IsEmail()

@@ -141,7 +141,7 @@ export function emailTools(deps: EmailToolDeps): AssistantTool[] {
             { field: 'Subject', from: null, to: mail.subject },
             { field: 'Message', from: null, to: mail.body },
           ],
-          summary: box.kind === 'gmail' ? 'Sent from Gmail right away; it appears in the Sent folder.' : `Sent from ${box.address} right away; a copy is filed in its Sent folder.`,
+          summary: 'Sent from Gmail right away; it appears in the Sent folder.',
           ...(lead ? { entity: { type: 'lead' as const, id: lead.id, version: lead.updatedAt } } : {}),
         };
       },

@@ -56,6 +56,7 @@ export type ErrorCode =
   | 'PASSWORD_RESET_UNAVAILABLE'
   | 'EMAIL_NOT_VERIFIED'
   | 'EMAIL_VERIFICATION_INVALID'
+  | 'SIGNUP_CLAIM_INVALID'
   | 'INTERNAL'
   | 'NETWORK'
   // Billing (/billing and plan limits anywhere). The server's message is shown.
@@ -129,7 +130,12 @@ export interface AuthSessionResponse extends AuthTokens {
 export interface VerificationPendingResponse {
   verificationRequired: true;
   email: string;
+  /** Kept by the tab that signed up and traded for a session once the emailed link is opened (POST /auth/signup-claim). */
+  claim?: string;
 }
+
+/** POST /auth/signup-claim: nothing until the address is confirmed, then a session, once. */
+export type SignupClaimResponse = { verified: false } | ({ verified: true } & AuthSessionResponse);
 
 export interface RegisterInput {
   organizationName: string;
@@ -200,6 +206,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   PASSWORD_RESET_UNAVAILABLE: 'Password reset by email is not available. Ask your administrator to reset your password.',
   EMAIL_NOT_VERIFIED: 'Confirm your email to sign in. We sent a link when you signed up.',
   EMAIL_VERIFICATION_INVALID: 'This verification link is invalid or has expired. Request a new one.',
+  SIGNUP_CLAIM_INVALID: 'This sign-up can no longer sign in by itself. Sign in instead.',
   INTERNAL: 'Something went wrong on our end. Please try again.',
   NETWORK: 'Cannot reach the server. Check that the API is running.',
   PLAN_LIMIT_REACHED: 'Your plan’s limit is reached. Upgrade to add more.',
@@ -659,6 +666,10 @@ export const api = {
   /** Verifies the address and signs the owner in. */
   verifyEmail: (token: string) =>
     apiFetch<AuthSessionResponse>('/auth/verify-email', { method: 'POST', body: { token } }),
+
+  /** The sign-up tab asking whether its address is confirmed yet; signs it in once it is. */
+  signupClaim: (claim: string) =>
+    apiFetch<SignupClaimResponse>('/auth/signup-claim', { method: 'POST', body: { claim } }),
 
   /** Answers the same whether or not the email has an account waiting. */
   resendVerification: (email: string) =>
