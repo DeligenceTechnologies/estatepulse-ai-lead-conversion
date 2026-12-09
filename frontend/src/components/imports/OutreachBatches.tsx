@@ -169,7 +169,13 @@ const BatchRow: React.FC<{ batch: OutreachBatch; onChanged: () => void }> = ({ b
             className={field}
             aria-label="New time"
           />
-          <TimezoneSelect value={when.timeZone} onChange={(timeZone) => move({ timeZone })} className={`${field} max-w-[14rem]`} />
+          <TimezoneSelect
+            value={when.timeZone}
+            onChange={(timeZone) => move({ timeZone })}
+            size="xs"
+            shape="py-1 rounded-lg"
+            className="w-[14rem] max-w-full"
+          />
           <Button
             size="sm"
             onClick={() => void reschedule()}

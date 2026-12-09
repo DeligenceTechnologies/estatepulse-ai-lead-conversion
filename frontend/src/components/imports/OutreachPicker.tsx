@@ -104,10 +104,19 @@ export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; o
               />
             </label>
           </div>
-          <label className="text-2xs text-slate-400 space-y-1 block">
-            <span className="block font-semibold text-slate-300">Time zone</span>
-            <TimezoneSelect value={value.timeZone} onChange={(timeZone) => move({ timeZone })} className={`${field} w-full`} />
-          </label>
+          {/* A div, not a wrapping <label>: a click anywhere in the open list would otherwise toggle the field. */}
+          <div className="text-2xs text-slate-400 space-y-1">
+            <span id="outreach-tz-label" className="block font-semibold text-slate-300">
+              Time zone
+            </span>
+            <TimezoneSelect
+              id="outreach-tz"
+              labelledBy="outreach-tz-label"
+              value={value.timeZone}
+              onChange={(timeZone) => move({ timeZone })}
+              shape="py-2 rounded-lg"
+            />
+          </div>
           {problem && <div className="text-2xs text-rose-300">{problem}</div>}
         </div>
       )}
