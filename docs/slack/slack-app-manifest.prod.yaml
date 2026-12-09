@@ -1,0 +1,79 @@
+# Slack app manifest for the PRODUCTION app "RealtyVA".
+# Same app as slack-app-manifest.dev.yaml: only the name and the URLs differ.
+# Keep the two files in step: same scopes, same events, same agent_view.
+#
+# Create it at https://api.slack.com/apps -> Create New App -> From a manifest,
+# signed in with the company's production email, in the company's permanent workspace.
+#
+# First time: delete the event_subscriptions and interactivity blocks under settings
+# before you paste. Slack checks the events URL on save, and the prod backend answers it
+# only once SLACK_SIGNING_SECRET is in its env. Put them back after the backend has the secret.
+#
+# Not in here on purpose:
+# - token_rotation_enabled: true cannot be turned off again. Decide before turning it on.
+# - The app icon. Upload it on Basic Information -> Display Information.
+#
+# Keep the bot scopes here identical to SlackAdapter.requiredScopes in the backend.
+
+_metadata:
+  major_version: 2
+  minor_version: 1
+
+display_information:
+  name: RealtyVA
+  description: Lead alerts in Slack and a chat with the RealtyVA assistant.
+  background_color: "#1f3a5f"
+
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: RealtyVA
+    always_online: true
+  agent_view:
+    agent_description: Ask about your leads, calls and meetings. I answer with what you can see in RealtyVA, and I ask before I change anything.
+    suggested_prompts:
+      - title: My hot leads
+        message: Show my hot leads
+      - title: Waiting on a reply
+        message: Which of my leads replied and are waiting for an answer?
+      - title: Tomorrow's meetings
+        message: What meetings do I have tomorrow?
+      - title: Unassigned leads
+        message: Which new leads are not assigned to anyone yet?
+
+oauth_config:
+  redirect_urls:
+    # The Nango host the PROD backend uses (its NANGO_HOST + /oauth/callback).
+    - https://nango.realtyva.ai/oauth/callback
+  scopes:
+    bot:
+      - app_mentions:read   # @mention in a channel: answered in a thread, or "message me in DM" when the office keeps it off
+      - assistant:write     # Slack's AI side panel (agent_view) and its "is thinking" status
+      - channels:read       # channel picker for alerts (public channels)
+      - chat:write          # post alerts and assistant replies
+      - chat:write.public   # post alerts to a public channel without inviting the bot
+      - groups:read         # channel picker: private channels the bot was invited to
+      - im:history          # receive DMs sent to the bot (message.im)
+      - im:write            # open a DM with an agent for personal alerts and the link button
+      - users:read          # needed with users:read.email
+      - users:read.email    # find an agent's Slack user by email for DM alerts
+
+settings:
+  # The prod backend. Slack checks the events URL when this is saved.
+  event_subscriptions:
+    request_url: https://api.realtyva.ai/webhooks/slack/events
+    bot_events:
+      - app_home_opened     # agent_view asks for it (someone opened the app's panel); acknowledged, nothing else
+      - app_mention
+      - message.im
+      - app_uninstalled
+      - tokens_revoked
+  interactivity:
+    is_enabled: true
+    request_url: https://api.realtyva.ai/webhooks/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
