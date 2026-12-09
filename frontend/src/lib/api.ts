@@ -705,4 +705,17 @@ export const api = {
   /** Succeeds by signing the user out everywhere, this browser included. */
   resetPassword: (body: ResetPasswordInput) =>
     apiFetch<{ success: true }>('/auth/reset-password', { method: 'POST', body }),
+
+  /** The homepage's "Call me now": RealtyVA's AI calls this number once, like a new lead. */
+  demoCall: (body: DemoCallInput) => apiFetch<{ success: true }>('/demo-call', { method: 'POST', body }),
 };
+
+export interface DemoCallInput {
+  firstName: string;
+  lastName?: string;
+  /** With the country code. */
+  phone: string;
+  email?: string;
+  /** Hidden field; people leave it empty. */
+  website?: string;
+}

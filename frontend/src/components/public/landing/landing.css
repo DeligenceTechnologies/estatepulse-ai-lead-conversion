@@ -1062,3 +1062,57 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 @media (prefers-reduced-motion: reduce) {
   .lp *, .lp *::before, .lp *::after { animation: none !important; transition: none !important; }
 }
+
+/* Speed-to-lead demo call ("Get a call now", DemoCallModal.tsx): the Book a demo dialog's shell, sized for a form */
+.lp-dc-cta { display: grid; justify-items: start; gap: 10px; margin-top: 10px; }
+.lp-dc-cta .lp-btn svg { width: 18px; height: 18px; }
+.lp-dc-note { font-size: 13px; color: var(--muted); }
+.lp-demo-card.lp-dc-card { width: min(100%, 560px); height: auto; max-height: 100%; }
+.lp-dc-body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 24px; }
+.lp-dc-body form { display: grid; gap: 14px; }
+.lp-dc-lede { margin: 0; font-size: 14.5px; color: var(--muted); }
+.lp-dc-flow { display: grid; gap: 10px; margin: 0; padding: 0 0 0 20px; list-style: decimal; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.lp-dc-flow li::marker { color: var(--accent); font-weight: 700; }
+.lp-dc-flow strong { color: var(--ink); font-weight: 700; }
+.lp-dc-tagline { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; }
+.lp-dc-try { margin: 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.lp-dc-body label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; }
+.lp-dc-label { font-size: 13px; font-weight: 700; }
+.lp-dc-body input { height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 15px; font-weight: 400; outline: none; transition: border-color 0.15s; }
+.lp-dc-body input::placeholder { color: var(--muted); opacity: 0.7; }
+.lp-dc-body input:focus { border-color: var(--accent); }
+/* Fields show focus with their accent border; the page-wide ring would draw a second outline. */
+.lp .lp-dc-body input:focus-visible, .lp .lp-cc-btn:focus-visible, .lp .lp-cc-list:focus-visible { outline: none; }
+.lp-dc-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lp-dc-phone { display: grid; gap: 6px; }
+.lp-dc-phone-row { display: grid; grid-template-columns: 112px 1fr; gap: 8px; }
+.lp-dc-hint { font-size: 12px; color: var(--muted); }
+.lp-dc-trap { position: absolute !important; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.lp-dc-error { margin: 0; padding: 10px 14px; border-radius: 12px; font-size: 14px; color: #e5484d; background: color-mix(in srgb, #e5484d 10%, transparent); }
+.lp-dc-submit { width: 100%; margin-top: 4px; }
+.lp-dc-submit svg { width: 18px; height: 18px; }
+.lp-dc-submit:disabled { opacity: 0.7; cursor: progress; transform: none; }
+.lp-dc-fine { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); text-align: center; }
+.lp-dc-fine a { color: var(--accent); }
+.lp-dc-sent { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 12px 4px 4px; }
+.lp-dc-sent h3 { margin: 6px 0 0; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+.lp-dc-sent p { margin: 0 0 14px; color: var(--muted); max-width: 40ch; }
+.lp-dc-ring { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); animation: lp-dc-pulse 1.4s ease-out infinite; }
+.lp-dc-ring svg { width: 28px; height: 28px; }
+@keyframes lp-dc-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 14px transparent; } }
+
+/* Country code picker: a listbox that always opens below the field */
+.lp-cc { position: relative; }
+.lp-cc-btn { width: 100%; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; outline: none; appearance: none; -webkit-appearance: none; transition: border-color 0.15s; }
+.lp-cc-btn:focus-visible, .lp-cc-btn.is-open { border-color: var(--accent); }
+.lp-cc-btn .flag, .lp-cc-list .flag { font-size: 17px; line-height: 1; }
+.lp-cc-btn .chev { width: 16px; height: 16px; margin-left: auto; color: var(--muted); transition: transform 0.2s var(--ease); }
+.lp-cc-btn.is-open .chev { transform: rotate(180deg); }
+.lp-cc-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; min-width: 220px; margin: 0; padding: 6px; list-style: none; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface); box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.5); outline: none; animation: lp-cc-in 0.16s var(--ease); }
+@keyframes lp-cc-in { from { opacity: 0; transform: translateY(-4px); } }
+.lp-cc-list li { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; font-size: 14px; cursor: pointer; }
+.lp-cc-list li.is-active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.lp-cc-list .name { flex: 1; }
+.lp-cc-list .code { color: var(--muted); font-size: 13px; }
+.lp-cc-list .tick { width: 16px; height: 16px; color: var(--accent); }
+@media (max-width: 600px) { .lp-demo-card.lp-dc-card { width: 100%; height: 100%; max-height: none; } .lp-dc-row { grid-template-columns: 1fr; } }

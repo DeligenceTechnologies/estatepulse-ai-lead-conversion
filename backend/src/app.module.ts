@@ -25,6 +25,7 @@ import { AssistantModule } from './assistant/assistant.module';
 import { CustomWebhookModule } from './custom-webhook/custom-webhook.module';
 import { ContactModule } from './contact/contact.module';
 import { FileImportModule } from './file-import/file-import.module';
+import { DemoCallModule } from './demo-call/demo-call.module';
 import { HealthController } from './health.controller';
 import {QueueModule} from "@/queue/queue.module";
 
@@ -54,6 +55,7 @@ import {QueueModule} from "@/queue/queue.module";
     SlackModule,
     CustomWebhookModule,
     FileImportModule,
+    DemoCallModule,
     AssistantModule,
     ContactModule,
     QueueModule,

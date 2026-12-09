@@ -91,7 +91,7 @@ const LEGACY_GREETING = 'Hi, this is your home-buying assistant, calling about y
 const LEGACY_ROLE =
   '# Role\nYou are a warm, professional AI assistant for a real estate brokerage. You are calling a home-buyer lead who recently enquired, to qualify them over the phone. You placed this call, so never thank them for calling in.';
 
-const DEFAULT_TEMPLATE = {
+export const DEFAULT_TEMPLATE = {
   name: 'RealtyVA Agent',
   greeting: DEFAULT_GREETING,
   instructions:
@@ -124,7 +124,7 @@ export function legacyDefaultsReplaced(a: { greeting?: string | null; instructio
   return Object.keys(patch).length ? patch : null;
 }
 
-const HANGUP_TOOL = {
+export const HANGUP_TOOL = {
   type: 'hangup',
   hangup: {
     description:
@@ -135,7 +135,7 @@ const HANGUP_TOOL = {
 
 const VOICE_CACHE_MS = 10 * 60 * 1000;
 
-const ASSISTANT_MODELS = [
+export const ASSISTANT_MODELS = [
   'meta-llama/Llama-3.3-70B-Instruct',
   'moonshotai/Kimi-K2.6',
   'meta-llama/Meta-Llama-3.1-70B-Instruct',
