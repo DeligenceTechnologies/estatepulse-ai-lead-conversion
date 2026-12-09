@@ -1,6 +1,8 @@
 import { escapeHtml, note, paragraph, renderEmailLayout } from '@/common/mail/email-layout';
 
 export interface PasswordResetEmailInput {
+  /** The header logo (emailLogoUrl); the text logo when unset. */
+  logoUrl?: string;
   firstName: string;
   resetUrl: string;
   expiresInMinutes: number;
@@ -12,6 +14,7 @@ export function passwordResetEmail(input: PasswordResetEmailInput): { subject: s
   const minutes = `${input.expiresInMinutes} minutes`;
 
   const html = renderEmailLayout({
+    logoUrl: input.logoUrl,
     subject,
     preheader: `Use this link within ${minutes} to choose a new password.`,
     heading: `Hi ${input.firstName},`,

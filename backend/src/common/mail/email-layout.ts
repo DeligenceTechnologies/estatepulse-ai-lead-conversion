@@ -7,7 +7,37 @@ export const escapeHtml = (value: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
+/** The logo file the web app serves for emails (frontend/public/brand), shown 32px tall. */
+const EMAIL_LOGO_PATH = '/brand/realtyva-logo-email.png';
+
+/**
+ * Where an email's header logo loads from, given APP_URL. Only a public https
+ * address counts: an inbox cannot load http://localhost, and a broken image
+ * looks worse than the text logo used instead.
+ */
+export function emailLogoUrl(appUrl: string | undefined): string | undefined {
+  const base = appUrl?.replace(/\/+$/, '');
+  return base?.startsWith('https://') ? `${base}${EMAIL_LOGO_PATH}` : undefined;
+}
+
+/**
+ * The header row's cell: the RealtyVA logo on white, the background the logo
+ * is made for. Without a logo address it is "RealtyVA" in the logo's navy and
+ * teal (a shade darker, so it is readable on white), which is also what shows
+ * when an inbox blocks images.
+ */
+export function emailBrandHeader(logoUrl?: string): string {
+  const brand = logoUrl
+    ? `<img src="${escapeHtml(logoUrl)}" width="169" height="32" alt="RealtyVA" style="display:block;width:169px;height:32px;border:0;outline:none;text-decoration:none;font-size:20px;font-weight:800;color:#021e40;">`
+    : `<span style="font-size:20px;font-weight:800;letter-spacing:-0.3px;color:#021e40;">Realty<span style="color:#00968a;">VA</span></span>`;
+  return `<td style="background:#ffffff;padding:20px 28px;border-bottom:1px solid #e2e8f0;">
+              ${brand}
+            </td>`;
+}
+
 export interface EmailLayoutInput {
+  /** From emailLogoUrl; the text logo when unset. */
+  logoUrl?: string;
   /** Plain text; escaped here. */
   subject: string;
   /** Inbox preview line; plain text, escaped here. */
@@ -57,9 +87,7 @@ export function renderEmailLayout(input: EmailLayoutInput): string {
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
           <tr>
-            <td style="background:#059669;padding:20px 28px;">
-              <span style="font-size:18px;font-weight:700;color:#ffffff;">RealtyVA</span>
-            </td>
+            ${emailBrandHeader(input.logoUrl)}
           </tr>
           <tr>
             <td style="padding:28px;">

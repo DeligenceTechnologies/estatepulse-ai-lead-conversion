@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Activity, Eye, EyeOff, Info, Moon, Sun } from 'lucide-react';
+import { Eye, EyeOff, Info, Moon, Sun } from 'lucide-react';
+import { BrandLogo } from '../common/BrandLogo';
 import { Button } from '../common/Button';
 import { useTheme } from '../../lib/theme';
 
@@ -30,13 +31,8 @@ export const AuthLayout: React.FC<{
   <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 py-12 font-sans">
     <ThemeToggle />
     <div className="w-full max-w-md">
-      <div className="flex items-center gap-2.5 mb-8 justify-center">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 grid place-items-center shadow-lg shadow-emerald-500/30 ring-1 ring-inset ring-white/20">
-          <Activity className="w-[18px] h-[18px] text-on-accent" strokeWidth={2.6} aria-hidden />
-        </div>
-        <span className="text-lg font-extrabold tracking-tight">
-          Realty<span className="text-emerald-400">VA</span>
-        </span>
+      <div className="flex justify-center mb-8">
+        <BrandLogo variant="full" className="h-14 sm:h-16 w-auto" />
       </div>
 
       <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-7">

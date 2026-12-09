@@ -1,6 +1,8 @@
 import { detailRows, escapeHtml, note, paragraph, renderEmailLayout } from '@/common/mail/email-layout';
 
 export interface ConnectionBrokenEmailInput {
+  /** The header logo (emailLogoUrl); the text logo when unset. */
+  logoUrl?: string;
   firstName: string;
   organizationName: string;
   /** e.g. "Telnyx", "Calendly". */
@@ -18,6 +20,7 @@ export function connectionBrokenEmail(input: ConnectionBrokenEmailInput): { subj
   const intro = `${input.providerLabel} stopped accepting the connection for ${input.organizationName}. Access was revoked, expired, or the password changed.`;
 
   const html = renderEmailLayout({
+    logoUrl: input.logoUrl,
     subject,
     preheader: `Reconnect ${input.providerLabel} to resume. ${input.impact}`,
     heading: `Hi ${input.firstName},`,

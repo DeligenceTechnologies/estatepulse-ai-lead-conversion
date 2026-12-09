@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { emailLogoUrl } from '@/common/mail/email-layout';
 import { connectionBrokenEmail } from '@/common/mail/templates/connection-broken-email';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { MailService } from '@/common/service/mail.service';
@@ -65,6 +66,7 @@ export class ConnectionAlertService {
           kind: 'connection.broken',
           to: owner.email,
           ...connectionBrokenEmail({
+            logoUrl: emailLogoUrl(this.appUrl),
             firstName: owner.firstName,
             organizationName: org.name,
             providerLabel: event.providerLabel,

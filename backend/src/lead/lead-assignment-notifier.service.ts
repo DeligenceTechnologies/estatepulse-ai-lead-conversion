@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { emailLogoUrl } from '@/common/mail/email-layout';
 import { MailService } from '@/common/service/mail.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { AppEnv } from '@/common/utils/interface';
@@ -77,6 +78,7 @@ export class LeadAssignmentNotifier {
         kind: 'lead.assigned',
         to: agent.email,
         ...leadAssignedEmail({
+          logoUrl: emailLogoUrl(this.appUrl),
           agentFirstName: agent.firstName,
           organizationName: agent.organization.name,
           assignedByName: actor ? fullName(actor.firstName, actor.lastName, 'A teammate') : null,
