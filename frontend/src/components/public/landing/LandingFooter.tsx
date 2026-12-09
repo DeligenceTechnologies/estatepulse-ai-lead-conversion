@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { LEGAL_ENTITY } from '../../../content/legal';
 import { BrandLogo } from '../../common/BrandLogo';
 
 /**
@@ -79,8 +80,14 @@ export const LandingFooter: React.FC = () => (
       </div>
 
       <div className="lp-foot-bottom">
-        <p>© {new Date().getFullYear()} RealtyVA. All rights reserved.</p>
-        <p>Built for real estate teams.</p>
+        {/* Who runs the site, stated plainly: the demo and contact links go to the company's own addresses. */}
+        <p>
+          © {new Date().getFullYear()} {LEGAL_ENTITY.companyName}. {LEGAL_ENTITY.productName} is a product of{' '}
+          {LEGAL_ENTITY.companyName}. All rights reserved.
+        </p>
+        <p>
+          Contact: <a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>{LEGAL_ENTITY.contactEmail}</a>
+        </p>
       </div>
     </div>
   </footer>

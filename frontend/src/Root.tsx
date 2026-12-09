@@ -9,6 +9,8 @@ import { SignupPage } from './components/auth/SignupPage';
 import { VerifyEmailPage } from './components/auth/VerifyEmailPage';
 import { LandingPage } from './components/public/LandingPage';
 import { ContactPage } from './components/public/ContactPage';
+import { NotFoundPage } from './components/public/NotFoundPage';
+import { isAppPath } from './context/appViews';
 import { PrivacyPage } from './components/public/PrivacyPage';
 import { TermsPage } from './components/public/TermsPage';
 import { useAuth } from './context/AuthContext';
@@ -62,12 +64,33 @@ const Home: React.FC = () => {
 };
 
 /**
+ * Every path not listed in Root. A section of the app (/dashboard, /leads, ...)
+ * goes to the role's shell, behind sign-in. Any other path shows "Page not
+ * found" to a signed-out visitor instead of the sign-in form: a login page
+ * answering every made-up URL is a phishing pattern to Google Safe Browsing.
+ * Signed in, unknown paths still go to the shell, which opens its home view.
+ */
+const AppOrNotFound: React.FC = () => {
+  const { status } = useAuth();
+  const { pathname } = useLocation();
+  if (status === 'loading') return null;
+  if (status !== 'authed' && !isAppPath(pathname)) return <NotFoundPage />;
+  return (
+    <RequireAuth>
+      <Lazy>
+        <RoleShell />
+      </Lazy>
+    </RequireAuth>
+  );
+};
+
+/**
  * These routes decide only the auth boundary. Section paths (/dashboard,
  * /leads, ...) all fall through `*` to the role's shell, which maps the path to
  * a view itself: AppContext's activeView for an owner, AgentApp for an agent.
  *
- * /terms, /privacy and /contact are listed so they stay out of `*`, which would send a
- * visitor to /login. They render for everyone, signed in or not.
+ * /terms, /privacy and /contact are listed so they stay out of `*`, which would show a
+ * visitor "Page not found". They render for everyone, signed in or not.
  */
 export const Root: React.FC = () => (
   <Routes>
@@ -113,15 +136,6 @@ export const Root: React.FC = () => (
         </RequireAuth>
       }
     />
-    <Route
-      path="*"
-      element={
-        <RequireAuth>
-          <Lazy>
-            <RoleShell />
-          </Lazy>
-        </RequireAuth>
-      }
-    />
+    <Route path="*" element={<AppOrNotFound />} />
   </Routes>
 );

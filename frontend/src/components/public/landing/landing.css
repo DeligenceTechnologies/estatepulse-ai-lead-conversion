@@ -1032,6 +1032,7 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-foot-col a:hover { color: var(--ink); }
 .lp-foot-bottom { margin-top: 48px; padding-top: 22px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; font-size: 13px; color: var(--muted); }
 .lp-foot-bottom p { margin: 0; }
+.lp-foot-bottom a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- Legal pages (/terms, /privacy) ---------- */
 
