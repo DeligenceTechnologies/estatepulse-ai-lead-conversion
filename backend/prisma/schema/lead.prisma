@@ -88,6 +88,7 @@ model Lead {
   mergedInto    Lead?                @relation("LeadMergedInto", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedLeads   Lead[]               @relation("LeadMergedInto")
   submissions   LeadSubmission[]
+  importRows    ImportRow[]
   duplicatesAsA DuplicateCandidate[] @relation("DuplicateLeadA")
   duplicatesAsB DuplicateCandidate[] @relation("DuplicateLeadB")
   customWebhookDeliveries CustomWebhookDelivery[]

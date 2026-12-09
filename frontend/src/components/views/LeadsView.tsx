@@ -27,7 +27,9 @@ import { useApp } from '../../context/AppContext';
 import { LEADS_CHANGED_EVENT, leadsApi, type LeadStats, type ListLeadsParams, type LiveLead } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useLiveEvents } from '../../lib/liveEvents';
+import { fileImportEnabled } from '../../utils/fileImportApi';
 import { startLabel } from '../../utils/outreachApi';
+import { FileImportModal } from '../imports/FileImportModal';
 import { NewLeadModal } from '../modals/NewLeadModal';
 import { PAGE_SIZE_OPTIONS, Pagination } from '../common/Pagination';
 import { useLiveQuery } from '../../lib/useLiveQuery';
@@ -273,8 +275,14 @@ export const LeadsView: React.FC = () => {
   // Set when the reader takes leads: their own entry in the agent filter reads "Mine".
   const { user, role } = useAuth();
   const isOwner = role === 'owner';
-  // "Add Lead" (owner only): one lead typed in by hand.
+  // "Add Leads" (owner only): one lead typed in by hand, or a file import where the server has it switched on.
+  const [canImport, setCanImport] = useState(false);
+  const [addMenu, setAddMenu] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  useEffect(() => {
+    if (isOwner) void fileImportEnabled().then(setCanImport);
+  }, [isOwner]);
   const {
     setSelectedLeadId,
     setPreCallLeadId,
@@ -420,8 +428,67 @@ export const LeadsView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          {isOwner && <Button onClick={() => setAddOpen(true)}>Add Lead</Button>}
+          {isOwner && (
+            <div
+              className="relative"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAddMenu(false);
+              }}
+            >
+              <Button onClick={() => setAddMenu((v) => !v)} aria-haspopup="menu" aria-expanded={addMenu}>
+                Add Leads
+              </Button>
+              {addMenu && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1 w-56 bg-slate-900 border border-slate-800 rounded-xl shadow-xl p-1 z-20 text-xs"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAddMenu(false);
+                      setAddOpen(true);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-100 flex items-center gap-2 cursor-pointer"
+                  >
+                    <PenLine className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>
+                      Add a lead
+                      <span className="block text-2xs text-slate-500">Type in one person's details</span>
+                    </span>
+                  </button>
+                  {canImport && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAddMenu(false);
+                        setImportOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <FileUp className="w-3.5 h-3.5 text-sky-300" />
+                      <span>
+                        Import from CSV / Excel
+                        <span className="block text-2xs text-slate-500">Reviewed before anyone is contacted</span>
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {addOpen && <NewLeadModal onClose={() => setAddOpen(false)} onCreated={() => refresh()} />}
+          {importOpen && (
+            <FileImportModal
+              onClose={() => setImportOpen(false)}
+              onImported={() => {
+                // Approved leads appear here; the rest wait in Import Review.
+                refresh();
+              }}
+            />
+          )}
         </div>
       </div>
 

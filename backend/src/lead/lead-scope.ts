@@ -20,8 +20,12 @@ export const visibleLeads = (auth: AuthContext) =>
     ...(canReadAllLeads(auth) ? {} : { assignedToId: auth.userId }),
   }) satisfies Prisma.LeadWhereInput;
 
-/** A lead awaiting consent review stays out of every lead list. */
+/**
+ * A lead still waiting in Import Review (or rejected there), or a manual lead awaiting consent
+ * review, stays out of every lead list: it is not a lead the office works until the owner decides.
+ */
 export const OUTSIDE_CONSENT_REVIEW = {
+  importRows: { none: { reviewState: { in: ['pending', 'rejected'] } } },
   NOT: AWAITING_CONSENT_REVIEW,
 } satisfies Prisma.LeadWhereInput;
 

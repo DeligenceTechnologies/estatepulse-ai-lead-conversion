@@ -48,28 +48,10 @@ export const envValidationSchema = Joi.object({
         .empty('')
         .default(Joi.ref('NODE_ENV', { adjust: (env) => env === 'production' })),
 
-    MAIL_PROVIDER: Joi.string().valid('smtp', 'resend', 'ses').empty('').optional(),
+    MAIL_PROVIDER: Joi.string().valid('ses').empty('').optional(),
 
     MAIL_FROM: Joi.string().trim().pattern(MAIL_FROM_FORMAT).empty('').when('MAIL_PROVIDER', {
         is: Joi.exist(),
-        then: Joi.required(),
-    }),
-
-    SMTP_HOST: Joi.string().empty('').when('MAIL_PROVIDER', {
-        is: 'smtp',
-        then: Joi.required(),
-    }),
-    SMTP_PORT: Joi.number().port().empty('').default(587),
-    SMTP_USER: Joi.string().empty('').optional(),
-    SMTP_PASS: Joi.string().empty('').optional(),
-    SMTP_SECURE: Joi.boolean()
-        .truthy('true')
-        .falsy('false')
-        .empty('')
-        .default(false),
-
-    RESEND_API_KEY: Joi.string().empty('').when('MAIL_PROVIDER', {
-        is: 'resend',
         then: Joi.required(),
     }),
 
@@ -114,9 +96,11 @@ export const envValidationSchema = Joi.object({
     INTEGRATION_SYNC_MAX_RECORDS: Joi.number().integer().min(100).max(200_000).default(20_000),
     // Seconds between automatic syncs of every connected account (provider -> RealtyVA). 0 or empty = off.
     INTEGRATION_SYNC_INTERVAL_SECONDS: Joi.number().integer().min(0).max(86_400).empty('').default(0),
-    // Custom email (IMAP/SMTP): allow mail servers on private, loopback or link-local addresses and any
-    // port. Development only (a local GreenMail/Mailpit); in production it would let users probe the internal network.
-    CUSTOM_EMAIL_ALLOW_PRIVATE_HOSTS: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
+
+    // CSV / Excel lead import (Leads → Add Leads → Import) and its Import Review queue. Off: those routes answer 404 and the app hides them.
+    FILE_IMPORT_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
+    // Largest file accepted, in bytes (5 MB by default; the request itself is capped at 20 MB).
+    FILE_IMPORT_MAX_BYTES: Joi.number().integer().positive().max(20 * 1024 * 1024).default(5 * 1024 * 1024),
 
     // Public https address of this API, e.g. https://api.example.com. When set, Calendly and Cal.com
     // push booking changes to POST /calendar-webhooks/:connectionId; without it availability is polled only.

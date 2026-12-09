@@ -42,6 +42,9 @@ const APP_VIEWS = [
   'integrations',
   'ai_settings',
   'analytics',
+  // Live API: leads imported from CSV / Excel files waiting for approval, plus
+  // leads added by hand waiting for their consent (its "Consent needed" tab).
+  'import_review',
   // Live API: leads added by hand waiting for their consent.
   'consent_review',
   // Live API: leads that look like the same person, to merge or dismiss.

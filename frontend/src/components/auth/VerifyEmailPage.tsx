@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+import { CheckCircle2, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { messageFor } from '../../lib/api';
 import { AuthLayout, FormError } from './AuthLayout';
 
 /**
  * Where the verification email lands. The token is read once and dropped from
- * the address bar; a successful check signs the owner in and opens the app.
+ * the address bar; a successful check signs the owner in. When the tab they
+ * signed up in is still open on "Check your email", the app opens there and this
+ * tab says so; otherwise the app opens here.
  */
 export const VerifyEmailPage: React.FC = () => {
   const { verifyEmail } = useAuth();
@@ -15,6 +17,7 @@ export const VerifyEmailPage: React.FC = () => {
   const [params] = useSearchParams();
   const [token] = useState(() => params.get('token') ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [handedOff, setHandedOff] = useState(false);
   // The link is single use: StrictMode's second effect run must not spend it again.
   const started = useRef(false);
 
@@ -27,10 +30,44 @@ export const VerifyEmailPage: React.FC = () => {
       return;
     }
     verifyEmail(token)
-      .then(() => navigate('/', { replace: true }))
+      .then(({ handedOff: elsewhere }) => {
+        if (!elsewhere) {
+          navigate('/', { replace: true });
+          return;
+        }
+        setHandedOff(true);
+        // Only works where the browser allows a page to close its own tab; the message below covers the rest.
+        window.close();
+      })
       .catch((err) => setError(messageFor(err)));
     // Runs once: the token is captured on first render and the URL is then cleared.
   }, []);
+
+  if (handedOff) {
+    return (
+      <AuthLayout
+        title="Email confirmed"
+        subtitle="You are signed in."
+        footer={
+          <button
+            type="button"
+            onClick={() => navigate('/', { replace: true })}
+            className="text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer"
+          >
+            Open the app in this tab instead
+          </button>
+        }
+      >
+        <div className="flex items-start gap-3 text-sm text-slate-300">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+          <p>
+            Your account is active. RealtyVA has opened in the tab where you signed up — switch back to it to carry on.
+            You can close this tab.
+          </p>
+        </div>
+      </AuthLayout>
+    );
+  }
 
   if (!error) {
     return (

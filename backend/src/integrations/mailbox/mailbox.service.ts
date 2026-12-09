@@ -3,9 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { PERMISSIONS } from '@/role/permissions';
-import { CUSTOM_EMAIL_PROVIDER } from '../adapters/custom-email/custom-email.types';
-import { ImapMailboxService } from '../adapters/custom-email/imap-mailbox.service';
-import { GMAIL_PROVIDER, GmailMailboxService } from '../adapters/gmail/gmail-mailbox.service';
+import { GmailMailboxService } from '../adapters/gmail/gmail-mailbox.service';
 import { ProviderClient } from '../adapters/provider-client';
 import { NangoService } from '../nango/nango.service';
 import { MAILBOX_PROVIDERS, type Mailbox, type MailDetail, type MailSummary, type OutgoingMail } from './mailbox.types';
@@ -19,7 +17,7 @@ interface MailboxRow {
 }
 
 /**
- * The office's mailboxes for the assistant (Gmail and custom IMAP/SMTP), and
+ * The office's mailboxes for the assistant (connected Gmail accounts), and
  * the one place that decides who may use which.
  *
  * Who may use a mailbox: the person who connected it, and people who manage the
@@ -33,7 +31,6 @@ export class MailboxService {
     private readonly prisma: PrismaService,
     private readonly nango: NangoService,
     private readonly gmail: GmailMailboxService,
-    private readonly imap: ImapMailboxService,
   ) {}
 
   /** The mailboxes this user may use, theirs first. */
@@ -70,7 +67,7 @@ export class MailboxService {
    */
   async pick(auth: AuthContext, address?: string | null): Promise<Mailbox> {
     const all = await this.mailboxes(auth);
-    if (!all.length) throw new AppError('NOT_FOUND', 'No email account is connected for this user. Connect Gmail or another mailbox on the Lead Integrations page first.');
+    if (!all.length) throw new AppError('NOT_FOUND', 'No email account is connected for this user. Connect Gmail on the Lead Integrations page first.');
     let chosen = all;
     if (address) {
       chosen = all.filter((m) => m.address === address.trim().toLowerCase());
@@ -91,32 +88,25 @@ export class MailboxService {
   }
 
   async search(box: Mailbox, query: string, limit: number): Promise<{ emails: MailSummary[]; ignored: string[] }> {
-    if (box.kind === 'imap') return this.imap.search(box, query, limit);
     return { emails: await this.gmail.search(box, query, limit), ignored: [] };
   }
 
   read(box: Mailbox, id: string): Promise<MailDetail> {
-    return box.kind === 'imap' ? this.imap.read(box, id) : this.gmail.read(box, id);
+    return this.gmail.read(box, id);
   }
 
   prepare(box: Mailbox, mail: OutgoingMail): Promise<OutgoingMail & { threadId: string | null }> {
-    return box.kind === 'imap' ? this.imap.prepare(box, mail) : this.gmail.prepare(box, mail);
+    return this.gmail.prepare(box, mail);
   }
 
   send(box: Mailbox, mail: OutgoingMail): Promise<{ id: string | null; threadId: string | null }> {
-    return box.kind === 'imap' ? this.imap.send(box, mail) : this.gmail.send(box, mail);
+    return this.gmail.send(box, mail);
   }
 
   private async open(orgId: string, m: MailboxRow): Promise<Mailbox> {
     if (m.status === 'reauth_required') {
-      throw new AppError(
-        'CONFLICT',
-        m.provider === GMAIL_PROVIDER
-          ? `Gmail access for ${m.address} has expired. Reconnect it on the Lead Integrations page.`
-          : `The mail server no longer accepts the login for ${m.address}. Update the password on the Lead Integrations page.`,
-      );
+      throw new AppError('CONFLICT', `Gmail access for ${m.address} has expired. Reconnect it on the Lead Integrations page.`);
     }
-    if (m.provider === CUSTOM_EMAIL_PROVIDER) return { kind: 'imap', connectionId: m.connectionId, orgId, address: m.address };
     if (!this.nango.configured) throw new AppError('UPSTREAM_ERROR', 'Integrations are not configured on this server.');
     const row = await this.prisma.integrationConnection.findUniqueOrThrow({ where: { id: m.connectionId }, select: { providerConfigKey: true, nangoConnectionId: true } });
     return { kind: 'gmail', connectionId: m.connectionId, orgId, address: m.address, client: new ProviderClient(this.nango, row.providerConfigKey, row.nangoConnectionId) };

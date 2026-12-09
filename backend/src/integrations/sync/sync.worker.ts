@@ -10,7 +10,6 @@ import { INTEGRATION_SYNC_QUEUE, IntegrationSyncJob } from '@/queue/queue.consta
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { IMPORT_CHECKPOINT_KEY } from '../adapters/adapter.interface';
 import { ProviderClient } from '../adapters/provider-client';
-import { isDirectConnection } from '../adapters/custom-email/custom-email.types';
 import { EMPTY_STATS, type SyncJobData, type SyncStats } from '../integrations.types';
 import { NangoError, NangoService } from '../nango/nango.service';
 import { PrimarySyncService } from '../primary/primary-sync.service';
@@ -99,8 +98,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     if (connection.status === 'disconnected' || connection.status === 'reauth_required') {
       throw new UnrecoverableError(connection.status === 'disconnected' ? 'The account was disconnected.' : 'Reconnect this account to sync.');
     }
-    // A direct connection (custom-email) reads its own login; only Nango providers need Nango.
-    if (!this.nango.configured && !isDirectConnection(connection)) throw new UnrecoverableError('Nango is not configured on this server.');
+    if (!this.nango.configured) throw new UnrecoverableError('Nango is not configured on this server.');
 
     await this.prisma.integrationSyncRun.update({
       where: { id: run.id },
@@ -112,7 +110,6 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
       connectionId: connection.id,
       orgId: connection.orgId,
       settings,
-      // Never called for a direct connection: its adapter opens its own login by connection id.
       client: new ProviderClient(this.nango, connection.providerConfigKey, connection.nangoConnectionId),
       actorId: null,
     };
@@ -162,10 +159,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
       );
       if (error instanceof NangoError) {
         if (error.kind === 'REAUTH') {
-          const reason = isDirectConnection(connection)
-            ? `${error.message} Update the login to continue.`
-            : `${providerName} access was revoked or has expired. Reconnect to continue.`;
-          await this.markConnection(connection.id, 'reauth_required', 'REAUTH_REQUIRED', reason);
+          await this.markConnection(connection.id, 'reauth_required', 'REAUTH_REQUIRED', `${providerName} access was revoked or has expired. Reconnect to continue.`);
           throw new UnrecoverableError(`${providerName} access was revoked or has expired.`);
         }
         if (error.kind === 'MISCONFIGURED') {
@@ -178,10 +172,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
           await this.prisma.integrationSyncRun.update({ where: { id: run.id }, data: { status: 'queued', errorMessage: `${providerName} rate limit reached; resuming shortly.` } });
           throw new DelayedError();
         }
-        if (error.kind === 'REJECTED') {
-          // A direct connection's refusal is already a sentence for the owner (TLS mismatch, unknown host).
-          throw new UnrecoverableError(isDirectConnection(connection) ? error.message : `${providerName} refused a request (HTTP ${error.status}).`);
-        }
+        if (error.kind === 'REJECTED') throw new UnrecoverableError(`${providerName} refused a request (HTTP ${error.status}).`);
       }
       // A customer-fixable setup problem (AppError / HttpException): say it, do not retry.
       if (error instanceof HttpException) throw new UnrecoverableError(safeMessage(error));

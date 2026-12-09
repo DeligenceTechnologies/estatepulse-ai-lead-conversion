@@ -69,16 +69,6 @@ export class UpdateSettingsDto {
   settings!: Record<string, unknown>;
 }
 
-/**
- * A typed login for a provider RealtyVA connects itself (custom-email: email,
- * username, password, imap {host, port, secure}, smtp {...}). Validated by the
- * adapter; the password is sealed on the row and never returned.
- */
-export class DirectLoginDto {
-  @IsObject()
-  login!: Record<string, unknown>;
-}
-
 export class ListResourcesQueryDto {
   @IsString()
   @Matches(/^[a-z_]{1,30}$/)

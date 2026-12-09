@@ -17,8 +17,36 @@ model LeadSource {
   submissions            LeadSubmission[]
   integrationConnections IntegrationConnection[]
   customWebhook          CustomWebhook?
+  importRows             ImportRow[]
 
   @@unique([orgId, code])
   @@index([orgId])
   @@map("lead_sources")
+}
+
+/// One row of an uploaded CSV / Excel file, tracked against the lead it became.
+/// A lead whose row is pending or rejected waits in Import Review, out of every lead list.
+model ImportRow {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  orgId        String            @map("organization_id") @db.Uuid
+  leadSourceId String            @map("lead_source_id") @db.Uuid
+  rowKey       String            @map("row_key") @db.VarChar(64)
+  leadId       String?           @map("lead_id") @db.Uuid
+  contentHash  String            @map("content_hash") @db.VarChar(64)
+  rowNumber    Int               @map("row_number")
+  reviewState  ImportReviewState @default(pending) @map("review_state")
+  reviewedBy   String?           @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime?         @map("reviewed_at") @db.Timestamptz(6)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  leadSource   LeadSource   @relation(fields: [leadSourceId], references: [id], onDelete: Cascade)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  reviewer     User?        @relation(fields: [reviewedBy], references: [id], onDelete: SetNull)
+
+  @@unique([leadSourceId, rowKey])
+  @@index([orgId, reviewState, createdAt(sort: Desc)])
+  @@index([leadId])
+  @@map("import_rows")
 }

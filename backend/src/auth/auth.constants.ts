@@ -22,6 +22,7 @@ export enum AuthErrorCode {
   PASSWORD_RESET_UNAVAILABLE = 'PASSWORD_RESET_UNAVAILABLE',
   EMAIL_NOT_VERIFIED = 'EMAIL_NOT_VERIFIED',
   EMAIL_VERIFICATION_INVALID = 'EMAIL_VERIFICATION_INVALID',
+  SIGNUP_CLAIM_INVALID = 'SIGNUP_CLAIM_INVALID',
 }
 
 export function authError(status: HttpStatus, message: string, code: AuthErrorCode): HttpException {

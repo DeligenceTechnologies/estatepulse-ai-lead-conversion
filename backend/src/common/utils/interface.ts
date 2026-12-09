@@ -1,14 +1,8 @@
-export type MailProvider = 'smtp' | 'resend' | 'ses';
+export type MailProvider = 'ses';
 
 export interface MailEnv {
   MAIL_PROVIDER?: MailProvider;
   MAIL_FROM?: string;
-  SMTP_HOST?: string;
-  SMTP_PORT: number;
-  SMTP_USER?: string;
-  SMTP_PASS?: string;
-  SMTP_SECURE: boolean;
-  RESEND_API_KEY?: string;
   AWS_SES_REGION?: string;
   AWS_SES_ACCESS_KEY_ID?: string;
   AWS_SES_SECRET_ACCESS_KEY?: string;
@@ -48,6 +42,13 @@ export interface IntegrationEnv {
   NODE_ENV: 'development' | 'test' | 'production';
 }
 
+/** CSV / Excel lead import and its Import Review queue. */
+export interface FileImportEnv {
+  FILE_IMPORT_ENABLED: boolean;
+  FILE_IMPORT_MAX_BYTES: number;
+  OUTREACH_SCHEDULING_ENABLED: boolean;
+}
+
 export interface QueueEnv {
   REDIS_URL: string;
   QUEUE_PREFIX: string;
@@ -79,5 +80,4 @@ export interface NangoEnv {
   INTEGRATION_WORKER_CONCURRENCY: number;
   INTEGRATION_SYNC_MAX_RECORDS: number;
   INTEGRATION_SYNC_INTERVAL_SECONDS: number;
-  CUSTOM_EMAIL_ALLOW_PRIVATE_HOSTS: boolean;
 }

@@ -21,6 +21,7 @@ import {
   type Role,
 } from '../lib/api';
 import { setDisplayTimeZone } from '../lib/datetime';
+import { offerVerifiedSession } from '../lib/verifyHandoff';
 
 type AuthStatus = 'loading' | 'authed' | 'anon';
 
@@ -58,9 +59,20 @@ interface AuthContextType {
   explicitLogout: boolean;
   login: (email: string, password: string, keepSignIn: boolean) => Promise<void>;
   /** Resolves to `verificationRequired` when the owner must confirm their email before a session starts. */
-  signup: (input: RegisterInput) => Promise<{ verificationRequired: boolean }>;
-  /** Opens the emailed verification link: verifies the address and signs in. */
-  verifyEmail: (token: string) => Promise<void>;
+  signup: (input: RegisterInput) => Promise<{ verificationRequired: boolean; claim?: string }>;
+  /**
+   * In the tab that signed up: asks whether the emailed link was opened (in any tab, browser
+   * or device) and, once it was, signs this tab in. Resolves true when signed in.
+   */
+  claimSignup: (claim: string) => Promise<boolean>;
+  /**
+   * Opens the emailed verification link: verifies the address and signs in. Resolves to
+   * `handedOff` when a "Check your email" tab of this browser took the session and opened
+   * the app there, so this tab only has to say so.
+   */
+  verifyEmail: (token: string) => Promise<{ handedOff: boolean }>;
+  /** In the "Check your email" tab: starts the session another tab just verified. */
+  adoptVerifiedSession: (accessToken: string, expiresAt: number) => Promise<void>;
   /** Re-reads /auth/me, e.g. after the user's role or profile changed. */
   refreshSession: () => Promise<void>;
   logout: () => void;
@@ -153,7 +165,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * and permissions come from /auth/me, which is also what a reload reads, so
    * there is one source for "who is signed in".
    */
-  const startSession = async (session: AuthSessionResponse, keepSignIn: boolean): Promise<MeResponse> => {
+  const startSession = async (
+    session: Pick<AuthSessionResponse, 'accessToken' | 'accessTokenExpiresAt'>,
+    keepSignIn: boolean,
+  ): Promise<MeResponse> => {
     setToken(session.accessToken, session.accessTokenExpiresAt);
     rememberSession(keepSignIn);
     setExplicitLogout(false);
@@ -174,14 +189,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signup: AuthContextType['signup'] = async (input) => {
     const result = await api.register(input);
-    if ('verificationRequired' in result) return { verificationRequired: true };
+    if ('verificationRequired' in result) return { verificationRequired: true, claim: result.claim };
     await startSession(result, false);
     toast.success('Workspace created. You are its owner.');
     return { verificationRequired: false };
   };
 
+  const claimSignup: AuthContextType['claimSignup'] = async (claim) => {
+    const result = await api.signupClaim(claim);
+    if (!result.verified) return false;
+    const data = await startSession(result, false);
+    toast.success(`Email confirmed. Welcome, ${displayName(data)}.`);
+    return true;
+  };
+
   const verifyEmail: AuthContextType['verifyEmail'] = async (token) => {
-    const data = await startSession(await api.verifyEmail(token), false);
+    const session = await api.verifyEmail(token);
+    // The tab the owner signed up in is usually still open on "Check your email": continue there.
+    // Offered at once, before this tab's own sign-in, so that tab gets it without waiting for its next poll.
+    const expires = new Date(session.accessTokenExpiresAt).getTime();
+    const offered = offerVerifiedSession(session.accessToken, Number.isFinite(expires) ? expires : Date.now() + 10 * 60_000);
+    const data = await startSession(session, false);
+    if (await offered) return { handedOff: true };
+    toast.success(`Email confirmed. Welcome, ${displayName(data)}.`);
+    return { handedOff: false };
+  };
+
+  const adoptVerifiedSession: AuthContextType['adoptVerifiedSession'] = async (accessToken, expiresAt) => {
+    const data = await startSession({ accessToken, accessTokenExpiresAt: new Date(expiresAt).toISOString() }, false);
     toast.success(`Email confirmed. Welcome, ${displayName(data)}.`);
   };
 
@@ -280,11 +315,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         explicitLogout,
         login,
         signup,
+        claimSignup,
         refreshSession,
         logout,
         logoutAll,
         changePassword,
         verifyEmail,
+        adoptVerifiedSession,
         retryRestore,
       }}
     >

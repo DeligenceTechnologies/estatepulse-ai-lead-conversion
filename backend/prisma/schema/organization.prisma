@@ -28,6 +28,7 @@ model Organization {
   contactSuppressions    ContactSuppression[]
   dailySummaryRuns       DailySummaryRun[]
   leadSubmissions        LeadSubmission[]
+  importRows             ImportRow[]
   leadMerges             LeadMerge[]
   duplicateCandidates    DuplicateCandidate[]
   subscription           Subscription?

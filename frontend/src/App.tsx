@@ -19,6 +19,7 @@ import { IntegrationsView } from './components/views/IntegrationsView';
 import { AISettingsView } from './components/views/AISettingsView';
 import { ComingSoonView } from './components/views/ComingSoonView';
 import { ConsentReviewView } from './components/views/ConsentReviewView';
+import { ImportReviewView } from './components/views/ImportReviewView';
 import { DuplicatesView } from './components/views/DuplicatesView';
 import { AppointmentsView } from './components/views/AppointmentsView';
 import { CallsView } from './components/views/CallsView';
@@ -54,6 +55,7 @@ const AppContent: React.FC = () => {
         {activeView === 'meetings' && <Navigate to="/settings?tab=calendar" replace />}
         {activeView === 'my_availability' && <AgentAvailability />}
         {activeView === 'integrations' && <IntegrationsView />}
+        {activeView === 'import_review' && <ImportReviewView />}
         {activeView === 'consent_review' && <ConsentReviewView />}
         {activeView === 'duplicates' && <DuplicatesView />}
         {activeView === 'ai_settings' && <AISettingsView />}

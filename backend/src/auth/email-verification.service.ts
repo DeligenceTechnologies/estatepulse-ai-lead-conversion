@@ -17,6 +17,9 @@ const RESEND_COOLDOWN_MS = 60_000;
 const MAX_LINKS_PER_HOUR = 5;
 const HOUR_MS = 60 * 60_000;
 
+const invalidClaim = () =>
+  authError(HttpStatus.BAD_REQUEST, 'This sign-up can no longer sign in by itself. Sign in instead.', AuthErrorCode.SIGNUP_CLAIM_INVALID);
+
 const invalidLink = () =>
   authError(
     HttpStatus.BAD_REQUEST,
@@ -57,6 +60,48 @@ export class EmailVerificationService implements OnModuleInit {
         'EMAIL_VERIFICATION_REQUIRED is on, but verification emails cannot be sent: set MAIL_PROVIDER and APP_URL, or turn it off.',
       );
     }
+  }
+
+  /**
+   * The secret handed to the tab that signed up, and what to store for it. Once the emailed
+   * link is opened — in another tab, another browser or on a phone — that tab trades the
+   * secret for a session (claimSession), so the owner carries on where they signed up.
+   */
+  newSignupClaim(): { claim: string; signupClaimHash: string; signupClaimExpiresAt: Date } {
+    const claim = randomBytes(32).toString('base64url');
+    return { claim, signupClaimHash: sha256Hex(claim), signupClaimExpiresAt: new Date(Date.now() + TOKEN_TTL_HOURS * HOUR_MS) };
+  }
+
+  /**
+   * The sign-up tab asking whether its address is confirmed yet. null while it is not; the
+   * account once it is, and only once: the claim is spent in the same step. Only the tab that
+   * submitted the sign-up holds the claim, and it works only after the emailed link was opened.
+   */
+  async claimSession(claim: string): Promise<User | null> {
+    const signupClaimHash = sha256Hex(claim);
+    const user = await this.prisma.user.findUnique({
+      where: { signupClaimHash },
+      include: { organization: { select: { status: true } } },
+    });
+    if (
+      !user ||
+      !user.signupClaimExpiresAt ||
+      user.signupClaimExpiresAt.getTime() <= Date.now() ||
+      user.status !== 'active' ||
+      user.organization.status !== 'active'
+    ) {
+      throw invalidClaim();
+    }
+    if (!user.emailVerifiedAt) return null;
+
+    // Spends the claim; a second poll racing this one finds it gone.
+    const spent = await this.prisma.user.updateMany({
+      where: { id: user.id, signupClaimHash },
+      data: { signupClaimHash: null, signupClaimExpiresAt: null },
+    });
+    if (spent.count === 0) throw invalidClaim();
+    const { organization: _organization, ...account } = user;
+    return account;
   }
 
   /** Sends the first link right after sign-up. Never throws: the owner can ask for another. */

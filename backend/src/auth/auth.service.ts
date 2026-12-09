@@ -41,6 +41,9 @@ export class AuthService {
     // The office zone the form offered (America/New_York unless changed); the owner's own zone starts the same.
     const timezone = chosenZone ?? DEFAULT_TIMEZONE;
 
+    // Lets the sign-up tab sign itself in once the emailed link is opened, wherever that happens.
+    const signupClaim = verificationRequired ? this.verification.newSignupClaim() : null;
+
     let user: User;
     try {
       user = await this.prisma.$transaction(async (tx) => {
@@ -64,6 +67,7 @@ export class AuthService {
             password: passwordHash,
             source: 'web',
             emailVerifiedAt: verificationRequired ? null : new Date(),
+            ...(signupClaim && { signupClaimHash: signupClaim.signupClaimHash, signupClaimExpiresAt: signupClaim.signupClaimExpiresAt }),
             roles: { create: [{ roleId: ownerRole.id }] },
           },
         });
@@ -74,7 +78,7 @@ export class AuthService {
 
     if (verificationRequired) {
       await this.verification.sendAfterSignup(user, organizationName, meta);
-      return { verificationRequired: true as const, email: user.email };
+      return { verificationRequired: true as const, email: user.email, claim: signupClaim!.claim };
     }
     return this.startSession(user, false, meta);
   }
@@ -83,6 +87,13 @@ export class AuthService {
   async verifyEmail(token: string, meta: SessionMeta) {
     const user = await this.verification.verify(token, meta);
     return this.startSession(user, false, meta);
+  }
+
+  /** The sign-up tab polling: no session until the emailed link was opened, then one, once. */
+  async claimSignup(claim: string, meta: SessionMeta) {
+    const user = await this.verification.claimSession(claim);
+    if (!user) return { verified: false as const };
+    return { verified: true as const, ...(await this.startSession(user, false, meta)) };
   }
 
   async login({ email, password, keepSignIn = false }: LoginDto, meta: SessionMeta) {

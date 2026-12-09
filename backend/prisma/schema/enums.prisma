@@ -165,7 +165,8 @@ enum LeadSourceProvider {
   JOTFORM
   /// Emails in a Gmail label (lead-portal notifications, enquiries), read through Nango.
   GMAIL
-  /// Emails in a folder of any IMAP mailbox (cPanel, Roundcube, Zoho, Outlook…), read directly over IMAP.
+  /// Leads once imported from a custom IMAP mailbox. That integration was removed; the value stays
+  /// for the sources those leads came from (Postgres cannot drop an enum value in use).
   CUSTOM_EMAIL
 
   @@map("lead_source_provider")
@@ -233,4 +234,13 @@ enum KnowledgeSuggestionStatus {
   declined
 
   @@map("knowledge_suggestion_status")
+}
+
+/// Where an imported row stands in Import Review.
+enum ImportReviewState {
+  pending
+  approved
+  rejected
+
+  @@map("import_review_state")
 }
