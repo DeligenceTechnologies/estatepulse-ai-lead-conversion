@@ -16,7 +16,7 @@ import { Button, IconButton } from '../common/Button';
  * says is worth, lines of its own included) and where hot and warm begin.
  *
  * After every AI call the assistant scores the lead 0–100 by this chart
- * (using its judgement on partial or mixed answers) and rates it by the two
+ * (using its judgment on partial or mixed answers) and rates it by the two
  * lines, all of which it is told. Stored on the organization; the defaults
  * are the built-in chart, 75 and 45.
  */
@@ -82,7 +82,7 @@ export const LeadTemperatureCard: React.FC = () => {
           Lead Scoring
         </h3>
         <p className="text-xs text-slate-400 mt-1">
-          After each AI call the assistant scores the lead 0–100 by these points, using its judgement on partial
+          After each AI call the assistant scores the lead 0–100 by these points, using its judgment on partial
           answers, and rates it by the lines below. Hot leads wait for an agent; warm and cold leads go to nurture. A
           caller who asks for a person is always hot.
         </p>

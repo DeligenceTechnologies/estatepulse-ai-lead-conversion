@@ -2,6 +2,8 @@ import { detailRows, escapeHtml, note, paragraph, renderEmailLayout } from '@/co
 import type { DailySummaryStats } from '../daily-summary.stats';
 
 export interface DailySummaryEmailInput {
+  /** The header logo (emailLogoUrl); the text logo when unset. */
+  logoUrl?: string;
   firstName: string;
   organizationName: string;
   /** The local day, already formatted, e.g. "Tue, 27 Oct 2026". */
@@ -81,6 +83,7 @@ export function dailySummaryEmail(input: DailySummaryEmailInput): { subject: str
     : '';
 
   const html = renderEmailLayout({
+    logoUrl: input.logoUrl,
     subject,
     preheader: `${plural(s.leads.total, 'new lead')}, ${plural(s.calls.total, 'call')}, ${plural(s.meetings.booked, 'meeting')} booked.`,
     heading: `Hi ${input.firstName}, here is your day`,

@@ -197,7 +197,7 @@ export class AssistantActionService {
       where: { id: action.id, orgId: auth.organizationId, status: 'proposed' },
       data: { status: 'executing', decidedAt: new Date() },
     });
-    if (claimed.count === 0) throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
+    if (claimed.count === 0) throw new AppError('ACTION_DECIDED', 'This card was already approved or canceled.', undefined, 409);
 
     try {
       const result = await tool.run(ctx, input);
@@ -241,7 +241,7 @@ export class AssistantActionService {
         result: json({ started: true, total, note: 'Running in the background. The card shows progress; the user can stop it there.' }),
       },
     });
-    if (claimed.count === 0) throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
+    if (claimed.count === 0) throw new AppError('ACTION_DECIDED', 'This card was already approved or canceled.', undefined, 409);
     this.bulkRunner.start(auth.organizationId, action.id);
     this.audit.quietly({
       orgId: auth.organizationId,
@@ -301,7 +301,7 @@ export class AssistantActionService {
     const action = await this.require(auth, actionId);
     this.assertOpen(action);
     const closed = await this.close(action.id, 'rejected', 'The user declined this action. Nothing was changed. Do not retry unless asked.');
-    if (!closed) throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
+    if (!closed) throw new AppError('ACTION_DECIDED', 'This card was already approved or canceled.', undefined, 409);
     return this.require(auth, actionId);
   }
 
@@ -393,7 +393,7 @@ export class AssistantActionService {
 
   private assertOpen(action: AssistantAction): void {
     if (action.tier !== 'write') throw new AppError('NOT_FOUND', 'This card is no longer available. Ask the assistant again.');
-    if (action.status !== 'proposed') throw new AppError('ACTION_DECIDED', 'This card was already approved or cancelled.', undefined, 409);
+    if (action.status !== 'proposed') throw new AppError('ACTION_DECIDED', 'This card was already approved or canceled.', undefined, 409);
   }
 
   /** A card built on data that has since changed is refreshed and shown again rather than applied blind. */

@@ -82,9 +82,9 @@ function shape(a: any) {
  * {{brokerage}} are filled by Telnyx from the call's dynamic variables (the organization's name).
  */
 export const DEFAULT_GREETING =
-  'Hi {{firstName}}, this is an AI assistant calling on behalf of {{brokerage}} about your recent home enquiry. Are you looking to buy a home sometime soon?';
+  'Hi {{firstName}}, this is an AI assistant calling on behalf of {{brokerage}} about your recent home inquiry. Are you looking to buy a home sometime soon?';
 const DEFAULT_ROLE =
-  '# Role\nYou are a warm, professional AI assistant calling on behalf of {{brokerage}}, a real estate brokerage. You are calling a home-buyer lead who recently enquired, to qualify them over the phone. You placed this call, so never thank them for calling in. You are an AI: never claim or imply to be a person. If asked, say plainly that you are an AI assistant for {{brokerage}}, and offer to have a human agent follow up.';
+  '# Role\nYou are a warm, professional AI assistant calling on behalf of {{brokerage}}, a real estate brokerage. You are calling a home-buyer lead who recently inquired, to qualify them over the phone. You placed this call, so never thank them for calling in. You are an AI: never claim or imply to be a person. If asked, say plainly that you are an AI assistant for {{brokerage}}, and offer to have a human agent follow up.';
 
 /** The defaults assistants were created with before, which ensureCallSetup moves onto the ones above. */
 const LEGACY_GREETING = 'Hi, this is your home-buying assistant, calling about your recent enquiry. Are you looking to buy a home sometime soon?';

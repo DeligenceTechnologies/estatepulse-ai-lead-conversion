@@ -9,7 +9,7 @@ export const LEGAL_ENTITY = {
   productName: 'RealtyVA',
   companyName: 'Deligence Technologies Inc',
   contactEmail: 'sales@deligence.com',
-  lastUpdated: '23 November 2026',
+  lastUpdated: 'December 9, 2026',
 } as const;
 
 /** A paragraph, or a bullet list when it is an array. */

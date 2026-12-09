@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Activity } from 'lucide-react';
+import { BrandLogo } from '../../common/BrandLogo';
 
 /**
  * Every link goes somewhere that exists: real routes and sections of the home
@@ -12,8 +12,13 @@ const COLUMNS: Array<{ heading: string; links: Array<{ to: string; label: string
   {
     heading: 'Product',
     links: [
-      { to: '/#product', label: 'Features' },
+      { to: '/#problem', label: 'Why RealtyVA' },
       { to: '/#how-it-works', label: 'How it works' },
+      { to: '/#follow-up', label: 'AI lead follow-up' },
+      { to: '/#assistant', label: 'Ask RealtyVA' },
+      { to: '/#memory', label: 'Memory' },
+      { to: '/#safety', label: 'Safety and control' },
+      { to: '/#integrations', label: 'Integrations' },
       { to: '/#faq', label: 'FAQ' },
     ],
   },
@@ -22,6 +27,13 @@ const COLUMNS: Array<{ heading: string; links: Array<{ to: string; label: string
     links: [
       { to: '/signup', label: 'Create your organization' },
       { to: '/login', label: 'Sign in' },
+    ],
+  },
+  {
+    heading: 'Talk to us',
+    links: [
+      { to: '/contact', label: 'Book a demo' },
+      { to: '/contact', label: 'Contact us' },
     ],
   },
   {
@@ -39,16 +51,14 @@ export const LandingFooter: React.FC = () => (
     <div className="lp-wrap">
       <div className="lp-foot-top">
         <div className="lp-foot-brand">
+          {/* The full logo carries the tagline, so there is no separate one here. */}
           <Link className="lp-foot-logo" to="/#top" aria-label="RealtyVA home">
-            <span className="lp-brand-mark">
-              <Activity strokeWidth={2.6} aria-hidden />
-            </span>
-            <span className="lp-foot-name">Realty<span className="lp-va">VA</span></span>
+            <BrandLogo variant="full" alt="" />
           </Link>
-          <p className="lp-foot-tagline">Every lead, answered</p>
           <p className="lp-foot-about">
-            Lead conversion for real estate teams. Inbound leads are called, qualified and handed to the right agent
-            automatically, while they are still interested.
+            The AI assistant for real estate teams. It texts and calls every new lead within minutes, inside their
+            own calling hours, and books the meeting with your agent. Then your team can ask it about any lead and
+            approve what it suggests.
           </p>
         </div>
 
@@ -58,7 +68,7 @@ export const LandingFooter: React.FC = () => (
               <h3>{col.heading}</h3>
               <ul>
                 {col.links.map((l) => (
-                  <li key={l.to}>
+                  <li key={l.label}>
                     <Link to={l.to}>{l.label}</Link>
                   </li>
                 ))}

@@ -4,6 +4,8 @@ import { escapeHtml, note, paragraph, renderEmailLayout } from '@/common/mail/em
 export type PasswordChangeKind = 'self' | 'reset' | 'admin';
 
 export interface PasswordChangedEmailInput {
+  /** The header logo (emailLogoUrl); the text logo when unset. */
+  logoUrl?: string;
   firstName: string;
   organizationName: string;
   kind: PasswordChangeKind;
@@ -62,6 +64,7 @@ export function passwordChangedEmail(input: PasswordChangedEmailInput): { subjec
   ].join('<br>');
 
   const html = renderEmailLayout({
+    logoUrl: input.logoUrl,
     subject,
     preheader: lead,
     heading: `Hi ${input.firstName},`,

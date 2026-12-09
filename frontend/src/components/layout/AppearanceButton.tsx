@@ -31,7 +31,7 @@ export const AppearanceButton: React.FC<{ hasSettings: boolean }> = ({ hasSettin
           <Drawer
             icon={Palette}
             title="Appearance"
-            hint="Theme, brand colour and buttons. Changes apply instantly."
+            hint="Theme, brand color and buttons. Changes apply instantly."
             width="xl"
             onClose={close}
           >

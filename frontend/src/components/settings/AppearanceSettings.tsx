@@ -157,7 +157,7 @@ const SHAPES: { id: ButtonShape; label: string; hint: string }[] = [
 const STYLES: { id: ButtonStyle; label: string; hint: string }[] = [
   { id: 'solid', label: 'Solid', hint: 'Flat and clean' },
   { id: 'gradient', label: 'Gradient', hint: 'Subtle depth' },
-  { id: 'glow', label: 'Glow', hint: 'Soft coloured halo' },
+  { id: 'glow', label: 'Glow', hint: 'Soft colored halo' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -256,11 +256,11 @@ export const AppearanceSettings: React.FC = () => {
       </Section>
 
       <Section
-        title="Brand colour"
+        title="Brand color"
         hint="Buttons, links, the active menu item, focus rings and charts."
         aside={<span className="text-2xs font-semibold text-brand-300 shrink-0">{accentLabel}</span>}
       >
-        <div role="radiogroup" aria-label="Brand colour" className="flex flex-wrap gap-3">
+        <div role="radiogroup" aria-label="Brand color" className="flex flex-wrap gap-3">
           {ACCENTS.map((a) => {
             const selected = appearance.accent === a.id;
             return (

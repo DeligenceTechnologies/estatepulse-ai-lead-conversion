@@ -1367,7 +1367,7 @@ export const AISettingsView: React.FC = () => {
             Compliance
           </h3>
           <div className="p-2.5 bg-slate-950 rounded-lg border border-slate-800 text-xs text-slate-300 space-y-1">
-            <div className="text-emerald-400 font-semibold">Opt-outs are honoured at once: active</div>
+            <div className="text-emerald-400 font-semibold">Opt-outs are honored at once: active</div>
             <p className="text-slate-400">
               A text asking to stop, in any clear words ("STOP", "stop texting me", "opt out", "ARRÊT"), makes the number
               do-not-contact on every lead that has it and cancels every scheduled step, in the strategy and in every sequence.

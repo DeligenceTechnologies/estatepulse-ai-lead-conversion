@@ -32,7 +32,7 @@ export class CalComAdapter extends CalendarAdapterBase implements IntegrationAda
   readonly features = [
     'The AI assistant books meetings into Cal.com during live calls',
     'Reads the availability of your own calendar or of every member of a Cal.com team',
-    'Booked, rescheduled and cancelled meetings stay in sync with RealtyVA',
+    'Booked, rescheduled and canceled meetings stay in sync with RealtyVA',
     'Your Cal.com API key is kept by Nango, never stored by RealtyVA',
   ];
   readonly capabilities = ['calendar', 'booking'] as const;

@@ -252,3 +252,31 @@ describe('lib/api restorableSession', () => {
     expect(restorableSession()).toBe(false);
   });
 });
+
+/** A shared computer: the next person must not find the last one's leads in storage. */
+describe('lib/api sign-out clears the cached account data', () => {
+  it('removes the cached leads and keeps preferences', () => {
+    rememberSession(true);
+    store.set('ep_leads', '[{"name":"Aditya"}]');
+    store.set('ep_conversations', '{}');
+    store.set('ep_audit_logs', '[]');
+    store.set('ep_appearance', '{"mode":"dark"}');
+
+    clearToken();
+
+    expect(store.has('ep_leads')).toBe(false);
+    expect(store.has('ep_conversations')).toBe(false);
+    expect(store.has('ep_audit_logs')).toBe(false);
+    expect(store.get('ep_appearance')).toBe('{"mode":"dark"}');
+  });
+
+  it('also clears it when the server ends the session', async () => {
+    store.set('ep_leads', '[{"name":"Aditya"}]');
+    stubFetch(() => authError(401, 'SESSION_EXPIRED'));
+
+    await expect(clientApi.health()).rejects.toThrow();
+
+    expect(getToken()).toBeNull();
+    expect(store.has('ep_leads')).toBe(false);
+  });
+});

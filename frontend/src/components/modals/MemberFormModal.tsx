@@ -368,7 +368,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   </label>
                   <TimezoneSelect
                     id="member-timezone"
-                    className={`${field} cursor-pointer`}
+                    shape="py-2 rounded-lg"
                     value={timezone}
                     onChange={setTimezone}
                     disabled={saving}

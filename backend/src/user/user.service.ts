@@ -6,6 +6,7 @@ import { rethrowPrismaError } from '@/common/prisma/prisma-errors';
 import { generatePassword, hashPassword } from '@/common/utils/password';
 import { AuditService } from '@/audit/audit.service';
 import { AccountEmailService } from '@/auth/account-email.service';
+import { emailLogoUrl } from '@/common/mail/email-layout';
 import { MailService } from '@/common/service/mail.service';
 import { EmailQueue } from '@/queue/email/email.queue';
 import type { AppEnv } from '@/common/utils/interface';
@@ -51,6 +52,7 @@ export interface CredentialsEmailResult {
 export class UserService {
   private readonly logger = new Logger(UserService.name);
   private readonly loginUrl?: string;
+  private readonly logoUrl?: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -63,6 +65,7 @@ export class UserService {
   ) {
     const appUrl = config.get('APP_URL', { infer: true });
     this.loginUrl = appUrl ? `${appUrl.replace(/\/+$/, '')}/login` : undefined;
+    this.logoUrl = emailLogoUrl(appUrl);
   }
 
   /**
@@ -120,13 +123,13 @@ export class UserService {
     return { ...user, credentialsEmail };
   }
 
-  private async queueCredentials(userId: string, input: Omit<WelcomeEmailInput, 'loginUrl'>): Promise<CredentialsEmailResult> {
+  private async queueCredentials(userId: string, input: Omit<WelcomeEmailInput, 'loginUrl' | 'logoUrl'>): Promise<CredentialsEmailResult> {
     if (!this.mail.enabled) {
       return { sent: false, to: input.email, reason: 'Email is not configured on the server' };
     }
     try {
       await this.emailQueue.enqueue(
-        { kind: 'user.welcome', to: input.email, ...welcomeEmail({ ...input, loginUrl: this.loginUrl }) },
+        { kind: 'user.welcome', to: input.email, ...welcomeEmail({ ...input, loginUrl: this.loginUrl, logoUrl: this.logoUrl }) },
         { dedupeKey: `user.welcome:${userId}`, sensitive: true },
       );
       return { sent: true, to: input.email };

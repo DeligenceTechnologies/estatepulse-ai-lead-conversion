@@ -53,7 +53,7 @@ const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ElementT
   { id: 'telnyx', label: 'Telnyx', hint: 'Calling & phone numbers', icon: PhoneCall },
   { id: 'assistant', label: 'Ask RealtyVA', hint: 'On or off, monthly limit, microphone, log', icon: Sparkles },
   { id: 'billing', label: 'Billing', hint: 'Plan, usage & invoices', icon: CreditCard },
-  { id: 'appearance', label: 'Appearance', hint: 'Theme, brand colour & buttons', icon: Palette },
+  { id: 'appearance', label: 'Appearance', hint: 'Theme, brand color & buttons', icon: Palette },
 ];
 
 const isTab = (value: string | null): value is SettingsTab => TABS.some((t) => t.id === value);
@@ -418,16 +418,14 @@ const GeneralSettings: React.FC = () => {
             <label htmlFor="org-timezone" className="block text-xs font-semibold text-slate-300 mb-1.5">
               Organization timezone
             </label>
-            <div className="relative">
-              <Globe className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <TimezoneSelect
-                id="org-timezone"
-                value={timezone}
-                onChange={setTimezone}
-                disabled={!canEdit || saving}
-                className="w-full h-11 appearance-none bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-9 text-xs text-white truncate focus:outline-none focus:border-emerald-500 hover:border-slate-700 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-              />
-            </div>
+            <TimezoneSelect
+              id="org-timezone"
+              value={timezone}
+              onChange={setTimezone}
+              disabled={!canEdit || saving}
+              shape="h-11 rounded-xl"
+              icon={<Globe />}
+            />
           </div>
 
           <div className="min-w-0">

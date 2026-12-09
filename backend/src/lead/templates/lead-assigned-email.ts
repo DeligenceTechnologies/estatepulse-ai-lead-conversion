@@ -1,6 +1,8 @@
 import { detailRows, escapeHtml, note, paragraph, renderEmailLayout } from '@/common/mail/email-layout';
 
 export interface LeadAssignedEmailInput {
+  /** The header logo (emailLogoUrl); the text logo when unset. */
+  logoUrl?: string;
   agentFirstName: string;
   organizationName: string;
   /** Who handed it over, e.g. "Ravi Sharma", or null when the AI did. */
@@ -53,6 +55,7 @@ export function leadAssignedEmail(input: LeadAssignedEmailInput): { subject: str
   const mail = lead.email ? `<a href="mailto:${escapeHtml(lead.email)}" style="color:#059669;">${escapeHtml(lead.email)}</a>` : null;
 
   const html = renderEmailLayout({
+    logoUrl: input.logoUrl,
     subject,
     preheader: `${lead.name}${lead.phone ? ` · ${lead.phone}` : ''}${lead.source ? ` · from ${lead.source}` : ''}`,
     heading: `Hi ${input.agentFirstName},`,

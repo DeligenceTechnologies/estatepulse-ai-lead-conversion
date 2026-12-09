@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useInView, useReducedMotion } from 'motion/react';
 import { IntegrationLogo } from './IntegrationLogo';
 import { Reveal } from './Reveal';
-import { INTEGRATIONS, KIND_LABELS, type IntegrationKind } from './integrations';
+import { COMING_SOON, INTEGRATIONS, KIND_LABELS, type IntegrationKind } from './integrations';
 
 type Filter = IntegrationKind | 'all';
 const FILTERS: Filter[] = ['all', 'source', 'crm', 'calendar', 'messaging'];
@@ -20,15 +20,17 @@ export const IntegrationsGrid: React.FC = () => {
   const shown = INTEGRATIONS.filter((i) => filter === 'all' || i.kinds.includes(filter));
 
   return (
-    <section className="lp-section lp-plugs" id="integrations" aria-label="Integrations">
+    <section className="lp-section lp-plugs" id="integrations" aria-labelledby="lp-plugs-title">
       <div className="lp-wrap">
         <div className="lp-plugs-head">
-          <Reveal className="lp-sec-head" >
+          <Reveal className="lp-sec-head">
             <span className="lp-eyebrow">Integrations</span>
-            <h2 className="lp-h2">Plug in what you already use.</h2>
+            <h2 id="lp-plugs-title" className="lp-h2">
+              Plug in what you <em>already use.</em>
+            </h2>
             <p className="lp-lede">
-              Forms, CRMs, calendars and chat, each connected from one page in the app. Point at one to see what it
-              does.
+              Forms, CRMs, calendars and chat, each connected from one page in the app. Make HubSpot or Airtable your
+              main CRM and every approved lead is copied there, with edits flowing back.
             </p>
           </Reveal>
           <Reveal delay={0.05}>
@@ -89,6 +91,18 @@ export const IntegrationsGrid: React.FC = () => {
             ))}
           </AnimatePresence>
         </motion.ul>
+
+        <Reveal className="lp-soon">
+          <span className="lp-soon-label">Coming soon</span>
+          <ul>
+            {COMING_SOON.map((item) => (
+              <li key={item.name}>
+                <IntegrationLogo item={item} />
+                {item.name}
+              </li>
+            ))}
+          </ul>
+        </Reveal>
       </div>
     </section>
   );

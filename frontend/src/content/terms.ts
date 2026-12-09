@@ -11,7 +11,7 @@ const { productName, companyName, contactEmail } = LEGAL_ENTITY;
  */
 export const TERMS: LegalDocument = {
   title: 'Terms & Conditions',
-  intro: `These terms are an agreement between you and ${companyName} ("we", "us") for the use of ${productName} (the "Service"). Please read them before you create an account.`,
+  intro: `These terms are an agreement between you and ${companyName} ("we" or "us") for the use of ${productName} (the "Service"). Please read them before you create an account.`,
   sections: [
     {
       id: 'acceptance',
@@ -25,8 +25,8 @@ export const TERMS: LegalDocument = {
       id: 'service',
       heading: 'The Service',
       body: [
-        `${productName} receives leads from the sources you connect, contacts them with AI voice calls and text messages on your behalf, records what they say they are looking for, and assigns qualified leads to your agents.`,
-        'The Service acts on your instructions and settings. You decide which leads are contacted, what the assistant says, and who the leads are assigned to.',
+        `${productName} receives leads from the sources you connect, contacts them with AI voice calls and text messages on your behalf, records what they say they are looking for, and can book meetings and transfer calls to your agents. It also gives your team an assistant, Ask ${productName}, that answers questions about your data and can carry out tasks you approve.`,
+        'The Service acts on your instructions and settings. You decide which leads are contacted, what the AI says, and which agents receive leads, meetings and transferred calls.',
       ],
     },
     {
@@ -42,7 +42,8 @@ export const TERMS: LegalDocument = {
       heading: 'Third-party services',
       body: [
         'Calls and text messages are placed through a telephony provider account that you connect (currently Telnyx). That account is yours: its phone numbers, registrations and usage charges are between you and the provider, under the provider’s own terms.',
-        'You may also connect forms, spreadsheets, CRMs and calendars. We are not responsible for those services, and your use of them is under their terms.',
+        'You may also connect forms, spreadsheets, CRMs, calendars, Slack and email accounts. We are not responsible for those services, and your use of them is under their terms.',
+        'Parts of the Service, including Ask RealtyVA, use AI models run by third-party providers. The Privacy Policy lists them.',
         'If a connected service changes, fails or withdraws access, parts of the Service may stop working until the connection is restored.',
       ],
     },
@@ -80,6 +81,7 @@ export const TERMS: LegalDocument = {
       body: [
         'Calls, replies, summaries, scores and extracted details are produced by AI models. They can be incomplete or wrong. Check anything important before you act on it.',
         'The assistant does not give legal, financial or mortgage advice, and nothing it says is a commitment by us.',
+        'Ask RealtyVA asks a person in your organization to approve a task, such as sending texts or emails, booking a meeting or assigning a lead, before it carries it out. You are responsible for the tasks you approve.',
       ],
     },
     {
@@ -94,7 +96,8 @@ export const TERMS: LegalDocument = {
       id: 'fees',
       heading: 'Fees',
       body: [
-        'Any fees for the Service are those agreed between you and us. If we introduce or change fees, we will tell you in advance, and they will apply only from the date we give you.',
+        'Some features or usage levels may need a paid plan. If you subscribe to one, the price and billing period are shown before you confirm, and payments are handled by our payment provider (currently Stripe).',
+        'If we introduce or change fees, we will tell you in advance, and they will apply only from the date we give you.',
         'Charges from third-party providers, such as your telephony provider, are separate and are paid by you directly to that provider.',
       ],
     },
@@ -126,7 +129,7 @@ export const TERMS: LegalDocument = {
       id: 'disclaimers',
       heading: 'Disclaimers',
       body: [
-        'To the extent the law allows, the Service is provided "as is" and "as available", without warranties of any kind, whether express or implied, including warranties of merchantability, fitness for a particular purpose and non-infringement.',
+        'To the extent the law allows, the Service is provided "as is" and "as available," without warranties of any kind, whether express or implied, including warranties of merchantability, fitness for a particular purpose and non-infringement.',
         'We do not promise that the Service will produce any particular number of leads, appointments or sales.',
       ],
     },

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { emailLogoUrl } from '@/common/mail/email-layout';
 import { MailService } from '@/common/service/mail.service';
 import type { AppEnv } from '@/common/utils/interface';
 import { EmailQueue } from '@/queue/email/email.queue';
@@ -60,6 +61,7 @@ export class AccountEmailService {
         kind: 'auth.verify_email',
         to: input.email,
         ...verifyEmail({
+          logoUrl: emailLogoUrl(this.appUrl),
           firstName: input.firstName,
           organizationName: input.organizationName,
           verifyUrl: this.linkTo('verify-email', input.token),
@@ -78,6 +80,7 @@ export class AccountEmailService {
         kind: 'auth.password_reset',
         to: input.email,
         ...passwordResetEmail({
+          logoUrl: emailLogoUrl(this.appUrl),
           firstName: input.firstName,
           resetUrl: this.linkTo('reset-password', input.token),
           expiresInMinutes: input.expiresInMinutes,
@@ -97,6 +100,7 @@ export class AccountEmailService {
           kind: 'auth.password_changed',
           to: notice.email,
           ...passwordChangedEmail({
+            logoUrl: emailLogoUrl(this.appUrl),
             firstName: notice.firstName,
             organizationName: notice.organizationName,
             kind: notice.kind,

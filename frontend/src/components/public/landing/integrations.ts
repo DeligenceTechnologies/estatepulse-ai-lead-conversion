@@ -1,12 +1,13 @@
 import type React from 'react';
-import { Globe, Webhook } from 'lucide-react';
+import { Building2, Webhook } from 'lucide-react';
 
 /**
  * Every tool the home page says RealtyVA connects to. Only providers with a
  * working adapter in the backend (backend/src/integrations/adapters) that are
- * live in the app's Integrations page belong here: Follow Up Boss, Typeform and
- * BoldTrail sit under "Coming soon" there, so they stay off until they ship.
- * The plug board reads this list; the FAQ's sources answer must match it.
+ * live in the app's Integrations page belong here. Follow Up Boss, Typeform and
+ * BoldTrail show "Coming soon" in the app, so they are only in COMING_SOON.
+ * The plug board, the logo band and the FAQ's sources answer must match these.
+ * A website form is not listed apart: it reaches RealtyVA through the webhook.
  *
  * Logos are the providers' own marks from Nango's catalog, saved in
  * public/logos so the page does not depend on another site at runtime.
@@ -39,10 +40,16 @@ export const INTEGRATIONS: Integration[] = [
   { name: 'Tally', logo: '/logos/tally.svg', kinds: ['source'], does: 'Each submission becomes a lead' },
   { name: 'Jotform', logo: '/logos/jotform.svg', kinds: ['source'], does: 'Each submission becomes a lead' },
   { name: 'Calendly', logo: '/logos/calendly.svg', kinds: ['calendar'], does: 'The AI books into open slots' },
-  { name: 'Cal.com', logo: '/logos/cal-com.svg', kinds: ['calendar'], does: 'The AI books into open slots' },
+  { name: 'Cal.com', logo: '/logos/cal-com.svg', kinds: ['calendar'], does: 'Meetings booked there show up here' },
   { name: 'Telnyx', logo: '/logos/telnyx.svg', kinds: ['messaging'], does: 'Your numbers for AI calls and texts' },
   { name: 'Slack', logo: '/logos/slack.svg', kinds: ['messaging'], does: 'Lead alerts, and the assistant in Slack' },
   { name: 'Gmail', logo: '/logos/gmail.svg', kinds: ['messaging'], does: 'The assistant reads and sends email' },
-  { name: 'Website form', Icon: Globe, kinds: ['source'], does: 'Your site’s contact form posts leads in' },
-  { name: 'Webhook', Icon: Webhook, kinds: ['source'], does: 'Send leads as JSON from anywhere' },
+  { name: 'Webhook', Icon: Webhook, kinds: ['source'], does: 'Your website or any app posts leads in' },
+];
+
+/** Built but not switched on in the app yet; shown as "Coming soon". */
+export const COMING_SOON: Array<Pick<Integration, 'name' | 'logo' | 'Icon'>> = [
+  { name: 'Follow Up Boss', logo: '/logos/follow-up-boss.svg' },
+  { name: 'Typeform', logo: '/logos/typeform.svg' },
+  { name: 'BoldTrail', Icon: Building2 },
 ];

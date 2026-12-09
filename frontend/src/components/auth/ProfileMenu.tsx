@@ -223,7 +223,7 @@ export const ProfileMenu: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenS
           <Drawer
             icon={Palette}
             title="Appearance"
-            hint="Theme, brand colour and buttons. Changes apply instantly."
+            hint="Theme, brand color and buttons. Changes apply instantly."
             width="xl"
             onClose={closeAppearance}
           >
