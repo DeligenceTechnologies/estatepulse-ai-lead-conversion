@@ -1,0 +1,198 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DemoCallService } from './demo-call.service';
+
+const sig = vi.hoisted(() => ({ ok: true }));
+vi.mock('@/common/utils/crypto', () => ({ verifyTelnyxSignature: () => sig.ok }));
+
+const ENV = {
+  DEMO_TELNYX_API_KEY: 'KEY_demo',
+  DEMO_TELNYX_FROM_NUMBER: '+15550001234',
+  DEMO_TELNYX_PUBLIC_KEY: 'pub',
+  PUBLIC_API_URL: 'https://api.example.com/',
+  DEMO_CALL_COUNTRIES: '+1,+91',
+  DEMO_CALL_DAILY_LIMIT: 50,
+  DEMO_CALL_PER_IP_PER_HOUR: 3,
+  DEMO_CALL_PER_NUMBER_PER_DAY: 1,
+};
+
+type Reply = { ok: boolean; status?: number; body?: unknown };
+
+function setup(env: Record<string, unknown> = {}, replies: (url: string, init: RequestInit) => Reply | undefined = () => undefined) {
+  const store = new Map<string, number | string>();
+  const client = {
+    incr: vi.fn(async (k: string) => {
+      const n = Number(store.get(k) ?? 0) + 1;
+      store.set(k, n);
+      return n;
+    }),
+    expire: vi.fn(),
+    get: vi.fn(async (k: string) => (store.get(k) as string) ?? null),
+    set: vi.fn(async (k: string, v: string, ...flags: unknown[]) => {
+      if (flags.includes('NX') && store.has(k)) return null;
+      store.set(k, v);
+      return 'OK';
+    }),
+    decr: vi.fn(async (k: string) => {
+      const n = Number(store.get(k) ?? 0) - 1;
+      store.set(k, n);
+      return n;
+    }),
+  };
+  const values: Record<string, unknown> = { ...ENV, ...env };
+  const config = { get: vi.fn((k: string) => values[k]) };
+  const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+    const r = replies(url, init) ?? defaultReply(url);
+    const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? {});
+    return { ok: r.ok, status: r.status ?? (r.ok ? 200 : 500), text: async () => text, json: async () => JSON.parse(text) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const service = new DemoCallService({ client } as any, config as any);
+  const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part));
+  /** The URL and parsed JSON body of the nth request to a path. */
+  const sent = (part: string, n = 0) => {
+    const call = calls(part)[n];
+    if (!call) throw new Error(`no request to ${part}`);
+    return { url: String(call[0]), body: JSON.parse(String(call[1]?.body ?? '{}')) };
+  };
+  return { service, store, fetchMock, calls, sent };
+}
+
+function defaultReply(url: string): Reply {
+  if (url.includes('/phone_numbers')) return { ok: true, body: { data: [{ connection_id: 'conn-1' }] } };
+  if (url.endsWith('/ai/assistants')) return { ok: true, body: { data: { id: 'asst-1' } } };
+  return { ok: true, body: { data: { call_control_id: 'ccid-1' } } };
+}
+
+const form = { firstName: 'Priya', phone: '+1 (289) 555-0100' };
+const answered = (state: object) => ({
+  data: { event_type: 'call.answered', payload: { call_control_id: 'ccid-1', client_state: Buffer.from(JSON.stringify(state)).toString('base64') } },
+});
+
+describe('DemoCallService', () => {
+  beforeEach(() => {
+    sig.ok = true;
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('dials from the demo number through the app the number is assigned to', async () => {
+    const { service, sent } = setup();
+    await service.request(form, '1.2.3.4');
+    const { body } = sent('/v2/calls');
+    expect(body).toMatchObject({ connection_id: 'conn-1', to: '+12895550100', from: '+15550001234', webhook_url: 'https://api.example.com/api/demo-call/events' });
+    expect(JSON.parse(Buffer.from(body.client_state, 'base64').toString())).toEqual({ demo: 1, firstName: 'Priya' });
+  });
+
+  it('creates the demo assistant once, with the default script, and remembers it', async () => {
+    const { service, calls, sent, store } = setup();
+    await service.request(form, 'ip');
+    await service.request({ ...form, phone: '+12895550101' }, 'ip');
+    expect(calls('/ai/assistants')).toHaveLength(1);
+    const { body } = sent('/ai/assistants');
+    expect(body.instructions).toContain('You are an AI');
+    expect(body.instructions).toContain('{{questionsToAsk}}');
+    expect(store.get('demo-call:assistant-id')).toBe('asst-1');
+  });
+
+  it('uses the configured assistant and connection without looking anything up', async () => {
+    const { service, calls, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env', DEMO_TELNYX_CONNECTION_ID: 'conn-env' });
+    await service.request(form, 'ip');
+    expect(calls('/ai/assistants')).toHaveLength(0);
+    expect(calls('/phone_numbers')).toHaveLength(0);
+    expect(sent('/v2/calls').body.connection_id).toBe('conn-env');
+  });
+
+  it('dials nothing for a bot that filled the hidden field', async () => {
+    const { service, fetchMock } = setup();
+    await service.request({ ...form, website: 'spam.example' }, 'ip');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts the demo number with dashes or spaces', async () => {
+    const { service, sent } = setup({ DEMO_TELNYX_FROM_NUMBER: '+1-555-000-1234' });
+    await service.request(form, 'ip');
+    expect(sent('/v2/calls').body.from).toBe('+15550001234');
+  });
+
+  it('dials nothing while PUBLIC_API_URL is localhost, which Telnyx cannot reach', async () => {
+    const { service, fetchMock } = setup({ PUBLIC_API_URL: 'http://localhost:4000' });
+    await expect(service.request(form, 'ip')).rejects.toThrow(/not available/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('is unavailable until the demo account is configured', async () => {
+    for (const missing of ['DEMO_TELNYX_API_KEY', 'DEMO_TELNYX_FROM_NUMBER', 'DEMO_TELNYX_PUBLIC_KEY', 'PUBLIC_API_URL']) {
+      await expect(setup({ [missing]: undefined }).service.request(form, 'ip')).rejects.toThrow(/not available/);
+    }
+  });
+
+  it('refuses countries outside the allowed list', async () => {
+    const { service, fetchMock } = setup({ DEMO_CALL_COUNTRIES: '+1' });
+    await expect(service.request({ ...form, phone: '+44 20 7946 0000' }, 'ip')).rejects.toThrow(/\+1/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('calls a number once a day', async () => {
+    const { service, calls } = setup();
+    await service.request(form, 'ip-a');
+    await expect(service.request(form, 'ip-b')).rejects.toThrow(/already called this number/);
+    expect(calls('/v2/calls')).toHaveLength(1);
+  });
+
+  it('allows three tries an hour from one address', async () => {
+    const { service } = setup();
+    for (const n of ['0101', '0102', '0103']) await service.request({ ...form, phone: `+1289555${n}` }, 'ip');
+    await expect(service.request({ ...form, phone: '+12895550104' }, 'ip')).rejects.toThrow(/wait an hour/);
+  });
+
+  it('turns the per-visitor and per-number limits off at 0, for testing', async () => {
+    const { service, calls } = setup({ DEMO_CALL_PER_IP_PER_HOUR: 0, DEMO_CALL_PER_NUMBER_PER_DAY: 0 });
+    for (let i = 0; i < 5; i++) await service.request(form, 'ip');
+    expect(calls('/v2/calls')).toHaveLength(5);
+  });
+
+  it('stops at the daily total', async () => {
+    const { service } = setup({ DEMO_CALL_DAILY_LIMIT: 1 });
+    await service.request(form, 'ip-a');
+    await expect(service.request({ ...form, phone: '+12895550199' }, 'ip-b')).rejects.toThrow(/all its calls for today/);
+  });
+
+  it('lets the number try again when Telnyx refused the call', async () => {
+    const { service, store } = setup({}, (url) => (url.endsWith('/v2/calls') ? { ok: false, status: 422, body: 'bad' } : undefined));
+    await expect(service.request(form, 'ip')).rejects.toThrow(/not available/);
+    expect(store.get('demo-call:phone:+12895550100')).toBe(0);
+  });
+
+  describe('call events', () => {
+    it('starts the assistant with the greeting and the questions when the person answers', async () => {
+      const { service, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
+      await service.onEvent(answered({ demo: 1, firstName: 'Priya' }), {});
+      const { url, body } = sent('/actions/');
+      expect(url).toContain('/calls/ccid-1/actions/ai_assistant_start');
+      expect(body.assistant).toEqual({ id: 'asst-env' });
+      expect(body.greeting).toContain('Hi Priya');
+      expect(body.greeting).toContain('RealtyVA');
+      expect(body.dynamic_variables.questionsToAsk).toContain('price range');
+    });
+
+    it('ignores an event without a valid signature', async () => {
+      sig.ok = false;
+      const { service, fetchMock } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
+      await service.onEvent(answered({ demo: 1, firstName: 'Priya' }), {});
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('ignores a call that is not a demo call', async () => {
+      const { service, fetchMock } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
+      await service.onEvent(answered({ leadId: 'x' }), {});
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('hangs up rather than leave the person on a silent line', async () => {
+      const { service, calls } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' }, (url) =>
+        url.includes('ai_assistant_start') ? { ok: false, status: 422, body: 'no' } : undefined,
+      );
+      await service.onEvent(answered({ demo: 1, firstName: 'Priya' }), {});
+      expect(calls('/actions/hangup')).toHaveLength(1);
+    });
+  });
+});

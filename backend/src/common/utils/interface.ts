@@ -49,6 +49,19 @@ export interface FileImportEnv {
   OUTREACH_SCHEDULING_ENABLED: boolean;
 }
 
+export interface DemoCallEnv {
+  DEMO_TELNYX_API_KEY?: string;
+  DEMO_TELNYX_FROM_NUMBER?: string;
+  DEMO_TELNYX_PUBLIC_KEY?: string;
+  DEMO_TELNYX_CONNECTION_ID?: string;
+  DEMO_TELNYX_ASSISTANT_ID?: string;
+  PUBLIC_API_URL?: string;
+  DEMO_CALL_COUNTRIES: string;
+  DEMO_CALL_DAILY_LIMIT: number;
+  DEMO_CALL_PER_IP_PER_HOUR: number;
+  DEMO_CALL_PER_NUMBER_PER_DAY: number;
+}
+
 export interface QueueEnv {
   REDIS_URL: string;
   QUEUE_PREFIX: string;
