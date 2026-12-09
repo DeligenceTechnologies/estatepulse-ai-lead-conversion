@@ -19,6 +19,8 @@
  * token with the others over a BroadcastChannel.
  */
 
+import { clearAccountCache } from './accountCache';
+
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
 /** Present while a session may be restorable; holds the "keep me signed in" choice. */
@@ -417,6 +419,8 @@ function dropSession(reason: SessionEndReason | null, announce: boolean): void {
   } catch {
     /* nothing to clear */
   }
+  // Signed out (here, in another tab, or by expiry): the cached leads go with the session.
+  clearAccountCache();
   if (reason) endReason = reason;
   if (announce && hadSession) broadcast({ type: 'ended', reason });
   // React holds the session in state and nothing re-reads storage until a

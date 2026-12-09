@@ -252,30 +252,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, load);
   }, []);
 
-  // Persistence to local storage
-  useEffect(() => {
-    localStorage.setItem('ep_leads', JSON.stringify(leads));
-  }, [leads]);
+  // Persistence to local storage, only while signed in: sign-out clears this copy
+  // (lib/accountCache), and a load still in flight must not write it back.
+  const persist = (key: string, value: unknown) => {
+    if (!getToken()) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* storage off or full: the copy is only a head start */
+    }
+  };
 
-  useEffect(() => {
-    localStorage.setItem('ep_conversations', JSON.stringify(conversations));
-  }, [conversations]);
-
-  useEffect(() => {
-    localStorage.setItem('ep_calls', JSON.stringify(calls));
-  }, [calls]);
-
-  useEffect(() => {
-    localStorage.setItem('ep_appointments', JSON.stringify(appointments));
-  }, [appointments]);
-
-  useEffect(() => {
-    localStorage.setItem('ep_audit_logs', JSON.stringify(auditLogs));
-  }, [auditLogs]);
-
-  useEffect(() => {
-    localStorage.setItem('ep_org_settings', JSON.stringify(orgSettings));
-  }, [orgSettings]);
+  useEffect(() => persist('ep_leads', leads), [leads]);
+  useEffect(() => persist('ep_conversations', conversations), [conversations]);
+  useEffect(() => persist('ep_calls', calls), [calls]);
+  useEffect(() => persist('ep_appointments', appointments), [appointments]);
+  useEffect(() => persist('ep_audit_logs', auditLogs), [auditLogs]);
+  useEffect(() => persist('ep_org_settings', orgSettings), [orgSettings]);
 
   const addAuditLog = (action: string, entityType: AuditLog['entityType'], entityId: string, description: string, actor: AuditLog['actor'] = 'System (n8n)') => {
     const newLog: AuditLog = {
