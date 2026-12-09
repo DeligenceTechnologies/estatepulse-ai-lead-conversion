@@ -1020,7 +1020,7 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-footer { border-top: 1px solid var(--line); padding-block: 64px 36px; overflow: hidden; }
 .lp-foot-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px; }
 @media (min-width: 960px) { .lp-foot-top { grid-template-columns: minmax(0, 1.25fr) minmax(0, 2fr); gap: 64px; } }
-.lp-foot-brand { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; justify-items: start; max-width: 400px; }
+.lp-foot-brand { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; justify-items: start; max-width: 400px; }
 .lp-foot-logo { display: block; width: 300px; max-width: 100%; text-decoration: none; }
 .lp-foot-logo img { display: block; width: 100%; height: auto; }
 .lp-foot-about { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.65; }
