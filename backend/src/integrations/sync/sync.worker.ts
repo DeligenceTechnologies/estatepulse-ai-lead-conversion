@@ -10,14 +10,13 @@ import { INTEGRATION_SYNC_QUEUE, IntegrationSyncJob } from '@/queue/queue.consta
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { IMPORT_CHECKPOINT_KEY } from '../adapters/adapter.interface';
 import { ProviderClient } from '../adapters/provider-client';
-import { EMPTY_STATS, type MirrorJobData, type PushJobData, type SyncJobData, type SyncStats } from '../integrations.types';
+import { isDirectConnection } from '../adapters/custom-email/custom-email.types';
+import { EMPTY_STATS, type SyncJobData, type SyncStats } from '../integrations.types';
 import { NangoError, NangoService } from '../nango/nango.service';
+import { PrimarySyncService } from '../primary/primary-sync.service';
+import type { PrimaryJobData } from '../primary/primary.types';
 import { ProvidersService } from '../providers/providers.service';
-import { LeadImporterService, type TwoWayImport } from './lead-importer.service';
-import { ColumnFillService } from './column-fill.service';
-import { LeadExportService } from './lead-export.service';
-import { LeadMirrorService } from './lead-mirror.service';
-import { WriteBackService, type PushOutcome } from './write-back.service';
+import { LeadImporterService } from './lead-importer.service';
 
 /** Stats are written back every this many pages, so a long run shows progress. */
 const PROGRESS_EVERY_PAGES = 5;
@@ -50,10 +49,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     private readonly importer: LeadImporterService,
     private readonly events: EventsBus,
     private readonly config: ConfigService<NangoEnv, true>,
-    private readonly writeBack: WriteBackService,
-    private readonly columnFill: ColumnFillService,
-    private readonly leadExport: LeadExportService,
-    private readonly mirror: LeadMirrorService,
+    private readonly primary: PrimarySyncService,
   ) {
     super();
   }
@@ -68,35 +64,22 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     this.logger.log(`Integration sync worker started (concurrency ${this.worker.concurrency})`);
   }
 
-  async process(job: Job<SyncJobData | PushJobData | MirrorJobData>, token?: string): Promise<SyncStats | PushOutcome | object> {
-    if (job.name === IntegrationSyncJob.Push) return this.processPush(job as Job<PushJobData>, token);
-    if (job.name === IntegrationSyncJob.Mirror) return this.processMirror(job as Job<MirrorJobData>, token);
+  async process(job: Job<SyncJobData | PrimaryJobData>, token?: string): Promise<SyncStats | object> {
+    if (job.name === IntegrationSyncJob.Primary) return this.processPrimary(job as Job<PrimaryJobData>, token);
+    // Per-source write-back and "Send leads" ended with primary sync: a job queued before the deploy is dropped.
+    if (job.name === IntegrationSyncJob.Push || job.name === IntegrationSyncJob.Mirror) return { dropped: true };
     if (job.name !== IntegrationSyncJob.Sync) throw new UnrecoverableError(`Unknown integration job "${job.name}"`);
     return this.processSync(job as Job<SyncJobData>, token);
   }
 
-  /** "Send leads" for one connection. Rate limits wait without spending an attempt; outages retry with backoff. */
-  private async processMirror(job: Job<MirrorJobData>, token?: string): Promise<object> {
+  /** Primary sync for one account. Rate limits wait without spending an attempt; outages retry with backoff. */
+  private async processPrimary(job: Job<PrimaryJobData>, token?: string): Promise<object> {
     if (!this.nango.configured) throw new UnrecoverableError('Nango is not configured on this server.');
     try {
-      return await this.mirror.run(job.data.connectionId);
+      return await this.primary.run(job.data.connectionId);
     } catch (error) {
       if (error instanceof NangoError && error.kind === 'RATE_LIMITED' && token) {
         await job.moveToDelayed(Date.now() + (error.retryAfterSeconds ?? 30) * 1000, token);
-        throw new DelayedError();
-      }
-      throw error;
-    }
-  }
-
-  /** Two-way write-back of one record. Rate limits wait without spending an attempt; outages retry with backoff. */
-  private async processPush(job: Job<PushJobData>, token?: string): Promise<PushOutcome> {
-    if (!this.nango.configured) throw new UnrecoverableError('Nango is not configured on this server.');
-    try {
-      return await this.writeBack.push(job.data.recordId);
-    } catch (error) {
-      if (error instanceof NangoError && error.kind === 'RATE_LIMITED' && token) {
-        await job.moveToDelayed(Date.now() + (error.retryAfterSeconds ?? 60) * 1000, token);
         throw new DelayedError();
       }
       throw error;
@@ -116,7 +99,8 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     if (connection.status === 'disconnected' || connection.status === 'reauth_required') {
       throw new UnrecoverableError(connection.status === 'disconnected' ? 'The account was disconnected.' : 'Reconnect this account to sync.');
     }
-    if (!this.nango.configured) throw new UnrecoverableError('Nango is not configured on this server.');
+    // A direct connection (custom-email) reads its own login; only Nango providers need Nango.
+    if (!this.nango.configured && !isDirectConnection(connection)) throw new UnrecoverableError('Nango is not configured on this server.');
 
     await this.prisma.integrationSyncRun.update({
       where: { id: run.id },
@@ -128,6 +112,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
       connectionId: connection.id,
       orgId: connection.orgId,
       settings,
+      // Never called for a direct connection: its adapter opens its own login by connection id.
       client: new ProviderClient(this.nango, connection.providerConfigKey, connection.nangoConnectionId),
       actorId: null,
     };
@@ -141,10 +126,6 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
       channel: adapter.capabilities.includes('contacts') ? ('crm' as const) : ('import' as const),
     };
     const max = this.config.get('INTEGRATION_SYNC_MAX_RECORDS', { infer: true });
-    const twoWayFields = connection.writeBackEnabled && adapter.writeBack ? adapter.writeBack.fields(settings) : null;
-    const toPush = new Set<string>();
-    // Extra lead fields go out with each page; a refusal stops them for this run only, never the import.
-    let exporting = Boolean(adapter.writeBack?.exportRows);
     const stats: SyncStats = { ...EMPTY_STATS };
     // The adapter's latest checkpoint this run; stored only if the run reads everything.
     let checkpoint: Record<string, unknown> | null = null;
@@ -153,28 +134,17 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
       let cursor: unknown = null;
       let pages = 0;
       do {
-        const fetchedAt = new Date();
         const page = await adapter.import.fetchPage(ctx, cursor);
-        const twoWay: TwoWayImport | null = twoWayFields ? { fields: twoWayFields, fetchedAt } : null;
         const known = await this.importer.knownHashes(connection.id, page.records);
         for (const record of page.records) {
           stats.fetched++;
           try {
-            const { outcome, pushRecordId } = await this.importer.importRecord(target, record, known, twoWay);
+            const { outcome } = await this.importer.importRecord(target, record, known);
             stats[outcome]++;
-            if (pushRecordId) toPush.add(pushRecordId);
           } catch (error) {
             // One bad record never sinks the run; it is counted and the rest go on.
             stats.failed++;
             this.logger.warn(`Sync ${run.id}: record ${record.externalId} failed: ${safeMessage(error)}`);
-          }
-        }
-        if (exporting) {
-          try {
-            await this.leadExport.exportPage(adapter, ctx, page.records);
-          } catch (error) {
-            exporting = false;
-            this.logger.warn(`Sync ${run.id}: could not send lead fields to ${providerName}: ${safeMessage(error)}`);
           }
         }
         if (page.checkpoint) checkpoint = page.checkpoint;
@@ -192,7 +162,10 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
       );
       if (error instanceof NangoError) {
         if (error.kind === 'REAUTH') {
-          await this.markConnection(connection.id, 'reauth_required', 'REAUTH_REQUIRED', `${providerName} access was revoked or has expired. Reconnect to continue.`);
+          const reason = isDirectConnection(connection)
+            ? `${error.message} Update the login to continue.`
+            : `${providerName} access was revoked or has expired. Reconnect to continue.`;
+          await this.markConnection(connection.id, 'reauth_required', 'REAUTH_REQUIRED', reason);
           throw new UnrecoverableError(`${providerName} access was revoked or has expired.`);
         }
         if (error.kind === 'MISCONFIGURED') {
@@ -205,7 +178,10 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
           await this.prisma.integrationSyncRun.update({ where: { id: run.id }, data: { status: 'queued', errorMessage: `${providerName} rate limit reached; resuming shortly.` } });
           throw new DelayedError();
         }
-        if (error.kind === 'REJECTED') throw new UnrecoverableError(`${providerName} refused a request (HTTP ${error.status}).`);
+        if (error.kind === 'REJECTED') {
+          // A direct connection's refusal is already a sentence for the owner (TLS mismatch, unknown host).
+          throw new UnrecoverableError(isDirectConnection(connection) ? error.message : `${providerName} refused a request (HTTP ${error.status}).`);
+        }
       }
       // A customer-fixable setup problem (AppError / HttpException): say it, do not retry.
       if (error instanceof HttpException) throw new UnrecoverableError(safeMessage(error));
@@ -214,7 +190,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
 
     const finishedAt = new Date();
     // A timer run that found nothing new leaves no row: at a short interval they would pile up by the thousand.
-    const noop = run.trigger === 'schedule' && !stats.created && !stats.attached && !stats.failed && !toPush.size;
+    const noop = run.trigger === 'schedule' && !stats.created && !stats.attached && !stats.failed;
     if (noop) {
       this.quietRuns.add(run.id);
       if (this.quietRuns.size > 1_000) this.quietRuns.clear();
@@ -245,17 +221,11 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     if (stats.created || stats.attached) {
       this.events.publish({ organizationId: connection.orgId, type: 'lead.created', leadSourceId: connection.leadSourceId });
     }
-    // Columns RealtyVA just added: fill them now that the rows are linked to leads.
-    await this.columnFill.runPending(connection, adapter, ctx);
-    // RealtyVA won a conflict during this run: write its values back now rather than at the next sweep.
-    for (const recordId of toPush) {
-      await this.writeBack.queuePush(recordId).catch((error) => this.logger.warn(`Could not queue write-back of ${recordId}: ${safeMessage(error)}`));
-    }
     return stats;
   }
 
   @OnWorkerEvent('completed')
-  onCompleted(job: Job<SyncJobData | PushJobData | MirrorJobData>, result: SyncStats | PushOutcome | object): void {
+  onCompleted(job: Job<SyncJobData | PrimaryJobData>, result: SyncStats | object): void {
     if (job.name !== IntegrationSyncJob.Sync || typeof result !== 'object') return;
     const stats = result as SyncStats;
     const data = job.data as SyncJobData;
@@ -267,23 +237,16 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
   }
 
   @OnWorkerEvent('failed')
-  async onFailed(anyJob: Job<SyncJobData | PushJobData | MirrorJobData> | undefined, error: Error): Promise<void> {
+  async onFailed(anyJob: Job<SyncJobData | PrimaryJobData> | undefined, error: Error): Promise<void> {
     if (!anyJob || error instanceof DelayedError || error.name === 'DelayedError') return;
     const final = error instanceof UnrecoverableError || error.name === 'UnrecoverableError' || anyJob.attemptsMade >= (anyJob.opts.attempts ?? 1);
     const message = safeMessage(error);
-    if (anyJob.name === IntegrationSyncJob.Mirror) {
-      // The next lead change or the minute sweep starts a fresh job; nothing is lost.
-      this.logger.warn(`Sending leads for connection ${(anyJob.data as MirrorJobData).connectionId} failed: ${message}`);
+    if (anyJob.name === IntegrationSyncJob.Primary) {
+      // An outage or rate limit: the next lead change or the minute sweep starts a fresh job; nothing is lost.
+      this.logger.warn(`Primary sync for connection ${(anyJob.data as PrimaryJobData).connectionId} failed: ${message}`);
       return;
     }
-    if (anyJob.name === IntegrationSyncJob.Push) {
-      const { recordId } = anyJob.data as PushJobData;
-      if (final) {
-        await this.writeBack.exhausted(recordId, message);
-        this.logger.error(`Write-back of record ${recordId} failed: ${message}`);
-      } else this.logger.warn(`Write-back of record ${recordId} attempt ${anyJob.attemptsMade} failed: ${message}; will retry`);
-      return;
-    }
+    if (anyJob.name !== IntegrationSyncJob.Sync) return;
     const job = anyJob as Job<SyncJobData>;
     try {
       await this.prisma.integrationSyncRun.updateMany({

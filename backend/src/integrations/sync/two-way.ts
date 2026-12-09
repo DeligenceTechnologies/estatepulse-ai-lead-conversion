@@ -1,5 +1,4 @@
 import type { Prisma } from '@prisma/client';
-import type { ImportedRecord } from '../adapters/adapter.interface';
 
 /**
  * Pure two-way sync rules. No database or HTTP here.
@@ -21,17 +20,6 @@ import type { ImportedRecord } from '../adapters/adapter.interface';
  * linked (a lead that had another email before HubSpot sent its own) stay as
  * they are on both sides until one of them changes.
  */
-
-/**
- * An adapter's own reason not to write a record (it is in a table no longer
- * synced...). Shown on the record as is; the change stays in RealtyVA.
- */
-export class WriteRefused extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'WriteRefused';
-  }
-}
 
 export const SYNC_FIELDS = [
   'firstName',
@@ -97,25 +85,6 @@ export function sameValue(field: SyncField, a: SyncValue | undefined, b: SyncVal
     return dx.length > 0 ? dx === dy : String(x) === String(y);
   }
   return x === y;
-}
-
-export type LeadSyncSource = Partial<Record<SyncField, string | number | Prisma.Decimal | null>>;
-
-/** The lead's current values of `fields`. */
-export function leadValues(lead: LeadSyncSource, fields: readonly SyncField[]): SyncValues {
-  const out: SyncValues = {};
-  for (const f of fields) {
-    const raw = lead[f];
-    out[f] = normalize(f, raw !== null && raw !== undefined && typeof raw === 'object' ? raw.toString() : raw);
-  }
-  return out;
-}
-
-/** The provider record's values of `fields`. */
-export function recordValues(record: ImportedRecord, fields: readonly SyncField[]): SyncValues {
-  const out: SyncValues = {};
-  for (const f of fields) out[f] = normalize(f, record[f]);
-  return out;
 }
 
 export function readState(json: unknown): SyncState {
@@ -247,9 +216,4 @@ export function afterPush(state: SyncState, pushed: SyncValues): SyncState {
     next.remote[f] = v;
   }
   return next;
-}
-
-/** Same base, same meta: nothing worth writing. */
-export function sameState(a: SyncState, b: SyncState): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
 }

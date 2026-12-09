@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { ConflictException, HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConnectionMethod, Prisma, type IntegrationConnection, type IntegrationConnectionStatus } from '@prisma/client';
 import type { ApiPublicConnectionFull } from '@nangohq/node';
@@ -9,12 +9,13 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { ConnectionRefused, type AccountIdentity, type AdapterContext, type IntegrationAdapter, type SetupResource } from '../adapters/adapter.interface';
 import { ProviderClient } from '../adapters/provider-client';
+import { DIRECT_CONNECTION_PREFIX, isDirectConnection } from '../adapters/custom-email/custom-email.types';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
 import { NangoEnvCredentialsSync } from '../nango/env-credentials-sync.service';
 import { NangoError, NangoService, type SessionOwner } from '../nango/nango.service';
 import { ProviderNotReadyError, ProvidersService } from '../providers/providers.service';
 import { SyncService, runView } from '../sync/sync.service';
-import { WriteBackService } from '../sync/write-back.service';
+import { DirectCredentialsService } from './direct-credentials.service';
 
 export interface ConnectionFilter {
   provider?: string;
@@ -32,6 +33,14 @@ const CONNECTION_INCLUDE = {
 
 /** How often an organization's accounts are checked against Nango (on page load). */
 const RECONCILE_EVERY_MS = 15_000;
+
+/**
+ * Login attempts (test, connect, update login) per organization in a window.
+ * Each one makes this server open a connection to a host the user typed, so it
+ * is capped against password guessing and using the server to probe hosts.
+ */
+const DIRECT_ATTEMPTS = 20;
+const DIRECT_WINDOW_MS = 10 * 60_000;
 
 type ConnectionRow = Prisma.IntegrationConnectionGetPayload<{ include: typeof CONNECTION_INCLUDE }>;
 
@@ -51,6 +60,7 @@ export class ConnectionsService {
   private readonly reconciledAt = new Map<string, number>();
   /** Nango connection ids this process is disconnecting: Nango's own `deletion` webhook for them is our echo, not a remote removal. */
   private readonly disconnecting = new Set<string>();
+  private readonly directAttempts = new Map<string, number[]>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -59,8 +69,8 @@ export class ConnectionsService {
     private readonly adapters: AdapterRegistry,
     private readonly sync: SyncService,
     private readonly audit: AuditService,
-    private readonly writeBack: WriteBackService,
     private readonly envSync: NangoEnvCredentialsSync,
+    private readonly directCredentials: DirectCredentialsService,
   ) {}
 
   /** A Nango Connect session for a NEW account of `providerId`. Existing accounts are untouched. */
@@ -92,6 +102,7 @@ export class ConnectionsService {
   async startReconnect(auth: AuthContext, id: string): Promise<ConnectSessionView> {
     const connection = await this.owned(auth.organizationId, id);
     if (connection.status === 'disconnected') throw new ConflictException('This account was disconnected. Connect it again as a new account.');
+    if (isDirectConnection(connection)) throw httpError(409, 'INTEGRATION_CREDENTIALS_REQUIRED', 'Update this account’s login instead: it is not connected through Nango.');
     await this.envSync.ensure(connection.provider);
     let session: Awaited<ReturnType<NangoService['createReconnectSession']>>;
     try {
@@ -105,6 +116,142 @@ export class ConnectionsService {
       throw error;
     }
     return { ...session, providerConfigKey: connection.providerConfigKey, ...this.nango.connectUi };
+  }
+
+  // ─── Direct connections (a typed login, not Nango) ─────────────────────────
+
+  /** Logs in with a typed login and says whether it works. Nothing is stored. */
+  async testDirect(auth: AuthContext, providerId: string, input: Record<string, unknown>): Promise<{ ok: true; account: string | null; login: Record<string, unknown> }> {
+    const adapter = this.directAdapter(providerId);
+    this.countDirectAttempt(auth.organizationId);
+    const { secret, identity } = await this.verifyDirect(adapter, input, null);
+    // The servers used (found automatically or typed), never the password: the form shows them.
+    return { ok: true, account: identity.accountEmail ?? identity.accountName, login: adapter.direct.view(secret) };
+  }
+
+  /** Checks a typed login with the provider, then stores it sealed as a new account. */
+  async connectDirect(auth: AuthContext, providerId: string, input: Record<string, unknown>): Promise<ConnectionView> {
+    const adapter = this.directAdapter(providerId);
+    if (!this.directCredentials.enabled) throw httpError(503, 'INTEGRATION_NOT_CONFIGURED', 'Integrations are not configured on this server (INTEGRATION_ENCRYPTION_KEY is missing).');
+    this.countDirectAttempt(auth.organizationId);
+    const { secret, identity } = await this.verifyDirect(adapter, input, null);
+    const orgId = auth.organizationId;
+    const accountEmail = identity.accountEmail?.slice(0, 255) ?? null;
+    if (accountEmail) {
+      const taken = await this.prisma.integrationConnection.findFirst({
+        where: { orgId, provider: adapter.provider, accountEmail, status: { not: 'disconnected' } },
+        select: { id: true },
+      });
+      if (taken) throw httpError(409, 'INTEGRATION_ALREADY_CONNECTED', `${accountEmail} is already connected. Use “Update login” on it to change the password.`);
+    }
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      const leadSourceId = adapter.import ? await this.createLeadSource(tx, orgId, adapter, identity.accountName) : null;
+      const created = await tx.integrationConnection.create({
+        data: {
+          orgId,
+          provider: adapter.provider,
+          providerConfigKey: adapter.provider,
+          nangoConnectionId: `${DIRECT_CONNECTION_PREFIX}${randomUUID()}`,
+          status: 'connected',
+          accountName: identity.accountName?.slice(0, 255) ?? null,
+          accountEmail,
+          externalAccountId: identity.externalAccountId?.slice(0, 255) ?? null,
+          metadata: (identity.metadata ?? {}) as Prisma.InputJsonValue,
+          leadSourceId,
+          connectedById: auth.userId,
+        },
+        select: { id: true },
+      });
+      // Sealed with the row's id in the AAD, so the id must exist first; same transaction, never stored without it.
+      await tx.integrationConnection.update({ where: { id: created.id }, data: { credentials: this.directCredentials.seal(orgId, created.id, secret) } });
+      await this.audit.record(
+        {
+          orgId,
+          actorType: 'user',
+          actorId: auth.userId,
+          action: 'integration.connected',
+          entityType: 'integration_connection',
+          entityId: created.id,
+          payload: { provider: adapter.provider, account: identity.accountName },
+        },
+        tx,
+      );
+      return created;
+    });
+    // Same as a Nango connect: a provider whose setup is optional starts its first (here empty) sync right away.
+    if (adapter.import && (!adapter.setup || adapter.setup.state({}).complete)) await this.queueQuietly(orgId, row.id, 'connected', auth.userId);
+    return this.get(orgId, row.id);
+  }
+
+  /** A new password (or server) for a direct account: checked, resealed, and the account works again. */
+  async updateDirectLogin(auth: AuthContext, id: string, input: Record<string, unknown>): Promise<ConnectionView> {
+    const connection = await this.owned(auth.organizationId, id);
+    if (connection.status === 'disconnected') throw new ConflictException('This account was disconnected. Connect it again as a new account.');
+    const adapter = this.directAdapter(connection.provider);
+    this.countDirectAttempt(auth.organizationId);
+    let previous: unknown = null;
+    try {
+      previous = this.directCredentials.openSealed(connection.orgId, connection.id, connection.credentials);
+    } catch {
+      // Unreadable or missing: the new login must be complete.
+    }
+    const { secret, identity } = await this.verifyDirect(adapter, input, previous);
+    if (identity.accountEmail && connection.accountEmail && identity.accountEmail.toLowerCase() !== connection.accountEmail.toLowerCase()) {
+      throw httpError(409, 'INTEGRATION_ACCOUNT_MISMATCH', `This account is ${connection.accountEmail}. To use ${identity.accountEmail}, connect it as a new account.`);
+    }
+    const wasBroken = connection.status !== 'connected';
+    await this.prisma.integrationConnection.update({
+      where: { id: connection.id },
+      data: {
+        credentials: this.directCredentials.seal(connection.orgId, connection.id, secret),
+        status: 'connected',
+        metadata: (identity.metadata ?? {}) as Prisma.InputJsonValue,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        lastErrorAt: null,
+      },
+    });
+    this.audit.quietly({
+      orgId: auth.organizationId,
+      actorType: 'user',
+      actorId: auth.userId,
+      action: wasBroken ? 'integration.reconnected' : 'integration.credentials_updated',
+      entityType: 'integration_connection',
+      entityId: connection.id,
+      payload: { provider: connection.provider },
+    });
+    return this.get(auth.organizationId, connection.id);
+  }
+
+  private directAdapter(providerId: string): IntegrationAdapter & { direct: NonNullable<IntegrationAdapter['direct']> } {
+    const adapter = this.adapters.get(providerId);
+    if (!adapter?.direct) throw httpError(404, 'INTEGRATION_NOT_AVAILABLE', 'That integration is not available.');
+    return adapter as IntegrationAdapter & { direct: NonNullable<IntegrationAdapter['direct']> };
+  }
+
+  /** The provider's answer to a typed login, as an HTTP error the form can show. */
+  private async verifyDirect(adapter: IntegrationAdapter & { direct: NonNullable<IntegrationAdapter['direct']> }, input: Record<string, unknown>, previous: unknown) {
+    try {
+      return await adapter.direct.verify(input, previous);
+    } catch (error) {
+      if (error instanceof HttpException || error instanceof AppError) throw error;
+      if (error instanceof NangoError) {
+        const status = error.kind === 'REAUTH' ? 422 : error.kind === 'UNAVAILABLE' ? 502 : 422;
+        throw httpError(status, `INTEGRATION_LOGIN_${error.detail ?? error.kind}`.slice(0, 64), error.message);
+      }
+      this.logger.warn(`${adapter.provider} login check failed: ${(error as Error).message}`);
+      throw httpError(502, 'INTEGRATION_LOGIN_FAILED', 'The mail server could not be reached with these settings.');
+    }
+  }
+
+  private countDirectAttempt(orgId: string): void {
+    const now = Date.now();
+    const recent = (this.directAttempts.get(orgId) ?? []).filter((t) => now - t < DIRECT_WINDOW_MS);
+    if (recent.length >= DIRECT_ATTEMPTS) throw httpError(429, 'INTEGRATION_TOO_MANY_ATTEMPTS', 'Too many login attempts. Wait a few minutes and try again.');
+    recent.push(now);
+    this.directAttempts.set(orgId, recent);
+    if (this.directAttempts.size > 5_000) this.directAttempts.delete(this.directAttempts.keys().next().value!);
   }
 
   /**
@@ -173,9 +320,9 @@ export class ConnectionsService {
           lastErrorCode: null,
           lastErrorMessage: null,
           lastErrorAt: null,
-          // A reconnect is how an owner grants the write scope: a paused write-back resumes.
-          writeBackError: null,
-          writeBackErrorAt: null,
+          // A reconnect is how an owner grants missing access: a paused primary sync resumes (and stops again if still refused).
+          primaryError: null,
+          primaryErrorAt: null,
         },
         include: CONNECTION_INCLUDE,
       });
@@ -209,8 +356,6 @@ export class ConnectionsService {
             ...accountData,
             leadSourceId,
             connectedById: actorId,
-            // Two-way from the start where the provider supports it; a grant without write access pauses it with the reason.
-            writeBackEnabled: Boolean(adapter.writeBack),
           },
           include: CONNECTION_INCLUDE,
         });
@@ -270,33 +415,12 @@ export class ConnectionsService {
     return this.callProvider(connection, adapter, () => adapter.setup!.listResources(this.context(connection), kind, parentId));
   }
 
-  /** Creates something in the provider from the setup screen, e.g. Airtable columns (kind=columns). */
-  async createResource(auth: AuthContext, id: string, kind: string, input: Record<string, unknown>): Promise<SetupResource> {
-    const connection = await this.usable(auth.organizationId, id);
-    const adapter = this.adapterOf(connection);
-    if (!adapter.setup?.createResource) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} cannot create anything from RealtyVA.`);
-    const out = await this.callProvider(connection, adapter, () => adapter.setup!.createResource!(this.context(connection, auth.userId), kind, input));
-    await this.prisma.integrationConnection.update({ where: { id: connection.id }, data: { settings: out.settings as Prisma.InputJsonValue } });
-    this.audit.quietly({
-      orgId: auth.organizationId,
-      actorType: 'user',
-      actorId: auth.userId,
-      action: 'integration.resource_created',
-      entityType: 'integration_connection',
-      entityId: connection.id,
-      payload: { provider: adapter.provider, kind },
-    });
-    // Set up already: sync now, so new columns fill without waiting for the timer.
-    if (adapter.import && adapter.setup.state(out.settings).complete) await this.queueQuietly(auth.organizationId, connection.id, 'manual', auth.userId);
-    return out.resource;
-  }
-
   async updateSettings(auth: AuthContext, id: string, input: Record<string, unknown>): Promise<ConnectionView> {
     const connection = await this.usable(auth.organizationId, id);
     const adapter = this.adapterOf(connection);
     if (!adapter.setup) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} has nothing to set up.`);
     const saved = await this.callProvider(connection, adapter, () => adapter.setup!.saveSettings(this.context(connection, auth.userId), input));
-    // "Send leads" has its own screen and is kept as it is.
+    // Kept from before primary sync: the import skips the columns "Send leads" filled (airtable.adapter.ts ownColumnsOf).
     const leadPush = (connection.settings as Record<string, unknown> | null)?.leadPush;
     const settings = leadPush === undefined ? saved : { ...saved, leadPush };
     const sourceName = adapter.import?.sourceName(settings);
@@ -339,6 +463,11 @@ export class ConnectionsService {
     const connection = await this.owned(auth.organizationId, id);
     if (connection.status === 'disconnected') return this.get(auth.organizationId, id);
     await this.lifecycle(connection, 'beforeDisconnect');
+    if (isDirectConnection(connection)) {
+      // Nothing at Nango to delete; the stored login is wiped with the close.
+      await this.closeDisconnected(auth, connection);
+      return this.get(auth.organizationId, id);
+    }
     this.disconnecting.add(connection.nangoConnectionId);
     try {
       await this.nango.deleteConnection(connection.providerConfigKey, connection.nangoConnectionId);
@@ -361,7 +490,9 @@ export class ConnectionsService {
     await this.prisma.$transaction(async (tx) => {
       await tx.integrationConnection.update({
         where: { id: connection.id },
-        data: { status: 'disconnected', disconnectedAt: new Date() },
+        // A disconnected account is no longer the primary app (nothing is written to it), and a direct
+        // connection's login is never kept after a disconnect.
+        data: { status: 'disconnected', disconnectedAt: new Date(), primarySync: false, credentials: null },
       });
       if (connection.leadSourceId) {
         await tx.leadSource.update({ where: { id: connection.leadSourceId }, data: { isActive: false, archivedAt: new Date() } });
@@ -438,7 +569,14 @@ export class ConnectionsService {
     await this.prisma.$transaction(async (tx) => {
       await tx.integrationConnection.update({
         where: { id: row.id },
-        data: { status: 'disconnected', disconnectedAt: new Date(), lastErrorCode: 'REMOVED_IN_NANGO', lastErrorMessage: reason.slice(0, 500), lastErrorAt: new Date() },
+        data: {
+          status: 'disconnected',
+          disconnectedAt: new Date(),
+          primarySync: false,
+          lastErrorCode: 'REMOVED_IN_NANGO',
+          lastErrorMessage: reason.slice(0, 500),
+          lastErrorAt: new Date(),
+        },
       });
       if (row.leadSourceId) {
         await tx.leadSource.update({ where: { id: row.leadSourceId }, data: { isActive: false, archivedAt: new Date() } });
@@ -471,7 +609,8 @@ export class ConnectionsService {
     this.reconciledAt.set(orgId, Date.now());
     try {
       const rows = await this.prisma.integrationConnection.findMany({
-        where: { orgId, status: { not: 'disconnected' } },
+        // Direct connections (custom-email) are not in Nango: never checked against it.
+        where: { orgId, status: { not: 'disconnected' }, NOT: { nangoConnectionId: { startsWith: DIRECT_CONNECTION_PREFIX } } },
         select: { nangoConnectionId: true, providerConfigKey: true },
       });
       if (!rows.length) return;
@@ -518,10 +657,22 @@ export class ConnectionsService {
         : null,
       latestRun: latest ? runView(latest) : null,
       leadSource: row.leadSource,
-      twoWay: await this.writeBack.view(row),
+      isPrimary: row.primarySync,
+      canBePrimary: Boolean(adapter?.primary),
       connectedAt: row.createdAt.toISOString(),
       disconnectedAt: row.disconnectedAt?.toISOString() ?? null,
+      login: this.loginView(row, adapter),
     };
+  }
+
+  /** A direct connection's stored login without its secret, or null (Nango connection, none stored, unreadable). */
+  private loginView(row: IntegrationConnection, adapter: IntegrationAdapter | null): Record<string, unknown> | null {
+    if (!adapter?.direct || !row.credentials) return null;
+    try {
+      return adapter.direct.view(this.directCredentials.openSealed(row.orgId, row.id, row.credentials));
+    } catch {
+      return null;
+    }
   }
 
   private async owned(orgId: string, id: string): Promise<IntegrationConnection> {
@@ -578,6 +729,14 @@ export class ConnectionsService {
       return await call();
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      if (error instanceof NangoError && isDirectConnection(row)) {
+        // A mail server's refusal is already a sentence the owner can act on.
+        if (error.kind === 'REAUTH') {
+          await this.markReauthRequired(row.nangoConnectionId, `${error.message} Update the login to continue.`);
+          throw httpError(409, 'INTEGRATION_REAUTH_REQUIRED', `${error.message} Update the login to continue.`);
+        }
+        throw httpError(error.kind === 'UNAVAILABLE' ? 502 : 422, 'INTEGRATION_REQUEST_REJECTED', error.message);
+      }
       if (error instanceof NangoError && error.kind === 'REAUTH') {
         await this.markReauthRequired(row.nangoConnectionId, `${adapter.displayName} access was revoked or has expired. Reconnect to continue.`);
       }

@@ -47,6 +47,16 @@ export interface FubPerson {
 /** Stages never imported: the person was binned in Follow Up Boss. */
 export const SKIPPED_STAGES: ReadonlySet<string> = new Set(['trash']);
 
+/**
+ * What primary sync puts on a person (follow-up-boss.primary.ts): its custom
+ * fields (labels "RealtyVA ...", so FUB names them "customRealtyVA...") and
+ * its tag. They are RealtyVA's own values: never imported back onto a lead,
+ * or each copy would feed the lead's "Other details" and grow on every sync.
+ */
+export const RV_CUSTOM_PREFIX = 'customRealtyVA';
+export const RV_TAG = 'RealtyVA';
+export const isRealtyVaCustomField = (key: string) => key.toLowerCase().startsWith(RV_CUSTOM_PREFIX.toLowerCase());
+
 /** Statuses FUB puts on an email or phone it knows is dead. */
 const DEAD = /^(bad|not valid|invalid|bounced|unsubscribed|wrong)/i;
 
@@ -104,8 +114,10 @@ export function personToRecord(p: FubPerson): ImportedRecord {
   add('Follow Up Boss stage', p.stage);
   add('Follow Up Boss source', p.source);
   add('Follow Up Boss agent', p.assignedTo);
-  if (Array.isArray(p.tags) && p.tags.length) add('Follow Up Boss tags', p.tags.filter((t) => typeof t === 'string').join(', '));
+  const tags = Array.isArray(p.tags) ? p.tags.filter((t) => typeof t === 'string' && t.trim().toLowerCase() !== RV_TAG.toLowerCase()) : [];
+  if (tags.length) add('Follow Up Boss tags', tags.join(', '));
   for (const [key, value] of Object.entries(p)) {
+    if (isRealtyVaCustomField(key)) continue;
     if (/^custom[A-Z0-9]/.test(key) && (typeof value === 'string' || typeof value === 'number')) add(customLabel(key), value);
   }
 

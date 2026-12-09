@@ -45,17 +45,23 @@
   --neutral-dark-muted: oklch(78% 0.03 256);
   --neutral-dark-subtle: oklch(68% 0.035 257);
   --neutral-dark-faint: oklch(60% 0.035 257);
-  /* Light theme: page, card, borders and the two quiet text levels. The page is
-     a step darker than the white card so cards read as cards; borders and
-     quiet text are tuned for white rather than borrowed from the dark scale. */
-  --neutral-light-page: oklch(96.4% 0.007 255);
-  --neutral-light-card: #ffffff;
-  --neutral-light-line: oklch(91.6% 0.013 255);
-  --neutral-light-line-strong: oklch(83.5% 0.022 255);
-  --neutral-light-faint: oklch(50% 0.042 257);
-  --neutral-light-subtle: oklch(44% 0.045 257);
-  --neutral-light-muted: oklch(38% 0.045 257);
-  --neutral-light-body: oklch(31% 0.045 260);
+  /* Light theme ("beige"): page, card, borders, quiet text and headings, all
+     warm so the app matches the home page's beige look (landing.css
+     .lp[data-look='beige']: page #f1f0eb, panel #fbfaf6, ink #1d1915). The page
+     is a step darker than the card so cards read as cards; lightness steps are
+     the same as the old cool-grey set, so contrast is unchanged. */
+  --neutral-light-page: #f1f0eb;
+  --neutral-light-card: #fbfaf6;
+  --neutral-light-line: oklch(90.5% 0.011 85);
+  --neutral-light-line-strong: oklch(82% 0.017 80);
+  --neutral-light-faint: oklch(50% 0.024 70);
+  --neutral-light-subtle: oklch(44% 0.025 70);
+  --neutral-light-muted: oklch(38% 0.024 68);
+  --neutral-light-body: oklch(31% 0.021 65);
+  /* Strong text and headings (text-white, slate-50..200) on the light theme. */
+  --neutral-light-ink-800: oklch(27.5% 0.018 60);
+  --neutral-light-ink-900: oklch(21.5% 0.012 60);
+  --neutral-light-ink-950: oklch(15.5% 0.01 60);
 
   /* Emerald — the default brand hue. */
   --emerald-50: oklch(97.9% 0.021 166.113);
@@ -305,14 +311,14 @@
   --viz-2: #eb6834;
   --viz-3: #1baf7a;
 
-  --scrim: color-mix(in srgb, var(--neutral-900) 45%, transparent);
+  --scrim: color-mix(in srgb, var(--neutral-light-ink-900) 45%, transparent);
 
   /* Soft neutral lift with a faint brand tint, so white cards stand off the page. */
-  --shadow-lg: 0 1px 2px var(--tw-shadow-color, color-mix(in srgb, var(--neutral-900) 6%, transparent)),
-    0 4px 12px var(--tw-shadow-color, color-mix(in srgb, var(--neutral-900) 6%, transparent));
-  --shadow-xl: 0 1px 2px var(--tw-shadow-color, color-mix(in srgb, var(--neutral-900) 6%, transparent)),
+  --shadow-lg: 0 1px 2px var(--tw-shadow-color, color-mix(in srgb, var(--neutral-light-ink-900) 6%, transparent)),
+    0 4px 12px var(--tw-shadow-color, color-mix(in srgb, var(--neutral-light-ink-900) 6%, transparent));
+  --shadow-xl: 0 1px 2px var(--tw-shadow-color, color-mix(in srgb, var(--neutral-light-ink-900) 6%, transparent)),
     0 8px 24px var(--tw-shadow-color, color-mix(in srgb, var(--brand-900) 8%, transparent));
-  --shadow-2xl: 0 2px 6px var(--tw-shadow-color, color-mix(in srgb, var(--neutral-900) 8%, transparent)),
+  --shadow-2xl: 0 2px 6px var(--tw-shadow-color, color-mix(in srgb, var(--neutral-light-ink-900) 8%, transparent)),
     0 16px 40px var(--tw-shadow-color, color-mix(in srgb, var(--brand-900) 14%, transparent));
 }
 
@@ -618,10 +624,10 @@
 :root[data-theme="light"] {
   color-scheme: light;
   /* `text-white` means "strongest text": near-black on the light theme. */
-  --color-white: var(--neutral-900);
-  --color-slate-50: var(--neutral-950);
-  --color-slate-100: var(--neutral-900);
-  --color-slate-200: var(--neutral-800);
+  --color-white: var(--neutral-light-ink-900);
+  --color-slate-50: var(--neutral-light-ink-950);
+  --color-slate-100: var(--neutral-light-ink-900);
+  --color-slate-200: var(--neutral-light-ink-800);
   --color-slate-300: var(--neutral-light-body);
   --color-slate-400: var(--neutral-light-muted);
   --color-slate-500: var(--neutral-light-subtle);

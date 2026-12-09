@@ -29,6 +29,8 @@ export interface MarketplaceProvider {
   readinessMessage: string | null;
   connectionCount: number;
   connectionSummary: ProviderConnectionSummary;
+  /** nango: Connect opens Nango's Connect UI. credentials: RealtyVA's own login form (custom email). */
+  connectMode: 'nango' | 'credentials';
 }
 
 export interface MarketplaceCategory {
@@ -92,47 +94,85 @@ export interface IntegrationConnection {
   lastError: { code: string | null; message: string | null; at: string | null } | null;
   latestRun: SyncRun | null;
   leadSource: { id: string; name: string } | null;
-  /** Two-way sync; null when this provider only imports. */
-  twoWay: TwoWaySync | null;
+  /** This account is the organization's primary sync app (it holds the copy of approved leads). */
+  isPrimary: boolean;
+  /** This provider can be the primary sync app (Airtable, HubSpot, Follow Up Boss). */
+  canBePrimary: boolean;
   connectedAt: string;
   disconnectedAt: string | null;
+  /** Custom email only: the stored login without its password, to pre-fill "Update login". */
+  login: MailLoginView | null;
 }
 
-export interface TwoWaySync {
-  enabled: boolean;
-  /** Why writing back is paused (the grant has no write access...). Cleared on reconnect. */
-  error: string | null;
-  errorAt: string | null;
-  writeScopes: string[];
-  failedRecords: number;
-  lastPushedAt: string | null;
+export interface MailServer {
+  host: string;
+  port: number;
+  secure: boolean;
 }
 
-/** "Send leads to <provider>": every lead, from any source, as a row in a chosen table. */
-export interface LeadPush {
-  available: boolean;
-  enabled: boolean;
-  summary: string | null;
-  target: { baseId?: string; baseName?: string; tableId?: string; tableName?: string; columns?: Record<string, string> } | null;
-  sourceIds: string[] | null;
-  includeExisting: boolean;
-  error: string | null;
-  errorAt: string | null;
-  sent: number;
-  failed: number;
-  waiting: number;
-  lastSentAt: string | null;
-  sources: { id: string; name: string; leads: number }[];
-  fields: { key: string; label: string; core: boolean }[];
+/** A custom (IMAP/SMTP) mailbox login as the server shows it: never the password. */
+export interface MailLoginView {
+  email: string;
+  username: string;
+  imap: MailServer;
+  smtp: MailServer;
 }
 
-export interface LeadPushInput {
-  enabled: boolean;
-  baseId?: string;
-  tableId?: string;
-  columns?: Record<string, string>;
-  sourceIds?: string[] | null;
-  includeExisting?: boolean;
+/** What the connect form sends. An empty password on an update keeps the stored one; no servers on a new account: the server finds them. */
+export interface MailLoginInput {
+  email: string;
+  username?: string;
+  password: string;
+  imap?: Partial<MailServer>;
+  smtp?: Partial<MailServer>;
+}
+
+export type PrimaryFieldKey = string;
+
+/** GET /integrations/primary-sync: the one app that holds a copy of the organization's approved leads. */
+export interface PrimarySyncView {
+  primary: {
+    connectionId: string;
+    provider: string;
+    providerName: string;
+    accountName: string | null;
+    accountEmail: string | null;
+    summary: string;
+    since: string | null;
+    keys: PrimaryFieldKey[];
+    error: string | null;
+    errorAt: string | null;
+    counts: { eligible: number; synced: number; failed: number; waiting: number };
+    lastWrittenAt: string | null;
+    lastReadAt: string | null;
+    failures: { leadId: string; name: string; reason: string; at: string }[];
+  } | null;
+  candidates: {
+    connectionId: string;
+    provider: string;
+    providerName: string;
+    accountName: string | null;
+    accountEmail: string | null;
+    needs: 'base' | null;
+    requirement: string;
+  }[];
+  fields: { key: PrimaryFieldKey; label: string; direction: 'both' | 'out'; required: boolean }[];
+  eligibleLeads: number;
+  legacyTwoWay: boolean;
+}
+
+export interface PrimaryOption {
+  id: string;
+  name: string;
+  disabledReason: string | null;
+}
+
+export interface PrimaryChoice {
+  connectionId: string;
+  optionId?: string | null;
+  keys?: PrimaryFieldKey[] | null;
+  /** The owner ticked "I understand my lead data will be written to this app". */
+  confirm: boolean;
 }
 
 export interface MarketplaceProviderDetail extends MarketplaceProvider {
@@ -182,6 +222,15 @@ export const integrationsApi = {
   /** What Connect UI reported; the server verifies it with Nango before linking. */
   confirm: (providerConfigKey: string, connectionId: string) =>
     apiFetch<IntegrationConnection>(`${BASE}/connections/confirm`, { method: 'POST', body: { providerConfigKey, connectionId }, auth: true }),
+  /** Custom email: logs in with the typed login and says whether it works. Stores nothing. */
+  testLogin: (providerId: string, login: MailLoginInput) =>
+    apiFetch<{ ok: true; account: string | null; login?: MailLoginView }>(`${BASE}/${id(providerId)}/direct/test`, { method: 'POST', body: { login }, auth: true }),
+  /** Custom email: checks the login, then connects it as a new account. */
+  connectWithLogin: (providerId: string, login: MailLoginInput) =>
+    apiFetch<IntegrationConnection>(`${BASE}/${id(providerId)}/direct/connect`, { method: 'POST', body: { login }, auth: true }),
+  /** Custom email: a new password or server for an existing account. */
+  updateLogin: (connectionId: string, login: MailLoginInput) =>
+    apiFetch<IntegrationConnection>(`${BASE}/connections/${id(connectionId)}/login`, { method: 'PUT', body: { login }, auth: true }),
   connections: (filter: { provider?: string; status?: ConnectionStatus } = {}) => {
     const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();
     return apiFetch<IntegrationConnection[]>(`${BASE}/connections${q ? `?${q}` : ''}`, { auth: true });
@@ -199,16 +248,19 @@ export const integrationsApi = {
     const q = new URLSearchParams({ kind, ...(parentId ? { parentId } : {}) }).toString();
     return apiFetch<SetupResource[]>(`${BASE}/connections/${id(connectionId)}/resources?${q}`, { auth: true });
   },
-  /** Creates something in the provider from setup (Airtable columns: kind=columns). Returns the refreshed resource. */
-  createResource: (connectionId: string, kind: string, input: Record<string, unknown>) =>
-    apiFetch<SetupResource>(`${BASE}/connections/${id(connectionId)}/resources`, { method: 'POST', body: { kind, input }, auth: true }),
   updateSettings: (connectionId: string, settings: Record<string, unknown>) =>
     apiFetch<IntegrationConnection>(`${BASE}/connections/${id(connectionId)}/settings`, { method: 'PATCH', body: { settings }, auth: true }),
-  leadPush: (connectionId: string) => apiFetch<LeadPush>(`${BASE}/connections/${id(connectionId)}/lead-push`, { auth: true }),
-  setLeadPush: (connectionId: string, input: LeadPushInput) =>
-    apiFetch<LeadPush>(`${BASE}/connections/${id(connectionId)}/lead-push`, { method: 'PATCH', body: input, auth: true }),
-  setWriteBack: (connectionId: string, enabled: boolean) =>
-    apiFetch<IntegrationConnection>(`${BASE}/connections/${id(connectionId)}/write-back`, { method: 'PATCH', body: { enabled }, auth: true }),
+};
+
+/** Primary sync (backend/src/integrations/primary). Choosing needs integration.update and the owner's confirmation. */
+export const primarySyncApi = {
+  view: () => apiFetch<PrimarySyncView>(`${BASE}/primary-sync`, { auth: true }),
+  /** What to pick before an account can be primary (Airtable: bases the account may add a table to). */
+  options: (connectionId: string) => apiFetch<PrimaryOption[]>(`${BASE}/primary-sync/options/${id(connectionId)}`, { auth: true }),
+  choose: (choice: PrimaryChoice) => apiFetch<PrimarySyncView>(`${BASE}/primary-sync`, { method: 'PUT', body: choice, auth: true }),
+  disable: () => apiFetch<PrimarySyncView>(`${BASE}/primary-sync`, { method: 'DELETE', auth: true }),
+  retry: () => apiFetch<PrimarySyncView>(`${BASE}/primary-sync/retry`, { method: 'POST', auth: true }),
+  dismissNotice: () => apiFetch<PrimarySyncView>(`${BASE}/primary-sync/dismiss-notice`, { method: 'POST', auth: true }),
 };
 
 export const isSyncActive = (run: SyncRun | null | undefined): boolean => run?.status === 'queued' || run?.status === 'running';

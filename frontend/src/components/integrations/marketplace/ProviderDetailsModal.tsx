@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Lock, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { messageFor } from '../../../lib/api';
-import { integrationsApi, isSyncActive, type MarketplaceProviderDetail } from '../../../utils/integrationsApi';
+import { integrationsApi, isSyncActive, type IntegrationConnection, type MarketplaceProviderDetail } from '../../../utils/integrationsApi';
 import { Button } from '../../common/Button';
 import { SheetModal } from '../../common/SheetModal';
 import { Notice } from '../../calendar/shared/ui';
@@ -19,10 +19,12 @@ export const ProviderDetailsModal: React.FC<{
   /** Bumped by the page after a connect, so the list re-reads. */
   refreshKey: number;
   onConnect: (providerId: string) => void;
-  onReconnect: (connectionId: string) => void;
+  onReconnect: (connection: IntegrationConnection) => void;
   onChanged: () => void;
+  /** Opens the primary sync dialog for one of this provider's accounts. */
+  onMakePrimary?: (connectionId: string) => void;
   onClose: () => void;
-}> = ({ providerId, categoryLabel, canEdit, busyKey, refreshKey, onConnect, onReconnect, onChanged, onClose }) => {
+}> = ({ providerId, categoryLabel, canEdit, busyKey, refreshKey, onConnect, onReconnect, onChanged, onMakePrimary, onClose }) => {
   const [detail, setDetail] = useState<MarketplaceProviderDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -159,8 +161,9 @@ export const ProviderDetailsModal: React.FC<{
                       canEdit={canEdit}
                       reconnecting={busyKey === `reconnect:${c.id}`}
                       connectBusy={busyKey !== null}
-                      onReconnect={() => onReconnect(c.id)}
+                      onReconnect={() => onReconnect(c)}
                       onChanged={changed}
+                      onMakePrimary={onMakePrimary ? () => onMakePrimary(c.id) : undefined}
                     />
                   ))}
                 </ul>

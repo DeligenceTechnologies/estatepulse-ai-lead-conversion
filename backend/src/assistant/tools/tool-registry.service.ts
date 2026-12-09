@@ -11,7 +11,7 @@ import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.servic
 import { EventsBus } from '@/events/events.bus';
 import { FollowupService } from '@/followup/followup.service';
 import { HistoryService } from '@/history/history.service';
-import { GmailMailboxService } from '@/integrations/adapters/gmail/gmail-mailbox.service';
+import { MailboxService } from '@/integrations/mailbox/mailbox.service';
 import { ConnectedAppsService } from '@/integrations/connected-apps/connected-apps.service';
 import { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import { LeadEditService } from '@/lead/lead-edit.service';
@@ -81,7 +81,7 @@ export class ToolRegistry {
     notes: LeadNotesService,
     knowledge: KnowledgeService,
     knowledgeSuggestions: KnowledgeSuggestionsService,
-    mailbox: GmailMailboxService,
+    mailbox: MailboxService,
   ) {
     const text: LeadTextDeps = { prisma, sms, conversations, optOuts, followup, state, events };
     const all = [

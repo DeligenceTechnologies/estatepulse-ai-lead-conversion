@@ -22,9 +22,11 @@ export const INTEGRATION_SYNC_QUEUE = 'integration-sync';
 export const IntegrationSyncJob = {
   /** Reads one connection's records from the provider and imports them as leads. */
   Sync: 'sync',
-  /** Writes one linked record's lead changes back to the provider (two-way sync). */
+  /** Copies new and changed approved leads to the organization's primary app, and reads edits back (primary sync). */
+  Primary: 'primary',
+  /** Obsolete (per-source write-back, removed). A job still queued from before is dropped. */
   Push: 'push',
-  /** Sends one connection's new and changed leads to the table the owner picked ("Send leads"). */
+  /** Obsolete ("Send leads", replaced by primary sync). A job still queued from before is dropped. */
   Mirror: 'mirror',
 } as const;
 

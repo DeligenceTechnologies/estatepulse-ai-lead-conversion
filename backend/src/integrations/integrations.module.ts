@@ -6,6 +6,8 @@ import type { IntegrationAdapter } from './adapters/adapter.interface';
 import { AirtableAdapter } from './adapters/airtable/airtable.adapter';
 import { CalComAdapter } from './adapters/cal-com/cal-com.adapter';
 import { CalendlyAdapter } from './adapters/calendly/calendly.adapter';
+import { CustomEmailAdapter } from './adapters/custom-email/custom-email.adapter';
+import { ImapMailboxService } from './adapters/custom-email/imap-mailbox.service';
 import { GmailAdapter } from './adapters/gmail/gmail.adapter';
 import { GmailMailboxService } from './adapters/gmail/gmail-mailbox.service';
 import { GoogleFormsAdapter } from './adapters/google-forms/google-forms.adapter';
@@ -20,32 +22,34 @@ import { ConnectedAppsController } from './connected-apps/connected-apps.control
 import { ConnectedAppsService } from './connected-apps/connected-apps.service';
 import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
+import { DirectCredentialsService } from './connections/direct-credentials.service';
+import { MailboxService } from './mailbox/mailbox.service';
 import { INTEGRATION_ADAPTERS } from './integrations.constants';
 import { NangoModule } from './nango/nango.module';
 import { NangoAdminController } from './nango-admin/nango-admin.controller';
 import { NangoAdminService } from './nango-admin/nango-admin.service';
 import { OAuthEnvCredentials } from './nango/oauth-env';
 import { NangoEnvCredentialsSync } from './nango/env-credentials-sync.service';
+import { PrimarySyncController } from './primary/primary-sync.controller';
+import { PrimarySyncService } from './primary/primary-sync.service';
 import { ProvidersController } from './providers/providers.controller';
 import { ProvidersService } from './providers/providers.service';
-import { ColumnFillService } from './sync/column-fill.service';
-import { LeadExportService } from './sync/lead-export.service';
 import { LeadImporterService } from './sync/lead-importer.service';
-import { LeadMirrorService } from './sync/lead-mirror.service';
 import { SyncController } from './sync/sync.controller';
 import { SyncService } from './sync/sync.service';
 import { SyncScheduler } from './sync/sync.scheduler';
-import { WriteBackService } from './sync/write-back.service';
 import { IntegrationSyncWorker } from './sync/sync.worker';
 import { NangoWebhooksController } from './webhooks/webhooks.controller';
 import { NangoWebhooksService } from './webhooks/webhooks.service';
+import { HubSpotWebhooksController } from './webhooks/hubspot-webhooks.controller';
+import { HubSpotWebhooksService } from './webhooks/hubspot-webhooks.service';
 
 /**
  * The providers RealtyVA implements. Adding one = write an adapter
  * (adapters/<provider>/) and list it here; the marketplace, connect flow,
  * sync queue and webhooks pick it up unchanged.
  */
-const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAdapter, TypeformAdapter, GoogleSheetsAdapter, GoogleFormsAdapter, GmailAdapter, JotformAdapter, CalComAdapter, CalendlyAdapter, SlackAdapter];
+const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAdapter, TypeformAdapter, GoogleSheetsAdapter, GoogleFormsAdapter, GmailAdapter, CustomEmailAdapter, JotformAdapter, CalComAdapter, CalendlyAdapter, SlackAdapter];
 
 /**
  * The Integration Marketplace on Nango: catalog, connections, syncs and
@@ -54,7 +58,16 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
  */
 @Module({
   imports: [EventsModule, NangoModule, CalendarModule],
-  controllers: [ConnectedAppsController, ProvidersController, ConnectionsController, SyncController, NangoWebhooksController, NangoAdminController],
+  controllers: [
+    ConnectedAppsController,
+    ProvidersController,
+    PrimarySyncController,
+    ConnectionsController,
+    SyncController,
+    NangoWebhooksController,
+    HubSpotWebhooksController,
+    NangoAdminController,
+  ],
   providers: [
     ...ADAPTERS,
     {
@@ -67,19 +80,20 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     ConnectionsService,
     SyncService,
     LeadImporterService,
-    ColumnFillService,
-    LeadExportService,
-    LeadMirrorService,
-    WriteBackService,
+    PrimarySyncService,
     SyncScheduler,
     IntegrationSyncWorker,
     NangoWebhooksService,
+    HubSpotWebhooksService,
     NangoAdminService,
     OAuthEnvCredentials,
     NangoEnvCredentialsSync,
     ConnectedAppsService,
+    DirectCredentialsService,
     GmailMailboxService,
+    ImapMailboxService,
+    MailboxService,
   ],
-  exports: [NangoModule, ConnectionsService, ConnectedAppsService, GmailMailboxService],
+  exports: [NangoModule, ConnectionsService, ConnectedAppsService, MailboxService],
 })
 export class IntegrationsModule {}

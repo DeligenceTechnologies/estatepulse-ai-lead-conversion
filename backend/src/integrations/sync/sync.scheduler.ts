@@ -43,10 +43,8 @@ export class SyncScheduler implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     if (!this.config.get('INTEGRATION_WORKER_ENABLED', { infer: true })) return;
-    if (!this.nango.configured) {
-      this.logger.warn('Automatic integration sync is off: Nango is not configured');
-      return;
-    }
+    // Without Nango only direct connections (custom-email) are synced; see tick().
+    if (!this.nango.configured) this.logger.warn('Nango is not configured: automatic sync covers direct connections (custom email) only');
     this.timer = setInterval(() => void this.tick(seconds * 1000), seconds * 1000);
     this.timer.unref();
     this.logger.log(`Automatic integration sync every ${seconds}s`);
@@ -62,7 +60,10 @@ export class SyncScheduler implements OnApplicationBootstrap, OnModuleDestroy {
     this.ticking = true;
     let queued = 0;
     try {
-      const importing = this.adapters.all().filter((a) => a.import).map((a) => a.provider);
+      const importing = this.adapters
+        .all()
+        .filter((a) => a.import && (this.nango.configured || a.direct))
+        .map((a) => a.provider);
       if (!importing.length) return 0;
       const rows = await this.prisma.integrationConnection.findMany({
         where: {

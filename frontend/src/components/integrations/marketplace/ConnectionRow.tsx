@@ -6,16 +6,14 @@ import { integrationsApi, isSyncActive, type IntegrationConnection } from '../..
 import { Button } from '../../common/Button';
 import { AirtableSetup } from './AirtableSetup';
 import { CalendarSetup } from './CalendarSetup';
-import { GmailSetup } from './GmailSetup';
+import { CustomEmailSetup, GmailSetup } from './GmailSetup';
 import { GoogleFormsSetup } from './GoogleFormsSetup';
 import { GoogleSheetsSetup } from './GoogleSheetsSetup';
 import { HubSpotSetup } from './HubSpotSetup';
 import { SlackChannelAssistantPanel } from './SlackChannelAssistantPanel';
 import { SlackSetup } from './SlackSetup';
 import { JotformSetup, TallySetup, TypeformSetup } from './TallySetup';
-import { LeadPushPanel } from './LeadPushPanel';
-import { TwoWaySyncPanel } from './TwoWaySyncPanel';
-import { ConnectionStatusBadge, describeRun, relativeTime } from './parts';
+import { Badge, ConnectionStatusBadge, describeRun, relativeTime } from './parts';
 
 /**
  * Provider-specific setup screens, by Nango provider name. HubSpot's is
@@ -25,6 +23,7 @@ const SETUP_PANELS: Partial<Record<string, React.FC<{ connection: IntegrationCon
   airtable: AirtableSetup,
   'cal-com-v2': CalendarSetup,
   calendly: CalendarSetup,
+  'custom-email': CustomEmailSetup,
   'google-forms': GoogleFormsSetup,
   'google-mail': GmailSetup,
   'google-sheet': GoogleSheetsSetup,
@@ -44,15 +43,23 @@ export const ConnectionRow: React.FC<{
   connectBusy: boolean;
   onReconnect: () => void;
   onChanged: () => void;
-}> = ({ connection: c, index, canEdit, reconnecting, connectBusy, onReconnect, onChanged }) => {
+  /** Opens the primary sync dialog with this account chosen. */
+  onMakePrimary?: () => void;
+}> = ({ connection: c, index, canEdit, reconnecting, connectBusy, onReconnect, onChanged, onMakePrimary }) => {
   const [confirming, setConfirming] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const Setup = SETUP_PANELS[c.provider];
   const needsSetup = Boolean(c.setup && !c.setup.complete);
-  // Gmail works for Ask RealtyVA without a label; with none chosen there is nothing to sync.
-  const importOff = c.provider === 'google-mail' && !((c.settings ?? {}) as { labelId?: string }).labelId;
-  const [settingUp, setSettingUp] = useState(needsSetup && c.status === 'connected');
+  // The primary app works without an import of its own (an Airtable base may hold only the RealtyVA copy).
+  const importOptional = needsSetup && c.isPrimary;
+  // A mailbox (Gmail or custom) works for Ask RealtyVA without lead import; with none chosen there is nothing to sync.
+  const mailbox = c.provider === 'google-mail' || c.provider === 'custom-email';
+  const settings = (c.settings ?? {}) as { labelId?: string; folder?: string };
+  const importOff = (c.provider === 'google-mail' && !settings.labelId) || (c.provider === 'custom-email' && !settings.folder);
+  // A custom mailbox has a typed login, changed here rather than through Nango.
+  const typedLogin = c.provider === 'custom-email';
+  const [settingUp, setSettingUp] = useState(needsSetup && !importOptional && c.status === 'connected');
   const active = isSyncActive(c.latestRun);
   const broken = c.status === 'reauth_required' || c.status === 'error';
   // Slack posts alerts; it has nothing to sync and no leads to keep.
@@ -105,6 +112,19 @@ export const ConnectionRow: React.FC<{
               {title}
             </span>
             <ConnectionStatusBadge connection={c} />
+            {c.isPrimary ? (
+              <Badge tone="brand" title="Primary sync: your approved leads are sent to this account and kept up to date.">
+                Primary
+              </Badge>
+            ) : (
+              c.canBePrimary &&
+              !needsSetup &&
+              c.status === 'connected' && (
+                <Badge tone="neutral" title="Leads are imported from this account. Changes made in RealtyVA are not sent back to it.">
+                  Import only
+                </Badge>
+              )
+            )}
           </div>
           <div className="mt-0.5 text-2xs text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
             {c.accountEmail && c.accountEmail !== title && <span>{c.accountEmail}</span>}
@@ -116,9 +136,16 @@ export const ConnectionRow: React.FC<{
 
         {canEdit && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {broken && (
-              <Button size="sm" icon={<KeyRound />} onClick={onReconnect} loading={reconnecting} disabled={connectBusy && !reconnecting}>
-                Reconnect
+            {(broken || typedLogin) && (
+              <Button
+                size="sm"
+                variant={broken ? 'primary' : 'ghost'}
+                icon={<KeyRound />}
+                onClick={onReconnect}
+                loading={reconnecting}
+                disabled={connectBusy && !reconnecting}
+              >
+                {typedLogin ? 'Update login' : 'Reconnect'}
               </Button>
             )}
             {/* Slack asks again for its permissions here when RealtyVA adds one, keeping the alerts and switches. */}
@@ -135,9 +162,14 @@ export const ConnectionRow: React.FC<{
                 Reconnect
               </Button>
             )}
+            {onMakePrimary && c.canBePrimary && !c.isPrimary && c.status === 'connected' && (
+              <Button size="sm" variant="ghost" onClick={onMakePrimary} title="Use this account for primary sync: send your approved leads here and keep them up to date.">
+                Make primary
+              </Button>
+            )}
             {Setup && c.status === 'connected' && !settingUp && (
               <Button size="sm" variant="outline" icon={<Settings2 />} onClick={() => setSettingUp(true)}>
-                {needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : messaging ? 'Alerts' : c.provider === 'google-mail' ? 'Lead import' : 'Change'}
+                {importOptional ? 'Import a table' : needsSetup ? 'Set up' : c.provider === 'hubspot' ? 'Map fields' : messaging ? 'Alerts' : mailbox ? 'Lead import' : 'Change'}
               </Button>
             )}
             {/* Only providers that import leads sync; Cal.com is synced by the calendar module itself. */}
@@ -177,13 +209,12 @@ export const ConnectionRow: React.FC<{
         </div>
       )}
 
-      {!broken && needsSetup && !settingUp && c.setup?.missing && <p className="text-2xs text-amber-200">{c.setup.missing}</p>}
+      {!broken && needsSetup && !settingUp && c.setup?.missing && !importOptional && <p className="text-2xs text-amber-200">{c.setup.missing}</p>}
+      {!broken && importOptional && !settingUp && (
+        <p className="text-2xs text-slate-400">Your approved leads are synced to this account. To also import leads from one of its other tables, set one up.</p>
+      )}
 
       {runLine && <p className={`text-2xs ${runLine.tone}`}>{runLine.text}</p>}
-
-      {!needsSetup && <TwoWaySyncPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
-
-      {c.status === 'connected' && c.provider === 'airtable' && <LeadPushPanel connection={c} canEdit={canEdit} />}
 
       {c.status === 'connected' && messaging && <SlackChannelAssistantPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
 

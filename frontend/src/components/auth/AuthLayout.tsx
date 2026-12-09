@@ -1,6 +1,24 @@
 import React, { useState } from 'react';
-import { Activity, Eye, EyeOff, Info } from 'lucide-react';
+import { Activity, Eye, EyeOff, Info, Moon, Sun } from 'lucide-react';
 import { Button } from '../common/Button';
+import { useTheme } from '../../lib/theme';
+
+/** Light/dark flip for the auth pages; the same saved setting as the home page and the app. */
+const ThemeToggle: React.FC = () => {
+  const [theme, toggle] = useTheme();
+  const toLight = theme === 'dark';
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={toLight ? 'Switch to the light theme' : 'Switch to the dark theme'}
+      title={toLight ? 'Light theme' : 'Dark theme'}
+      className="fixed top-4 right-4 w-9 h-9 grid place-items-center rounded-full border border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-100 hover:border-slate-700 transition-colors cursor-pointer"
+    >
+      {toLight ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+    </button>
+  );
+};
 
 /** Shared chrome for the auth pages. */
 export const AuthLayout: React.FC<{
@@ -10,6 +28,7 @@ export const AuthLayout: React.FC<{
   footer: React.ReactNode;
 }> = ({ title, subtitle, children, footer }) => (
   <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 py-12 font-sans">
+    <ThemeToggle />
     <div className="w-full max-w-md">
       <div className="flex items-center gap-2.5 mb-8 justify-center">
         <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 grid place-items-center shadow-lg shadow-emerald-500/30 ring-1 ring-inset ring-white/20">

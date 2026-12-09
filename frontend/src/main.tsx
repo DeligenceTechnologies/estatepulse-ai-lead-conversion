@@ -4,7 +4,14 @@ import {BrowserRouter} from 'react-router-dom';
 import {ToastContainer} from 'react-toastify';
 import {AuthProvider} from './context/AuthContext.tsx';
 import {Root} from './Root.tsx';
+import {useTheme} from './lib/theme';
 import './index.css';
+
+/** Toasts follow the light/dark setting (their colours come from theme.css). */
+function ThemedToasts() {
+  const [theme] = useTheme();
+  return <ToastContainer theme={theme} />;
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -13,6 +20,6 @@ createRoot(document.getElementById('root')!).render(
         <Root />
       </AuthProvider>
     </BrowserRouter>
-    <ToastContainer theme="dark" />
+    <ThemedToasts />
   </StrictMode>,
 );

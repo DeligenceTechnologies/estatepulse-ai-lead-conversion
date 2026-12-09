@@ -64,6 +64,9 @@ describe('the real help articles', () => {
     ['calling hours', 'outreach-hours'],
     ['lead replied stop', 'lead-opted-out-stop'],
     ['import csv', 'import-file'],
+    ['approve imported leads', 'approve-review-lead'],
+    ['primary sync', 'primary-sync'],
+    ['connect tally form', 'connect-form-or-webhook'],
     ['take over chat', 'take-over-chat'],
     ['make you forget something', 'assistant-memory'],
   ])('"%s" finds %s first', (query, id) => {

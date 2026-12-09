@@ -34,6 +34,8 @@ export interface MarketplaceProvider {
   readinessMessage: string | null;
   connectionCount: number;
   connectionSummary: ProviderConnectionSummary;
+  /** nango: Connect opens Nango's Connect UI. credentials: RealtyVA's own login form (custom-email). */
+  connectMode: 'nango' | 'credentials';
 }
 
 export interface MarketplaceProviderDetail extends MarketplaceProvider {
@@ -90,18 +92,6 @@ export interface SyncStats {
   truncated?: boolean;
 }
 
-export interface TwoWayView {
-  enabled: boolean;
-  /** Why writing back is paused (e.g. the grant has no write access). Cleared on reconnect. */
-  error: string | null;
-  errorAt: string | null;
-  /** Scopes the provider grant needs for writing. */
-  writeScopes: string[];
-  /** Linked records whose last write-back failed. */
-  failedRecords: number;
-  lastPushedAt: string | null;
-}
-
 export const EMPTY_STATS: SyncStats = { fetched: 0, created: 0, attached: 0, unchanged: 0, skipped: 0, failed: 0 };
 
 export interface ConnectionView {
@@ -122,10 +112,17 @@ export interface ConnectionView {
   lastError: { code: string | null; message: string | null; at: string | null } | null;
   latestRun: SyncRunView | null;
   leadSource: { id: string; name: string } | null;
-  /** Two-way sync, for providers that can write back. null = this provider only imports. */
-  twoWay: TwoWayView | null;
+  /** This account is the organization's primary sync app (it holds the copy of approved leads). */
+  isPrimary: boolean;
+  /** This provider can be the primary sync app (Airtable, HubSpot, Follow Up Boss). */
+  canBePrimary: boolean;
   connectedAt: string;
   disconnectedAt: string | null;
+  /**
+   * A direct connection's stored login without its password (custom-email:
+   * address, username, IMAP/SMTP servers), to pre-fill "Update login". Null otherwise.
+   */
+  login: Record<string, unknown> | null;
 }
 
 /** What POST /integrations/:providerId/connect answers: only what Nango's Connect UI needs. */
@@ -136,14 +133,6 @@ export interface ConnectSessionView {
   /** Self-hosted Nango only; null = Nango Cloud defaults. */
   apiURL: string | null;
   baseURL: string | null;
-}
-
-export interface PushJobData {
-  recordId: string;
-}
-
-export interface MirrorJobData {
-  connectionId: string;
 }
 
 export interface SyncJobData {
