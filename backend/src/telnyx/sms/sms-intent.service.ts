@@ -24,7 +24,7 @@ const JSON_SCHEMA = {
       enum: [...SMS_INTENTS],
       description:
         'opt_out: asks us to stop texting or contacting them, in any words or language. not_interested: clearly declines (not buying, already bought, ' +
-        'no thanks). wrong_number: says they are not the person or never enquired. continue: anything else, including a bare "no" ' +
+        'no thanks). wrong_number: says they are not the person or never inquired. continue: anything else, including a bare "no" ' +
         'to a question, "not now", "later", questions, or answers.',
     },
     reason: { type: 'string', description: 'A few words quoting what in the message decided it.' },

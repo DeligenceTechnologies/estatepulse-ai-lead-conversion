@@ -383,7 +383,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['appointments', 'meetings', 'booked', 'showings', 'join link', 'book meeting', 'upcoming'],
     who: 'Owners (Appointments); agents see their own under Appointments (My Appointments).',
     where: 'Scheduling > Appointments; lead > Overview > Book a meeting',
-    body: "Open Appointments (page Scheduled Appointments). Tabs: Upcoming, Past, Cancelled, All; filter by agent; View Lead Profile → opens the lead and Join Link opens the meeting. Meetings are synced from the office calendar and linked to a lead by the invitee's email or phone; a booking that matches no lead is not recorded. To book, open the lead: Book a meeting lists the assigned agent's event types and opens the booking page filled in. Agents see theirs on My Appointments.",
+    body: "Open Appointments (page Scheduled Appointments). Tabs: Upcoming, Past, Canceled, All; filter by agent; View Lead Profile → opens the lead and Join Link opens the meeting. Meetings are synced from the office calendar and linked to a lead by the invitee's email or phone; a booking that matches no lead is not recorded. To book, open the lead: Book a meeting lists the assigned agent's event types and opens the booking page filled in. Agents see theirs on My Appointments.",
   },
   {
     id: 'duplicates-merge',
@@ -443,10 +443,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'appearance',
-    title: "How do I change the app's look (dark or light mode, colours)?",
-    keywords: ['appearance', 'dark mode', 'light mode', 'theme', 'brand colour', 'button style'],
+    title: "How do I change the app's look (dark or light mode, colors)?",
+    keywords: ['appearance', 'dark mode', 'light mode', 'theme', 'brand color', 'brand colour', 'button style'],
     who: 'Everyone.',
     where: 'Settings > Appearance (owner app); profile menu > Appearance (both apps)',
-    body: 'Click the palette icon in the top bar or choose Appearance in the profile menu (owners can also use Settings > Appearance). Pick a Mode (Dark, Light or System), a Brand colour, a Button shape and a Button style. Changes apply instantly.',
+    body: 'Click the palette icon in the top bar or choose Appearance in the profile menu (owners can also use Settings > Appearance). Pick a Mode (Dark, Light or System), a Brand color, a Button shape and a Button style. Changes apply instantly.',
   },
 ];

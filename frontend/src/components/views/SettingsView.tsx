@@ -53,7 +53,7 @@ const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ElementT
   { id: 'telnyx', label: 'Telnyx', hint: 'Calling & phone numbers', icon: PhoneCall },
   { id: 'assistant', label: 'Ask RealtyVA', hint: 'On or off, monthly limit, microphone, log', icon: Sparkles },
   { id: 'billing', label: 'Billing', hint: 'Plan, usage & invoices', icon: CreditCard },
-  { id: 'appearance', label: 'Appearance', hint: 'Theme, brand colour & buttons', icon: Palette },
+  { id: 'appearance', label: 'Appearance', hint: 'Theme, brand color & buttons', icon: Palette },
 ];
 
 const isTab = (value: string | null): value is SettingsTab => TABS.some((t) => t.id === value);

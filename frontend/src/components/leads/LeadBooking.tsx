@@ -319,7 +319,7 @@ export const LeadAppointments: React.FC<{
                     <span
                       className={`text-2xs px-2 py-0.5 rounded font-mono ${STATUS_STYLES[appt.status] ?? "bg-slate-800 text-slate-300"}`}
                     >
-                      {appt.status.replace("_", " ").toUpperCase()}
+                      {(appt.status === "cancelled" ? "canceled" : appt.status).replace("_", " ").toUpperCase()}
                     </span>
                   </div>
                   <div className="text-xs text-slate-300 mt-0.5">

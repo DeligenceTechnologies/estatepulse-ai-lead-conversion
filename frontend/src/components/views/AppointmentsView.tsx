@@ -22,7 +22,7 @@ type Tab = 'upcoming' | 'past' | 'cancelled' | 'all';
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'upcoming', label: 'Upcoming' },
   { id: 'past', label: 'Past' },
-  { id: 'cancelled', label: 'Cancelled' },
+  { id: 'cancelled', label: 'Canceled' },
   { id: 'all', label: 'All' },
 ];
 
@@ -205,7 +205,7 @@ export const AppointmentsView: React.FC = () => {
                     <span
                       className={`text-2xs uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full border ${statusTone(appt.status)}`}
                     >
-                      {appt.status}
+                      {appt.status === 'cancelled' ? 'canceled' : appt.status}
                     </span>
                     {appt.appointmentType && (
                       <span className="text-xs text-slate-400 truncate max-w-[55%]">

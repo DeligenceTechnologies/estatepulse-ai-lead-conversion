@@ -77,7 +77,7 @@ export const CallToolsCard: React.FC = () => {
           When a lead says &ldquo;call me tomorrow at 5&rdquo;, the AI books the callback for that exact time, in your
           calling hours, and nothing else is sent to them before it. {retryText} When a lead says &ldquo;message me in 10
           minutes&rdquo;, the AI texts them at that time with your text-back message below; nothing else reaches them before
-          it, and if they text again first it is cancelled. When a lead clearly says they are not interested,
+          it, and if they text again first it is canceled. When a lead clearly says they are not interested,
           asks not to be contacted, or it is the wrong number, the AI records it straight away and all outreach to them
           stops; &ldquo;don&apos;t contact me&rdquo; also sets do-not-contact. When a lead with a meeting wants to move or
           cancel it, the AI gives them the link from their booking to do it, and never books a second meeting.

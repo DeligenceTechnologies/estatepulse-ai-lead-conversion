@@ -14,7 +14,7 @@ const CARDS: { number: string; result: string }[] = [
 const DETAILS: { label: string; value: string }[] = [
   { label: 'Expiry', value: '12/34' },
   { label: 'CVC', value: '123' },
-  { label: 'Postcode', value: '10001' },
+  { label: 'ZIP code', value: '10001' },
 ];
 
 const CopyValue: React.FC<{ value: string; label: string; mono?: boolean }> = ({ value, label, mono }) => {

@@ -103,7 +103,7 @@ export const EXTRACTION_JSON_SCHEMA = {
     not_interested: { type: 'boolean', description: 'The caller said they are not interested in buying or in our help.' },
     invalid_lead: {
       type: 'boolean',
-      description: 'Wrong number, spam, a test, or the person never enquired about buying a home.',
+      description: 'Wrong number, spam, a test, or the person never inquired about buying a home.',
     },
     human_requested: { type: 'boolean', description: 'The caller asked to speak with a real person or agent.' },
     callback_requested: {
@@ -172,7 +172,7 @@ export function scoringInstructions({ thresholds: t, points }: ScoringSettings):
   const chart = points.map((c) => `${c.label} ${s(c.points)}`).join('; ');
   return (
     `Then score the lead yourself as lead_score, 0 to 100, weighing what the caller said by these points ` +
-    `and using your judgement for partial or mixed answers: ${chart}. ` +
+    `and using your judgment for partial or mixed answers: ${chart}. ` +
     `Set lead_temperature to hot at ${t.hot} or above, warm at ${t.warm} or above, otherwise cold; ` +
     'a caller who asked to speak with a person is hot unless the lead is invalid. ' +
     'List every reason behind the score, with its points, in score_reasons.'
