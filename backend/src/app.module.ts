@@ -23,6 +23,7 @@ import { SlackAlertsModule } from './slack/alerts/slack-alerts.module';
 import { SlackModule } from './slack/slack.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { CustomWebhookModule } from './custom-webhook/custom-webhook.module';
+import { ContactModule } from './contact/contact.module';
 import { HealthController } from './health.controller';
 import {QueueModule} from "@/queue/queue.module";
 
@@ -52,6 +53,7 @@ import {QueueModule} from "@/queue/queue.module";
     SlackModule,
     CustomWebhookModule,
     AssistantModule,
+    ContactModule,
     QueueModule,
   ],
   controllers: [HealthController],
