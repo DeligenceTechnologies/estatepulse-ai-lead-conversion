@@ -84,6 +84,7 @@ export interface NangoEnv {
   NANGO_SECRET_KEY?: string;
   NANGO_HOST?: string;
   NANGO_CONNECT_UI_URL?: string;
+  NANGO_CALLBACK_URL?: string;
   NANGO_WEBHOOK_SIGNING_KEY?: string;
   NANGO_ADMIN_EMAILS?: string;
   NANGO_AUTO_SETUP: boolean;

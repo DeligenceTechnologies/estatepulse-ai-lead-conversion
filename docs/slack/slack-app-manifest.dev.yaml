@@ -12,7 +12,7 @@
 # - token_rotation_enabled: true cannot be turned off again. Decide before turning it on.
 #
 # Keep the bot scopes here identical to SlackAdapter.requiredScopes in the backend.
-# The production app gets its own manifest later (Nango is local-only for now).
+# The production app has its own manifest: slack-app-manifest.prod.yaml (same scopes and events).
 
 _metadata:
   major_version: 2
@@ -45,7 +45,8 @@ features:
 
 oauth_config:
   redirect_urls:
-    - https://nango.realtyva.ai/oauth/callback
+    - https://localhost:3443/oauth/callback   # local Docker Nango (nango-local/), same URL for every developer
+    - https://nango.realtyva.ai/oauth/callback   # old shared Nango; now production only, remove once everyone moved
   scopes:
     bot:
       - app_mentions:read   # @mention in a channel: answered in a thread, or "message me in DM" when the office keeps it off
