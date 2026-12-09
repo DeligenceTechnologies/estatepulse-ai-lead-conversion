@@ -131,6 +131,8 @@ export interface PrimarySyncView {
   }[];
   fields: { key: PrimaryFieldKey; label: string; direction: 'both' | 'out'; required: boolean }[];
   eligibleLeads: number;
+  /** Leads waiting for approval. quick: only imported from an app, approvable in one go; other: need a check first. */
+  awaitingApproval: { quick: number; other: number };
   legacyTwoWay: boolean;
 }
 
@@ -225,6 +227,7 @@ export const primarySyncApi = {
   disable: () => apiFetch<PrimarySyncView>(`${BASE}/primary-sync`, { method: 'DELETE', auth: true }),
   retry: () => apiFetch<PrimarySyncView>(`${BASE}/primary-sync/retry`, { method: 'POST', auth: true }),
   dismissNotice: () => apiFetch<PrimarySyncView>(`${BASE}/primary-sync/dismiss-notice`, { method: 'POST', auth: true }),
+  approveWaiting: () => apiFetch<PrimarySyncView>(`${BASE}/primary-sync/approve-waiting`, { method: 'POST', auth: true }),
 };
 
 export const isSyncActive = (run: SyncRun | null | undefined): boolean => run?.status === 'queued' || run?.status === 'running';

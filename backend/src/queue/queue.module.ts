@@ -1,6 +1,7 @@
 import { BullModule, type RegisterQueueOptions } from '@nestjs/bullmq';
-import { Global, Module } from '@nestjs/common';
+import { Global, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import Redis from 'ioredis';
 import { redisOptions } from '@/common/config/redis.config';
 import type { QueueEnv } from '@/common/utils/interface';
 import { EmailQueue } from './email/email.queue';
@@ -45,6 +46,15 @@ const QUEUES: RegisterQueueOptions[] = [
   },
 ];
 
+/**
+ * One Redis connection shared by every queue and worker of this instance.
+ * Without it each queue opens its own and each worker two, about 19 in all,
+ * and a hosted Redis with a client limit (30 on small Redis Cloud plans)
+ * runs out: then no job runs at all. A worker still opens its own blocking
+ * connection (BullMQ needs one per worker), so the total is about 7.
+ */
+let sharedConnection: Redis | null = null;
+
 const PRODUCERS = [EmailQueue, SlackQueue];
 const WORKERS = [EmailWorker];
 
@@ -53,15 +63,31 @@ const WORKERS = [EmailWorker];
   imports: [
     BullModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService<QueueEnv, true>) => ({
-        connection: { ...redisOptions(config.getOrThrow('REDIS_URL', { infer: true })), connectionName: 'realtyva-queue' },
-        prefix: config.get('QUEUE_PREFIX', { infer: true }),
-        defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 1_000 }, ...RETENTION },
-      }),
+      useFactory: (config: ConfigService<QueueEnv, true>) => {
+        sharedConnection ??= new Redis({
+          ...redisOptions(config.getOrThrow('REDIS_URL', { infer: true })),
+          connectionName: 'realtyva-queue',
+          // Required by BullMQ workers on a shared connection.
+          maxRetriesPerRequest: null,
+        });
+        sharedConnection.on('error', (error: Error) => new Logger('QueueModule').warn(`Redis error: ${error.message}`));
+        return {
+          connection: sharedConnection,
+          prefix: config.get('QUEUE_PREFIX', { infer: true }),
+          defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 1_000 }, ...RETENTION },
+        };
+      },
     }),
     BullModule.registerQueue(...QUEUES),
   ],
   providers: [...PRODUCERS, ...WORKERS],
   exports: [BullModule, ...PRODUCERS],
 })
-export class QueueModule {}
+export class QueueModule implements OnApplicationShutdown {
+  /** Queues and workers close first (module destroy); BullMQ leaves a shared connection open, so it is closed here. */
+  async onApplicationShutdown(): Promise<void> {
+    const connection = sharedConnection;
+    sharedConnection = null;
+    if (connection) await connection.quit().catch(() => connection.disconnect());
+  }
+}

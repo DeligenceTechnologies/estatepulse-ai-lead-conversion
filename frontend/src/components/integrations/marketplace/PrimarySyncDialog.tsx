@@ -8,20 +8,19 @@ import { Select } from '../../common/Select';
 import { SheetError, SheetModal } from '../../common/SheetModal';
 import { Notice } from '../../calendar/shared/ui';
 import { Switch } from '../../views/VoicemailCard';
-import { Badge } from './parts';
 
 /** Where the leads go in each app, and what of the office's own data is left alone, in the words the owner reads before agreeing. */
 const PLACE: Record<string, { where: string; untouched: string }> = {
   hubspot: {
-    where: 'Each lead becomes a HubSpot contact in the list “RealtyVA Leads”. Its details go in fields whose names start with “RealtyVA”.',
-    untouched: 'Contacts you already have are matched by email. Their own name, email and phone are never changed: RealtyVA only fills in its own fields.',
+    where: 'Each lead becomes a contact in the list “RealtyVA Leads”, with “RealtyVA …” fields.',
+    untouched: 'Existing contacts are matched by email; their own name, email and phone are never changed.',
   },
   'follow-up-boss': {
-    where: 'Each lead becomes a person tagged “RealtyVA”. Its details go in custom fields whose names start with “RealtyVA”.',
-    untouched: 'People you already have are matched by email or phone. Their own name, email and phone are never changed: RealtyVA only fills in its own fields.',
+    where: 'Each lead becomes a person tagged “RealtyVA”, with “RealtyVA …” custom fields.',
+    untouched: 'Existing people are matched by email or phone; their own name, email and phone are never changed.',
   },
   airtable: {
-    where: 'RealtyVA adds a new table called “RealtyVA Leads” to the base you choose, with one row per lead.',
+    where: 'A new “RealtyVA Leads” table is added to the base you choose, one row per lead.',
     untouched: 'Your other tables are not touched.',
   },
 };
@@ -148,7 +147,7 @@ export const PrimarySyncDialog: React.FC<{
   return (
     <SheetModal
       title={title}
-      subtitle="Keep an up-to-date copy of your approved leads in the app your team already works in."
+      subtitle="One app keeps a live copy of your approved leads."
       onClose={onClose}
     >
       {view.candidates.length === 0 ? (
@@ -171,31 +170,19 @@ export const PrimarySyncDialog: React.FC<{
           )}
 
           {showPicker && (
-            <fieldset className="space-y-1.5">
-              <legend className={`${sectionTitle} mb-2`}>Sync your leads to</legend>
-              {view.candidates.map((c) => (
-                <label
-                  key={c.connectionId}
-                  className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs cursor-pointer transition-colors ${
-                    c.connectionId === selectedId ? 'border-brand-500/50 bg-brand-500/5 text-white' : 'border-slate-800 text-slate-300 hover:border-slate-700'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="primary-app"
-                    checked={c.connectionId === selectedId}
-                    onChange={() => pick(c.connectionId)}
-                    disabled={saving}
-                  />
-                  <span className="truncate">{accountLabel(c)}</span>
-                  {current?.connectionId === c.connectionId && (
-                    <span className="ml-auto">
-                      <Badge tone="brand">In use</Badge>
-                    </span>
-                  )}
-                </label>
-              ))}
-            </fieldset>
+            <div className="space-y-1.5">
+              <label htmlFor="primary-app" className={sectionTitle}>
+                Primary app
+              </label>
+              <Select id="primary-app" value={selectedId ?? ''} disabled={saving} onChange={(e) => pick(e.target.value)} className="w-full">
+                {view.candidates.map((c) => (
+                  <option key={c.connectionId} value={c.connectionId}>
+                    {accountLabel(c)}
+                    {current?.connectionId === c.connectionId ? ' (in use)' : ''}
+                  </option>
+                ))}
+              </Select>
+            </div>
           )}
 
           {use && selected && (
@@ -210,9 +197,8 @@ export const PrimarySyncDialog: React.FC<{
                 <h4 className={`${sectionTitle} mb-2`}>What happens</h4>
                 <ul className="space-y-1.5">
                   {[
-                    `Every approved lead is added to ${selected.providerName}, and kept up to date as RealtyVA calls, texts and books meetings.`,
-                    place?.where ?? `Leads go to their own place in ${selected.providerName}.`,
-                    `When your team edits a lead’s contact or buying details in ${selected.providerName}, the change comes back to RealtyVA.`,
+                    place?.where ?? `Approved leads are copied to ${selected.providerName} and kept up to date.`,
+                    `Contact edits made in ${selected.providerName} come back to RealtyVA.`,
                     place?.untouched,
                   ]
                     .filter((line): line is string => Boolean(line))
@@ -289,8 +275,7 @@ export const PrimarySyncDialog: React.FC<{
 
               {switching && current ? (
                 <Notice tone="warning">
-                  {accountLabel(current)} will stop getting updates. Leads already there stay as they are, nothing is deleted, and it keeps importing new leads
-                  as before.
+                  {accountLabel(current)} stops getting updates. Nothing there is deleted, and it keeps importing leads.
                 </Notice>
               ) : null}
 
@@ -299,8 +284,8 @@ export const PrimarySyncDialog: React.FC<{
                   'Your changes apply to every synced lead within a few minutes.'
                 ) : (
                   <>
-                    <span className="font-semibold text-white">{leads}</span> will be sent to {selected.providerName} now. A lead waiting for review, such as
-                    one just imported from another app, is sent once someone approves it (All Leads → open the lead → Approve).
+                    <span className="font-semibold text-white">{leads}</span> will be sent now. Leads waiting for approval follow once approved (use
+                    “Approve &amp; sync” on the card).
                   </>
                 )}
               </div>

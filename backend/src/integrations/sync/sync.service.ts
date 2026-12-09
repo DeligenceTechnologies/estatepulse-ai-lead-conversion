@@ -11,6 +11,12 @@ import { EMPTY_STATS, type SyncJobData, type SyncRunView, type SyncStats } from 
 const ENQUEUE_TIMEOUT_MS = 5_000;
 /** A run still "running" this long after it started has lost its worker; it no longer blocks a new one. */
 const STUCK_AFTER_MS = 2 * 60 * 60_000;
+/**
+ * A run still queued after this long is checked against the queue: when its
+ * job is gone or already ended (lost while Redis or the app was down) it can never start, and
+ * would hold the account's one sync slot for good.
+ */
+export const LOST_AFTER_MS = 10 * 60_000;
 
 export function runView(run: IntegrationSyncRun): SyncRunView {
   return {
@@ -159,6 +165,28 @@ export class SyncService {
       data: { status: 'failed', finishedAt: new Date(), errorMessage: 'The sync stopped responding and was abandoned.' },
     });
     if (released.count) this.logger.warn(`Released ${released.count} stuck sync run(s) of connection ${connectionId}`);
+
+    const waiting = await this.prisma.integrationSyncRun.findMany({
+      where: { connectionId, status: 'queued', queuedAt: { lt: new Date(Date.now() - LOST_AFTER_MS) } },
+      select: { id: true, jobId: true },
+    });
+    for (const run of waiting) {
+      let present: boolean;
+      try {
+        const job = run.jobId ? await this.withTimeout(this.queue.getJob(run.jobId)) : undefined;
+        // A job that already ended (its run was never told: the app stopped first) will not run again either.
+        present = Boolean(job) && !['completed', 'failed', 'unknown'].includes(await this.withTimeout(job!.getState()));
+      } catch {
+        // Redis did not answer: whether the job is there is unknown, so the run is left alone.
+        continue;
+      }
+      if (present) continue;
+      await this.prisma.integrationSyncRun.updateMany({
+        where: { id: run.id, status: 'queued' },
+        data: { status: 'failed', finishedAt: new Date(), errorMessage: 'The sync was lost from the queue and was abandoned.' },
+      });
+      this.logger.warn(`Released lost sync run ${run.id} of connection ${connectionId}`);
+    }
   }
 
   private async withTimeout<T>(promise: Promise<T>): Promise<T> {

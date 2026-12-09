@@ -1,7 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { HttpException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Cron } from '@nestjs/schedule';
 import { Prisma, type IntegrationConnection } from '@prisma/client';
 import type { Queue } from 'bullmq';
 import type { Subscription } from 'rxjs';
@@ -12,6 +11,8 @@ import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { AppEnv, NangoEnv, QueueEnv } from '@/common/utils/interface';
 import { EventsBus } from '@/events/events.bus';
+import { FILE_IMPORT_REVIEW_REASON } from '@/file-import/import-rows';
+import { RELEASABLE_LEAD } from '@/lead/lead-scope';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { INTEGRATION_SYNC_QUEUE, IntegrationSyncJob } from '@/queue/queue.constants';
 import type { AdapterContext, IntegrationAdapter } from '../adapters/adapter.interface';
@@ -21,7 +22,7 @@ import { NangoError, NangoService } from '../nango/nango.service';
 import { ProvidersService } from '../providers/providers.service';
 import { sameExport, type ExportKind } from '../sync/lead-export';
 import { syncedLeadUpdate } from '../sync/lead-importer.service';
-import { afterPush, mergeInbound, readState, sameValue, stateJson, type SyncField, type SyncState, type SyncValues } from '../sync/two-way';
+import { afterPush, mergeInbound, normalize, readState, sameValue, stateJson, type SyncField, type SyncState, type SyncValues } from '../sync/two-way';
 import {
   PRIMARY_FIELDS,
   PRIMARY_LEAD_SELECT,
@@ -50,10 +51,12 @@ const RETRY_AFTER_MS = 60 * 60_000;
 const COALESCE_MS = 5_000;
 /** A lead this young waits for the next run, so an import that is still linking it settles first. */
 const MIN_AGE_SECONDS = 20;
-/** How often the copy is read back for edits made in the app. */
-const READ_EVERY_MS = 5 * 60_000;
-/** Each read starts this far before the last one, so an edit saved during a read is not missed. */
-const READ_OVERLAP_MS = 2 * 60_000;
+/**
+ * Apps read by record id (HubSpot, Follow Up Boss) read every copy, so they are
+ * read back at most this often whatever PRIMARY_SYNC_INTERVAL_SECONDS says:
+ * fast enough, and kind to their rate limits. HubSpot also sends webhooks.
+ */
+const BY_ID_READ_FLOOR_MS = 60_000;
 /** Ids read back per request, for apps that read by id. */
 const READ_CHUNK = 100;
 /** Records the app said changed (webhooks) wait this long at most for a run; the timed read covers any lost. */
@@ -64,6 +67,22 @@ const PENDING_READ_MAX = 1_000;
 const DRIFT_EVERY_MS = 24 * 60 * 60_000;
 /** External id of a link whose copy could not be made yet ("failed:<lead id>"). */
 const FAILED = 'failed:';
+
+/**
+ * Leads that wait only because they came in from a connected app
+ * (lead-importer's "Imported from X — awaiting owner approval"), with nothing
+ * else to check: no bad phone, DNC or possible duplicate. File imports are
+ * decided in Import Review, so they are not among them.
+ */
+const awaitingAppApproval = (orgId: string) => Prisma.sql`
+  l.organization_id = ${orgId}::uuid
+  AND l.merged_into_id IS NULL
+  AND l.needs_review
+  AND cardinality(l.review_reasons) > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM unnest(l.review_reasons) AS r(reason)
+    WHERE r.reason NOT LIKE 'Imported from % — awaiting owner approval' OR r.reason = ${FILE_IMPORT_REVIEW_REASON}
+  )`;
 
 export interface PrimaryChoice {
   connectionId: string;
@@ -177,6 +196,11 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
   private readonly appUrl: string | null;
   private subscription: Subscription | null = null;
   private sweeping = false;
+  private timer: NodeJS.Timeout | null = null;
+  /** PRIMARY_SYNC_INTERVAL_SECONDS: how often each primary account runs, both ways. */
+  private readonly intervalMs: number;
+  /** Each read starts this far before the last one, so an edit saved during a read is not missed. */
+  private readonly readOverlapMs: number;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -191,6 +215,9 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
     private readonly redis: RedisService,
   ) {
     this.appUrl = this.config.get('APP_URL', { infer: true })?.replace(/\/+$/, '') ?? null;
+    const seconds = Number(this.config.get('PRIMARY_SYNC_INTERVAL_SECONDS', { infer: true }));
+    this.intervalMs = Math.min(3_600, Math.max(5, Number.isFinite(seconds) && seconds > 0 ? seconds : 30)) * 1000;
+    this.readOverlapMs = Math.min(120_000, Math.max(15_000, this.intervalMs * 3));
   }
 
   onModuleInit(): void {
@@ -200,10 +227,14 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
         this.logger.warn(`Could not queue primary sync for ${event.organizationId}: ${(error as Error).message}`),
       );
     });
+    this.timer = setInterval(() => void this.sweep(), this.intervalMs);
+    this.timer.unref?.();
   }
 
   onModuleDestroy(): void {
     this.subscription?.unsubscribe();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
   }
 
   // ─── Settings ────────────────────────────────────────────────────────────
@@ -214,6 +245,11 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
       orderBy: { createdAt: 'asc' },
     });
     const eligibleLeads = await this.prisma.lead.count({ where: { orgId, mergedIntoId: null, needsReview: false } });
+    const [review] = await this.prisma.$queryRaw<{ total: bigint; quick: bigint }[]>`
+      SELECT COUNT(*)::bigint AS total,
+             COUNT(*) FILTER (WHERE ${awaitingAppApproval(orgId)})::bigint AS quick
+      FROM leads l
+      WHERE l.organization_id = ${orgId}::uuid AND l.merged_into_id IS NULL AND l.needs_review`;
     const names = new Map<string, string>();
     const nameFor = async (provider: string) => {
       if (!names.has(provider)) names.set(provider, (await this.providers.displayOf(provider)).name);
@@ -297,6 +333,10 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
       candidates,
       fields: PRIMARY_FIELDS.filter((f) => !f.tableOnly).map((f) => ({ key: f.key, label: f.label, direction: f.direction, required: f.required })),
       eligibleLeads,
+      awaitingApproval: {
+        quick: Number(review?.quick ?? 0),
+        other: Number(review?.total ?? 0) - Number(review?.quick ?? 0),
+      },
       legacyTwoWay: !current && rows.some((r) => r.writeBackEnabled),
     };
   }
@@ -430,6 +470,51 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
     return this.view(auth.organizationId);
   }
 
+  /**
+   * Approves, in one go, the leads that wait only because they were imported
+   * from a connected app (see awaitingAppApproval), so they sync. The same as
+   * approving each one on its lead: the reasons clear and, when the lead can
+   * be contacted, outreach starts. Leads with something to check stay.
+   */
+  async approveWaiting(auth: AuthContext): Promise<PrimarySyncView> {
+    const orgId = auth.organizationId;
+    const approved = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string; released: boolean }[]>`
+        UPDATE leads AS l
+           SET needs_review = false,
+               review_reasons = '{}',
+               automation_paused = CASE WHEN ${RELEASABLE_LEAD} THEN false ELSE l.automation_paused END,
+               updated_at = now()
+         WHERE ${awaitingAppApproval(orgId)}
+        RETURNING l.id, NOT l.automation_paused AS released`;
+      if (rows.length) {
+        await this.audit.record(
+          {
+            orgId,
+            actorType: 'user',
+            actorId: auth.userId,
+            action: 'primary_sync.leads_approved',
+            entityType: 'organization',
+            entityId: orgId,
+            payload: { approved: rows.length, released: rows.filter((r) => r.released).length },
+          },
+          tx,
+        );
+      }
+      return rows;
+    });
+    for (const row of approved) {
+      this.leadState.quietly({ orgId, leadId: row.id, type: 'review_approved', source: 'user', actor: { type: 'user', id: auth.userId }, reason: 'Approved at review' });
+    }
+    // Sync them now instead of at the next sweep.
+    const primary = await this.prisma.integrationConnection.findFirst({
+      where: { orgId, primarySync: true, status: 'connected', primaryError: null },
+      select: { id: true },
+    });
+    if (primary && approved.length) await this.queueJob(primary.id, 0);
+    return this.view(orgId);
+  }
+
   /** The owner read the notice about per-source two-way ending. */
   async dismissNotice(auth: AuthContext): Promise<PrimarySyncView> {
     const { count } = await this.prisma.integrationConnection.updateMany({ where: { orgId: auth.organizationId, writeBackEnabled: true }, data: { writeBackEnabled: false } });
@@ -449,8 +534,7 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
 
   // ─── Scheduling ──────────────────────────────────────────────────────────
 
-  /** Every minute: a job for each primary account (job ids dedupe). Safe on several instances. */
-  @Cron('* * * * *', { name: 'integration-primary-sync-sweep' })
+  /** Every PRIMARY_SYNC_INTERVAL_SECONDS: a job for each primary account (job ids dedupe). Safe on several instances. */
   async sweep(): Promise<void> {
     if (this.sweeping || !this.nango.configured || !this.config.get('INTEGRATION_WORKER_ENABLED', { infer: true })) return;
     this.sweeping = true;
@@ -472,7 +556,8 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
       where: { orgId, primarySync: true, status: 'connected', primaryError: null },
       select: { id: true },
     });
-    if (row) await this.queueJob(row.id, COALESCE_MS + MIN_AGE_SECONDS * 1000);
+    // A brand-new lead is held back by createStep until it is MIN_AGE_SECONDS old; the timer picks it up then.
+    if (row) await this.queueJob(row.id, Math.min(COALESCE_MS, this.intervalMs));
   }
 
   /**
@@ -865,9 +950,11 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
    */
   private async readStep(job: Job): Promise<number> {
     const { connection, primary, ctx, state, objectType } = job;
-    if (state.readAt && Date.now() - Date.parse(state.readAt) < READ_EVERY_MS) return 0;
+    const every = primary.readsByTime ? this.intervalMs : Math.max(this.intervalMs, BY_ID_READ_FLOOR_MS);
+    // A little early is fine: the timer and the job do not tick at exactly the same moment.
+    if (state.readAt && Date.now() - Date.parse(state.readAt) < every - 1_000) return 0;
     const startedAt = new Date();
-    const since = state.readAt ? new Date(Date.parse(state.readAt) - READ_OVERLAP_MS) : null;
+    const since = state.readAt ? new Date(Date.parse(state.readAt) - this.readOverlapMs) : null;
 
     let changed = 0;
     const apply = async (records: PrimaryRecord[]) => {
@@ -952,6 +1039,15 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
         const stateNow = readState(row.syncState);
         const localNow = localTwoWay(lead);
         const merge = mergeInbound(fields, remoteNow, localNow, stateNow);
+        // A new name typed in the Airtable "Name" column becomes the lead's first and last name.
+        const renamed = this.nameEdit(state, record, lead, stateNow, remoteNow, localNow, merge.apply);
+        if (renamed) {
+          merge.apply.firstName = renamed.firstName;
+          merge.apply.lastName = renamed.lastName;
+          // The copy's own First / Last name cells still hold the old name: kept as the base, so the next write sends the new one.
+          merge.next.local.firstName = stateNow.remote.firstName ?? null;
+          merge.next.local.lastName = stateNow.remote.lastName ?? null;
+        }
         const changedFields = Object.keys(merge.apply) as SyncField[];
 
         let version = lead.updatedAt;
@@ -980,7 +1076,7 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
         let hashReset = false;
         const lastDrift = Date.parse(next.meta.drift ?? '');
         if (!(lastDrift > Date.now() - DRIFT_EVERY_MS)) {
-          const current = outPart(primaryValues(lead, state.keys, this.appUrl));
+          const current = outPart(primaryValues(renamed ? { ...lead, ...renamed } : lead, state.keys, this.appUrl));
           const drifted = (Object.keys(current) as PrimaryFieldKey[]).some(
             (k) => k in record.values && !sameExport(compareKind(k), record.values[k], current[k] ?? null),
           );
@@ -1006,6 +1102,40 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────────────
+
+  /**
+   * The name typed in the copy's "Name" column (Airtable), split into first
+   * and last name, when it is a real edit: different from the name RealtyVA
+   * would write, the copy's First / Last name cells not edited in the same
+   * read (those win), and the lead's name not changed in RealtyVA since the
+   * last sync (RealtyVA wins a conflict). Null otherwise.
+   */
+  private nameEdit(
+    state: PrimaryTargetState,
+    record: PrimaryRecord,
+    lead: PrimaryLead,
+    stateNow: SyncState,
+    remoteNow: SyncValues,
+    localNow: SyncValues,
+    apply: SyncValues,
+  ): { firstName: string; lastName: string | null } | null {
+    if (!state.keys.includes('fullName') || !state.keys.includes('firstName') || !state.keys.includes('lastName')) return null;
+    if (!('fullName' in record.values)) return null;
+    const squash = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+    const typed = squash(record.values.fullName);
+    if (!typed) return null;
+    if (typed === squash(primaryValues(lead, ['fullName'], this.appUrl).fullName)) return null;
+    if ('firstName' in apply || 'lastName' in apply) return null;
+    for (const f of ['firstName', 'lastName'] as const) {
+      if (!sameValue(f, remoteNow[f] ?? null, stateNow.remote[f] ?? null)) return null;
+      if (!sameValue(f, localNow[f] ?? null, stateNow.local[f] ?? null)) return null;
+    }
+    const [first, ...rest] = typed.split(' ');
+    const firstName = normalize('firstName', first);
+    if (typeof firstName !== 'string') return null;
+    const lastName = normalize('lastName', rest.join(' '));
+    return { firstName, lastName: typeof lastName === 'string' ? lastName : null };
+  }
 
   private row(lead: PrimaryLead, keys: readonly PrimaryFieldKey[]): PrimaryRow {
     return {

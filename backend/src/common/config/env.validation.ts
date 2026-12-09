@@ -96,6 +96,8 @@ export const envValidationSchema = Joi.object({
     INTEGRATION_SYNC_MAX_RECORDS: Joi.number().integer().min(100).max(200_000).default(20_000),
     // Seconds between automatic syncs of every connected account (provider -> RealtyVA). 0 or empty = off.
     INTEGRATION_SYNC_INTERVAL_SECONDS: Joi.number().integer().min(0).max(86_400).empty('').default(0),
+    // Primary sync: seconds between runs, both ways (RealtyVA -> app and edits made in the app -> RealtyVA). 5 to 3600.
+    PRIMARY_SYNC_INTERVAL_SECONDS: Joi.number().integer().min(5).max(3_600).empty('').default(30),
 
     // CSV / Excel lead import (Leads → Add Leads → Import) and its Import Review queue. Off: those routes answer 404 and the app hides them.
     FILE_IMPORT_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),

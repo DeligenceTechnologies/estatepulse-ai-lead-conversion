@@ -4,7 +4,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import type { NangoEnv } from '@/common/utils/interface';
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { NangoService } from '../nango/nango.service';
-import { SyncService } from './sync.service';
+import { LOST_AFTER_MS, SyncService } from './sync.service';
 
 /** A sync that failed is not retried by the timer sooner than this, so a broken setup is not hammered. */
 const AFTER_FAILURE_MS = 5 * 60_000;
@@ -68,7 +68,8 @@ export class SyncScheduler implements OnApplicationBootstrap, OnModuleDestroy {
         where: {
           status: 'connected',
           provider: { in: importing },
-          syncRuns: { none: { status: { in: ['queued', 'running'] } } },
+          // A run queued long ago goes through, so enqueue can release it when its job was lost.
+          syncRuns: { none: { OR: [{ status: 'running' }, { status: 'queued', queuedAt: { gte: new Date(Date.now() - LOST_AFTER_MS) } }] } },
         },
         select: {
           id: true,

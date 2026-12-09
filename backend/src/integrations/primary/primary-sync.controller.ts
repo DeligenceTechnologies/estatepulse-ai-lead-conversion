@@ -52,6 +52,14 @@ export class PrimarySyncController {
     return this.primary.retry(auth);
   }
 
+  /** Approves the leads that only wait because they came from a connected app, so they sync. */
+  @Post('approve-waiting')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE, PERMISSIONS.LEAD_UPDATE)
+  approveWaiting(@CurrentAuth() auth: AuthContext): Promise<PrimarySyncView> {
+    return this.primary.approveWaiting(auth);
+  }
+
   /** The owner read the notice that per-source two-way sync has ended. */
   @Post('dismiss-notice')
   @HttpCode(HttpStatus.OK)

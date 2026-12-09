@@ -140,6 +140,12 @@ export interface PrimarySyncView {
   fields: { key: PrimaryFieldKey; label: string; direction: 'both' | 'out'; required: boolean }[];
   /** Approved leads that would be copied. */
   eligibleLeads: number;
+  /**
+   * Leads waiting for approval, which do not sync until approved. quick: only
+   * imported from a connected app, approvable in one go; other: something to
+   * check first (phone, DNC, duplicate, a file import).
+   */
+  awaitingApproval: { quick: number; other: number };
   /** Two-way was on for an account before primary sync existed, and the owner has not chosen yet. */
   legacyTwoWay: boolean;
 }
