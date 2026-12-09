@@ -1,0 +1,11 @@
+# https://localhost:3443 in front of the local Nango, for the OAuth callback.
+# The certificate comes from Caddy's own local authority. See README.md to trust it once.
+{
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+https://localhost:3443 {
+	tls internal
+	reverse_proxy nango-server:3003
+}

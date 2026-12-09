@@ -1,0 +1,79 @@
+# Local Nango for one developer. See README.md in this folder.
+#
+# Based on Nango's own docker-compose.yaml (github.com/NangoHQ/nango), with these changes:
+# - The image is pinned to the version of @nangohq/node in backend/package.json.
+# - Ports are opened on 127.0.0.1 only. Postgres is not opened at all, so it never
+#   clashes with a Postgres or Redis you already run.
+# - No dashboard login (FLAG_AUTH_ENABLED=false). Fine because only this Mac can reach it.
+# - A small HTTPS front (Caddy) on https://localhost:3443, used only for the OAuth
+#   callback. Slack accepts only https redirect URLs.
+# - Nango may send webhooks to the backend on this Mac (host.docker.internal).
+
+name: realtyva-nango
+
+services:
+  nango-db:
+    image: postgres:16.0-alpine
+    container_name: realtyva-nango-db
+    environment:
+      POSTGRES_USER: nango
+      POSTGRES_PASSWORD: nango
+      POSTGRES_DB: nango
+    volumes:
+      - nango-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U nango -d nango']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  nango-server:
+    # Keep this tag equal to @nangohq/node in backend/package.json.
+    image: nangohq/nango-server:hosted-0.72.6
+    container_name: realtyva-nango-server
+    environment:
+      # Encrypts stored tokens. Never change it after the first start: old tokens stop working.
+      - NANGO_ENCRYPTION_KEY=${NANGO_ENCRYPTION_KEY:?Set NANGO_ENCRYPTION_KEY in nango-local/.env (see .env.example)}
+      - NANGO_DB_HOST=nango-db
+      - NANGO_DB_USER=nango
+      - NANGO_DB_PASSWORD=nango
+      - NANGO_DB_NAME=nango
+      - RECORDS_DATABASE_URL=postgresql://nango:nango@nango-db:5432/nango
+      - SERVER_PORT=3003
+      - NANGO_SERVER_URL=http://localhost:3003
+      - NANGO_PUBLIC_SERVER_URL=http://localhost:3003
+      - FLAG_SERVE_CONNECT_UI=true
+      - NANGO_PUBLIC_CONNECT_URL=http://localhost:3009
+      - FLAG_AUTH_ENABLED=false
+      - NANGO_LOGS_ENABLED=false
+      - CSP_REPORT_ONLY=true
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      # Webhooks go to the backend on this Mac, which is a private address. Nango blocks
+      # private addresses by default.
+      - 'NANGO_OUTBOUND_URL_POLICY={"blockPrivateIps":false}'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    ports:
+      - '127.0.0.1:3003:3003'
+      - '127.0.0.1:3009:3009'
+    depends_on:
+      nango-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nango-https:
+    image: caddy:2-alpine
+    container_name: realtyva-nango-https
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    ports:
+      - '127.0.0.1:3443:3443'
+    depends_on:
+      - nango-server
+    restart: unless-stopped
+
+volumes:
+  nango-db-data:
+  caddy-data:
