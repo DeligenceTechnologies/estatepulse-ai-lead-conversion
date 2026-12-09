@@ -1,8 +1,5 @@
 import React from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import App from './App';
-import { AgentApp } from './components/agent/AgentApp';
-import { AssistantProvider } from './components/assistant/AssistantProvider';
 import { CheckEmailPage } from './components/auth/CheckEmailPage';
 import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { LoginPage } from './components/auth/LoginPage';
@@ -11,29 +8,29 @@ import { RequireAuth } from './components/auth/RequireAuth';
 import { SignupPage } from './components/auth/SignupPage';
 import { VerifyEmailPage } from './components/auth/VerifyEmailPage';
 import { LandingPage } from './components/public/LandingPage';
+import { ContactPage } from './components/public/ContactPage';
 import { PrivacyPage } from './components/public/PrivacyPage';
 import { TermsPage } from './components/public/TermsPage';
-import { BillingCancelPage, BillingSuccessPage } from './components/billing/BillingReturnPage';
-import { SlackLinkPage } from './components/slack/SlackLinkPage';
 import { useAuth } from './context/AuthContext';
 
 /**
- * Which application a signed-in person gets.
- *
- * An agent gets their own shell rather than the owner's with pieces hidden: the
- * owner's sidebar is a list of things an agent may not do, so subtracting from
- * it would leave every future view one forgotten check away from leaking. App
- * itself is untouched, which is what makes the owner experience provably
- * unchanged by this split.
- *
- * Role comes from AuthContext, which reads it from GET /api/auth/me on every
- * restore — never from anything the browser stores.
+ * The signed-in app (owner or agent shell, with the assistant), loaded only once
+ * someone is signed in. The public pages never download it, which keeps the home
+ * page's first load small. Nothing shows while it loads, as with RequireAuth's
+ * 'loading' state.
  */
-const RoleShell: React.FC = () => {
-  const { role } = useAuth();
-  // One assistant chat for the whole signed-in app: its home page and the bar on every other page share it.
-  return <AssistantProvider>{role === 'agent' ? <AgentApp /> : <App />}</AssistantProvider>;
-};
+const RoleShell = React.lazy(() => import('./RoleShell'));
+const BillingSuccessPage = React.lazy(() =>
+  import('./components/billing/BillingReturnPage').then((m) => ({ default: m.BillingSuccessPage })),
+);
+const BillingCancelPage = React.lazy(() =>
+  import('./components/billing/BillingReturnPage').then((m) => ({ default: m.BillingCancelPage })),
+);
+const SlackLinkPage = React.lazy(() => import('./components/slack/SlackLinkPage').then((m) => ({ default: m.SlackLinkPage })));
+
+const Lazy: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <React.Suspense fallback={<div className="min-h-screen bg-slate-950" />}>{children}</React.Suspense>
+);
 
 /**
  * `/` is the one path with two answers: the public landing page for a visitor,
@@ -69,7 +66,7 @@ const Home: React.FC = () => {
  * /leads, ...) all fall through `*` to the role's shell, which maps the path to
  * a view itself: AppContext's activeView for an owner, AgentApp for an agent.
  *
- * /terms and /privacy are listed so they stay out of `*`, which would send a
+ * /terms, /privacy and /contact are listed so they stay out of `*`, which would send a
  * visitor to /login. They render for everyone, signed in or not.
  */
 export const Root: React.FC = () => (
@@ -83,12 +80,15 @@ export const Root: React.FC = () => (
     <Route path="/verify-email" element={<VerifyEmailPage />} />
     <Route path="/terms" element={<TermsPage />} />
     <Route path="/privacy" element={<PrivacyPage />} />
+    <Route path="/contact" element={<ContactPage />} />
     {/* Where Stripe Checkout returns to. Signed in, but outside the shells: no sidebar mid-checkout. */}
     <Route
       path="/billing/success"
       element={
         <RequireAuth>
-          <BillingSuccessPage />
+          <Lazy>
+            <BillingSuccessPage />
+          </Lazy>
         </RequireAuth>
       }
     />
@@ -96,7 +96,9 @@ export const Root: React.FC = () => (
       path="/billing/cancel"
       element={
         <RequireAuth>
-          <BillingCancelPage />
+          <Lazy>
+            <BillingCancelPage />
+          </Lazy>
         </RequireAuth>
       }
     />
@@ -105,7 +107,9 @@ export const Root: React.FC = () => (
       path="/slack/link"
       element={
         <RequireAuth>
-          <SlackLinkPage />
+          <Lazy>
+            <SlackLinkPage />
+          </Lazy>
         </RequireAuth>
       }
     />
@@ -113,7 +117,9 @@ export const Root: React.FC = () => (
       path="*"
       element={
         <RequireAuth>
-          <RoleShell />
+          <Lazy>
+            <RoleShell />
+          </Lazy>
         </RequireAuth>
       }
     />

@@ -1,40 +1,49 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react';
-import { Check, UserCheck } from 'lucide-react';
+import { CalendarCheck, Check } from 'lucide-react';
 
-type Field = 'area' | 'budget' | 'type' | 'timeline';
+type Field = 'area' | 'budget' | 'beds' | 'financing' | 'timeline' | 'score';
 interface Line {
   who: 'ai' | 'lead';
   text: string;
   fills?: [Field, string];
 }
 
-/** A scripted example call. Labelled as an example on the page; no real lead. */
+/**
+ * A scripted example call, labelled as an example on the page; no real lead or
+ * business. The questions are the built-in ones (area, budget, bedrooms,
+ * financing, timeline), the AI says it is an AI in its first line, and the
+ * meeting is booked with the Calendly host, who then becomes the lead's agent.
+ */
 const SCRIPT: Line[] = [
-  { who: 'ai', text: 'Hi Aditya, this is the assistant from Sunny’s team. You asked about homes in Austin. Is now a good time?' },
-  { who: 'lead', text: 'Yes, go ahead.' },
-  { who: 'ai', text: 'Which areas or neighbourhoods are you considering?' },
-  { who: 'lead', text: 'I’m looking in Austin, ideally north.', fills: ['area', 'North Austin'] },
-  { who: 'ai', text: 'Nice. What budget range are you working with?' },
-  { who: 'lead', text: 'Around $600K to $700K.', fills: ['budget', '$600–700K'] },
-  { who: 'ai', text: 'And what kind of home? How many bedrooms?' },
-  { who: 'lead', text: 'Single-family, four bedrooms.', fills: ['type', '4 bed · single-family'] },
-  { who: 'ai', text: 'When are you hoping to move?' },
-  { who: 'lead', text: 'In two to three months.', fills: ['timeline', '2–3 months'] },
-  { who: 'ai', text: 'Great. I have Tuesday at 10:30 for a buyer consultation. Shall I book it?' },
-  { who: 'lead', text: 'Tuesday works.' },
+  { who: 'ai', text: 'Hi Ryan, I’m an AI assistant calling from Oakline Realty about your home search. Is now a good time?' },
+  { who: 'lead', text: 'Sure, go ahead.' },
+  { who: 'ai', text: 'Which part of Austin are you looking in?' },
+  { who: 'lead', text: 'North Austin, near the Domain if we can.', fills: ['area', 'North Austin'] },
+  { who: 'ai', text: 'And what price range are you working with?' },
+  { who: 'lead', text: 'Around six to seven hundred thousand.', fills: ['budget', '$600–700K'] },
+  { who: 'ai', text: 'How many bedrooms do you need?' },
+  { who: 'lead', text: 'Four. We have two kids.', fills: ['beds', '4 bedrooms'] },
+  { who: 'ai', text: 'Have you spoken to a lender yet?' },
+  { who: 'lead', text: 'Yes, we’re pre-approved.', fills: ['financing', 'Pre-approved'] },
+  { who: 'ai', text: 'When would you like to move?' },
+  { who: 'lead', text: 'In the next two or three months.', fills: ['timeline', '2–3 months'] },
+  { who: 'ai', text: 'Emily on our team is free Tuesday at 10:30 for a buyer consultation. Want me to book it?' },
+  { who: 'lead', text: 'Tuesday works.', fills: ['score', '85 · Hot'] },
 ];
 
 const FIELDS: Array<[Field, string]> = [
   ['area', 'Area'],
   ['budget', 'Budget'],
-  ['type', 'Looking for'],
+  ['beds', 'Bedrooms'],
+  ['financing', 'Financing'],
   ['timeline', 'Timeline'],
+  ['score', 'Score'],
 ];
 
-const TYPING_MS = 750;
-const AI_READ_MS = 1250;
-const LEAD_READ_MS = 950;
+const TYPING_MS = 600;
+const AI_READ_MS = 1150;
+const LEAD_READ_MS = 800;
 const LOOP_PAUSE_MS = 4500;
 
 export const CallDemo: React.FC = () => {
@@ -85,10 +94,10 @@ export const CallDemo: React.FC = () => {
     <div ref={ref} className="lp-phone">
       <div className="lp-phone-top">
         <div className="lp-row">
-          <span className="lp-avatar">AR</span>
+          <span className="lp-av">RM</span>
           <div>
-            <div style={{ fontWeight: 600 }}>Aditya Rao</div>
-            <div style={{ fontSize: 12, color: 'var(--surface-muted)' }}>Outbound AI call · example</div>
+            <div className="lp-phone-name">Ryan Mitchell</div>
+            <div className="lp-phone-sub">AI call · example</div>
           </div>
         </div>
         <span className="lp-live">LIVE</span>
@@ -103,7 +112,7 @@ export const CallDemo: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ type: 'spring', stiffness: 380, damping: 28 }}
           >
-            <span className="who">{line.who === 'ai' ? 'AI assistant' : 'Aditya'}</span>
+            <span className="who">{line.who === 'ai' ? 'AI assistant' : 'Ryan'}</span>
             {line.text}
           </motion.div>
         ))}
@@ -134,9 +143,9 @@ export const CallDemo: React.FC = () => {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3 }}
           >
-            <UserCheck />
+            <CalendarCheck />
             <span>
-              <b>Assigned to Priya</b> · covers North Austin
+              <b>Booked · Tue 10:30 AM</b> with Emily Carter, now Ryan’s agent
             </span>
             <Check style={{ marginLeft: 'auto' }} />
           </motion.div>

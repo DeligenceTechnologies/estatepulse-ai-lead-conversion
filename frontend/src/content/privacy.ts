@@ -11,7 +11,7 @@ const { productName, companyName, contactEmail } = LEGAL_ENTITY;
  */
 export const PRIVACY: LegalDocument = {
   title: 'Privacy Policy',
-  intro: `This policy explains what personal information ${companyName} ("we", "us") handles when you use ${productName} (the "Service"), and what we do with it.`,
+  intro: `This policy explains what personal information ${companyName} ("we" or "us") handles when you use ${productName} (the "Service"), and what we do with it.`,
   sections: [
     {
       id: 'who-we-are',
@@ -22,10 +22,11 @@ export const PRIVACY: LegalDocument = {
       id: 'whose-information',
       heading: 'Whose information this covers',
       body: [
-        'The Service handles information about two groups of people:',
+        'The Service handles information about these groups of people:',
         [
           'Account users: the owners and agents who sign in to the Service.',
           'Leads: the people our customers contact through the Service.',
+          'People who contact us: anyone who sends us a message or books a demo from our website.',
         ],
         'For leads, the customer decides who is contacted and why, and we handle that information on the customer’s behalf and on their instructions. If you were contacted by a business using the Service and have a question or request about your information, please contact that business first. We will help them respond.',
       ],
@@ -39,7 +40,10 @@ export const PRIVACY: LegalDocument = {
           'name, email address, phone number, and the name and time zone of your organization;',
           'your password, stored in hashed form;',
           'the IP address and browser details of each sign-in session;',
-          'working details an owner sets for agents, such as territories, working hours and lead capacity.',
+          'working details an owner sets for agents, such as territories, working hours and lead capacity;',
+          'what you ask Ask RealtyVA, its answers, and anything you ask it to remember;',
+          'if you connect Slack, the link between your Slack user and your account;',
+          'if your organization subscribes to a paid plan, the plan and its billing status. Card details are collected by our payment provider; we do not receive or store full card numbers.',
         ],
         'About leads, as provided by the customer or collected during contact:',
         [
@@ -49,6 +53,11 @@ export const PRIVACY: LegalDocument = {
           'records of calls and text messages, including call recordings where recording is switched on, transcripts, AI-written summaries and details extracted from them;',
           'consent and do-not-contact status.',
         ],
+        'About people who contact us through our website:',
+        [
+          'what your message is about, your name, email address and message, and your company and phone number if you give them;',
+          'if you book a demo, the name, email address and answers you enter on the booking page.',
+        ],
         'We also store the credentials you give us for connected services, such as your telephony provider. These are stored encrypted.',
       ],
     },
@@ -57,9 +66,11 @@ export const PRIVACY: LegalDocument = {
       heading: 'How we use it',
       body: [
         [
-          'to provide the Service: receiving leads, placing calls and sending texts for the customer, qualifying leads and assigning them to agents;',
+          'to provide the Service: receiving leads, placing calls and sending texts for the customer, qualifying leads, booking meetings and passing leads to agents;',
+          'to answer questions in Ask RealtyVA and carry out the tasks a user approves;',
           'to sign you in and keep accounts secure;',
           'to send service emails, such as email verification, password resets, lead assignments and summaries;',
+          'to answer messages sent through our website and hold the demos people book;',
           'to fix problems, prevent abuse and meet legal obligations.',
         ],
         'We do not sell personal information.',
@@ -71,10 +82,13 @@ export const PRIVACY: LegalDocument = {
       body: [
         'We share information with providers only as needed to run the Service:',
         [
-          'Telephony and AI: calls, text messages and the AI models behind the assistant run through the customer’s own telephony provider account (currently Telnyx). Call recordings and transcripts are held with that provider.',
+          'Telephony and voice AI: calls, text messages and the AI voice assistant that speaks to leads run through the customer’s own telephony provider account (currently Telnyx). Call recordings, transcripts and the office knowledge the AI uses are held with that provider.',
+          'AI models: to answer questions in Ask RealtyVA, we send the question and the account and lead details needed to answer it to an AI model provider (currently Anthropic or OpenAI).',
+          'Payments: our payment provider (currently Stripe) processes subscription payments.',
+          'Scheduling: demos booked from our website are scheduled through Calendly.',
           'Email delivery: a provider that sends our service emails.',
           'Hosting and database: providers that host the Service and store its data.',
-          'Connected services: any form, spreadsheet, CRM or calendar a customer chooses to connect receives or sends the information needed for that connection.',
+          'Connected services: any form, spreadsheet, CRM, calendar, Slack workspace or mailbox a customer chooses to connect receives or sends the information needed for that connection.',
         ],
         'We may also disclose information where the law requires it.',
       ],
@@ -85,13 +99,15 @@ export const PRIVACY: LegalDocument = {
       body: [
         'We keep account and lead information while the organization’s account is open, so the Service can work. An owner can ask us to delete their organization and its data by contacting us.',
         'Recordings and conversation history held with the telephony provider are also subject to that provider’s settings and retention rules.',
+        'Messages sent through our website are kept so we can answer them and follow up. You can ask us to delete yours at any time.',
       ],
     },
     {
       id: 'cookies',
       heading: 'Cookies and local storage',
       body: [
-        'We use a sign-in cookie to keep you signed in, and your browser’s local storage to remember display preferences such as light or dark mode. We do not use advertising or tracking cookies.',
+        'We use a sign-in cookie to keep you signed in. Your browser’s local storage remembers display preferences, such as light or dark mode, and keeps a copy of recent account data, such as leads and conversations, so the app loads quickly. That copy is removed when you sign out or your session ends. On a shared computer, always sign out when you finish.',
+        'We do not use advertising or tracking cookies.',
         'The site loads its fonts from Google Fonts, so your browser makes a request to Google when a page loads.',
       ],
     },
