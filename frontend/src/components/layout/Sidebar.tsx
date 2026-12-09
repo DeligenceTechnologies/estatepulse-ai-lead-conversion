@@ -23,6 +23,7 @@ import { useAuth } from '../../context/AuthContext';
 import { LEADS_CHANGED_EVENT, leadsApi } from '../../api/client';
 import { consentReviewCount } from '../../utils/consentReviewApi';
 import { duplicateCount } from '../../utils/duplicatesApi';
+import { importReviewEnabled } from '../../utils/fileImportApi';
 import type { NavGroup, NavItem } from './DashboardSidebar';
 
 type OwnerNavItem = NavItem & { id: AppView };
@@ -38,10 +39,16 @@ export function useOwnerNav(): NavGroup[] {
   const { role, agentProfileId, can } = useAuth();
   const isOwner = role === 'owner';
   const [consentOn, setConsentOn] = useState(false);
-  // Consent Review shows while a lead added by hand waits there for its consent.
+  const [importsOn, setImportsOn] = useState(false);
+  // Import Review is open while file import is switched on (its "Consent needed" tab holds manual leads
+  // awaiting consent). With imports off, Consent Review shows while a lead added by hand waits there.
   useEffect(() => {
     if (!isOwner) return;
-    const check = () => void consentReviewCount().then((awaiting) => setConsentOn(awaiting > 0));
+    const check = () =>
+      void Promise.all([importReviewEnabled(), consentReviewCount()]).then(([imports, awaiting]) => {
+        setImportsOn(imports);
+        setConsentOn(awaiting > 0);
+      });
     check();
     window.addEventListener(LEADS_CHANGED_EVENT, check);
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, check);
@@ -99,7 +106,11 @@ export function useOwnerNav(): NavGroup[] {
         { id: 'conversations', label: 'Conversations', icon: MessageSquare, hint: 'Every SMS and email thread with your leads' },
         { id: 'calls', label: 'AI Calls', icon: PhoneCall, hint: 'Calls the AI agent made, with recordings, transcripts and outcomes' },
         { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
-        ...(consentOn ? [{ id: 'consent_review' as const, label: 'Consent Review', icon: ClipboardCheck, hint: 'Leads added by hand that need consent before the AI contacts them' }] : []),
+        ...(importsOn
+          ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Imported leads, and leads added by hand, to approve before the AI contacts them' }]
+          : consentOn
+            ? [{ id: 'consent_review' as const, label: 'Consent Review', icon: ClipboardCheck, hint: 'Leads added by hand that need consent before the AI contacts them' }]
+            : []),
         ...(canMerge
           ? [{ id: 'duplicates' as const, label: 'Duplicates', icon: Copy, hint: 'Possible duplicate leads to review and merge', badgeTone: 'warning' as const, badge: duplicates, badgeTitle: `${duplicates} possible duplicate${duplicates === 1 ? '' : 's'} to review` }]
           : []),

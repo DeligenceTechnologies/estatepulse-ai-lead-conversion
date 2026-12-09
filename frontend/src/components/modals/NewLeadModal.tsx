@@ -9,6 +9,7 @@ import {
   type LiveLead,
   type NewLeadInput,
 } from '../../api/client';
+import { importReviewEnabled } from '../../utils/fileImportApi';
 import { TimezoneSelect } from '../common/TimezoneSelect';
 import { Select } from '../common/Select';
 import { SheetError, SheetModal, errorDetails, errorText } from '../common/SheetModal';
@@ -207,11 +208,13 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
       return;
     }
     // Not "outreach is starting": the server keeps a lead that once opted out paused, and says only { id }.
-    // Without consent it waits in Consent Review, out of the Leads list, until the owner marks it.
+    // Without consent it waits for review, out of the Leads list, until the owner marks it: under Import Review's
+    // "Consent needed" tab while file import is on, on Consent Review otherwise (the sidebar shows one or the other).
+    const where = consent ? '' : (await importReviewEnabled().catch(() => false)) ? 'Import Review → Consent needed' : 'Consent Review';
     toast.success(
       consent
         ? 'Lead added.'
-        : 'Lead added. Without consent it waits in Consent Review; it is not called or texted until you mark its consent there.',
+        : `Lead added. Without consent it waits in ${where}; it is not called or texted until you mark its consent there.`,
     );
     if (!consent) window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
     if (!editing) props.onCreated(id);

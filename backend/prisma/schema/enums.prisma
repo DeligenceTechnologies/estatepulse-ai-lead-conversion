@@ -234,3 +234,12 @@ enum KnowledgeSuggestionStatus {
 
   @@map("knowledge_suggestion_status")
 }
+
+/// Where an imported row stands in Import Review.
+enum ImportReviewState {
+  pending
+  approved
+  rejected
+
+  @@map("import_review_state")
+}

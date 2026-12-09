@@ -45,6 +45,7 @@ model User {
   leadNotes           LeadNote[]            @relation("LeadNoteAuthor")
   suggestedKnowledge  KnowledgeSuggestion[] @relation("KnowledgeSuggestedBy")
   decidedKnowledge    KnowledgeSuggestion[] @relation("KnowledgeDecidedBy")
+  reviewedImportRows  ImportRow[]
 
   @@index([orgId])
   @@map("users")

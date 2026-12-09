@@ -100,6 +100,11 @@ export const envValidationSchema = Joi.object({
     // port. Development only (a local GreenMail/Mailpit); in production it would let users probe the internal network.
     CUSTOM_EMAIL_ALLOW_PRIVATE_HOSTS: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
 
+    // CSV / Excel lead import (Leads → Add Leads → Import) and its Import Review queue. Off: those routes answer 404 and the app hides them.
+    FILE_IMPORT_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
+    // Largest file accepted, in bytes (5 MB by default; the request itself is capped at 20 MB).
+    FILE_IMPORT_MAX_BYTES: Joi.number().integer().positive().max(20 * 1024 * 1024).default(5 * 1024 * 1024),
+
     // Public https address of this API, e.g. https://api.example.com. When set, Calendly and Cal.com
     // push booking changes to POST /calendar-webhooks/:connectionId; without it availability is polled only.
     CALENDAR_WEBHOOK_BASE_URL: Joi.string().uri({ scheme: ['https'] }).empty('').optional(),

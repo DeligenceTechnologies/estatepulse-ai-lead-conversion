@@ -42,6 +42,13 @@ export interface IntegrationEnv {
   NODE_ENV: 'development' | 'test' | 'production';
 }
 
+/** CSV / Excel lead import and its Import Review queue. */
+export interface FileImportEnv {
+  FILE_IMPORT_ENABLED: boolean;
+  FILE_IMPORT_MAX_BYTES: number;
+  OUTREACH_SCHEDULING_ENABLED: boolean;
+}
+
 export interface QueueEnv {
   REDIS_URL: string;
   QUEUE_PREFIX: string;

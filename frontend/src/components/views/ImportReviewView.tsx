@@ -1,0 +1,592 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Ban, Eye, FileUp, History, Inbox, Loader2, PhoneOff } from 'lucide-react';
+import { toast } from 'react-toastify';
+import { LEADS_CHANGED_EVENT } from '../../api/client';
+import { useLiveEvents } from '../../lib/liveEvents';
+import {
+  approveRows,
+  importHistory,
+  isImportDisabled,
+  rejectRows,
+  reviewQueue,
+  type ImportBatch,
+  type ReviewItem,
+} from '../../utils/fileImportApi';
+import { getOutreachConfig, type OutreachChoice, type OutreachConfig } from '../../utils/outreachApi';
+import { approveMessage, rejectMessage } from '../../utils/importMapping';
+import { consentReviewCount } from '../../utils/consentReviewApi';
+import { ApproveOutreachModal } from '../imports/ApproveOutreachModal';
+import { ConsentReviewPanel } from '../leads/ConsentReviewPanel';
+import { FileImportModal } from '../imports/FileImportModal';
+import { OutreachBatches } from '../imports/OutreachBatches';
+import { ImportHistoryModal, SourceBadge } from '../imports/ImportHistoryModal';
+import { KIND_NAME, ReviewLeadDrawer } from '../imports/ReviewLeadDrawer';
+import { errorText } from '../common/SheetModal';
+import { Button, IconButton, type ButtonVariant } from '../common/Button';
+import { Select } from '../common/Select';
+
+/** The review reason every import starts with; shown as the screen itself, not as a badge. */
+const IMPORT_REASONS = ['Imported from a file — awaiting owner approval'];
+
+/** The API decides at most this many rows per request. */
+const DECISION_BATCH = 500;
+
+/**
+ * Nothing an owner would want a second look at: no warning, no opt-out, a phone to call. Ticked on arrival.
+ * No phone at all carries no warning (email alone makes a lead), but approving it keeps it paused; a phone that did not parse is warned already.
+ */
+const clean = (i: ReviewItem): boolean =>
+  !i.missing && !i.lead?.dncStatus && !!i.lead?.phone && (i.lead?.reviewReasons ?? []).every((r) => IMPORT_REASONS.includes(r));
+
+type Tab = 'pending' | 'rejected' | 'outreach' | 'consent';
+
+const card = 'bg-slate-900/90 border border-slate-800 rounded-2xl shadow-lg';
+
+function budget(min: number | null, max: number | null): string {
+  if (min === null && max === null) return '—';
+  const f = (n: number | null) => (n === null ? '…' : `$${Math.round(n / 1000)}k`);
+  return min === max ? f(min) : `${f(min)}–${f(max)}`;
+}
+
+/** Decide in batches the API accepts; one message for the whole selection. */
+async function inBatches<T>(ids: string[], fn: (batch: string[]) => Promise<T>): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += DECISION_BATCH) out.push(await fn(ids.slice(i, i + DECISION_BATCH)));
+  return out;
+}
+
+/** A feature switched off on this server answers 404 to its list; that is "none", not an error. */
+const unlessOff = (e: unknown): null => {
+  if (isImportDisabled(e)) return null;
+  throw e;
+};
+
+/**
+ * Leads imported from uploaded CSV / Excel files, waiting for the owner, plus
+ * leads added by hand that still need their consent. Every row says which file
+ * it came from. Nothing here contacts anyone: approving makes a lead eligible
+ * for the outreach strategy, which picks it up on its own schedule and
+ * re-checks its own rules.
+ *
+ * File import has its own server switch (FILE_IMPORT_ENABLED); with it off the
+ * page only shows the consent tab.
+ *
+ * No background polling: the list reloads when an import adds leads (the live
+ * stream's lead.created), after every decision and after an upload.
+ */
+export const ImportReviewView: React.FC = () => {
+  const [tab, setTab] = useState<Tab>('pending');
+  const [batches, setBatches] = useState<ImportBatch[]>([]);
+  const [filesOn, setFilesOn] = useState(true);
+  /** One uploaded file, or '' for all of them. */
+  const [filter, setFilter] = useState('');
+  const [items, setItems] = useState<ReviewItem[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [totals, setTotals] = useState<{ pending?: number; rejected?: number }>({});
+  /** Manual leads added without consent (the "Consent needed" tab). */
+  const [consentTotal, setConsentTotal] = useState<number | undefined>(undefined);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<null | 'more' | 'approve' | 'reject'>(null);
+  const [armed, setArmed] = useState<null | 'approve' | 'reject'>(null);
+  const [upload, setUpload] = useState(false);
+  // The row whose details are open in the side panel, or null. Read-only: an imported lead is
+  // owned by the file it came from, and corrected there.
+  const [viewing, setViewing] = useState<ReviewItem | null>(null);
+  const [history, setHistory] = useState(false);
+  /** Outreach scheduling (OUTREACH_SCHEDULING_ENABLED): null when the server has it off, and approving works as before. */
+  const [outreach, setOutreach] = useState<OutreachConfig | null>(null);
+  const [launching, setLaunching] = useState(false);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [outreachKey, setOutreachKey] = useState(0);
+
+  const sourceId = filter || undefined;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [hist, launch, awaitingConsent] = await Promise.all([importHistory().catch(unlessOff), getOutreachConfig(), consentReviewCount()]);
+      setConsentTotal(awaitingConsent);
+      setOutreach(launch);
+      setFilesOn(hist !== null);
+      // With file import switched off, the page is only for manual leads awaiting consent.
+      if (hist === null && tab !== 'consent') {
+        setTab('consent');
+        return;
+      }
+      setBatches(hist ?? []);
+      if (tab === 'pending' || tab === 'rejected') {
+        const page = await reviewQueue({ state: tab, sourceId, limit: 50 });
+        setItems(page.items);
+        setCursor(page.nextCursor);
+        setTotals((t) => ({ ...t, [tab]: page.total }));
+        // Clean rows start ticked, so one click approves them; the owner unticks what should wait.
+        setSelected(new Set(tab === 'pending' ? page.items.filter(clean).map((i) => i.rowId) : []));
+      }
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [tab, sourceId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useLiveEvents(
+    useCallback(
+      (e) => {
+        if (e.type === 'lead.created' && batches.some((b) => b.id === e.leadSourceId)) void load();
+      },
+      [batches, load],
+    ),
+  );
+
+  const switchTab = (t: Tab) => {
+    setTab(t);
+    setItems([]);
+    setCursor(null);
+    setSelected(new Set());
+    setArmed(null);
+  };
+
+  const more = async () => {
+    if (!cursor) return;
+    setBusy('more');
+    try {
+      const page = await reviewQueue({ state: tab === 'rejected' ? 'rejected' : 'pending', sourceId, cursor, limit: 50 });
+      setItems((xs) => [...xs, ...page.items]);
+      if (tab === 'pending') setSelected((s) => new Set([...s, ...page.items.filter(clean).map((i) => i.rowId)]));
+      setCursor(page.nextCursor);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // What the checkboxes can select: rejected rows are read-only here.
+  const visibleIds = useMemo(() => (tab === 'pending' ? items.map((i) => i.rowId) : []), [tab, items]);
+  const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  /**
+   * Two clicks for every decision: the first arms, the second acts. With
+   * outreach scheduling on, approving opens the launch dialog instead.
+   */
+  const decide = async (what: 'approve' | 'reject', choice?: OutreachChoice) => {
+    if (what === 'approve' && outreach && !choice) {
+      setLaunchError(null);
+      setLaunching(true);
+      return;
+    }
+    if (!choice && armed !== what) {
+      setArmed(what);
+      return;
+    }
+    setArmed(null);
+    setBusy(what);
+    const ids = [...selected];
+    try {
+      if (what === 'approve') {
+        const rs = await inBatches(ids, (batch) => approveRows(batch, choice));
+        const merged = rs.reduce((a, r) => ({
+          approved: a.approved + r.approved,
+          released: a.released + r.released,
+          held: [...a.held, ...r.held],
+          skipped: [...a.skipped, ...r.skipped],
+        }));
+        toast.success(approveMessage(merged));
+        setLaunching(false);
+        setOutreachKey((k) => k + 1);
+      } else {
+        const rs = await inBatches(ids, rejectRows);
+        toast.success(
+          rejectMessage(
+            rs.reduce((a, r) => ({
+              rejected: a.rejected + r.rejected,
+              skipped: [...a.skipped, ...r.skipped],
+            })),
+          ),
+        );
+      }
+      setSelected(new Set());
+      // Approved leads join the Leads list: tell the shell, so its count follows.
+      if (what === 'approve') window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
+      await load();
+    } catch (e) {
+      // In the launch dialog a refused schedule (a time already past) is shown where it was picked.
+      if (choice) setLaunchError(errorText(e));
+      else toast.error(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const decisionButton = (what: 'approve' | 'reject', label: string, variant: ButtonVariant) => (
+    <Button
+      size="sm"
+      variant={armed === what && what === 'reject' ? 'danger' : variant}
+      disabled={selected.size === 0 || (busy !== null && busy !== what)}
+      loading={busy === what}
+      onClick={() => void decide(what)}
+      onBlur={() => armed === what && setArmed(null)}
+    >
+      {armed === what ? `Click again to ${label.toLowerCase()} ${selected.size}` : `${label} (${selected.size})`}
+    </Button>
+  );
+
+  return (
+    <div className="p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-white tracking-tight">Import Review</h2>
+          <p className="text-xs text-slate-400">
+            Check imported leads before anyone is contacted. Clean rows are already selected.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {filesOn && (
+            <Select
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value);
+                setSelected(new Set());
+              }}
+              className="h-8 bg-slate-950 border border-slate-800 rounded-lg px-3 text-xs text-slate-100 max-w-[16rem] focus:outline-none focus:border-emerald-600"
+              aria-label="Which imports to show"
+            >
+              <option value="">All uploaded files</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} · {new Date(b.completedAt ?? b.createdAt).toLocaleDateString()}
+                </option>
+              ))}
+            </Select>
+          )}
+          {filesOn && (
+            <Button variant="outline" size="sm" onClick={() => setUpload(true)} title="Import leads from a CSV or Excel file" icon={<FileUp />}>
+              Upload a file
+            </Button>
+          )}
+          {filesOn && (
+            <Button variant="outline" size="sm" onClick={() => setHistory(true)} title="Every import so far, and where its rows stand" icon={<History />}>
+              History
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className={`${card} p-4 space-y-3`}>
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-4">
+          <div role="tablist" className="flex flex-wrap items-center gap-1 p-1 bg-slate-950/70 border border-slate-800 rounded-xl">
+            {(
+              [
+                ...(filesOn ? ([['pending', 'Waiting for review', totals.pending]] as const) : []),
+                ...(filesOn ? ([['rejected', 'Rejected', totals.rejected]] as const) : []),
+                ['consent', 'Consent needed', consentTotal],
+                ...(outreach ? ([['outreach', 'Outreach', undefined]] as const) : []),
+              ] as const
+            ).map(([id, label, count]) => {
+              const on = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => switchTab(id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    on ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                  }`}
+                >
+                  {label}
+                  {count !== undefined && (
+                    <span
+                      className={`min-w-5 px-1.5 rounded-full text-2xs font-bold text-center ${
+                        on && count > 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-500/15 text-slate-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex-1" />
+          {tab === 'pending' ? (
+            <>
+              {selected.size > 0 && (
+                <>
+                  <span className="text-2xs font-semibold text-slate-400">{selected.size} selected</span>
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setSelected(new Set())}>
+                    Clear
+                  </Button>
+                </>
+              )}
+              {decisionButton('reject', 'Reject', 'danger-soft')}
+              {decisionButton('approve', 'Approve', 'primary')}
+            </>
+          ) : null}
+        </div>
+
+        {error && (
+          <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2 text-xs text-rose-300">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span className="flex-1">{error}</span>
+            <Button variant="link" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {tab === 'outreach' && <OutreachBatches refreshKey={outreachKey} />}
+        {tab === 'consent' && <ConsentReviewPanel onTotal={setConsentTotal} />}
+
+        {loading && tab !== 'outreach' && tab !== 'consent' && items.length === 0 && (
+          <div className="flex items-center gap-2 text-xs text-slate-400 py-6 justify-center">
+            <Loader2 className="w-4 h-4 animate-spin" /> Loading…
+          </div>
+        )}
+
+        {/* Waiting for review, and rejected (read-only) */}
+        {(tab === 'pending' || tab === 'rejected') && !loading && items.length === 0 && !error && (
+          <div className="text-center py-14 space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mx-auto">
+              <Inbox className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-sm font-bold text-white">{tab === 'pending' ? 'All caught up' : 'Nothing rejected'}</div>
+              <div className="text-xs text-slate-400">
+                {tab === 'pending' ? 'No imported leads are waiting for review.' : 'Leads you reject show up here.'}
+              </div>
+            </div>
+            {tab === 'pending' && filesOn && (
+              <Button variant="outline" size="sm" onClick={() => setUpload(true)} icon={<FileUp />}>
+                Upload a file
+              </Button>
+            )}
+          </div>
+        )}
+        {(tab === 'pending' || tab === 'rejected') && items.length > 0 && (
+          <div>
+            {/* No horizontal scroll: short columns never wrap, long text truncates (full value on hover),
+                and the source is an icon whose hover names the file and the row. */}
+            {/* Fixed layout: the icon columns have a set width that fits their headings, Email gets
+                a larger share, and the other text columns split what is left equally. Long values
+                truncate, with the full text on hover. */}
+            <table className="w-full table-fixed text-xs">
+              <thead className="text-2xs font-semibold text-slate-400 text-left bg-slate-950/60">
+                <tr>
+                  {tab === 'pending' && (
+                    <th className="px-2.5 py-2.5 w-10">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))}
+                        aria-label="Select all shown"
+                      />
+                    </th>
+                  )}
+                  <th className="px-2.5 py-2.5">Name</th>
+                  <th className="px-2.5 py-2.5">Phone</th>
+                  <th className="px-2.5 py-2.5 w-[30%]">Email</th>
+                  <th className="px-2.5 py-2.5">Location</th>
+                  <th className="px-2.5 py-2.5">Budget</th>
+                  <th className="px-2.5 py-2.5 w-20 text-center">Source</th>
+                  <th className="px-2.5 py-2.5 w-24 text-center">{tab === 'pending' ? 'Checks' : 'Rejected'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {items.map((i) => {
+                  // Our checks on the row (a bad email, a possible duplicate) — not the file's own notes column.
+                  const warnings = (i.lead?.reviewReasons ?? []).filter((r) => !IMPORT_REASONS.includes(r));
+                  return (
+                    <tr key={i.rowId} className={`transition-colors ${selected.has(i.rowId) ? 'bg-emerald-500/[0.06]' : 'hover:bg-slate-800/30'}`}>
+                      {tab === 'pending' && (
+                        <td className="px-2.5 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={selected.has(i.rowId)}
+                            onChange={() => toggle(i.rowId)}
+                            aria-label="Select lead"
+                          />
+                        </td>
+                      )}
+                      <td className="px-2.5 py-2.5 text-slate-100">
+                        <span className="block truncate" title={[i.lead?.firstName, i.lead?.lastName].filter(Boolean).join(' ')}>
+                          {[i.lead?.firstName, i.lead?.lastName].filter(Boolean).join(' ') || '—'}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-slate-300">
+                        {/* A number that cannot be rung is the reason most rows wait here, so the cell
+                            itself says so rather than hiding it behind the warning icon. */}
+                        <span
+                          className={`block truncate ${i.lead?.phone && !i.lead.phoneValid ? 'text-amber-300' : ''}`}
+                          title={
+                            i.lead?.phone && !i.lead.phoneValid
+                              ? `${i.lead.phone} — no country code, so this cannot be dialled. Add the code in the file and upload it again.`
+                              : (i.lead?.phone ?? undefined)
+                          }
+                        >
+                          {i.lead?.phone ?? '—'}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-slate-300">
+                        <span className="block truncate" title={i.lead?.email ?? undefined}>
+                          {i.lead?.email ?? '—'}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-slate-400">
+                        <span className="block truncate" title={i.lead?.location ?? undefined}>
+                          {i.lead?.location ?? '—'}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-slate-400">
+                        <span className="block truncate">{budget(i.lead?.minBudget ?? null, i.lead?.maxBudget ?? null)}</span>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-center">
+                        <SourceBadge
+                          kind={i.source?.kind ?? 'file_upload'}
+                          label={false}
+                          title={`${KIND_NAME[i.source?.kind ?? 'file_upload']}: ${i.source?.name ?? '—'} · row ${i.rowNumber}`}
+                        />
+                      </td>
+                      {tab === 'rejected' ? (
+                        <td className="px-2.5 py-2.5 text-slate-500 whitespace-nowrap">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <span>{i.reviewedAt ? new Date(i.reviewedAt).toLocaleDateString() : '—'}</span>
+                            {i.lead && (
+                              <IconButton
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setViewing(i)}
+                                title="See everything this row brought in"
+                                aria-label="View details"
+                                icon={<Eye />}
+                              />
+                            )}
+                          </div>
+                        </td>
+                      ) : (
+                        <td className="px-2.5 py-2.5">
+                          {/* Icons only; what each means is on hover, like the source. */}
+                          <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+                            {i.lead?.dncStatus && (
+                              <span
+                                className="p-1 rounded border bg-rose-500/15 text-rose-300 border-rose-500/30 inline-flex cursor-help"
+                                title="Do not contact — this contact opted out before"
+                                aria-label="Do not contact"
+                              >
+                                <Ban className="w-3 h-3" />
+                              </span>
+                            )}
+                            {i.lead && !i.lead.phone && (
+                              <span
+                                className="p-1 rounded border bg-slate-800 text-slate-400 border-slate-700 inline-flex cursor-help"
+                                title="No phone — approving keeps this lead paused, so it will not be called"
+                                aria-label="No phone"
+                              >
+                                <PhoneOff className="w-3 h-3" />
+                              </span>
+                            )}
+                            {warnings.length > 0 && (
+                              <span
+                                className="p-1 rounded border bg-amber-500/15 text-amber-300 border-amber-500/30 inline-flex cursor-help"
+                                title={warnings.join('\n')}
+                                aria-label={`${warnings.length} warning${warnings.length === 1 ? '' : 's'}`}
+                              >
+                                <AlertTriangle className="w-3 h-3" />
+                              </span>
+                            )}
+                            {i.lead && (
+                              <IconButton
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setViewing(i)}
+                                title="See everything this row brought in"
+                                aria-label="View details"
+                                icon={<Eye />}
+                              />
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {cursor && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void more()}
+                disabled={busy !== null && busy !== 'more'}
+                loading={busy === 'more'}
+                className="flex! mx-auto mt-3"
+              >
+                Load more
+              </Button>
+            )}
+          </div>
+        )}
+
+      </div>
+
+      {launching && outreach && (
+        <ApproveOutreachModal
+          count={selected.size}
+          flaggedLeftOut={items.filter((i) => !clean(i) && !selected.has(i.rowId)).length}
+          config={outreach}
+          busy={busy === 'approve'}
+          error={launchError}
+          onClose={() => setLaunching(false)}
+          onConfirm={(choice) => void decide('approve', choice)}
+        />
+      )}
+      {viewing && (
+        <ReviewLeadDrawer
+          item={viewing}
+          warnings={(viewing.lead?.reviewReasons ?? []).filter((r) => !IMPORT_REASONS.includes(r))}
+          onClose={() => setViewing(null)}
+        />
+      )}
+
+      {upload && (
+        <FileImportModal
+          onClose={() => setUpload(false)}
+          onImported={(b) => {
+            toast.success(`${b.rows?.imported ?? 0} lead${b.rows?.imported === 1 ? '' : 's'} from ${b.name} added for review.`);
+            void load();
+          }}
+        />
+      )}
+      {history && (
+        <ImportHistoryModal
+          onClose={() => setHistory(false)}
+          onReview={(b) => {
+            setHistory(false);
+            switchTab('pending');
+            setFilter(b.id);
+          }}
+          onChanged={() => {
+            // A removed upload may be the one the filter names: back to everything.
+            setFilter((f) => (batches.some((b) => b.id === f) ? '' : f));
+            void load();
+          }}
+        />
+      )}
+    </div>
+  );
+};
