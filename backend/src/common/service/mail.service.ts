@@ -10,7 +10,6 @@ import {
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createTransport, type Transporter } from 'nodemailer';
 import type { MailEnv, MailProvider } from '@/common/utils/interface';
 
 export interface SendMailInput {
@@ -21,7 +20,6 @@ export interface SendMailInput {
   idempotencyKey?: string;
 }
 
-const RESEND_API_URL = 'https://api.resend.com/emails';
 const SEND_TIMEOUT_MS = 30_000;
 const SES_CONNECT_TIMEOUT_MS = 5_000;
 
@@ -42,35 +40,12 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MailService.name);
   private readonly provider?: MailProvider;
   private readonly from?: string;
-  private readonly smtpTransport?: Transporter;
-  private readonly resendApiKey?: string;
   private readonly sesClient?: SESv2Client;
   private readonly sesConfigurationSet?: string;
 
   constructor(config: ConfigService<MailEnv, true>) {
     this.provider = config.get('MAIL_PROVIDER', { infer: true });
     this.from = config.get('MAIL_FROM', { infer: true });
-
-    if (this.provider === 'smtp') {
-      const port = config.get('SMTP_PORT', { infer: true });
-      const user = config.get('SMTP_USER', { infer: true });
-      const pass = config.get('SMTP_PASS', { infer: true });
-
-      this.smtpTransport = createTransport({
-        host: config.getOrThrow('SMTP_HOST', { infer: true }),
-        port,
-        secure: config.get('SMTP_SECURE', { infer: true }) || port === 465,
-        ...(user && pass ? { auth: { user, pass } } : {}),
-        pool: true,
-        connectionTimeout: SEND_TIMEOUT_MS,
-        greetingTimeout: SEND_TIMEOUT_MS,
-        socketTimeout: SEND_TIMEOUT_MS,
-      });
-    }
-
-    if (this.provider === 'resend') {
-      this.resendApiKey = config.getOrThrow('RESEND_API_KEY', { infer: true });
-    }
 
     if (this.provider === 'ses') {
       const accessKeyId = config.get('AWS_SES_ACCESS_KEY_ID', { infer: true });
@@ -97,7 +72,6 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleDestroy(): void {
-    this.smtpTransport?.close();
     this.sesClient?.destroy();
   }
 
@@ -122,66 +96,10 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
   }
 
   async send(mail: SendMailInput): Promise<void> {
-    switch (this.provider) {
-      case 'smtp':
-        return this.sendWithSmtp(mail);
-      case 'resend':
-        return this.sendWithResend(mail);
-      case 'ses':
-        return this.sendWithSes(mail);
-      default:
-        throw new Error('Mail is not configured: set MAIL_PROVIDER to "smtp", "resend" or "ses"');
+    if (this.provider !== 'ses') {
+      throw new Error('Mail is not configured: set MAIL_PROVIDER to "ses"');
     }
-  }
-
-  private async sendWithSmtp(mail: SendMailInput): Promise<void> {
-    if (!this.smtpTransport) {
-      throw new Error('SMTP transport is not initialised');
-    }
-
-    try {
-      await this.smtpTransport.sendMail({
-        from: this.from,
-        to: mail.to,
-        subject: mail.subject,
-        html: mail.html,
-        text: mail.text,
-      });
-    } catch (error) {
-      const { message, responseCode, code } = error as { message: string; responseCode?: number; code?: string };
-      const permanent = (responseCode !== undefined && responseCode >= 500) || code === 'EENVELOPE' || code === 'EAUTH';
-      throw new MailDeliveryError(`SMTP failed: ${message}`, permanent);
-    }
-  }
-
-  private async sendWithResend(mail: SendMailInput): Promise<void> {
-    let response: Response;
-    try {
-      response = await fetch(RESEND_API_URL, {
-        method: 'POST',
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-        headers: {
-          Authorization: `Bearer ${this.resendApiKey}`,
-          'Content-Type': 'application/json',
-          ...(mail.idempotencyKey ? { 'Idempotency-Key': mail.idempotencyKey } : {}),
-        },
-        body: JSON.stringify({
-          from: this.from,
-          to: mail.to,
-          subject: mail.subject,
-          html: mail.html,
-          text: mail.text,
-        }),
-      });
-    } catch (error) {
-      throw new MailDeliveryError(`Resend unreachable: ${(error as Error).message}`, false);
-    }
-
-    if (!response.ok) {
-      const body = (await response.text()).slice(0, 500);
-      const permanent = response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429;
-      throw new MailDeliveryError(`Resend failed with ${response.status}: ${body}`, permanent);
-    }
+    return this.sendWithSes(mail);
   }
 
   private async sendWithSes(mail: SendMailInput): Promise<void> {

@@ -48,28 +48,10 @@ export const envValidationSchema = Joi.object({
         .empty('')
         .default(Joi.ref('NODE_ENV', { adjust: (env) => env === 'production' })),
 
-    MAIL_PROVIDER: Joi.string().valid('smtp', 'resend', 'ses').empty('').optional(),
+    MAIL_PROVIDER: Joi.string().valid('ses').empty('').optional(),
 
     MAIL_FROM: Joi.string().trim().pattern(MAIL_FROM_FORMAT).empty('').when('MAIL_PROVIDER', {
         is: Joi.exist(),
-        then: Joi.required(),
-    }),
-
-    SMTP_HOST: Joi.string().empty('').when('MAIL_PROVIDER', {
-        is: 'smtp',
-        then: Joi.required(),
-    }),
-    SMTP_PORT: Joi.number().port().empty('').default(587),
-    SMTP_USER: Joi.string().empty('').optional(),
-    SMTP_PASS: Joi.string().empty('').optional(),
-    SMTP_SECURE: Joi.boolean()
-        .truthy('true')
-        .falsy('false')
-        .empty('')
-        .default(false),
-
-    RESEND_API_KEY: Joi.string().empty('').when('MAIL_PROVIDER', {
-        is: 'resend',
         then: Joi.required(),
     }),
 

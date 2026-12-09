@@ -1,14 +1,8 @@
-export type MailProvider = 'smtp' | 'resend' | 'ses';
+export type MailProvider = 'ses';
 
 export interface MailEnv {
   MAIL_PROVIDER?: MailProvider;
   MAIL_FROM?: string;
-  SMTP_HOST?: string;
-  SMTP_PORT: number;
-  SMTP_USER?: string;
-  SMTP_PASS?: string;
-  SMTP_SECURE: boolean;
-  RESEND_API_KEY?: string;
   AWS_SES_REGION?: string;
   AWS_SES_ACCESS_KEY_ID?: string;
   AWS_SES_SECRET_ACCESS_KEY?: string;
