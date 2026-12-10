@@ -8,7 +8,7 @@ import { ActivityService } from './activity.service';
 import { callIntent } from './calls/call.types';
 import { InboundSmsService } from './inbound-sms.service';
 import { LeadScoringService } from './lead-scoring.service';
-import { normalizePhone } from './phone';
+import { normalizePhone, phoneHint } from './phone';
 import { VARIABLES_TIMEOUT_MS } from './sms/sms-conversation.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { CallbackService } from './tools/callback.service';
@@ -151,7 +151,7 @@ export class TelnyxWebhookController {
       }
       const channel = String(p.telnyx_conversation_channel ?? 'unknown');
       if (!orgId || !leadId) {
-        this.logger.warn(`assistant variables (${channel})${convo}: no lead for ${JSON.stringify({ keys: Object.keys(body?.data ?? body ?? {}), to: p.telnyx_end_user_target, from: p.telnyx_agent_target })} after ${ms()}ms`);
+        this.logger.warn(`assistant variables (${channel})${convo}: no lead for ${JSON.stringify({ keys: Object.keys(body?.data ?? body ?? {}), to: phoneHint(p.telnyx_end_user_target), from: p.telnyx_agent_target })} after ${ms()}ms`);
         return {};
       }
       if (!(await this.signedFor(orgId, this.delivery(req), fromOurCall))) return {};
