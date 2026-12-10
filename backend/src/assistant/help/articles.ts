@@ -43,7 +43,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['lead source', 'connect form', 'jotform', 'tally', 'typeform', 'google forms', 'webhook', 'website form', 'zapier', 'make', 'integrations'],
     who: 'Owners (owner app). Connecting needs Connect and manage lead sources and accounts (integration.update).',
     where: 'Lead Sources > Integrations',
-    body: 'Open Integrations in the sidebar (tabs All, Calendar, CRM, Messaging, Other and Custom, plus a search box). Click the app\'s card, for example Tally, Jotform or Google Forms, then Connect and sign in. On the connected account click Set up, choose the form (for Google Forms, paste the Google Form link) and click Save and import. Any other app or website: on the Webhook card (Custom tab) click Create, then Create a webhook. Typeform shows Coming soon. Add a Time Zone field to your form so calls and texts follow the lead\'s local time.',
+    body: 'Open Integrations in the sidebar (tabs All, Calendar, CRM, Messaging, Other and Custom, plus a search box). Click the app\'s card, for example Tally, Jotform or Google Forms, then Connect and sign in. On the connected account click Set up, choose the form (for Google Forms, paste the Google Form link) and click Save and import. An app under Coming soon cannot be connected yet. Any other app or website: on the Webhook card (Custom tab) click Create, then Create a webhook. Add a Time Zone field to your form so calls and texts follow the lead\'s local time.',
   },
   {
     id: 'connect-crm-or-sheet',
@@ -51,7 +51,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['google sheets', 'spreadsheet', 'hubspot', 'follow up boss', 'fub', 'boldtrail', 'kvcore', 'airtable', 'crm', 'sync', 'import from crm', 'integrations'],
     who: 'Owners (owner app). Connecting needs Connect and manage lead sources and accounts (integration.update).',
     where: 'Lead Sources > Integrations',
-    body: 'Open Integrations, click the app\'s card, then Connect and sign in. Google Sheets: click Set up, paste the Google Sheet link, choose the tab and click Save and import. Airtable: Set up, choose the base and table, then Save and import. HubSpot and Follow Up Boss import contacts once connected; Sync now pulls again, and HubSpot\'s Map fields matches your own properties. Imported leads arrive Waiting for review: open each one and click Approve and start outreach. BoldTrail shows Coming soon. Configuration required means it cannot be used on this server yet.',
+    body: 'Open Integrations, click the app\'s card, then Connect and sign in. Google Sheets: click Set up, paste the Google Sheet link, choose the tab and click Save and import. Airtable: Set up, choose the base and table, then Save and import. HubSpot and Follow Up Boss import contacts once connected; Sync now pulls again, and HubSpot\'s Map fields matches your own properties. Imported leads arrive Waiting for review: open each one and click Approve and start outreach. An app under Coming soon (BoldTrail, and Follow Up Boss until it is set up) cannot be connected yet.',
   },
   {
     id: 'primary-sync',
@@ -269,7 +269,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['add member', 'invite', 'add agent', 'new user', 'team member', 'create login', 'add to team', 'calendar members'],
     who: 'Owners; needs Invite / create users (user.create).',
     where: 'Team > Team Members > Add Member',
-    body: "Open Team Members and click Add Member. Fill Profile (First Name, Last Name, Email, Phone), Work setup (Timezone, Lead capacity), Live call transfers, Working hours and Access (pick one or more Roles). Click Add Member: a password is generated and emailed with their sign-in email. If the email could not be sent, use Edit on their row to set a password. To add someone already in your calendar, click Calendar members and Add to team. If your plan's member limit is reached, the error offers View plans.",
+    body: "Open Team Members and click Add Member. Fill Profile (First Name, Last Name, Email, Phone), Work setup (Timezone, Lead capacity), Live call transfers, Working hours and Access (pick one or more Roles). Click Add Member: they get an email with a link to choose their own password (it works for 7 days; after that, Forgot password on the sign-in page). If the email could not be sent, use Edit on their row to set a password. To add someone already in your calendar, click Calendar members and Add to team. If your plan's member limit is reached, the error offers View plans.",
   },
   {
     id: 'roles-permissions',
@@ -324,10 +324,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   {
     id: 'assistant-memory',
     title: 'How do I make Ask RealtyVA remember or forget something about me?',
-    keywords: ['memory', 'remember', 'forget', 'yaad', 'preferences', 'my preferences', 'delete memory', 'what do you know about me'],
+    keywords: ['memory', 'remember', 'forget', 'preferences', 'my preferences', 'delete memory', 'what do you know about me'],
     who: 'Anyone who uses Ask RealtyVA. Your memory is yours alone; nobody else, an owner included, can see it.',
     where: 'In any Ask RealtyVA chat (there is no separate screen for it)',
-    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "aage se Hinglish me jawab dena". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead go on that lead as a team note instead (say "remember that Maria prefers texts" and it offers to add one).',
+    body: 'In any chat, say "remember…" (or "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "going forward, give me bullet points". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead go on that lead as a team note instead (say "remember that Maria prefers texts" and it offers to add one).',
   },
   {
     id: 'team-notes',

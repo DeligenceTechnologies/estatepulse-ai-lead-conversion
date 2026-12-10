@@ -8,7 +8,6 @@ import {
   Contact,
   FileSpreadsheet,
   FileUp,
-  Flame,
   Hourglass,
   Mail,
   Pause,
@@ -137,7 +136,7 @@ const attentionReasons = (l: LiveLead): string[] => [
   // Such a lead must never be auto-dialed. Only said here when the lead carries no warning of
   // its own about the number — otherwise this is the same news twice.
   ...(l.phone && !l.phoneValid && !(l.needsReview && l.reviewReasons.some((r) => r.startsWith('Phone')))
-    ? ['Phone cannot be dialled — fix it where this lead came from and sync again']
+    ? ['Phone cannot be dialed — fix it where this lead came from and sync again']
     : []),
   // Nothing to call or text: no number at all (an unparseable one is reported just above).
   ...(l.timezone && !l.timezone.hasPhone && !l.phone ? ['No phone number — this lead cannot be called or texted.'] : []),
@@ -163,7 +162,7 @@ const temperatureTone = (t: string | null) => {
 };
 
 /**
- * LiveLead -> Lead, for the modals and the call simulator only.
+ * LiveLead -> Lead, for the lead detail modal only.
  *
  * Every gap becomes the zero value the `Lead` type demands, which is why the
  * table never renders from this shape: `budgetMin: 0` cannot be told apart from
@@ -285,7 +284,6 @@ export const LeadsView: React.FC = () => {
   }, [isOwner]);
   const {
     setSelectedLeadId,
-    setPreCallLeadId,
     registerExternalLeads,
   } = useApp();
 
@@ -747,17 +745,6 @@ export const LeadsView: React.FC = () => {
                       {/* Actions */}
                       <td className="px-4 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                          {lead.temperature === 'hot' && (
-                            <IconButton
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setPreCallLeadId(lead.id)}
-                              aria-label="Agent Pre-Call Briefing"
-                              className="opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
-                              icon={<Flame className="text-rose-400" />}
-                            />
-                          )}
-
                           <IconButton
                             variant="secondary"
                             size="sm"

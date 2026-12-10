@@ -84,13 +84,13 @@ export const FIELD_LABEL: Record<string, string> = {
 export const ISSUE_TEXT: Record<string, string> = {
   NO_NAME: 'No name',
   NO_CONTACT: 'No usable phone or email',
-  PHONE_NO_COUNTRY_CODE: 'Phone has no country code — add it (e.g. +91) and import again',
+  PHONE_NO_COUNTRY_CODE: 'Phone has no country code — add it (e.g. +1) and import again',
   DUPLICATE_IN_FILE: 'Same name, phone and email as an earlier row',
 };
 
 const HOLD_TEXT: Record<string, string> = {
   DO_NOT_CONTACT: 'do-not-contact',
-  NO_DIALABLE_PHONE: 'no phone that can be dialled',
+  NO_DIALABLE_PHONE: 'no phone that can be dialed',
   STATUS_CHANGED: 'status changed meanwhile',
   HUMAN_TAKEOVER: 'handled by a person',
 };

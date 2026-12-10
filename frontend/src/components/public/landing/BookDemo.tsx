@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ExternalLink, X } from 'lucide-react';
-import { DEMO_HOST, DEMO_URL, demoEmbedUrl } from './demo';
+import { DEMO_URL, demoEmbedUrl } from './demo';
 
 /** How long the calendar may take to appear before the dialog offers the new-tab link instead. */
 const SLOW_MS = 12_000;
@@ -94,7 +94,7 @@ export const BookDemoButton: React.FC<{ className?: string; children?: React.Rea
                   <CalendarDays />
                 </span>
                 <div>
-                  <h2 id={titleId}>Book a demo with {DEMO_HOST}</h2>
+                  <h2 id={titleId}>Book a demo</h2>
                   <p>A 30-minute video call. Pick a day and time that works for you.</p>
                 </div>
                 <button type="button" className="lp-icon-btn" onClick={close} aria-label="Close">
@@ -102,7 +102,7 @@ export const BookDemoButton: React.FC<{ className?: string; children?: React.Rea
                 </button>
               </header>
               <div className="lp-demo-frame">
-                {open && <iframe src={demoEmbedUrl()} title={`Book a demo with ${DEMO_HOST} on Calendly`} />}
+                {open && <iframe src={demoEmbedUrl()} title="Book a demo on Calendly" />}
                 {status === 'loading' && (
                   <p className="lp-demo-cover" role="status">
                     <span className="lp-loader" aria-hidden /> Loading the calendar…

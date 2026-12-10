@@ -33,6 +33,7 @@ import { SEQUENCE_PRESETS, fitSteps } from '../../utils/journey';
 import { AlwaysOnRules, StepRules } from '../journey/StepRules';
 import { SmsPreview } from '../journey/SmsPreview';
 import { getBusinessDetails, type BusinessDetailsView } from '../../utils/smsConversationApi';
+import { confirmToast } from '../../lib/toast';
 import { IconButton, Button } from '../common/Button';
 
 /**
@@ -603,11 +604,11 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
               </div>
               <select
                 value=""
-                onChange={(e) => {
+                onChange={async (e) => {
                   const preset = SEQUENCE_PRESETS.find((p) => p.key === e.target.value);
                   if (!preset) return;
-                  if (!window.confirm(`Replace the ${steps.length} step(s) with the "${preset.name}" template? Nothing changes until you save.`)) return;
-                  setSteps(() => preset.steps());
+                  const question = `Replace the ${steps.length} step${steps.length === 1 ? '' : 's'} with the "${preset.name}" template? Nothing changes until you save.`;
+                  if (await confirmToast(question, 'Replace')) setSteps(() => preset.steps());
                 }}
                 className="ml-auto mr-2 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-300 text-xs focus:outline-none focus:border-emerald-500"
                 aria-label="Start from a template"

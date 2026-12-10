@@ -199,11 +199,21 @@ export class AssistantService {
     return entry;
   }
 
+  /**
+   * A Telnyx refusal as a person should read it: what failed, and Telnyx's own one-line reason when it
+   * gave one (errors[0].detail), never the raw response. The raw response goes to the log.
+   */
+  private async refused(action: string, res: Response, body?: string): Promise<AppError> {
+    const text = body ?? (await res.text().catch(() => ''));
+    this.logger.warn(`Telnyx refused (${action}): ${res.status} ${text.slice(0, 2000)}`);
+    return new AppError('UPSTREAM_ERROR', `${action}. ${telnyxReason(text) ?? 'Please try again in a minute.'}`);
+  }
+
   private async fetchRaw(orgId: string): Promise<any> {
     const c = await this.requireCreds(orgId);
     if (!c.assistantId) throw new AppError('CONFLICT', 'No AI assistant yet — create one or paste an existing assistant id.');
     const res = await fetch(`${BASE}/${c.assistantId}`, { headers: authHeaders(c.apiKey) });
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `AI agent fetch failed ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await this.refused("Couldn't load your AI agent from Telnyx", res);
     const j = (await res.json()) as any;
     return j.data ?? j;
   }
@@ -402,7 +412,7 @@ export class AssistantService {
     }
 
     const res = await fetch(`${BASE}/${c.assistantId}`, { method: 'PATCH', headers: { ...authHeaders(c.apiKey), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `AI agent update failed ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await this.refused("Couldn't save your AI agent settings to Telnyx", res);
     const j = (await res.json()) as any;
     if (patch.record_calls != null) {
       await this.prisma.organizationSetting.updateMany({ where: { orgId }, data: { callRecordingEnabled: !!patch.record_calls } });
@@ -427,7 +437,7 @@ export class AssistantService {
       headers: { ...authHeaders(c.apiKey), 'Content-Type': 'application/json' },
       body: JSON.stringify({ tools }),
     });
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `Tool update failed ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await this.refused("Couldn't save the tool to your AI agent", res);
 
     for (const toolId of sharedIds) {
       await fetch(`${BASE}/${c.assistantId}/tools/${toolId}`, {
@@ -632,7 +642,7 @@ export class AssistantService {
       method: 'DELETE',
       headers: authHeaders(c.apiKey),
     });
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `Tool detach failed ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await this.refused("Couldn't remove the tool from your AI agent", res);
     return shape(await this.fetchRaw(orgId));
   }
 
@@ -647,7 +657,7 @@ export class AssistantService {
       }),
     });
     const text = await res.text();
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `Tool test failed ${res.status}: ${text}`);
+    if (!res.ok) throw await this.refused("The tool test didn't run", res, text);
     return text ? JSON.parse(text) : {};
   }
 
@@ -676,7 +686,7 @@ export class AssistantService {
       const preferred = ASSISTANT_MODELS.filter((m) => avail.has(m));
       candidates = preferred.length ? preferred : ASSISTANT_MODELS;
     }
-    let lastErr = 'AI agent create failed';
+    let refusal: { res: Response; text: string } | null = null;
     const greeting = withoutRecordingNotice(overrides.greeting || DEFAULT_TEMPLATE.greeting);
     // Built once, not per model attempt: an org that already saved its facts
     // and is recreating its assistant gets them on the new one straight away.
@@ -703,10 +713,11 @@ export class AssistantService {
         return shape(a);
       }
       const text = await res.text();
-      lastErr = `AI agent create failed ${res.status}: ${text}`;
+      refusal = { res, text };
       if (!/not available for AI Assistants|10027/i.test(text)) break;
     }
-    throw new AppError('UPSTREAM_ERROR', lastErr);
+    if (refusal) throw await this.refused("Couldn't create your AI agent", refusal.res, refusal.text);
+    throw new AppError('UPSTREAM_ERROR', "Couldn't create your AI agent. Please try again in a minute.");
   }
 
   async setAssistantId(orgId: string, pasted: string) {
@@ -721,5 +732,17 @@ export class AssistantService {
     await this.creds.saveCreds(orgId, { assistantId });
     const j = (await res.json()) as any;
     return shape(j.data ?? j);
+  }
+}
+
+/** Telnyx's own short reason from an error response ({ errors: [{ detail, title }] }), or null. */
+export function telnyxReason(text: string): string | null {
+  try {
+    const first = (JSON.parse(text) as { errors?: { detail?: unknown; title?: unknown }[] }).errors?.[0];
+    const said = typeof first?.detail === 'string' ? first.detail : typeof first?.title === 'string' ? first.title : '';
+    const clean = said.replace(/\s+/g, ' ').trim();
+    return clean && clean.length <= 200 ? `Telnyx said: ${clean.replace(/\.?$/, '.')}` : null;
+  } catch {
+    return null;
   }
 }

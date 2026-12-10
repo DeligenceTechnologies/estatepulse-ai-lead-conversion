@@ -10,7 +10,7 @@ export class RescheduleDto {
   @Matches(TIME, { message: 'time must be HH:mm (24-hour)' })
   time!: string;
 
-  @IsTimeZone({ message: 'timeZone must be a valid IANA time zone, e.g. Asia/Kolkata' })
+  @IsTimeZone({ message: 'timeZone must be a valid IANA time zone, e.g. America/Chicago' })
   @MaxLength(100)
   timeZone!: string;
 }
@@ -29,7 +29,7 @@ export class OutreachChoiceDto {
   time?: string;
 
   @ValidateIf((o: OutreachChoiceDto) => o.mode === 'scheduled')
-  @IsTimeZone({ message: 'timeZone must be a valid IANA time zone, e.g. Asia/Kolkata' })
+  @IsTimeZone({ message: 'timeZone must be a valid IANA time zone, e.g. America/Chicago' })
   @MaxLength(100)
   timeZone?: string;
 }

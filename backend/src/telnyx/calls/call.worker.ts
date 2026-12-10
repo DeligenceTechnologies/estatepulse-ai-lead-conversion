@@ -13,6 +13,7 @@ import { IN_STRATEGY_STATUSES, OUTCOME_STATUSES, textBackPending, textBackRechec
 import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
 import { CALL_QUEUE, CallJob } from '@/queue/queue.constants';
 import { ActivityService } from '../activity.service';
+import { NumberNotAllowedError } from '../destinations';
 import { VoiceService, WEBHOOK_UNREACHABLE } from '../voice.service';
 import { CallSlots } from './call-slots';
 import { DEFAULT_CALL_LIMIT, type CallIntent, type CallJobData } from './call.types';
@@ -171,9 +172,11 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
         await job.updateData({ ...job.data, dialRetried: true });
         return this.delay(job, Date.now() + DIAL_RETRY_MS, token);
       }
-      const invalid = isInvalidNumberError(message);
+      // Refused before dialing (destinations.ts): a junk number is the lead's, as is one Telnyx says does not exist.
+      const refused = error instanceof NumberNotAllowedError ? error : null;
+      const invalid = isInvalidNumberError(message) || Boolean(refused?.junk);
       await this.activity.recordCallFailed(orgId, leadId, message, invalid ? CallDisposition.invalid_number : CallDisposition.failed);
-      if (invalid) await this.activity.markInvalid(leadId, 'Invalid number (Telnyx D50: the number does not exist)');
+      if (invalid) await this.activity.markInvalid(leadId, refused ? `Invalid number: ${message}` : 'Invalid number (Telnyx D50: the number does not exist)');
       return;
     }
 

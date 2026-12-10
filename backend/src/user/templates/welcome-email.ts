@@ -5,9 +5,10 @@ export interface WelcomeEmailInput {
   organizationName: string;
   roleName: string;
   email: string;
-  password: string;
-  /** The sign-in page; the button is left out when unknown. */
-  loginUrl?: string;
+  /** The one-time link where they choose their password (the reset page, in its invite wording). */
+  setPasswordUrl: string;
+  /** How long that link works. */
+  expiresInDays: number;
   /** The header logo (emailLogoUrl); the text logo when unset. */
   logoUrl?: string;
 }
@@ -22,17 +23,19 @@ const escape = (value: string): string =>
     .replace(/'/g, '&#39;');
 
 /**
- * The account-created email: who invited them, the sign-in email and the
- * generated password, and a nudge to change it. Table layout and inline styles
- * only, as email clients ignore <style> blocks and most modern CSS.
+ * The account-created email: who added them, the email they sign in with, and
+ * a one-time link to choose their own password. No password is ever in it: a
+ * mailbox keeps a password readable for years, a used or expired link is
+ * worth nothing. Table layout and inline styles only, as email clients ignore
+ * <style> blocks and most modern CSS.
  */
 export function welcomeEmail(input: WelcomeEmailInput): { subject: string; html: string; text: string } {
   const firstName = escape(input.firstName);
   const organization = escape(input.organizationName);
   const role = escape(input.roleName);
   const email = escape(input.email);
-  const password = escape(input.password);
-  const loginUrl = input.loginUrl ? escape(input.loginUrl) : undefined;
+  const setPasswordUrl = escape(input.setPasswordUrl);
+  const days = `${input.expiresInDays} day${input.expiresInDays === 1 ? '' : 's'}`;
 
   const subject = `Your ${input.organizationName} account on RealtyVA`;
 
@@ -56,38 +59,29 @@ export function welcomeEmail(input: WelcomeEmailInput): { subject: string; html:
               <h1 style="margin:0 0 12px;font-size:20px;line-height:28px;color:#0f172a;">Welcome, ${firstName}!</h1>
               <p style="margin:0 0 20px;font-size:14px;line-height:22px;color:#334155;">
                 An account has been created for you at <strong>${organization}</strong> as <strong>${role}</strong>.
-                Use the details below to sign in.
+                Choose your password to get started.
               </p>
 
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
                 <tr>
-                  <td style="padding:14px 16px;border-bottom:1px solid #e2e8f0;">
-                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;">Email</div>
+                  <td style="padding:14px 16px;">
+                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;">You sign in with</div>
                     <div style="font-size:15px;color:#0f172a;margin-top:2px;">${email}</div>
                   </td>
                 </tr>
-                <tr>
-                  <td style="padding:14px 16px;">
-                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;">Temporary password</div>
-                    <div style="font-size:16px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-weight:700;color:#0f172a;margin-top:2px;letter-spacing:1px;">${password}</div>
-                  </td>
-                </tr>
               </table>
-${
-  loginUrl
-    ? `
+
               <table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0 8px;">
                 <tr>
                   <td style="border-radius:8px;background:#059669;">
-                    <a href="${loginUrl}" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Sign in to RealtyVA</a>
+                    <a href="${setPasswordUrl}" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Choose your password</a>
                   </td>
                 </tr>
-              </table>`
-    : ''
-}
+              </table>
+
               <p style="margin:20px 0 0;font-size:13px;line-height:20px;color:#475569;">
-                For your security, change this password after you sign in
-                (profile menu &rarr; <em>Change password</em>), and do not share it with anyone.
+                The link works once and expires in ${days}. If it has expired, use <em>Forgot password</em> on the
+                sign-in page to get a new one.
               </p>
             </td>
           </tr>
@@ -109,11 +103,11 @@ ${
     '',
     `An account has been created for you at ${input.organizationName} as ${input.roleName}.`,
     '',
-    `Email: ${input.email}`,
-    `Temporary password: ${input.password}`,
-    ...(input.loginUrl ? ['', `Sign in: ${input.loginUrl}`] : []),
+    `You sign in with: ${input.email}`,
     '',
-    'For your security, change this password after you sign in, and do not share it with anyone.',
+    `Choose your password: ${input.setPasswordUrl}`,
+    '',
+    `The link works once and expires in ${days}. If it has expired, use Forgot password on the sign-in page to get a new one.`,
   ].join('\n');
 
   return { subject, html, text };

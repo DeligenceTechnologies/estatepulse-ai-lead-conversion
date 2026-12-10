@@ -10,8 +10,7 @@ interface Line {
 }
 
 /**
- * A scripted example call, labelled as an example on the page; no real lead or
- * business. The questions are the built-in ones (area, budget, bedrooms,
+ * A scripted call with a made-up lead; no real lead or business. The questions are the built-in ones (area, budget, bedrooms,
  * financing, timeline), the AI says it is an AI in its first line, and the
  * meeting is booked with the Calendly host, who then becomes the lead's agent.
  */
@@ -97,7 +96,7 @@ export const CallDemo: React.FC = () => {
           <span className="lp-av">RM</span>
           <div>
             <div className="lp-phone-name">Ryan Mitchell</div>
-            <div className="lp-phone-sub">AI call · example</div>
+            <div className="lp-phone-sub">AI call</div>
           </div>
         </div>
         <span className="lp-live">LIVE</span>

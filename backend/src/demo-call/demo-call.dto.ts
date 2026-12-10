@@ -3,19 +3,42 @@ import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'c
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
+/**
+ * A name as people write it: letters (any script), marks, spaces, apostrophes, hyphens and dots, at
+ * most 40 characters. The AI says the first name aloud, so it can never carry a message of its own
+ * (the service checks it again with safeName, as for real leads).
+ */
+const NAME = /^[\p{L}\p{M}][\p{L}\p{M}'’ .-]*$/u;
+
+/** A company name: letters and numbers, with the marks company names use (& ' . , / -). */
+const COMPANY = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}&'’ .,/-]*$/u;
+
 /** The homepage "Call me now" form. */
 export class DemoCallDto {
   @Transform(trim)
   @IsString()
   @IsNotEmpty({ message: 'Enter your first name' })
-  @MaxLength(100)
+  @MaxLength(40, { message: 'Enter just your first name' })
+  @Matches(NAME, { message: 'Enter just your first name, in letters' })
   firstName!: string;
 
   @Transform(trim)
   @IsOptional()
   @IsString()
-  @MaxLength(100)
+  @MaxLength(40, { message: 'Enter just your last name' })
+  @Matches(NAME, { message: 'Enter just your last name, in letters' })
   lastName?: string;
+
+  /**
+   * The visitor's company. The AI calls "on behalf of" it, so it is said aloud: the service checks it
+   * again (demoCompany) before it is used. Empty means RealtyVA.
+   */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || undefined : value))
+  @IsOptional()
+  @IsString()
+  @MaxLength(40, { message: 'Enter just your company’s name, up to 40 characters' })
+  @Matches(COMPANY, { message: 'Enter just your company’s name, in letters and numbers' })
+  company?: string;
 
   /** With the country code: "+1 555 012 3456". */
   @Transform(trim)
@@ -34,4 +57,10 @@ export class DemoCallDto {
   @IsString()
   @MaxLength(200)
   website?: string;
+
+  /** Cloudflare Turnstile's token from the form. Required when TURNSTILE_SECRET_KEY is set (always in production). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  captchaToken?: string;
 }

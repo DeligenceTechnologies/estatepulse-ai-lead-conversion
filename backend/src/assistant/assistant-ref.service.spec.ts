@@ -63,6 +63,10 @@ function fakePrisma(opts: { gone?: string[] } = {}) {
     // Only meeting-mine passes the visibility filter (asserted below); seq-1 belongs to the office.
     calendarMeeting: { count: vi.fn(async ({ where }: any) => (where.id === 'meeting-mine' ? 1 : 0)) },
     sequence: { count: vi.fn(async ({ where }: any) => (where.id === 'seq-1' && where.orgId === ORG ? 1 : 0)) },
+    // The owner connected box-owner; the agent connected box-agent.
+    integrationConnection: {
+      count: vi.fn(async ({ where }: any) => (({ 'box-owner': 'owner-1', 'box-agent': 'agent-1' }) as Record<string, string>)[where.id] === where.connectedById ? 1 : 0),
+    },
     // The chat was sent two office facts.
     assistantThread: {
       findFirst: vi.fn(async () => ({
@@ -191,6 +195,15 @@ describe('refs: resolving', () => {
     await expect(refs.resolve('slot', 'S1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it("an email is visible only in a mailbox the user connected: an owner never sees an agent's", async () => {
+    const s = setup();
+    const manager: AuthContext = { ...owner, permissions: ['lead.read', 'integration.read', 'integration.update'] };
+    await s.service.forThread(manager, 'thread-1').issue('email', ['box-owner:msg1', 'box-agent:msg2']);
+    const refs = s.service.forThread(manager, 'thread-1');
+    await expect(refs.resolve('email', 'E1')).resolves.toBe('box-owner:msg1');
+    await expect(refs.resolve('email', 'E2')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   it('a call is visible only through a lead the user may see', async () => {
     const s = setup();
     await s.service.forThread(agent, 'thread-1').issue('call', ['call-a']);
@@ -230,7 +243,7 @@ describe('refs named in answers', () => {
 
   it("counts a memory ref past the user's list as made up, but not one forgotten since", async () => {
     const s = setup();
-    const got = await s.service.inspect(owner, 'thread-1', 'In Hindi [P1], short [P2], and something else [P3].');
+    const got = await s.service.inspect(owner, 'thread-1', 'Short [P1], in bullets [P2], and something else [P3].');
     expect(got.madeUp).toEqual(['P3']);
   });
 });

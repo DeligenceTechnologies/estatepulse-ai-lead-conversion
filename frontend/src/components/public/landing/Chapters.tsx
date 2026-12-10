@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { CallDemo } from './CallDemo';
-import { TryTheCall } from './DemoCallModal';
 import { PAINS } from './Problem';
 import { BookScene, CaptureScene, ScoreScene, TextScene, VoiceNote } from './ProductScenes';
 import { Reveal } from './Reveal';
@@ -12,8 +11,7 @@ import { StepHead } from './StepHead';
  * Steps 1 and 2 of "How it works", in detail. Step 1 is getting the leads in;
  * step 2 is what happens to each one, chapter by chapter, from the first call
  * to a booked meeting, with a sticky bar that shows where the reader is. Every
- * claim here is checked against the code (see the comment in LandingPage.tsx);
- * the scenes are labelled examples.
+ * claim here is checked against the code (see the comment in LandingPage.tsx).
  */
 type Chapter = {
   id: string;
@@ -22,8 +20,6 @@ type Chapter = {
   body: string;
   points: string[];
   Scene: React.FC;
-  /** Shown under the points, e.g. the call chapter's "Get a call now". */
-  Cta?: React.FC;
 };
 
 /** Step 1's points (the sources are the ones in integrations.ts that bring leads in). */
@@ -44,7 +40,6 @@ const FOLLOW_UP: Chapter[] = [
       'A recording notice plays before recording starts',
       'Answering machines and voicemail handled the way you set',
     ],
-    Cta: TryTheCall,
     Scene: () => (
       <>
         <CallDemo />
@@ -123,7 +118,6 @@ export const CaptureStep: React.FC = () => (
       </Reveal>
       <Reveal className="lp-chap-scene" delay={0.08}>
         <CaptureScene />
-        <span className="lp-example-tag">Example</span>
       </Reveal>
     </div>
   </section>
@@ -219,7 +213,7 @@ export const FollowUpStep: React.FC = () => {
         </nav>
 
         <div className="lp-chap-list">
-          {FOLLOW_UP.map(({ id, label, title, body, points, Scene, Cta }, i) => (
+          {FOLLOW_UP.map(({ id, label, title, body, points, Scene }, i) => (
             <article
               key={id}
               id={`product-${id}`}
@@ -239,11 +233,9 @@ export const FollowUpStep: React.FC = () => {
                 </h3>
                 <p className="lp-lede">{body}</p>
                 <Ticks points={points} />
-                {Cta && <Cta />}
               </Reveal>
               <Reveal className="lp-chap-scene" delay={0.08}>
                 <Scene />
-                <span className="lp-example-tag">Example</span>
               </Reveal>
             </article>
           ))}

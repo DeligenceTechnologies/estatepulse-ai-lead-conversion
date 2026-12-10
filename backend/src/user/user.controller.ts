@@ -15,7 +15,7 @@ export class UserController {
   @Post()
   @RequirePermissions(PERMISSIONS.USER_CREATE)
   create(@Body() createUserDto: CreateUserDto, @CurrentAuth() auth: AuthContext) {
-    return this.userService.create({ ...createUserDto, orgId: auth.organizationId });
+    return this.userService.create({ ...createUserDto, orgId: auth.organizationId }, auth);
   }
 
   @Get()
@@ -39,6 +39,6 @@ export class UserController {
   @Delete(':id')
   @RequirePermissions(PERMISSIONS.USER_DELETE)
   remove(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() auth: AuthContext) {
-    return this.userService.remove(id, auth.organizationId);
+    return this.userService.remove(id, auth.organizationId, auth);
   }
 }

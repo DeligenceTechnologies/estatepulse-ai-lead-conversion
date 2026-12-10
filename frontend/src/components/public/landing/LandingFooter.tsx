@@ -21,6 +21,7 @@ const COLUMNS: Array<{ heading: string; links: Array<{ to: string; label: string
       { to: '/#safety', label: 'Safety and control' },
       { to: '/#integrations', label: 'Integrations' },
       { to: '/#faq', label: 'FAQ' },
+      { to: '/guide', label: 'Product guide' },
     ],
   },
   {
@@ -33,6 +34,7 @@ const COLUMNS: Array<{ heading: string; links: Array<{ to: string; label: string
   {
     heading: 'Talk to us',
     links: [
+      { to: '/#try-call', label: 'Try our AI agent' },
       { to: '/contact', label: 'Book a demo' },
       { to: '/contact', label: 'Contact us' },
     ],
@@ -86,7 +88,7 @@ export const LandingFooter: React.FC = () => (
           {LEGAL_ENTITY.companyName}. All rights reserved.
         </p>
         <p>
-          Contact: <a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>{LEGAL_ENTITY.contactEmail}</a>
+          {LEGAL_ENTITY.postalAddress} · Contact: <a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>{LEGAL_ENTITY.contactEmail}</a>
         </p>
       </div>
     </div>

@@ -1,9 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BaseStatus, Prisma, UserSource } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { rethrowPrismaError } from '@/common/prisma/prisma-errors';
 import { generatePassword, hashPassword } from '@/common/utils/password';
+import { sha256Hex } from '@/common/utils/crypto';
 import { AuditService } from '@/audit/audit.service';
 import { AccountEmailService } from '@/auth/account-email.service';
 import { emailLogoUrl } from '@/common/mail/email-layout';
@@ -20,12 +22,15 @@ import { toWorkingHoursJson } from '@/common/utils/working-hours';
 import { cleanServiceAreas } from '@/transfer/live-transfer';
 import { assertMemberAreas, assertMemberPhone } from './member-contact';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
+import { assertCanGrant, assertCanManageMember, type Actor } from '@/role/privilege';
 
 
 /** A new member; phone and areas may be missing only for one imported from a calendar. */
 export type NewMember = Omit<CreateUserDto, 'phone' | 'serviceAreas'> & Partial<Pick<CreateUserDto, 'phone' | 'serviceAreas'>>;
 
 const OMIT_PASSWORD = { password: true } as const;
+/** How long the welcome email's set-your-password link works. After that, Forgot password sends a new one. */
+export const INVITE_LINK_DAYS = 7;
 const WITH_ROLES = {
   roles: {
     select: { role: { select: { id: true, name: true, isSystem: true } } },
@@ -51,7 +56,7 @@ export interface CredentialsEmailResult {
 @Injectable()
 export class UserService {
   private readonly logger = new Logger(UserService.name);
-  private readonly loginUrl?: string;
+  private readonly appUrl?: string;
   private readonly logoUrl?: string;
 
   constructor(
@@ -64,7 +69,7 @@ export class UserService {
     private readonly entitlements: EntitlementService,
   ) {
     const appUrl = config.get('APP_URL', { infer: true });
-    this.loginUrl = appUrl ? `${appUrl.replace(/\/+$/, '')}/login` : undefined;
+    this.appUrl = appUrl ? appUrl.replace(/\/+$/, '') : undefined;
     this.logoUrl = emailLogoUrl(appUrl);
   }
 
@@ -72,7 +77,7 @@ export class UserService {
    * A member added on Team (`web`) must come with a phone and areas. One brought in from a calendar
    * (Calendly, Cal.com) has neither there; they are asked for the first time the member is edited.
    */
-  async create(dto: NewMember, source: UserSource = UserSource.web) {
+  async create(dto: NewMember, actor: AuthContext, source: UserSource = UserSource.web) {
     const organization = await this.prisma.organization.findUnique({
       where: { id: dto.orgId },
       select: { id: true, name: true },
@@ -85,10 +90,12 @@ export class UserService {
       assertMemberPhone(fields.phone);
       assertMemberAreas(serviceAreas);
     }
-    await this.findRolesInOrg(roleIds, dto.orgId);
+    // Never more access than the person adding them holds, and the Owner role only from an Owner.
+    assertCanGrant(await this.actor(actor), await this.findRolesInOrg(roleIds, dto.orgId));
     // The plan's member limit (PLAN_LIMIT_REACHED); one place for Team and calendar imports alike.
     await this.entitlements.assertCanAddMembers(dto.orgId);
 
+    // Nobody ever sees this password: the member chooses their own through the welcome email's link.
     const password = generatePassword();
     let user;
     try {
@@ -100,7 +107,7 @@ export class UserService {
             ...(serviceAreas ? { serviceAreas: cleanServiceAreas(serviceAreas) } : {}),
             password: await hashPassword(password),
             source,
-            // The admin vouches for the address, and the password reaches them only through it.
+            // The admin vouches for the address, and the set-password link reaches them only through it.
             emailVerifiedAt: new Date(),
             roles: { create: roleIds.map((roleId) => ({ roleId })) },
           },
@@ -117,24 +124,40 @@ export class UserService {
       organizationName: organization.name,
       roleName: user.roles.map((role) => role.name).join(', '),
       email: user.email,
-      password,
     });
 
     return { ...user, credentialsEmail };
   }
 
-  private async queueCredentials(userId: string, input: Omit<WelcomeEmailInput, 'loginUrl' | 'logoUrl'>): Promise<CredentialsEmailResult> {
+  /**
+   * The welcome email, with a one-time link to choose a password (a password
+   * reset token that lasts INVITE_LINK_DAYS, opened on the reset page in its
+   * invite wording). The link is a credential: the queue drops it once sent.
+   */
+  private async queueCredentials(
+    userId: string,
+    input: Omit<WelcomeEmailInput, 'setPasswordUrl' | 'expiresInDays' | 'logoUrl'>,
+  ): Promise<CredentialsEmailResult> {
     if (!this.mail.enabled) {
       return { sent: false, to: input.email, reason: 'Email is not configured on the server' };
     }
+    if (!this.appUrl) {
+      return { sent: false, to: input.email, reason: 'The app address (APP_URL) is not set on the server' };
+    }
     try {
+      const token = randomBytes(32).toString('base64url');
+      await this.prisma.passwordResetToken.create({
+        data: { userId, tokenHash: sha256Hex(token), expiresAt: new Date(Date.now() + INVITE_LINK_DAYS * 86_400_000) },
+        select: { id: true },
+      });
+      const setPasswordUrl = `${this.appUrl}/reset-password?token=${encodeURIComponent(token)}&invite=1`;
       await this.emailQueue.enqueue(
-        { kind: 'user.welcome', to: input.email, ...welcomeEmail({ ...input, loginUrl: this.loginUrl, logoUrl: this.logoUrl }) },
+        { kind: 'user.welcome', to: input.email, ...welcomeEmail({ ...input, setPasswordUrl, expiresInDays: INVITE_LINK_DAYS, logoUrl: this.logoUrl }) },
         { dedupeKey: `user.welcome:${userId}`, sensitive: true },
       );
       return { sent: true, to: input.email };
     } catch (error) {
-      this.logger.error(`Could not queue credentials for user ${userId}: ${(error as Error).message}`);
+      this.logger.error(`Could not queue the welcome email for user ${userId}: ${(error as Error).message}`);
       return { sent: false, to: input.email, reason: 'The email could not be sent' };
     }
   }
@@ -168,7 +191,7 @@ export class UserService {
    * everywhere and emails them a notice (never the password). Changing your own
    * password this way keeps the session you are using.
    */
-  async update(id: string, orgId: string, { password, roleIds, workingHours, serviceAreas, ...dto }: UpdateUserDto, actor?: AuthContext) {
+  async update(id: string, orgId: string, { password, roleIds, workingHours, serviceAreas, ...dto }: UpdateUserDto, actor: AuthContext) {
     const current = await this.prisma.user.findFirst({
       where: { id, orgId },
       select: {
@@ -176,11 +199,15 @@ export class UserService {
         status: true,
         phone: true,
         acceptsLiveTransfers: true,
-        roles: { select: { role: { select: { isSystem: true } } } },
+        roles: { select: { role: { select: { isSystem: true, permissions: true } } } },
         organization: { select: { name: true } },
       },
     });
     if (!current) throw new NotFoundException('User not found');
+    // Their email, password, roles or status: an Owner's only by an Owner, anyone's only by someone
+    // holding all of their access, and new roles never beyond the editor's own.
+    const by = await this.actor(actor);
+    assertCanManageMember(by, current.roles.map(({ role }) => role));
     // Phone and areas are required: an edit may leave them as they are, never clear them.
     if (dto.phone !== undefined) assertMemberPhone(dto.phone);
     if (serviceAreas !== undefined) assertMemberAreas(serviceAreas);
@@ -188,6 +215,7 @@ export class UserService {
     if (dto.acceptsLiveTransfers && dto.phone === undefined) assertMemberPhone(current.phone);
 
     const newRoles = roleIds ? await this.findRolesInOrg(roleIds, current.orgId) : undefined;
+    if (newRoles) assertCanGrant(by, newRoles);
     const isOwner = current.roles.some(({ role }) => role.isSystem);
     const losesOwner = newRoles ? !newRoles.some((role) => role.isSystem) : false;
     if (isOwner && current.status === 'active' && losesOwner) {
@@ -196,7 +224,7 @@ export class UserService {
 
     const passwordChangedAt = password !== undefined ? new Date() : undefined;
     const passwordHash = password !== undefined ? await hashPassword(password) : undefined;
-    const bySelf = actor?.userId === id;
+    const bySelf = actor.userId === id;
 
     let updated;
     try {
@@ -251,12 +279,13 @@ export class UserService {
     return flattenRoles(updated);
   }
 
-  async remove(id: string, orgId: string) {
+  async remove(id: string, orgId: string, actor: AuthContext) {
     const current = await this.prisma.user.findFirst({
       where: { id, orgId },
-      select: { orgId: true, status: true, roles: { select: { role: { select: { isSystem: true } } } } },
+      select: { orgId: true, status: true, roles: { select: { role: { select: { isSystem: true, permissions: true } } } } },
     });
     if (!current) throw new NotFoundException('User not found');
+    assertCanManageMember(await this.actor(actor), current.roles.map(({ role }) => role));
     if (current.roles.some(({ role }) => role.isSystem) && current.status === 'active') {
       await this.assertAnotherOwner(id, current.orgId);
     }
@@ -271,12 +300,18 @@ export class UserService {
   private async findRolesInOrg(roleIds: string[], orgId: string) {
     const roles = await this.prisma.role.findMany({
       where: { id: { in: roleIds }, orgId },
-      select: { id: true, isSystem: true },
+      select: { id: true, isSystem: true, permissions: true },
     });
     if (roles.length !== new Set(roleIds).size) {
       throw new BadRequestException('Every role must belong to this organization');
     }
     return roles;
+  }
+
+  /** The caller's permissions, and whether they hold the Owner role (in their own organization). */
+  private async actor(auth: AuthContext): Promise<Actor> {
+    const owner = await this.prisma.role.count({ where: { id: { in: auth.roleIds }, orgId: auth.organizationId, isSystem: true } });
+    return { permissions: auth.permissions, isOwner: owner > 0 };
   }
 
   private async assertAnotherOwner(userId: string, orgId: string) {

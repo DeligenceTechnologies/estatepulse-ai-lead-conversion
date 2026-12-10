@@ -5,6 +5,7 @@ import { rethrowPrismaError } from '@/common/prisma/prisma-errors';
 import { toWorkingHoursJson } from '@/common/utils/working-hours';
 import { AGENT_ROLE_WHERE } from '@/lead/lead-scope';
 import { DEFAULT_CALL_LIMIT } from '@/telnyx/calls/call.types';
+import { contactCountry } from '@/telnyx/destinations';
 import { UpdateOrgSettingDto } from './dto/update-org-setting.dto';
 
 const PUBLIC_FIELDS = {
@@ -12,6 +13,7 @@ const PUBLIC_FIELDS = {
   timezone: true,
   workingHours: true,
   reservedCallSlots: true,
+  contactCountries: true,
   dailySummaryEnabled: true,
   dailySummaryTime: true,
   updatedAt: true,
@@ -34,7 +36,7 @@ export class OrgSettingService {
     }
   }
 
-  async update(orgId: string, { workingHours, ...dto }: UpdateOrgSettingDto) {
+  async update(orgId: string, { workingHours, contactCountries, ...dto }: UpdateOrgSettingDto) {
     if (dto.reservedCallSlots !== undefined) {
       const limit = await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { maxConcurrentCalls: true } });
       const max = limit?.maxConcurrentCalls ?? DEFAULT_CALL_LIMIT;
@@ -42,7 +44,17 @@ export class OrgSettingService {
         throw new BadRequestException(`Keep fewer slots free than your concurrent call limit (${max}), so batches can still call.`);
       }
     }
-    const data = { ...dto, ...(workingHours ? { workingHours: toWorkingHoursJson(workingHours) } : {}) };
+    let countries: string[] | undefined;
+    if (contactCountries) {
+      const unknown = contactCountries.filter((c) => !contactCountry(c));
+      if (unknown.length) throw new BadRequestException(`Not a country the AI can contact: ${unknown.join(', ')}.`);
+      countries = [...new Set(contactCountries.map((c) => contactCountry(c)!))];
+    }
+    const data = {
+      ...dto,
+      ...(workingHours ? { workingHours: toWorkingHoursJson(workingHours) } : {}),
+      ...(countries ? { contactCountries: countries } : {}),
+    };
     try {
       return await this.prisma.organizationSetting.upsert({
         where: { orgId },

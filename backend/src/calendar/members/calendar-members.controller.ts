@@ -21,6 +21,6 @@ export class CalendarMembersController {
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions(PERMISSIONS.ORGANIZATION_READ, PERMISSIONS.USER_CREATE)
   addAsAgent(@CurrentAuth() auth: AuthContext, @Body() dto: AddCalendarMemberDto) {
-    return this.members.addAsAgent(auth.organizationId, dto.externalId);
+    return this.members.addAsAgent(auth, dto.externalId);
   }
 }

@@ -1,6 +1,6 @@
 import { LEGAL_ENTITY, type LegalDocument } from './legal';
 
-const { productName, companyName, contactEmail } = LEGAL_ENTITY;
+const { productName, companyName, contactEmail, postalAddress } = LEGAL_ENTITY;
 
 /**
  * Terms & Conditions shown at /terms.
@@ -150,6 +150,14 @@ export const TERMS: LegalDocument = {
       ],
     },
     {
+      id: 'governing-law',
+      heading: 'Governing law',
+      body: [
+        'These terms are governed by the laws of the Province of Ontario and the federal laws of Canada that apply there, without regard to conflict-of-law rules.',
+        'Any dispute about these terms or the Service will be decided by the courts of Ontario, sitting in Toronto, unless the law where you live gives you the right to bring it in your local courts.',
+      ],
+    },
+    {
       id: 'changes',
       heading: 'Changes to these terms',
       body: [
@@ -159,7 +167,7 @@ export const TERMS: LegalDocument = {
     {
       id: 'contact',
       heading: 'Contact',
-      body: [`Questions about these terms can be sent to ${contactEmail}.`],
+      body: [`Questions about these terms can be sent to ${contactEmail}, or by mail to ${companyName}, ${postalAddress}.`],
     },
   ],
 };

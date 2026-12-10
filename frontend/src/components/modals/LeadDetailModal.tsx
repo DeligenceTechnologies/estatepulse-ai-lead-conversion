@@ -156,8 +156,6 @@ export const LeadDetailModal: React.FC = () => {
     selectedLeadId,
     setSelectedLeadId,
     findLead,
-    setPreCallLeadId,
-    agents
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'conversation' | 'calls' | 'appointments'>('overview');
@@ -297,12 +295,11 @@ export const LeadDetailModal: React.FC = () => {
 
   if (!selectedLeadId || !lead) return null;
 
-  const assignedAgent = agents.find(a => a.id === lead.assignedAgentId) || agents[0];
   const count = (n: number | undefined) => (activity ? ` (${n})` : '');
 
   const agentLabel = isLive
     ? liveAgent?.name ?? 'Unassigned'
-    : lead.assignedAgentId ? assignedAgent.name : 'Unassigned';
+    : lead.assignedAgentName ?? 'Unassigned';
 
 
   return (
@@ -393,12 +390,6 @@ export const LeadDetailModal: React.FC = () => {
                 icon={<Phone />}
               >
                 {enrolling ? 'Starting…' : enrollError ? 'Retry AI Outreach' : 'Start AI Outreach'}
-              </Button>
-            )}
-
-            {lead.temperature === 'hot' && (
-              <Button variant="outline" size="sm" onClick={() => setPreCallLeadId(lead.id)} icon={<Flame className="text-rose-400" />}>
-                Pre-Call Screen
               </Button>
             )}
 

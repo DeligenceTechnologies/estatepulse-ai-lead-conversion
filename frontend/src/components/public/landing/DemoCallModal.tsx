@@ -3,22 +3,27 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { PhoneCall, X } from 'lucide-react';
 import { api, ApiError, messageFor, type DemoCallInput } from '../../../lib/api';
+import { useTheme } from '../../../lib/theme';
 import { CountryPicker } from './CountryPicker';
-import { COUNTRIES, calledToday, demoPhone, rememberCalled, type CountryId } from './demoPhone';
+import { CALLS_PER_NUMBER_PER_DAY, COUNTRIES, demoName, demoPhone, rememberCall, rememberUsedUp, usedUpToday, type CountryId } from './demoPhone';
+import { Turnstile, TURNSTILE_SITE_KEY } from './Turnstile';
 
 type State = { kind: 'form' } | { kind: 'sending' } | { kind: 'sent'; name: string } | { kind: 'error'; message: string };
 
-const ONE_A_DAY = 'This number already had its demo call today. Each number gets one call a day; try again tomorrow or use another number.';
+const USED_UP = `This number already had its ${CALLS_PER_NUMBER_PER_DAY} demo calls today. Try again tomorrow or use another number.`;
+const BAD_NAME = 'Enter just your first name, in letters.';
+const NO_CAPTCHA = 'Please complete the check above the button, then try again.';
 
 interface FormFields {
   firstName: string;
   lastName: string;
   country: CountryId;
   phone: string;
+  company: string;
   email: string;
   website: string;
 }
-const EMPTY: FormFields = { firstName: '', lastName: '', country: 'US', phone: '', email: '', website: '' };
+const EMPTY: FormFields = { firstName: '', lastName: '', country: 'US', phone: '', company: '', email: '', website: '' };
 
 /** The server words its own refusals for the visitor ("We already called this number today"). */
 function errorText(err: unknown): string {
@@ -27,8 +32,9 @@ function errorText(err: unknown): string {
 }
 
 /**
- * "Get a call now": a button that opens the speed-to-lead demo in a dialog. The visitor fills in what
- * a buyer would and RealtyVA's AI calls them once, the way it calls a new lead (backend: demo-call).
+ * "Try our AI agent": a button that opens the demo call in a dialog. The visitor plays a home
+ * buyer and RealtyVA's AI agent calls them once, the way it calls a new lead, on behalf of the company
+ * they enter (RealtyVA when they leave it empty; backend: demo-call).
  *
  * Built like BookDemoButton: a native <dialog> rendered at the page's root (.lp), so it keeps the
  * page's light or dark look, with the same backdrop, card and header. Escape, the close button or a
@@ -38,7 +44,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   className = 'lp-btn lp-btn-primary',
   children = (
     <>
-      <PhoneCall /> Get a call now
+      <PhoneCall /> Try our AI agent
     </>
   ),
 }) => {
@@ -49,6 +55,10 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<FormFields>(EMPTY);
   const [state, setState] = useState<State>({ kind: 'form' });
+  // Cloudflare's bot check: a token works once, so each submit asks for a fresh one.
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const [theme] = useTheme();
   const titleId = useId();
 
   useEffect(() => setHost(button.current?.closest<HTMLElement>('.lp') ?? document.body), []);
@@ -82,13 +92,21 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (state.kind === 'sending') return;
+    if (!demoName(form.firstName)) {
+      setState({ kind: 'error', message: BAD_NAME });
+      return;
+    }
     const phone = demoPhone(form.phone, country);
     if (!phone) {
       setState({ kind: 'error', message: `Enter a valid mobile number for ${country.label}, e.g. ${country.code} ${country.example}.` });
       return;
     }
-    if (calledToday(phone)) {
-      setState({ kind: 'error', message: ONE_A_DAY });
+    if (usedUpToday(phone)) {
+      setState({ kind: 'error', message: USED_UP });
+      return;
+    }
+    if (TURNSTILE_SITE_KEY && !captcha) {
+      setState({ kind: 'error', message: NO_CAPTCHA });
       return;
     }
     setState({ kind: 'sending' });
@@ -96,17 +114,22 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
       firstName: form.firstName.trim(),
       phone,
       ...(form.lastName.trim() ? { lastName: form.lastName.trim() } : {}),
+      ...(form.company.trim() ? { company: form.company.trim() } : {}),
       ...(form.email.trim() ? { email: form.email.trim() } : {}),
       ...(form.website ? { website: form.website } : {}),
+      ...(captcha ? { captchaToken: captcha } : {}),
     };
     try {
       await api.demoCall(body);
-      rememberCalled(phone);
+      rememberCall(phone);
       setState({ kind: 'sent', name: body.firstName });
     } catch (err) {
       const already = err instanceof ApiError && err.code === 'RATE_LIMITED' && /this number/i.test(err.message);
-      if (already) rememberCalled(phone);
-      setState({ kind: 'error', message: already ? ONE_A_DAY : errorText(err) });
+      if (already) rememberUsedUp(phone);
+      setState({ kind: 'error', message: already ? USED_UP : errorText(err) });
+    } finally {
+      // The server used the token, whatever it answered.
+      setCaptchaReset((n) => n + 1);
     }
   };
 
@@ -132,8 +155,8 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                   <PhoneCall />
                 </span>
                 <div>
-                  <h2 id={titleId}>{state.kind === 'sent' ? 'Your demo call is on its way' : 'Hear RealtyVA call a lead'}</h2>
-                  <p>A speed-to-lead demo. Free, and one call per number a day.</p>
+                  <h2 id={titleId}>{state.kind === 'sent' ? 'Your demo call is on its way' : 'Try our AI agent'}</h2>
+                  <p>A free product demo, not a sales call.</p>
                 </div>
                 <button type="button" className="lp-icon-btn" onClick={close} aria-label="Close">
                   <X />
@@ -148,8 +171,8 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                     </span>
                     <h3>Calling you now{state.name ? `, ${state.name}` : ''}.</h3>
                     <p>
-                      Your phone should ring within a minute. Answer it like a buyer would: tell it what you’re looking for,
-                      or ask it anything.
+                      Your phone should ring within a minute. You’re the home buyer: tell the AI what you’re looking for, or
+                      ask it anything.
                     </p>
                     <button type="button" className="lp-btn lp-btn-primary" onClick={close}>
                       Done
@@ -157,34 +180,29 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                   </div>
                 ) : (
                   <form onSubmit={submit}>
-                    <p className="lp-dc-lede">What happens the moment a lead comes in:</p>
+                    <p className="lp-dc-lede">How the demo works:</p>
                     <ol className="lp-dc-flow">
                       <li>
-                        <strong>A lead fills in your form.</strong> RealtyVA texts them, then its AI calls about a minute
-                        later, while the home is still on their mind.
+                        <strong>You play a home buyer</strong> who just asked about a home on your website.
                       </li>
                       <li>
-                        <strong>It asks what your agent would.</strong> Area, budget, timeline, bedrooms and financing,
-                        then it scores the lead hot, warm or cold.
+                        <strong>Our AI agent calls you within a minute,</strong> speaking for the company you enter below.
                       </li>
                       <li>
-                        <strong>It hands over a next step.</strong> A meeting booked on your calendar, or the live call put
-                        through to an agent when the lead wants a person.
+                        <strong>It asks what a buyer gets asked:</strong> area, budget, timeline, bedrooms and financing.
+                        Answer as a buyer would, or ask it anything.
                       </li>
                     </ol>
-                    <p className="lp-dc-tagline">The AI makes the first call. Your agents close the deal.</p>
-                    <p className="lp-dc-try">
-                      Try it: enter your details and RealtyVA will call you just as it would call one of your leads.
-                    </p>
+                    <p className="lp-dc-try">Your details</p>
 
                     <div className="lp-dc-row">
                       <label>
                         <span>First name *</span>
-                        <input ref={first} required maxLength={100} autoComplete="given-name" placeholder="Priya" value={form.firstName} onChange={set('firstName')} />
+                        <input ref={first} required maxLength={40} autoComplete="given-name" placeholder="Ryan" value={form.firstName} onChange={set('firstName')} />
                       </label>
                       <label>
                         <span>Last name</span>
-                        <input maxLength={100} autoComplete="family-name" placeholder="Sharma" value={form.lastName} onChange={set('lastName')} />
+                        <input maxLength={40} autoComplete="family-name" placeholder="Mitchell" value={form.lastName} onChange={set('lastName')} />
                       </label>
                     </div>
                     <div className="lp-dc-phone">
@@ -204,17 +222,24 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                           onChange={set('phone')}
                         />
                       </div>
-                      <span className="lp-dc-hint">The demo calls US and Indian mobile numbers, once per number a day.</span>
+                      <span className="lp-dc-hint">The demo calls US and Indian mobile numbers, up to {CALLS_PER_NUMBER_PER_DAY} times a day each.</span>
                     </div>
                     <label>
+                      <span>Company name</span>
+                      <input maxLength={40} autoComplete="organization" placeholder="Oakline Realty" value={form.company} onChange={set('company')} />
+                      <span className="lp-dc-hint">The AI calls on behalf of this company. Leave it empty to hear RealtyVA.</span>
+                    </label>
+                    <label>
                       <span>Email</span>
-                      <input type="email" maxLength={255} autoComplete="email" placeholder="priya@example.com" value={form.email} onChange={set('email')} />
+                      <input type="email" maxLength={255} autoComplete="email" placeholder="ryan@example.com" value={form.email} onChange={set('email')} />
                     </label>
                     {/* People never see this field; bots fill it. */}
                     <label className="lp-dc-trap" aria-hidden>
                       Website
                       <input tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')} />
                     </label>
+
+                    {open && <Turnstile onToken={setCaptcha} resetKey={captchaReset} theme={theme === 'light' ? 'light' : 'dark'} />}
 
                     {state.kind === 'error' && (
                       <p className="lp-dc-error" role="alert">
@@ -227,8 +252,9 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                       {busy ? 'Placing the call…' : 'Call me now'}
                     </button>
                     <p className="lp-dc-fine">
-                      By tapping “Call me now” you agree to one call from RealtyVA’s AI at this number, for this demo. The AI
-                      says it’s an AI. We don’t share your details. See our <Link to="/privacy">Privacy Policy</Link>.
+                      By tapping “Call me now” you agree to one demo call from RealtyVA’s AI agent at this number. It’s a product
+                      demo, not a sales call, and the AI says it’s an AI. We don’t share your details. See our{' '}
+                      <Link to="/privacy">Privacy Policy</Link>.
                     </p>
                   </form>
                 )}
@@ -240,11 +266,3 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
     </>
   );
 };
-
-/** The call chapter's "try it yourself": the button and what to expect. */
-export const TryTheCall: React.FC = () => (
-  <div className="lp-dc-cta">
-    <DemoCallButton />
-    <span className="lp-dc-note">Hear it on your own phone · Free · US and Indian numbers</span>
-  </div>
-);

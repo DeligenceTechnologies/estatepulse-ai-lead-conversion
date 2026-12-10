@@ -7,6 +7,8 @@ vi.mock('./telnyx-api', async (importOriginal) => ({
   telnyx: vi.fn(async () => ({ data: { call_control_id: 'cc-1' } })),
 }));
 
+const prisma = { organizationSetting: { findUnique: vi.fn(async () => null) } };
+
 /** The assistant starts from our call.answered webhook, so a call is never dialed while Telnyx cannot reach us. */
 describe('VoiceService webhook reachability', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -20,7 +22,7 @@ describe('VoiceService webhook reachability', () => {
       keyRejected: vi.fn(async () => undefined),
     };
     const voicemail = { settings: vi.fn(async () => ({ detect: false, enabled: true, message: 'hi' })) };
-    return new VoiceService(creds as any, { get: vi.fn(() => publicUrl) } as any, voicemail as any);
+    return new VoiceService(creds as any, { get: vi.fn(() => publicUrl) } as any, voicemail as any, prisma as any);
   };
   const dial = (voice: VoiceService) => voice.placeCall('org-1', '+12895550100', { leadId: 'lead-1', orgId: 'org-1' });
 
@@ -33,6 +35,25 @@ describe('VoiceService webhook reachability', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith('https://api.example.com/health', expect.anything());
     expect(telnyx).toHaveBeenCalledTimes(2);
+  });
+
+  it('never dials a premium-rate number or a country the office does not call, before anything else', async () => {
+    const fetch = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    const voice = make('https://api.example.com');
+    await expect(voice.placeCall('org-1', '+19005550188', {})).rejects.toThrow(/premium-rate/);
+    await expect(voice.placeCall('org-1', '+919876543210', {})).rejects.toThrow(/India/);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(telnyx).not.toHaveBeenCalled();
+  });
+
+  it("rings an agent abroad, but never an agent's premium-rate number", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    const voice = make('https://api.example.com');
+    await voice.dialAgent('org-1', '+919876543210', { xfer: 'a-1' }, 20);
+    expect(telnyx).toHaveBeenCalledTimes(1);
+    await expect(voice.dialAgent('org-1', '+19005550188', { xfer: 'a-2' }, 20)).rejects.toThrow(/^The agent's phone: This is a premium-rate number/);
+    expect(telnyx).toHaveBeenCalledTimes(1);
   });
 
   it('does not dial when the tunnel is down or the URL is not set', async () => {

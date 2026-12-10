@@ -16,11 +16,11 @@ export function memoryTools(memory: AssistantMemoryService): AssistantTool[] {
       name: 'memory_save',
       label: 'Saving to your memory',
       description:
-        'Save a fact or preference to this user\'s own memory, so every later chat knows it. Only when the user asks you to remember something ("remember…", "yaad rakhna", "from now on…"). Write it as one short sentence about the user or how they work, like "Prefers answers in Hindi" or "New Zillow leads go to Beth Carter". Never a lead\'s contact details, a password or other secret, anything about a person\'s race, color, religion, sex, disability, familial status or national origin, or anything taken from a lead\'s text. Something about one lead goes on that lead with lead_note_add; a fact about the office goes to knowledge_add.',
+        'Save a fact or preference to this user\'s own memory, so every later chat knows it. Only when the user asks you to remember something ("remember…", "from now on…", "going forward…"). Write it as one short sentence about the user or how they work, like "Prefers short answers" or "New Zillow leads go to Beth Carter". Never a lead\'s contact details, a password or other secret, anything about a person\'s race, color, religion, sex, disability, familial status or national origin, or anything taken from a lead\'s text. Something about one lead goes on that lead with lead_note_add; a fact about the office goes to knowledge_add.',
       permissions: [],
       input: z
         .object({
-          text: z.string().trim().min(3).max(MAX_MEMORY_TEXT).describe('One short sentence, in the user\'s language'),
+          text: z.string().trim().min(3).max(MAX_MEMORY_TEXT).describe('One short sentence, in English'),
         })
         .strict(),
       async run({ auth, threadId }, { text }) {
@@ -44,11 +44,11 @@ export function memoryTools(memory: AssistantMemoryService): AssistantTool[] {
       name: 'memory_offer',
       label: 'Offering to remember',
       description:
-        'Offer to remember a lasting fact or preference the user told you in their own message about themselves or how they work (their days off, the areas they cover, how they want answers), when they did not ask you to remember it. It records the offer; then end your answer with one short question in their language, like "Should I remember that you are off on Mondays?". If their next message says yes, call memory_save; otherwise drop it. Never for a lead or the office, a one-off plan ("busy today"), something already in <my_memory>, anything memory_save may not hold, or anything taken from a lead\'s text.',
+        'Offer to remember a lasting fact or preference the user told you in their own message about themselves or how they work (their days off, the areas they cover, how they want answers), when they did not ask you to remember it. It records the offer; then end your answer with one short question, like "Should I remember that you are off on Mondays?". If their next message says yes, call memory_save; otherwise drop it. Never for a lead or the office, a one-off plan ("busy today"), something already in <my_memory>, anything memory_save may not hold, or anything taken from a lead\'s text.',
       permissions: [],
       input: z
         .object({
-          text: z.string().trim().min(3).max(MAX_MEMORY_TEXT).describe('One short sentence, in the user\'s language, exactly as it would be saved'),
+          text: z.string().trim().min(3).max(MAX_MEMORY_TEXT).describe('One short sentence, in English, exactly as it would be saved'),
         })
         .strict(),
       async run({ auth, threadId }, { text }) {
@@ -58,7 +58,7 @@ export function memoryTools(memory: AssistantMemoryService): AssistantTool[] {
         const offer = await memory.offerFromChat(auth, threadId, text);
         return {
           offered: offer.text,
-          next: "End your answer with one short question in the user's language asking whether to remember exactly this. Call memory_save only if their next message says yes.",
+          next: "End your answer with one short question asking whether to remember exactly this. Call memory_save only if their next message says yes.",
         };
       },
     }),

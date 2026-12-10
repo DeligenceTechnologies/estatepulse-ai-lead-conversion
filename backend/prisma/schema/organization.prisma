@@ -59,6 +59,8 @@ model OrganizationSetting {
   workingHours Json   @default("[{\"dayOfWeek\":0,\"isAvailable\":false,\"startTime\":\"09:00\",\"endTime\":\"18:00\"},{\"dayOfWeek\":1,\"isAvailable\":true,\"startTime\":\"09:00\",\"endTime\":\"18:00\"},{\"dayOfWeek\":2,\"isAvailable\":true,\"startTime\":\"09:00\",\"endTime\":\"18:00\"},{\"dayOfWeek\":3,\"isAvailable\":true,\"startTime\":\"09:00\",\"endTime\":\"18:00\"},{\"dayOfWeek\":4,\"isAvailable\":true,\"startTime\":\"09:00\",\"endTime\":\"18:00\"},{\"dayOfWeek\":5,\"isAvailable\":true,\"startTime\":\"09:00\",\"endTime\":\"18:00\"},{\"dayOfWeek\":6,\"isAvailable\":false,\"startTime\":\"09:00\",\"endTime\":\"18:00\"}]") @map("working_hours")
 
   defaultRegion          String  @default("US") @map("default_region") @db.VarChar(2)
+  /// The countries (ISO 3166-1 alpha-2) whose numbers the AI calls and texts; any other number is refused before dialing or sending.
+  contactCountries       String[] @default(["US", "CA"]) @map("contact_countries") @db.VarChar(2)
   callRecordingEnabled   Boolean @default(true) @map("call_recording_enabled")
   callRecordingAnnounce  Boolean @default(true) @map("call_recording_announce")
   leadHotThreshold       Int     @default(75) @map("lead_hot_threshold")

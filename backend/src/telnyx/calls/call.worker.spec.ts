@@ -2,6 +2,7 @@ import { DelayedError } from 'bullmq';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { callIntent } from './call.types';
 import { DEFAULT_LIMITS } from '@/followup/journey';
+import { NumberNotAllowedError } from '../destinations';
 import { CallWorker, isCapacityError, isInvalidNumberError, isTransientDialError } from './call.worker';
 
 const ORG = 'org-1';
@@ -272,6 +273,24 @@ describe('CallWorker', () => {
     await worker.process(job as any, 'tok');
     expect(activity.recordCallFailed).toHaveBeenCalledWith(ORG, LEAD, d50, 'invalid_number');
     expect(activity.markInvalid).toHaveBeenCalledWith(LEAD, expect.stringContaining('D50'));
+  });
+
+  it('marks the lead invalid for a premium-rate number refused before dialing, with no retry', async () => {
+    const refused = new NumberNotAllowedError({ kind: 'premium', reason: 'This is a premium-rate number.' });
+    const { worker, job, slots, activity } = setup({ placeCall: () => Promise.reject(refused) });
+    await worker.process(job as any, 'tok');
+    expect(slots.release).toHaveBeenCalledWith(ORG, 'job-1');
+    expect(job.updateData).not.toHaveBeenCalled();
+    expect(activity.recordCallFailed).toHaveBeenCalledWith(ORG, LEAD, 'This is a premium-rate number.', 'invalid_number');
+    expect(activity.markInvalid).toHaveBeenCalledWith(LEAD, 'Invalid number: This is a premium-rate number.');
+  });
+
+  it('records a failed call but leaves the lead as is for a country the office has not added', async () => {
+    const refused = new NumberNotAllowedError({ kind: 'country', reason: 'This number is in India, which is not one of the countries your office contacts.' });
+    const { worker, job, activity } = setup({ placeCall: () => Promise.reject(refused) });
+    await worker.process(job as any, 'tok');
+    expect(activity.recordCallFailed).toHaveBeenCalledWith(ORG, LEAD, expect.stringContaining('India'), 'failed');
+    expect(activity.markInvalid).not.toHaveBeenCalled();
   });
 
   it('waits without dialing or recording a failure while our webhook URL is unreachable', async () => {

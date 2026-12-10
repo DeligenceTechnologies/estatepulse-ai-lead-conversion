@@ -31,7 +31,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { confirmToast } from '../../lib/toast';
-import { pathForView, useApp } from '../../context/AppContext';
+import { pathForView } from '../../context/AppContext';
+
+/** The tone added to the prompt on save; read back from the live agent's instructions. */
+type Tone = 'Conversational' | 'Professional' | 'Friendly' | 'Concise';
 import {
   getAssistant,
   updateAssistant,
@@ -63,6 +66,7 @@ import { StrategyEditor } from './StrategyEditor';
 import { PhoneNumberCard } from './PhoneNumberCard';
 import { CallPacingCard } from './CallPacingCard';
 import { ContactWindowCard } from './ContactWindowCard';
+import { ContactCountriesCard } from './ContactCountriesCard';
 import { CallCapacityCard } from './CallCapacityCard';
 import { LeadTemperatureCard } from './LeadTemperatureCard';
 import { QualificationQuestionsCard } from './QualificationQuestionsCard';
@@ -95,6 +99,7 @@ const TAB_LABEL = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record
 /** Which tab holds each card that other pages link to as /ai-settings#<id>. */
 const HASH_TAB: Record<string, TabId> = {
   'contact-window': 'outreach',
+  'contact-countries': 'outreach',
   'call-capacity': 'outreach',
   'call-pacing': 'outreach',
   'qualification-questions': 'qualify',
@@ -120,14 +125,13 @@ const TabIntro: React.FC<{ tab: TabId }> = ({ tab }) => {
 };
 
 export const AISettingsView: React.FC = () => {
-  const { orgSettings, updateOrgSettings } = useApp();
   const navigate = useNavigate();
   /** The Telnyx connection lives in Settings → Telnyx. */
   const openTelnyxSettings = () => navigate({ pathname: pathForView('settings'), search: '?tab=telnyx' });
 
-  const [aiName, setAiName] = useState(orgSettings.aiAgentName);
-  const [tone, setTone] = useState(orgSettings.aiTone);
-  const [systemPrompt, setSystemPrompt] = useState(orgSettings.aiSystemPrompt);
+  // Filled from the live agent (loadAgent); nothing here is saved until it has loaded.
+  const [tone, setTone] = useState<Tone>('Conversational');
+  const [systemPrompt, setSystemPrompt] = useState('');
   // Saved on Call Capacity, read by Call Pacing: each card loads it once, so a save has to reach the other.
   const [callLimit, setCallLimit] = useState<number>();
 
@@ -244,7 +248,7 @@ export const AISettingsView: React.FC = () => {
         loadedPrompt.current = stripTone(a.instructions);
         setSystemPrompt(loadedPrompt.current);
         const t = extractTone(a.instructions);
-        if (t) setTone(t as typeof tone);
+        if (t) setTone(t as Tone);
         setGreeting(a.greeting);
         setModel(a.model);
         setVoice(a.voice);
@@ -307,19 +311,18 @@ export const AISettingsView: React.FC = () => {
   const addVar = () => setDynamicVars((vs) => [...vs, { key: '', value: '' }]);
   const removeVar = (i: number) => setDynamicVars((vs) => vs.filter((_, k) => k !== i));
 
+  /**
+   * Only once the live agent has loaded: saving before then (or after a failed load) would send the
+   * blank form to the customer's real agent and wipe its prompt and greeting.
+   */
+  const agentReady = !agentLoading && !agentError;
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!agentReady) return;
 
-    // 1) Local org settings (drives the rest of the mock UI).
-    updateOrgSettings({
-      aiAgentName: aiName,
-      aiTone: tone,
-      aiSystemPrompt: systemPrompt,
-      // Contact hours are not written here: they live in strategy.guardrails,
-      // which both schedulers read, and ContactWindowCard saves them.
-    });
-
-    // 2) Deploy prompt + tone + voice + call behavior to the live AI voice agent.
+    // Deploy prompt + tone + voice + call behavior to the live AI voice agent. Contact hours are
+    // not written here: they live in strategy.guardrails, which ContactWindowCard saves.
     setDeploying(true);
     try {
       const dynamic_variables = dynamicVars.reduce((acc, { key, value }) => {
@@ -365,7 +368,7 @@ export const AISettingsView: React.FC = () => {
       });
       toast.success('AI agent settings saved & deployed');
     } catch (err: any) {
-      toast.error(`Deploy failed: ${err.message || 'Failed to deploy to AI agent'}`);
+      toast.error(err.message || "Couldn't save your AI agent settings. Please try again.");
     } finally {
       setDeploying(false);
     }
@@ -670,7 +673,7 @@ export const AISettingsView: React.FC = () => {
                 <span className="flex items-center gap-1 text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading live agent…</span>
               ) : agentError ? (
                 <span className="flex items-center gap-1 text-amber-400" title={agentError}>
-                  <AlertTriangle className="w-3.5 h-3.5" /> Agent offline — editing local draft
+                  <AlertTriangle className="w-3.5 h-3.5" /> Couldn’t load your agent. Reload to try again.
                 </span>
               ) : (
                 <span className="flex items-center gap-1 text-emerald-400">
@@ -683,21 +686,10 @@ export const AISettingsView: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">AI Assistant Name</label>
-              <input
-                type="text"
-                value={aiName}
-                onChange={(e) => setAiName(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500"
-              />
-              <span className="text-xs text-slate-500 mt-1 block">Used in voice call greetings & SMS sender IDs</span>
-            </div>
-
-            <div>
               <label className="block text-slate-300 font-semibold mb-1">Conversational Tone</label>
               <select
                 value={tone}
-                onChange={(e) => setTone(e.target.value as any)}
+                onChange={(e) => setTone(e.target.value as Tone)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500"
               >
                 <option value="Conversational">Conversational (Natural, Warm, Human-like)</option>
@@ -801,6 +793,10 @@ export const AISettingsView: React.FC = () => {
         {/* The ids are link targets (OutreachPicker's "Change" links): /ai-settings#<id>. */}
         <div id="contact-window" className="scroll-mt-24 rounded-2xl transition-shadow">
           <ContactWindowCard blurb="When and how often the AI may contact a lead. Follow-up sequences use the same rules." />
+        </div>
+
+        <div id="contact-countries" className="scroll-mt-24 rounded-2xl transition-shadow">
+          <ContactCountriesCard />
         </div>
 
         <div id="call-capacity" className="scroll-mt-24 rounded-2xl transition-shadow">
@@ -1388,7 +1384,14 @@ export const AISettingsView: React.FC = () => {
             Saves the persona, prompt, voice, call and data settings to your live agent. Cards with their own Save button
             (strategy, contact hours, questions…) save on their own.
           </p>
-          <Button type="submit" size="lg" loading={deploying} icon={<Save />}>
+          <Button
+            type="submit"
+            size="lg"
+            loading={deploying}
+            disabled={!agentReady}
+            title={agentReady ? undefined : agentLoading ? 'Loading your agent…' : 'Your agent did not load. Reload it first.'}
+            icon={<Save />}
+          >
             {deploying ? 'Deploying…' : 'Save changes'}
           </Button>
         </div>

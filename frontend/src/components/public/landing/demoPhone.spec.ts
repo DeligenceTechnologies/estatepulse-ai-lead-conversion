@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { COUNTRIES, calledToday, demoPhone, rememberCalled } from './demoPhone';
+import { CALLS_PER_NUMBER_PER_DAY, COUNTRIES, demoName, demoPhone, rememberCall, rememberUsedUp, today, usedUpToday } from './demoPhone';
 
 const [US, IN] = COUNTRIES;
 
@@ -23,7 +23,7 @@ describe('demoPhone', () => {
   });
 });
 
-describe('one demo call per number a day, in this browser', () => {
+describe('demo calls per number a day, in this browser', () => {
   const store = new Map<string, string>();
   beforeEach(() => {
     store.clear();
@@ -33,23 +33,44 @@ describe('one demo call per number a day, in this browser', () => {
     };
   });
 
-  it('remembers a number called today and no other', () => {
-    expect(calledToday('+919876543210')).toBe(false);
-    rememberCalled('+919876543210');
-    expect(calledToday('+919876543210')).toBe(true);
-    expect(calledToday('+15550123456')).toBe(false);
+  it(`allows ${CALLS_PER_NUMBER_PER_DAY} calls to a number today, and counts no other number`, () => {
+    for (let i = 0; i < CALLS_PER_NUMBER_PER_DAY; i++) {
+      expect(usedUpToday('+919876543210')).toBe(false);
+      rememberCall('+919876543210');
+    }
+    expect(usedUpToday('+919876543210')).toBe(true);
+    expect(usedUpToday('+15550123456')).toBe(false);
   });
 
-  it('forgets numbers from earlier days', () => {
-    store.set('rv_demo_called', JSON.stringify({ '+919876543210': '2000-01-01' }));
-    expect(calledToday('+919876543210')).toBe(false);
-    rememberCalled('+15550123456');
-    expect(JSON.parse(store.get('rv_demo_called')!)).toEqual({ '+15550123456': expect.any(String) });
+  it('marks a number used up when the server says so', () => {
+    rememberUsedUp('+15550123456');
+    expect(usedUpToday('+15550123456')).toBe(true);
+  });
+
+  it('forgets numbers from earlier days, and reads the old one-call entries', () => {
+    store.set('rv_demo_called', JSON.stringify({ '+919876543210': '2000-01-01:3', '+15550123456': today() }));
+    expect(usedUpToday('+919876543210')).toBe(false);
+    rememberCall('+15550123456');
+    expect(JSON.parse(store.get('rv_demo_called')!)).toEqual({ '+15550123456': `${today()}:2` });
   });
 
   it('works without storage', () => {
     (globalThis as { localStorage?: unknown }).localStorage = undefined;
-    expect(calledToday('+15550123456')).toBe(false);
-    expect(() => rememberCalled('+15550123456')).not.toThrow();
+    expect(usedUpToday('+15550123456')).toBe(false);
+    expect(() => rememberCall('+15550123456')).not.toThrow();
+    expect(() => rememberUsedUp('+15550123456')).not.toThrow();
+  });
+});
+
+describe('demoName', () => {
+  it('keeps real first names, tidied', () => {
+    for (const name of ['Priya', 'José', "D'Angelo", 'Mary-Jane', 'Mary Ann', 'J.R.']) expect(demoName(name)).toBe(name);
+    expect(demoName('  Mary   Ann ')).toBe('Mary Ann');
+  });
+
+  it('refuses anything the AI should not say aloud', () => {
+    for (const text of ['', 'your card is locked, call 888-555-0100', 'Your account is locked', 'evil.com', 'Priya2', 'x'.repeat(41)]) {
+      expect(demoName(text)).toBe('');
+    }
   });
 });

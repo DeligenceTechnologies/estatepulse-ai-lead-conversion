@@ -15,7 +15,7 @@ const key = (uniqueKey: string) => {
 
 /**
  * Integrations of our Nango environment, managed from the app. Every route
- * needs "integration.update" AND a platform operator's email (NANGO_ADMIN_EMAILS),
+ * needs "integration.update" AND a platform operator's user id (NANGO_ADMIN_USER_IDS),
  * checked in the service.
  */
 @Controller(`${INTEGRATIONS_ROUTE}/nango-admin`)

@@ -25,6 +25,8 @@ export interface SlackEnvelope {
   team_id?: string;
   api_app_id?: string;
   event_id?: string;
+  /** The event happened in a channel shared with another company (Slack Connect). */
+  is_ext_shared_channel?: boolean;
   event?: SlackEvent;
 }
 
@@ -98,7 +100,7 @@ export class SlackEventsService {
           if (event.tokens?.bot?.length) await this.accessLost(teamId, UNINSTALLED_REASON);
           return;
         case 'app_mention':
-          await this.onMention(teamId, event);
+          await this.onMention(teamId, event, envelope.is_ext_shared_channel === true);
           return;
         case 'message':
           if (event.channel_type === 'im') await this.onDirectMessage(teamId, event);
@@ -134,12 +136,14 @@ export class SlackEventsService {
    * An @mention in a channel. With the office's "assistant in channels" switch on, the assistant
    * answers in a thread there. Off (the default), office data is never posted where people
    * without access could read it: the person gets a private note to message the bot directly.
+   * A channel shared with another company (Slack Connect) gets that note even with the switch on:
+   * people outside the office would read the answers.
    */
-  private async onMention(teamId: string, event: SlackEvent): Promise<void> {
+  private async onMention(teamId: string, event: SlackEvent, sharedWithOtherCompany: boolean): Promise<void> {
     if (event.bot_id || event.subtype || !event.user || !event.channel) return;
     const row = await this.connectionFor(teamId);
     if (!row) return;
-    if (channelAssistantOn(row.settings)) {
+    if (channelAssistantOn(row.settings) && !sharedWithOtherCompany) {
       await this.assistant.onMention(row, teamId, { user: event.user, channel: event.channel, text: event.text, ts: event.ts, thread_ts: event.thread_ts });
       return;
     }
@@ -147,7 +151,9 @@ export class SlackEventsService {
       channel: event.channel,
       user: event.user,
       ...(event.thread_ts ? { thread_ts: event.thread_ts } : {}),
-      text: 'I only chat in direct messages, so your office’s lead details stay private. Find RealtyVA under Apps in the sidebar and send me a message there.',
+      text: sharedWithOtherCompany
+        ? 'This channel is shared with another company, so I don’t answer here: your office’s lead details stay private. Find RealtyVA under Apps in the sidebar and send me a message there.'
+        : 'I only chat in direct messages, so your office’s lead details stay private. Find RealtyVA under Apps in the sidebar and send me a message there.',
     });
   }
 

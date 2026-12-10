@@ -6,6 +6,7 @@ import { Strategy, StrategyStep, getStrategy, saveStrategy, emptyStep } from '..
 import { AlwaysOnRules, StepRules } from '../journey/StepRules';
 import { SmsPreview } from '../journey/SmsPreview';
 import { BUSINESS_DETAILS_SAVED, getBusinessDetails, type BusinessDetailsView } from '../../utils/smsConversationApi';
+import { confirmToast } from '../../lib/toast';
 import { Button, IconButton } from '../common/Button';
 
 /** A step's condition depends on the step before it, so every change refits them all. */
@@ -52,10 +53,11 @@ export const StrategyEditor: React.FC = () => {
     setSteps((ss) => [...ss, { ...emptyStep(), channel, action: channel === 'voice' ? 'ai_call' : 'send_sms' }]);
   };
   const removeStep = (i: number) => setSteps((ss) => ss.filter((_, k) => k !== i));
-  const applyPreset = (key: string) => {
+  const applyPreset = async (key: string) => {
     const preset = STRATEGY_PRESETS.find((p) => p.key === key);
     if (!preset) return;
-    if (steps.length > 0 && !window.confirm(`Replace your ${steps.length} step(s) with the "${preset.name}" template? Nothing changes until you save.`)) return;
+    const question = `Replace your ${steps.length} step${steps.length === 1 ? '' : 's'} with the "${preset.name}" template? Nothing changes until you save.`;
+    if (steps.length > 0 && !(await confirmToast(question, 'Replace'))) return;
     setError(null);
     setSteps(() => preset.steps());
   };
@@ -113,7 +115,7 @@ export const StrategyEditor: React.FC = () => {
         <LayoutTemplate className="w-3.5 h-3.5 text-slate-500" />
         <select
           value=""
-          onChange={(e) => applyPreset(e.target.value)}
+          onChange={(e) => void applyPreset(e.target.value)}
           className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-300 text-xs focus:outline-none focus:border-emerald-500"
         >
           <option value="">Start from a template…</option>

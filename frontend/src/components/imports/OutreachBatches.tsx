@@ -20,7 +20,7 @@ const BADGE: Record<OutreachBatchStatus, [string, string]> = {
   pending: ['Scheduled', 'bg-sky-500/15 text-sky-300 border-sky-500/30'],
   running: ['Running', 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'],
   completed: ['Completed', 'bg-slate-700/40 text-slate-300 border-slate-600'],
-  cancelled: ['Cancelled', 'bg-rose-500/10 text-rose-300 border-rose-500/30'],
+  cancelled: ['Canceled', 'bg-rose-500/10 text-rose-300 border-rose-500/30'],
 };
 
 const field = 'bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-2xs text-white focus:outline-none focus:border-emerald-600';
@@ -84,7 +84,7 @@ const BatchRow: React.FC<{ batch: OutreachBatch; onChanged: () => void }> = ({ b
     setBusy('cancel');
     try {
       const r = await cancelOutreachBatch(b.id);
-      toast.success(`Batch cancelled. ${r.notStarted + r.repaused} lead${r.notStarted + r.repaused === 1 ? '' : 's'} will not be called.`);
+      toast.success(`Batch canceled. ${r.notStarted + r.repaused} lead${r.notStarted + r.repaused === 1 ? '' : 's'} will not be called.`);
       onChanged();
     } catch (e) {
       toast.error(errorText(e));
@@ -112,7 +112,7 @@ const BatchRow: React.FC<{ batch: OutreachBatch; onChanged: () => void }> = ({ b
     { label: 'failed', n: p.failed, color: 'bg-rose-500', hint: 'Every call to the lead failed' },
     { label: 'pending', n: p.pending, color: 'bg-amber-400', hint: 'Waiting for the start time, a free call slot, or its first call' },
     { label: 'skipped', n: p.skipped, color: 'bg-slate-500', hint: 'Opted out, no dialable phone, or already being worked — approved but not contacted' },
-    { label: 'cancelled', n: p.cancelled, color: 'bg-slate-600', hint: 'Not called because the batch was cancelled' },
+    { label: 'canceled', n: p.cancelled, color: 'bg-slate-600', hint: 'Not called because the batch was canceled' },
     { label: 'removed', n: p.removed, color: 'bg-slate-700', hint: 'Deleted since the batch launched' },
   ];
   const segment = (n: number, color: string, title: string) =>

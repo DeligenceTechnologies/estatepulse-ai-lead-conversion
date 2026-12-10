@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 import { useLocation } from 'react-router-dom';
 import { ChevronRight, Menu, Sparkles } from 'lucide-react';
 import { ProfileMenu } from '../auth/ProfileMenu';
@@ -109,7 +110,10 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
         </header>
 
         {/* Every view renders its own heading and actions below the navbar. */}
-        <main className="app-canvas flex-1 overflow-y-auto custom-scrollbar">{children}</main>
+        <main className="app-canvas flex-1 overflow-y-auto custom-scrollbar">
+          {/* One broken page shows a message; the sidebar still works, and moving to another page tries again. */}
+          <ErrorBoundary resetKey={activeId}>{children}</ErrorBoundary>
+        </main>
       </div>
 
       {showAssistant && <AssistantDock screen={current?.label} />}
