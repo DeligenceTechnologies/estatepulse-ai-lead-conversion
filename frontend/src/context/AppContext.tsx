@@ -76,17 +76,11 @@ interface AppContextType {
    */
   focusLeadSourceId: string | null;
   setFocusLeadSourceId: (id: string | null) => void;
-  preCallLeadId: string | null;
-  setPreCallLeadId: (id: string | null) => void;
-  isSimulatingCall: boolean;
-  activeSimulatedLead: Lead | null;
-  startLiveCallSimulation: (lead: Lead) => void;
-  closeLiveCallSimulation: () => void;
 
   /**
    * Leads that live in Postgres rather than in this demo store. The Leads view
-   * registers the live rows it is rendering so the shared detail and pre-call
-   * modals can resolve them by id. They arrive already shaped as `Lead` because
+   * registers the live rows it is rendering so the shared detail modal can
+   * resolve them by id. They arrive already shaped as `Lead` because
    * nothing under src/context/ may import the api client — see src/api/client.ts.
    *
    * Deliberately NOT persisted to localStorage: the backend owns these records,
@@ -105,7 +99,6 @@ interface AppContextType {
   toggleAutomation: (leadId: string) => void;
   takeOverConversation: (leadId: string) => void;
   triggerWebhookTest: (payload: any) => Lead;
-  simulateHotQualification: (leadId: string) => void;
   addAuditLog: (action: string, entityType: AuditLog['entityType'], entityId: string, description: string, actor?: AuditLog['actor']) => void;
 }
 
@@ -177,9 +170,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     navigate({ pathname: location.pathname }, { replace: true });
   }, [location.search]);
   const [focusLeadSourceId, setFocusLeadSourceId] = useState<string | null>(null);
-  const [preCallLeadId, setPreCallLeadId] = useState<string | null>(null);
-  const [isSimulatingCall, setIsSimulatingCall] = useState(false);
-  const [activeSimulatedLead, setActiveSimulatedLead] = useState<Lead | null>(null);
   const [externalLeads, setExternalLeads] = useState<Record<string, Lead>>({});
 
   useEffect(() => {
@@ -519,61 +509,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  /**
-   * Simulates immediate conversion into a HOT lead with 87+ score,
-   * extracted qualification data, and pre-call readiness.
-   */
-  const simulateHotQualification = (leadId: string) => {
-    setLeads(prev => prev.map(l => {
-      if (l.id === leadId) {
-        const updated: Lead = {
-          ...l,
-          status: 'interested',
-          score: 89,
-          temperature: 'hot',
-          timeline: '1-3 months',
-          bedrooms: 4,
-          financingStatus: 'Pre-approval in progress',
-          preapprovalStatus: true,
-          scoreBreakdown: {
-            score: 89,
-            temperature: 'hot',
-            rulesApplied: [
-              { rule: 'Active Timeline (<60 days)', points: 20, description: 'Confirmed relocation date' },
-              { rule: 'Budget Identified ($500k-$650k)', points: 10, description: 'Fits target submarket inventory' },
-              { rule: 'Specific Location (North Austin)', points: 10, description: 'Verified top tier school district preference' },
-              { rule: 'Pre-Approval Active', points: 15, description: 'In-progress with partner lender' },
-              { rule: 'Appointment Request Accepted', points: 20, description: 'Ready for buyer consultation' },
-              { rule: 'High Engagement Dialogue', points: 14, description: 'Completed multi-turn AI qualification' },
-            ],
-            reasoningSummary: 'Highly motivated family buyer. Relocating within 60 days. Budget $500k-$650k. Pre-call briefing prepared for immediate agent connection.',
-            calculatedAt: new Date().toISOString(),
-          },
-          qualification: {
-            intent: 'buyer',
-            timeline: '1_to_3_months',
-            budgetMin: l.budgetMin || 500000,
-            budgetMax: l.budgetMax || 650000,
-            preferredLocations: [l.preferredLocation || 'North Austin', 'Round Rock'],
-            propertyType: 'single_family',
-            bedrooms: 4,
-            financingStatus: 'pre_approved',
-            motivation: 'School district zoning and expanding family space.',
-            appointmentRequested: true,
-            handoffRequired: true,
-            confidence: 0.96,
-            qualificationStatus: 'complete',
-          },
-          updatedAt: new Date().toISOString(),
-        };
-        return updated;
-      }
-      return l;
-    }));
-
-    addAuditLog('Lead Scored: 89 (HOT 🔥)', 'lead', leadId, 'AI extracted complete buyer profile. Transferred to Hot Leads queue.', 'AI (Alex)');
-  };
-
   /** Feeds a sample payload through the demo store, as POST /api/webhooks/leads would. */
   const triggerWebhookTest = (payload: any): Lead => {
     const lead = createLead({
@@ -637,16 +572,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return stored ?? piped;
   };
 
-  const startLiveCallSimulation = (lead: Lead) => {
-    setActiveSimulatedLead(lead);
-    setIsSimulatingCall(true);
-  };
-
-  const closeLiveCallSimulation = () => {
-    setIsSimulatingCall(false);
-    setActiveSimulatedLead(null);
-  };
-
   return (
     <AppContext.Provider
       value={{
@@ -666,14 +591,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedLeadId,
         focusLeadSourceId,
         setFocusLeadSourceId,
-        preCallLeadId,
-        setPreCallLeadId,
-        isSimulatingCall,
-        activeSimulatedLead,
         registerExternalLeads,
         findLead,
-        startLiveCallSimulation,
-        closeLiveCallSimulation,
         createLead,
         updateLead,
         updateLeadStatus,
@@ -682,7 +601,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleAutomation,
         takeOverConversation,
         triggerWebhookTest,
-        simulateHotQualification,
         addAuditLog,
       }}
     >

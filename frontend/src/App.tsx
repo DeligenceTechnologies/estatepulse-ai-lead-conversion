@@ -32,8 +32,6 @@ import { AgentAvailability } from './components/agent/AgentAvailability';
 
 // Modals
 import { LeadDetailModal } from './components/modals/LeadDetailModal';
-import { AgentPreCallModal } from './components/modals/AgentPreCallModal';
-import { LiveCallSimulatorModal } from './components/modals/LiveCallSimulatorModal';
 
 const AppContent: React.FC = () => {
   const { activeView, setActiveView } = useApp();
@@ -66,8 +64,6 @@ const AppContent: React.FC = () => {
 
       {/* Global Modals */}
       <LeadDetailModal />
-      <AgentPreCallModal />
-      <LiveCallSimulatorModal />
     </>
   );
 };

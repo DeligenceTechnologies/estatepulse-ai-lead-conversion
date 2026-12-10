@@ -156,7 +156,6 @@ export const LeadDetailModal: React.FC = () => {
     selectedLeadId,
     setSelectedLeadId,
     findLead,
-    setPreCallLeadId,
     agents
   } = useApp();
 
@@ -393,12 +392,6 @@ export const LeadDetailModal: React.FC = () => {
                 icon={<Phone />}
               >
                 {enrolling ? 'Starting…' : enrollError ? 'Retry AI Outreach' : 'Start AI Outreach'}
-              </Button>
-            )}
-
-            {lead.temperature === 'hot' && (
-              <Button variant="outline" size="sm" onClick={() => setPreCallLeadId(lead.id)} icon={<Flame className="text-rose-400" />}>
-                Pre-Call Screen
               </Button>
             )}
 
