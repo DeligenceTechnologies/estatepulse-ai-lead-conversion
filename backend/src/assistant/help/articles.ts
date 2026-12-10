@@ -324,10 +324,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   {
     id: 'assistant-memory',
     title: 'How do I make Ask RealtyVA remember or forget something about me?',
-    keywords: ['memory', 'remember', 'forget', 'yaad', 'preferences', 'my preferences', 'delete memory', 'what do you know about me'],
+    keywords: ['memory', 'remember', 'forget', 'preferences', 'my preferences', 'delete memory', 'what do you know about me'],
     who: 'Anyone who uses Ask RealtyVA. Your memory is yours alone; nobody else, an owner included, can see it.',
     where: 'In any Ask RealtyVA chat (there is no separate screen for it)',
-    body: 'In any chat, say "remember…" (or "yaad rakhna…", "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "aage se Hinglish me jawab dena". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead go on that lead as a team note instead (say "remember that Maria prefers texts" and it offers to add one).',
+    body: 'In any chat, say "remember…" (or "from now on…") and it saves that at once and tells you what it saved. This also works for how you like answers, for example "from now on keep answers short" or "going forward, give me bullet points". Every chat after that knows it. Ask "what do you remember about me?" to see it all, and say "forget…" to remove something. It holds up to 50 short items. It never keeps phone numbers, emails, passwords or other secrets, and things about one lead go on that lead as a team note instead (say "remember that Maria prefers texts" and it offers to add one).',
   },
   {
     id: 'team-notes',

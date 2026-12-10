@@ -230,7 +230,7 @@ describe('refs named in answers', () => {
 
   it("counts a memory ref past the user's list as made up, but not one forgotten since", async () => {
     const s = setup();
-    const got = await s.service.inspect(owner, 'thread-1', 'In Hindi [P1], short [P2], and something else [P3].');
+    const got = await s.service.inspect(owner, 'thread-1', 'Short [P1], in bullets [P2], and something else [P3].');
     expect(got.madeUp).toEqual(['P3']);
   });
 });

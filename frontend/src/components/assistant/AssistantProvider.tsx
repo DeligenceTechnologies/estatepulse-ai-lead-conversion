@@ -182,7 +182,7 @@ export const useAssistant = (): AssistantContextValue => useContext(AssistantCon
 
 /**
  * Tells the assistant which lead is open on screen while the calling component is mounted, so "text
- * this lead" or "is lead ko pause karo" needs no name. Pass null until the lead has loaded.
+ * this lead" or "pause this lead" needs no name. Pass null until the lead has loaded.
  */
 export const useAssistantOpenLead = (lead: OpenLead | null): void => {
   const { setOpenLead } = useAssistant();

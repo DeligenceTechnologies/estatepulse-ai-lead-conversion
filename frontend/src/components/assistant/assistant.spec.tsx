@@ -99,7 +99,7 @@ describe('leads named in an answer', () => {
   });
 
   it('hides a memory ref too, should the assistant ever write one', () => {
-    expect(linkRefs('Main Hindi me jawab dunga [P1].', refs)).toEqual(['Main Hindi me jawab dunga', '.']);
+    expect(linkRefs('I will keep it short [P1].', refs)).toEqual(['I will keep it short', '.']);
   });
 
   it("hides an office fact's ref, so the user reads the fact and never [O2]", () => {
