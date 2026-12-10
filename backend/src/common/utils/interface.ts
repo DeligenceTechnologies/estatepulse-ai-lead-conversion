@@ -60,6 +60,8 @@ export interface DemoCallEnv {
   DEMO_CALL_DAILY_LIMIT: number;
   DEMO_CALL_PER_IP_PER_HOUR: number;
   DEMO_CALL_PER_NUMBER_PER_DAY: number;
+  TURNSTILE_SECRET_KEY?: string;
+  NODE_ENV?: string;
 }
 
 export interface QueueEnv {

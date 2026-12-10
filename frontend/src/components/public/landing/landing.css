@@ -1089,6 +1089,7 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-dc-hint { font-size: 12px; color: var(--muted); }
 .lp-dc-trap { position: absolute !important; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .lp-dc-error { margin: 0; padding: 10px 14px; border-radius: 12px; font-size: 14px; color: #e5484d; background: color-mix(in srgb, #e5484d 10%, transparent); }
+.lp-dc-captcha { min-height: 65px; display: flex; justify-content: center; }
 .lp-dc-submit { width: 100%; margin-top: 4px; }
 .lp-dc-submit svg { width: 18px; height: 18px; }
 .lp-dc-submit:disabled { opacity: 0.7; cursor: progress; transform: none; }

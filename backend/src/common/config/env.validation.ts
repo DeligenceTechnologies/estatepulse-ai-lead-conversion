@@ -207,4 +207,8 @@ export const envValidationSchema = Joi.object({
     DEMO_CALL_PER_NUMBER_PER_DAY: Joi.number().integer().min(0).empty('').default(1),
     // Most demo calls placed in one UTC day, across all visitors.
     DEMO_CALL_DAILY_LIMIT: Joi.number().integer().min(1).empty('').default(50),
+    // Cloudflare Turnstile secret key: the "Call me now" form must pass its check before anything is
+    // dialed (the frontend holds the site key, VITE_TURNSTILE_SITE_KEY). Required in production:
+    // without it the demo answers "not available". Unset in development = no check.
+    TURNSTILE_SECRET_KEY: Joi.string().empty('').optional(),
 }).and('AWS_SES_ACCESS_KEY_ID', 'AWS_SES_SECRET_ACCESS_KEY');

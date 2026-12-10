@@ -1,11 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ipKeyGenerator } from 'express-rate-limit';
+import areaRegions from '@/common/data/nanp-regions.json';
 import { AppError } from '@/common/errors/app-error';
 import { RedisService } from '@/common/service/redis.service';
 import { verifyTelnyxSignature } from '@/common/utils/crypto';
 import type { DemoCallEnv } from '@/common/utils/interface';
 import { ASSISTANT_MODELS, DEFAULT_TEMPLATE, HANGUP_TOOL } from '@/telnyx/assistant.service';
 import { normalizePhone } from '@/telnyx/phone';
+import { safeName } from '@/telnyx/lead-data';
 import { DEFAULT_QUESTIONS, memoryVariables, withQualificationSection } from '@/telnyx/qualification';
 import { TELNYX_API, telnyx } from '@/telnyx/telnyx-api';
 import { DEFAULT_VOICE_ID } from '@/telnyx/voices/voice-catalog';
@@ -13,6 +16,14 @@ import type { DemoCallDto } from './demo-call.dto';
 
 const DAY_SECS = 86_400;
 const UNAVAILABLE = 'The demo call is not available right now. Please try again later.';
+const BAD_NAME = 'Enter just your first name, in letters.';
+const NOT_NANP = 'The demo can call US and Canadian numbers only.';
+const CAPTCHA_FAILED = 'Please complete the check above the button, then try again.';
+/** Longest a demo call may last; Telnyx hangs up at this point (its default is 4 hours). */
+const MAX_CALL_SECS = 300;
+const TURNSTILE_VERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+/** Canadian area codes shared by more than one province or territory, so not in nanp-regions.json. */
+const SHARED_CANADIAN_AREAS = new Set(['782', '867', '902']);
 const ASSISTANT_KEY = 'demo-call:assistant-id';
 /** The name the AI gives as the brokerage it calls for, in the greeting and its role. */
 const BRAND = 'RealtyVA';
@@ -36,8 +47,14 @@ interface DemoState {
  * (DEMO_TELNYX_*): no organization, no lead, nothing stored but the rate limits. The call uses the
  * same greeting, instructions and qualification questions a customer's AI agent starts with.
  *
- * Limits, in Redis: tries per IP an hour and calls per number a day (each off at 0), a daily total for
- * the site, and only the country codes in DEMO_CALL_COUNTRIES.
+ * Guards, because anyone on the internet can ask for a call to any number:
+ *  - the first name the AI says aloud is letters only (safeName), so it cannot carry a message;
+ *  - Cloudflare Turnstile must pass (TURNSTILE_SECRET_KEY; required in production);
+ *  - only the country codes in DEMO_CALL_COUNTRIES, and for +1 only US and Canadian area codes,
+ *    never the Caribbean, toll-free or premium ones that share +1;
+ *  - Redis limits: tries per visitor an hour (IPv6 per /56) and calls per number a day (each off
+ *    at 0), then a daily total for the site, counted last so a refused try never uses it up;
+ *  - each call ends after MAX_CALL_SECS.
  */
 @Injectable()
 export class DemoCallService {
@@ -57,25 +74,31 @@ export class DemoCallService {
     const env = this.env();
     if (!env) throw new AppError('UPSTREAM_ERROR', UNAVAILABLE);
 
+    const firstName = demoName(dto.firstName);
+    if (!firstName) throw invalid('firstName', BAD_NAME);
+
     const phone = normalizePhone(dto.phone);
     const digits = phone.length - 1;
-    if (digits < 8 || digits > 15) throw new AppError('VALIDATION_ERROR', 'That phone number does not look right. Include the country code.');
+    if (digits < 8 || digits > 15) throw invalid('phone', 'That phone number does not look right. Include the country code.');
     const countries = this.config
       .get('DEMO_CALL_COUNTRIES', { infer: true })
       .split(',')
       .map((c) => normalizePhone(c.trim()))
       .filter(Boolean);
     if (!countries.some((code) => phone.startsWith(code))) {
-      throw new AppError('VALIDATION_ERROR', `The demo can call numbers starting with ${countries.join(' or ')} for now.`);
+      throw invalid('phone', `The demo can call numbers starting with ${countries.join(' or ')} for now.`);
     }
+    if (phone.startsWith('+1') && !usOrCanada(phone)) throw invalid('phone', NOT_NANP);
 
-    await this.claimLimits(phone, ip);
+    // Before any limit is counted, so a bot cannot use up real visitors' tries.
+    await this.checkCaptcha(dto.captchaToken, ip, env.captchaSecret);
+    const dayKey = await this.claimLimits(phone, ip);
 
     try {
       // Ready before dialing, so the AI speaks the moment the call is answered.
       await this.assistantId(env.apiKey);
       const connectionId = await this.connection(env.apiKey, env.fromNumber);
-      const state: DemoState = { demo: 1, firstName: dto.firstName };
+      const state: DemoState = { demo: 1, firstName };
       await telnyx(env.apiKey, '/calls', {
         method: 'POST',
         body: JSON.stringify({
@@ -83,14 +106,16 @@ export class DemoCallService {
           to: phone,
           from: env.fromNumber,
           timeout_secs: 45,
+          time_limit_secs: MAX_CALL_SECS,
           client_state: Buffer.from(JSON.stringify(state)).toString('base64'),
           webhook_url: `${env.publicUrl}/api/demo-call/events`,
         }),
       });
       this.logger.log(`Demo call placed to …${phone.slice(-4)}`);
     } catch (error) {
-      // Nothing was dialed: the number may try again.
+      // Nothing was dialed: the number may try again, and the call does not count toward the day.
       await this.redis.client.decr(phoneKey(phone)).catch(() => undefined);
+      await this.redis.client.decr(dayKey).catch(() => undefined);
       this.logger.error(`Demo call failed: ${(error as Error).message}`);
       throw new AppError('UPSTREAM_ERROR', UNAVAILABLE);
     }
@@ -128,16 +153,20 @@ export class DemoCallService {
   }
 
   /** The demo's settings, or null (and a log line saying what is wrong) when the demo cannot work. */
-  private env(): { apiKey: string; fromNumber: string; publicKey: string; publicUrl: string } | null {
+  private env(): { apiKey: string; fromNumber: string; publicKey: string; publicUrl: string; captchaSecret?: string } | null {
     const apiKey = this.config.get('DEMO_TELNYX_API_KEY', { infer: true })?.trim();
     const fromNumber = normalizePhone(this.config.get('DEMO_TELNYX_FROM_NUMBER', { infer: true }) ?? '');
     const publicKey = this.config.get('DEMO_TELNYX_PUBLIC_KEY', { infer: true })?.trim();
     const publicUrl = this.config.get('PUBLIC_API_URL', { infer: true })?.trim().replace(/\/+$/, '');
+    const captchaSecret = this.config.get('TURNSTILE_SECRET_KEY', { infer: true })?.trim() || undefined;
+    const production = this.config.get('NODE_ENV', { infer: true }) === 'production';
     const missing = [
       !apiKey && 'DEMO_TELNYX_API_KEY',
       !fromNumber && 'DEMO_TELNYX_FROM_NUMBER',
       !publicKey && 'DEMO_TELNYX_PUBLIC_KEY',
       !publicUrl && 'PUBLIC_API_URL',
+      // A public form that rings any number needs a bot check in production.
+      production && !captchaSecret && 'TURNSTILE_SECRET_KEY',
     ].filter(Boolean);
     if (missing.length || !apiKey || !publicKey || !publicUrl) {
       this.logger.warn(`Demo call unavailable: ${missing.join(', ')} not set in the backend .env`);
@@ -149,23 +178,46 @@ export class DemoCallService {
       this.logger.warn(`Demo call unavailable: PUBLIC_API_URL is ${publicUrl}, which Telnyx cannot reach. Use a public URL (a tunnel when local).`);
       return null;
     }
-    return { apiKey, fromNumber, publicKey, publicUrl };
+    return { apiKey, fromNumber, publicKey, publicUrl, captchaSecret };
   }
 
-  private async claimLimits(phone: string, ip: string | undefined): Promise<void> {
+  /** Cloudflare Turnstile: with a secret set, the form's token must check out. Fails closed when Cloudflare cannot be reached. */
+  private async checkCaptcha(token: string | undefined, ip: string | undefined, secret: string | undefined): Promise<void> {
+    if (!secret) return;
+    if (!token) throw invalid('captchaToken', CAPTCHA_FAILED);
+    let result: { success?: boolean; 'error-codes'?: string[] };
+    try {
+      const res = await fetch(TURNSTILE_VERIFY, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secret, response: token, ...(ip ? { remoteip: ip } : {}) }),
+        signal: AbortSignal.timeout(8000),
+      });
+      result = (await res.json()) as typeof result;
+    } catch (error) {
+      this.logger.error(`Turnstile check failed: ${(error as Error).message}`);
+      throw new AppError('UPSTREAM_ERROR', UNAVAILABLE);
+    }
+    if (!result.success) {
+      this.logger.warn(`Turnstile refused a demo request: ${(result['error-codes'] ?? []).join(', ') || 'no reason given'}`);
+      throw invalid('captchaToken', CAPTCHA_FAILED);
+    }
+  }
+
+  /**
+   * Counts this try against the limits, or throws. Per visitor and per number first; the site's daily
+   * total last, so a refused try never uses up a call another visitor could have had. Returns the
+   * daily key, to give the call back if dialing fails.
+   */
+  private async claimLimits(phone: string, ip: string | undefined): Promise<string> {
     const r = this.redis.client;
     const perIp = this.config.get('DEMO_CALL_PER_IP_PER_HOUR', { infer: true });
     if (ip && perIp > 0) {
-      const key = `demo-call:ip:${ip}`;
+      // IPv6 per /56, as the app's other limits: one home or phone holds a whole block of addresses.
+      const key = `demo-call:ip:${ipKeyGenerator(ip)}`;
       const n = await r.incr(key);
       if (n === 1) await r.expire(key, 3600);
       if (n > perIp) throw new AppError('RATE_LIMITED', 'You have tried a few times already. Please wait an hour and try again.');
-    }
-    const dayKey = `demo-call:day:${new Date().toISOString().slice(0, 10)}`;
-    const today = await r.incr(dayKey);
-    if (today === 1) await r.expire(dayKey, DAY_SECS * 2);
-    if (today > this.config.get('DEMO_CALL_DAILY_LIMIT', { infer: true })) {
-      throw new AppError('RATE_LIMITED', 'The demo has made all its calls for today. Please try again tomorrow.');
     }
     const perNumber = this.config.get('DEMO_CALL_PER_NUMBER_PER_DAY', { infer: true });
     if (perNumber > 0) {
@@ -174,6 +226,15 @@ export class DemoCallService {
       if (n === 1) await r.expire(key, DAY_SECS);
       if (n > perNumber) throw new AppError('RATE_LIMITED', 'We already called this number today. Try again tomorrow.');
     }
+    const dayKey = `demo-call:day:${new Date().toISOString().slice(0, 10)}`;
+    const today = await r.incr(dayKey);
+    if (today === 1) await r.expire(dayKey, DAY_SECS * 2);
+    if (today > this.config.get('DEMO_CALL_DAILY_LIMIT', { infer: true })) {
+      // This number was not called, so it may try again once the day's calls are back.
+      if (perNumber > 0) await r.decr(phoneKey(phone)).catch(() => undefined);
+      throw new AppError('RATE_LIMITED', 'The demo has made all its calls for today. Please try again tomorrow.');
+    }
+    return dayKey;
   }
 
   /** The Voice API application that places the call: set in the environment, or the one the number is assigned to. */
@@ -265,7 +326,8 @@ function readState(raw: string | undefined): DemoState | null {
   if (!raw) return null;
   try {
     const s = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) as Partial<DemoState>;
-    return s.demo === 1 && typeof s.firstName === 'string' ? { demo: 1, firstName: s.firstName.slice(0, 100) } : null;
+    // Checked again here: the name is about to be said aloud.
+    return s.demo === 1 && typeof s.firstName === 'string' ? { demo: 1, firstName: demoName(s.firstName) || 'there' } : null;
   } catch {
     return null;
   }
@@ -273,4 +335,25 @@ function readState(raw: string | undefined): DemoState | null {
 
 function phoneKey(phone: string): string {
   return `demo-call:phone:${phone}`;
+}
+
+/**
+ * The first name the AI will say, or '' when it is not one. Stricter than a lead's name (safeName):
+ * at most two words and nothing shaped like a web address, so a stranger's phone never hears a
+ * phrase like "your account is locked" or "visit evil.com".
+ */
+function demoName(raw: unknown): string {
+  const name = safeName(raw);
+  return name && name.split(' ').length <= 2 && !/\p{L}\.\p{L}{2,}/u.test(name) ? name : '';
+}
+
+/** A +1 number in a US state, DC or a Canadian province or territory: "+1" and ten digits. */
+function usOrCanada(phone: string): boolean {
+  const area = phone.slice(2, 5);
+  return /^\+1\d{10}$/.test(phone) && (Object.hasOwn(areaRegions, area) || SHARED_CANADIAN_AREAS.has(area));
+}
+
+/** A refusal the form shows as written (the client shows a VALIDATION_ERROR's first detail). */
+function invalid(path: string, message: string): AppError {
+  return new AppError('VALIDATION_ERROR', message, [{ path, message }]);
 }

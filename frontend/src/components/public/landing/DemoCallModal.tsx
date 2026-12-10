@@ -3,12 +3,16 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { PhoneCall, X } from 'lucide-react';
 import { api, ApiError, messageFor, type DemoCallInput } from '../../../lib/api';
+import { useTheme } from '../../../lib/theme';
 import { CountryPicker } from './CountryPicker';
-import { COUNTRIES, calledToday, demoPhone, rememberCalled, type CountryId } from './demoPhone';
+import { COUNTRIES, calledToday, demoName, demoPhone, rememberCalled, type CountryId } from './demoPhone';
+import { Turnstile, TURNSTILE_SITE_KEY } from './Turnstile';
 
 type State = { kind: 'form' } | { kind: 'sending' } | { kind: 'sent'; name: string } | { kind: 'error'; message: string };
 
 const ONE_A_DAY = 'This number already had its demo call today. Each number gets one call a day; try again tomorrow or use another number.';
+const BAD_NAME = 'Enter just your first name, in letters.';
+const NO_CAPTCHA = 'Please complete the check above the button, then try again.';
 
 interface FormFields {
   firstName: string;
@@ -49,6 +53,10 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<FormFields>(EMPTY);
   const [state, setState] = useState<State>({ kind: 'form' });
+  // Cloudflare's bot check: a token works once, so each submit asks for a fresh one.
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const [theme] = useTheme();
   const titleId = useId();
 
   useEffect(() => setHost(button.current?.closest<HTMLElement>('.lp') ?? document.body), []);
@@ -82,6 +90,10 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (state.kind === 'sending') return;
+    if (!demoName(form.firstName)) {
+      setState({ kind: 'error', message: BAD_NAME });
+      return;
+    }
     const phone = demoPhone(form.phone, country);
     if (!phone) {
       setState({ kind: 'error', message: `Enter a valid mobile number for ${country.label}, e.g. ${country.code} ${country.example}.` });
@@ -91,6 +103,10 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
       setState({ kind: 'error', message: ONE_A_DAY });
       return;
     }
+    if (TURNSTILE_SITE_KEY && !captcha) {
+      setState({ kind: 'error', message: NO_CAPTCHA });
+      return;
+    }
     setState({ kind: 'sending' });
     const body: DemoCallInput = {
       firstName: form.firstName.trim(),
@@ -98,6 +114,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
       ...(form.lastName.trim() ? { lastName: form.lastName.trim() } : {}),
       ...(form.email.trim() ? { email: form.email.trim() } : {}),
       ...(form.website ? { website: form.website } : {}),
+      ...(captcha ? { captchaToken: captcha } : {}),
     };
     try {
       await api.demoCall(body);
@@ -107,6 +124,9 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
       const already = err instanceof ApiError && err.code === 'RATE_LIMITED' && /this number/i.test(err.message);
       if (already) rememberCalled(phone);
       setState({ kind: 'error', message: already ? ONE_A_DAY : errorText(err) });
+    } finally {
+      // The server used the token, whatever it answered.
+      setCaptchaReset((n) => n + 1);
     }
   };
 
@@ -180,11 +200,11 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                     <div className="lp-dc-row">
                       <label>
                         <span>First name *</span>
-                        <input ref={first} required maxLength={100} autoComplete="given-name" placeholder="Priya" value={form.firstName} onChange={set('firstName')} />
+                        <input ref={first} required maxLength={40} autoComplete="given-name" placeholder="Priya" value={form.firstName} onChange={set('firstName')} />
                       </label>
                       <label>
                         <span>Last name</span>
-                        <input maxLength={100} autoComplete="family-name" placeholder="Sharma" value={form.lastName} onChange={set('lastName')} />
+                        <input maxLength={40} autoComplete="family-name" placeholder="Sharma" value={form.lastName} onChange={set('lastName')} />
                       </label>
                     </div>
                     <div className="lp-dc-phone">
@@ -215,6 +235,8 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                       Website
                       <input tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')} />
                     </label>
+
+                    {open && <Turnstile onToken={setCaptcha} resetKey={captchaReset} theme={theme === 'light' ? 'light' : 'dark'} />}
 
                     {state.kind === 'error' && (
                       <p className="lp-dc-error" role="alert">

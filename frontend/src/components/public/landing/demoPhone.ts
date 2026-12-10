@@ -41,6 +41,18 @@ export function rememberCalled(phone: string): void {
   }
 }
 
+/**
+ * The first name as the AI will say it, or '' when it is not one: letters (any script) with the
+ * marks, spaces, apostrophes, hyphens and dots names have, at most two words and 40 characters, and
+ * nothing shaped like a web address. The server checks the same.
+ */
+export function demoName(raw: string): string {
+  const name = raw.trim().replace(/\s+/g, ' ');
+  if (!name || name.length > 40 || name.split(' ').length > 2) return '';
+  if (!/^[\p{L}\p{M}][\p{L}\p{M}'’ .-]*$/u.test(name) || /\p{L}\.\p{L}{2,}/u.test(name)) return '';
+  return name;
+}
+
 /** The full number to call, or null when it is not a valid mobile number for the country. */
 export function demoPhone(raw: string, country: (typeof COUNTRIES)[number]): string | null {
   const digits = nationalDigits(raw, country.code);

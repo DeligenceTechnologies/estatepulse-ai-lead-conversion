@@ -718,4 +718,6 @@ export interface DemoCallInput {
   email?: string;
   /** Hidden field; people leave it empty. */
   website?: string;
+  /** Cloudflare Turnstile's token, when the site has a site key. */
+  captchaToken?: string;
 }

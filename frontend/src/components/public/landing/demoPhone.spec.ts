@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { COUNTRIES, calledToday, demoPhone, rememberCalled } from './demoPhone';
+import { COUNTRIES, calledToday, demoName, demoPhone, rememberCalled } from './demoPhone';
 
 const [US, IN] = COUNTRIES;
 
@@ -51,5 +51,18 @@ describe('one demo call per number a day, in this browser', () => {
     (globalThis as { localStorage?: unknown }).localStorage = undefined;
     expect(calledToday('+15550123456')).toBe(false);
     expect(() => rememberCalled('+15550123456')).not.toThrow();
+  });
+});
+
+describe('demoName', () => {
+  it('keeps real first names, tidied', () => {
+    for (const name of ['Priya', 'José', "D'Angelo", 'Mary-Jane', 'Mary Ann', 'J.R.']) expect(demoName(name)).toBe(name);
+    expect(demoName('  Mary   Ann ')).toBe('Mary Ann');
+  });
+
+  it('refuses anything the AI should not say aloud', () => {
+    for (const text of ['', 'your card is locked, call 888-555-0100', 'Your account is locked', 'evil.com', 'Priya2', 'x'.repeat(41)]) {
+      expect(demoName(text)).toBe('');
+    }
   });
 });
