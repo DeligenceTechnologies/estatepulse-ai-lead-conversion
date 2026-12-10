@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, KeyRound, Loader2, Pause, Pla
 import { toast } from 'react-toastify';
 import { customWebhookApi, type CustomWebhook, type Delivery } from '../../../utils/customWebhookApi';
 import { AUTH_LABEL, webhookStatus } from '../../../utils/customWebhookMapping';
+import { confirmToast } from '../../../lib/toast';
 import { Button } from '../../common/Button';
 import { SheetError, SheetModal, errorText } from '../../common/SheetModal';
 import { relativeTime } from '../marketplace/parts';
@@ -84,16 +85,16 @@ const Row: React.FC<{
       toast.success(r.released ? `Processing ${r.released} deliver${r.released === 1 ? 'y' : 'ies'}.` : 'Nothing is waiting.');
       onChanged(r);
     });
-  const rotate = () => {
-    if (!window.confirm('Generate a new secret? The current one keeps working for 60 minutes so you can update the sending app.')) return;
+  const rotate = async () => {
+    if (!(await confirmToast('Generate a new secret? The current one keeps working for 60 minutes so you can update the sending app.', 'Generate'))) return;
     void run('rotate', async () => {
       const r = await customWebhookApi.update(w.id, { rotateSecret: true });
       setNewSecret(r.newSecret);
       onChanged(r);
     });
   };
-  const remove = () => {
-    if (!window.confirm(`Delete "${w.name}"? Its URL stops working immediately. Leads it already created are kept.`)) return;
+  const remove = async () => {
+    if (!(await confirmToast(`Delete "${w.name}"? Its URL stops working immediately. Leads it already created are kept.`, 'Delete'))) return;
     void run('delete', async () => {
       await customWebhookApi.remove(w.id);
       toast.success('Webhook deleted.');
@@ -176,11 +177,11 @@ const Row: React.FC<{
             </Button>
           )}
           {w.auth.mode !== 'none' && (
-            <Button size="sm" variant="ghost" icon={<KeyRound />} onClick={rotate} loading={busy === 'rotate'} disabled={busy !== null}>
+            <Button size="sm" variant="ghost" icon={<KeyRound />} onClick={() => void rotate()} loading={busy === 'rotate'} disabled={busy !== null}>
               Rotate secret
             </Button>
           )}
-          <Button size="sm" variant="danger-soft" icon={<Trash2 />} onClick={remove} loading={busy === 'delete'} disabled={busy !== null}>
+          <Button size="sm" variant="danger-soft" icon={<Trash2 />} onClick={() => void remove()} loading={busy === 'delete'} disabled={busy !== null}>
             Delete
           </Button>
         </div>
