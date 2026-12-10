@@ -366,7 +366,7 @@ export const AISettingsView: React.FC = () => {
       });
       toast.success('AI agent settings saved & deployed');
     } catch (err: any) {
-      toast.error(`Deploy failed: ${err.message || 'Failed to deploy to AI agent'}`);
+      toast.error(err.message || "Couldn't save your AI agent settings. Please try again.");
     } finally {
       setDeploying(false);
     }
