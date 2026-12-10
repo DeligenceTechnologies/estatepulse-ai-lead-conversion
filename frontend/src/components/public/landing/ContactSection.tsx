@@ -5,7 +5,7 @@ import { ApiError, messageFor } from '../../../lib/api';
 import { LEGAL_ENTITY } from '../../../content/legal';
 import { sendContactMessage, type ContactTopic } from '../../../utils/contactApi';
 import { BookDemoButton } from './BookDemo';
-import { DEMO_HOST } from './demo';
+import { TryCallCard } from './DemoCallModal';
 import { Reveal } from './Reveal';
 
 /**
@@ -28,9 +28,6 @@ const DEMO_POINTS = [
   'Ask RealtyVA answering questions about leads',
   'What you connect: your forms, number and calendar',
 ];
-
-/** What happens after "Book a demo" (the Calendly event: 30 minutes, web conferencing). */
-const BOOKING_STEPS = ['Pick a time', 'Get an email invite', `Meet ${DEMO_HOST.split(' ')[0]} on video`];
 
 type Field = 'topic' | 'name' | 'email' | 'company' | 'phone' | 'message';
 export type ContactFormValues = Record<Field, string> & { website: string };
@@ -261,8 +258,8 @@ export const ContactSection: React.FC<{ page?: boolean }> = ({ page = false }) =
           See RealtyVA <em>before you sign up.</em>
         </h2>
         <p className="lp-lede">
-          Book a 30-minute video call with {DEMO_HOST}. You’ll see the whole flow, from a new lead to a booked
-          meeting, and get your questions about setup answered.
+          Book a 30-minute video call with our team. You’ll see the whole flow, from a new lead to a booked meeting,
+          and get your questions about setup answered.
         </p>
         <ul className="lp-ticks">
           {DEMO_POINTS.map((p) => (
@@ -280,14 +277,7 @@ export const ContactSection: React.FC<{ page?: boolean }> = ({ page = false }) =
             Create your organization
           </Link>
         </div>
-        <ol className="lp-contact-steps" aria-label="How booking works">
-          {BOOKING_STEPS.map((step, i) => (
-            <li key={step}>
-              <span aria-hidden>{i + 1}</span>
-              {step}
-            </li>
-          ))}
-        </ol>
+        <TryCallCard />
         <p className="lp-contact-mail">
           <Mail /> Prefer email? Write to{' '}
           <a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>{LEGAL_ENTITY.contactEmail}</a>
