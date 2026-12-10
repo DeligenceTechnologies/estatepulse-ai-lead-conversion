@@ -269,7 +269,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['add member', 'invite', 'add agent', 'new user', 'team member', 'create login', 'add to team', 'calendar members'],
     who: 'Owners; needs Invite / create users (user.create).',
     where: 'Team > Team Members > Add Member',
-    body: "Open Team Members and click Add Member. Fill Profile (First Name, Last Name, Email, Phone), Work setup (Timezone, Lead capacity), Live call transfers, Working hours and Access (pick one or more Roles). Click Add Member: a password is generated and emailed with their sign-in email. If the email could not be sent, use Edit on their row to set a password. To add someone already in your calendar, click Calendar members and Add to team. If your plan's member limit is reached, the error offers View plans.",
+    body: "Open Team Members and click Add Member. Fill Profile (First Name, Last Name, Email, Phone), Work setup (Timezone, Lead capacity), Live call transfers, Working hours and Access (pick one or more Roles). Click Add Member: they get an email with a link to choose their own password (it works for 7 days; after that, Forgot password on the sign-in page). If the email could not be sent, use Edit on their row to set a password. To add someone already in your calendar, click Calendar members and Add to team. If your plan's member limit is reached, the error offers View plans.",
   },
   {
     id: 'roles-permissions',

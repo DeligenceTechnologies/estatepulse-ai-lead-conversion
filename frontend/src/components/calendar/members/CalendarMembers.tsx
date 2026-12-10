@@ -55,7 +55,7 @@ export const CalendarMembers: React.FC<{
       if (!credentialsEmail || credentialsEmail.sent) {
         toast.success(
           credentialsEmail
-            ? `${user.name} is now an agent. Sign-in details were emailed to ${user.email}.`
+            ? `${user.name} is now an agent. A link to choose their password was emailed to ${user.email}.`
             : `${user.name} is now an agent.`,
         );
       } else {

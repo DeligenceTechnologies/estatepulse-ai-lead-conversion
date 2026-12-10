@@ -321,7 +321,7 @@ let accessTokenExpiresAt = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Why the last session ended, for the login page to explain. Read once. */
-export type SessionEndReason = 'expired' | 'security' | 'password_changed' | 'signed_out_everywhere';
+export type SessionEndReason = 'expired' | 'security' | 'password_changed' | 'password_set' | 'signed_out_everywhere';
 let endReason: SessionEndReason | null = null;
 
 export const consumeSessionEndReason = (): SessionEndReason | null => {

@@ -12,14 +12,17 @@ const requestNewLink = (
 );
 
 /**
- * Where the reset email lands. The token is read once and dropped from the
- * address bar straight away, so it does not stay in history or get shared
- * with a copied URL. The link is checked before the form is shown.
+ * Where the reset email lands, and the welcome email of a new member
+ * (`&invite=1`: the same one-time token, worded as choosing a first password).
+ * The token is read once and dropped from the address bar straight away, so
+ * it does not stay in history or get shared with a copied URL. The link is
+ * checked before the form is shown.
  */
 export const ResetPasswordPage: React.FC = () => {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [token] = useState(() => params.get('token') ?? '');
+  const [invite] = useState(() => params.get('invite') === '1');
   const [link, setLink] = useState<LinkState>({ kind: 'checking' });
 
   const [password, setPassword] = useState('');
@@ -30,7 +33,7 @@ export const ResetPasswordPage: React.FC = () => {
   useEffect(() => {
     navigate('/reset-password', { replace: true });
     if (!token) {
-      setLink({ kind: 'invalid', message: 'This password reset link is incomplete. Open it again from the email.' });
+      setLink({ kind: 'invalid', message: 'This link is incomplete. Open it again from the email.' });
       return;
     }
     let active = true;
@@ -60,7 +63,7 @@ export const ResetPasswordPage: React.FC = () => {
       await api.resetPassword({ token, newPassword: password, confirmPassword: confirm });
       // The server signed this account out everywhere; drop any session this browser still holds.
       // The login page then explains why with its "password changed" notice.
-      clearToken('password_changed');
+      clearToken(invite ? 'password_set' : 'password_changed');
       navigate('/login', { replace: true });
     } catch (err) {
       setError(messageFor(err));
@@ -76,7 +79,7 @@ export const ResetPasswordPage: React.FC = () => {
 
   if (link.kind === 'checking') {
     return (
-      <AuthLayout title="Reset your password" subtitle="Checking your link…" footer={footer}>
+      <AuthLayout title={invite ? 'Choose your password' : 'Reset your password'} subtitle="Checking your link…" footer={footer}>
         <div className="h-24" aria-busy="true" />
       </AuthLayout>
     );
@@ -84,10 +87,13 @@ export const ResetPasswordPage: React.FC = () => {
 
   if (link.kind === 'invalid') {
     return (
-      <AuthLayout title="Link not valid" subtitle="This reset link cannot be used." footer={footer}>
+      <AuthLayout title="Link not valid" subtitle="This link cannot be used." footer={footer}>
         <FormError message={link.message} />
         <p className="text-sm text-slate-400">
-          Reset links work once and expire after 30 minutes. {requestNewLink}
+          {invite
+            ? 'Welcome links work once and expire after 7 days. Ask for a new one with your email:'
+            : 'Reset links work once and expire after 30 minutes.'}{' '}
+          {requestNewLink}
         </p>
       </AuthLayout>
     );
@@ -95,14 +101,18 @@ export const ResetPasswordPage: React.FC = () => {
 
   return (
     <AuthLayout
-      title="Choose a new password"
-      subtitle="You will be signed out on all devices and can sign in with the new password."
+      title={invite ? 'Choose your password' : 'Choose a new password'}
+      subtitle={
+        invite
+          ? 'Then sign in with your email and this password.'
+          : 'You will be signed out on all devices and can sign in with the new password.'
+      }
       footer={footer}
     >
       <FormError message={error} />
       <form onSubmit={onSubmit} className="space-y-4">
         <PasswordField
-          label="New password"
+          label={invite ? 'Password' : 'New password'}
           name="new-password"
           value={password}
           autoComplete="new-password"
@@ -114,7 +124,7 @@ export const ResetPasswordPage: React.FC = () => {
           required
         />
         <PasswordField
-          label="Confirm new password"
+          label={invite ? 'Confirm password' : 'Confirm new password'}
           name="confirm-password"
           value={confirm}
           autoComplete="new-password"
@@ -123,7 +133,7 @@ export const ResetPasswordPage: React.FC = () => {
           maxLength={128}
           required
         />
-        <SubmitButton busy={busy}>Update password</SubmitButton>
+        <SubmitButton busy={busy}>{invite ? 'Set password' : 'Update password'}</SubmitButton>
       </form>
     </AuthLayout>
   );

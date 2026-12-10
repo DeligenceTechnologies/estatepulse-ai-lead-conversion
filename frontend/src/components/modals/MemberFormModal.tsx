@@ -266,7 +266,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
               <p className="text-xs text-slate-400">
                 {editing
                   ? 'Profile, work setup, schedule and access.'
-                  : 'Creates an account and emails them their sign-in details.'}
+                  : 'Creates an account and emails them a link to choose their password.'}
               </p>
             </div>
           </div>
@@ -597,8 +597,8 @@ const CreatedResult: React.FC<{ member: CreatedMember; onDone: () => void }> = (
           </h4>
           {sent ? (
             <p className="text-slate-300 leading-relaxed">
-              Their sign-in email and password were sent to <span className="font-semibold text-white break-all">{to}</span>.
-              They can change the password after signing in.
+              A link to choose their password was sent to <span className="font-semibold text-white break-all">{to}</span>.
+              It works once, for 7 days. After that, they can use Forgot password on the sign-in page.
             </p>
           ) : (
             <p className="text-amber-200/90 leading-relaxed">

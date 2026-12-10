@@ -147,7 +147,7 @@ export interface NewMemberInput {
   roleIds: string[];
 }
 
-/** Whether the welcome email with the sign-in details reached the new member. */
+/** Whether the welcome email (a link to choose their password) reached the new member. */
 export interface CredentialsEmail {
   sent: boolean;
   to: string;
