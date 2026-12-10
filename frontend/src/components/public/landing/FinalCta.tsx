@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { BookDemoButton } from './BookDemo';
+import { DemoCallButton } from './DemoCallModal';
 import { Reveal } from './Reveal';
 
 /** Getting started, as it really goes in the app today. */
@@ -43,6 +44,7 @@ export const FinalCta: React.FC = () => (
           <Link className="lp-btn lp-btn-primary" to="/signup">
             Create your organization <ArrowRight />
           </Link>
+          <DemoCallButton className="lp-btn lp-btn-ghost" />
           <BookDemoButton className="lp-btn lp-btn-ghost" />
         </Reveal>
       </div>

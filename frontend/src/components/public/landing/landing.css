@@ -1067,6 +1067,22 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-dc-cta { display: grid; justify-items: start; gap: 10px; margin-top: 10px; }
 .lp-dc-cta .lp-btn svg { width: 18px; height: 18px; }
 .lp-dc-note { font-size: 13px; color: var(--muted); }
+.lp-try { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 560px; padding: 14px 14px 14px 16px; border-radius: 20px; border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); box-shadow: 0 18px 40px -28px color-mix(in srgb, var(--accent) 60%, transparent); }
+.lp-try-icon { position: relative; width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); animation: lp-ping 1.8s infinite; }
+.lp-try-icon svg { width: 20px; height: 20px; }
+.lp-try-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.lp-try-text b { font-size: 15px; font-weight: 800; color: var(--ink); }
+.lp-try-text span { font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.lp-try .lp-try-btn { height: 44px; padding: 0 18px; font-size: 14px; flex: none; }
+.lp-try .lp-try-btn svg { width: 17px; height: 17px; }
+@media (max-width: 560px) { .lp-try { flex-wrap: wrap; } .lp-try-text { flex-basis: calc(100% - 58px); } .lp-try .lp-try-btn { width: 100%; } }
+.lp-demo-try { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 20px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); font-size: 14px; color: var(--muted); }
+.lp-demo-try > svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.lp-demo-try > span { flex: 1; min-width: 0; }
+.lp-demo-try b { color: var(--ink); }
+.lp-demo-try .lp-demo-try-btn { height: 38px; padding: 0 16px; font-size: 13.5px; flex: none; }
+@media (max-width: 600px) { .lp-demo-try { flex-wrap: wrap; padding: 10px 14px; } .lp-demo-try .lp-demo-try-btn { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .lp-try-icon { animation: none; } }
 .lp-demo-card.lp-dc-card { width: min(100%, 560px); height: auto; max-height: 100%; }
 .lp-dc-body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 24px; }
 .lp-dc-body form { display: grid; gap: 14px; }

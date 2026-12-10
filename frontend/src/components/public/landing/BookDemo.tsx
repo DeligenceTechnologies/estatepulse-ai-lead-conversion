@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, ExternalLink, X } from 'lucide-react';
+import { CalendarDays, ExternalLink, PhoneCall, X } from 'lucide-react';
 import { DEMO_HOST, DEMO_URL, demoEmbedUrl } from './demo';
+import { DemoCallButton } from './DemoCallModal';
 
 /** How long the calendar may take to appear before the dialog offers the new-tab link instead. */
 const SLOW_MS = 12_000;
@@ -85,7 +86,8 @@ export const BookDemoButton: React.FC<{ className?: string; children?: React.Rea
             ref={dialog}
             className="lp-demo"
             aria-labelledby={titleId}
-            onClose={() => setOpen(false)}
+            // React passes the call dialog's close (opened from the strip below) up to this one: only our own counts.
+            onClose={(e) => e.target === e.currentTarget && setOpen(false)}
             onClick={(e) => e.target === e.currentTarget && close()}
           >
             <div className="lp-demo-card">
@@ -101,6 +103,13 @@ export const BookDemoButton: React.FC<{ className?: string; children?: React.Rea
                   <X />
                 </button>
               </header>
+              <div className="lp-demo-try">
+                <PhoneCall aria-hidden />
+                <span>
+                  <b>Can’t wait for the demo?</b> Hear RealtyVA’s AI call your phone right now.
+                </span>
+                <DemoCallButton className="lp-btn lp-btn-primary lp-demo-try-btn" />
+              </div>
               <div className="lp-demo-frame">
                 {open && <iframe src={demoEmbedUrl()} title={`Book a demo with ${DEMO_HOST} on Calendly`} />}
                 {status === 'loading' && (

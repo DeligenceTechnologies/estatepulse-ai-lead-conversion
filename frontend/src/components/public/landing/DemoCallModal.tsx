@@ -200,11 +200,11 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                     <div className="lp-dc-row">
                       <label>
                         <span>First name *</span>
-                        <input ref={first} required maxLength={40} autoComplete="given-name" placeholder="Priya" value={form.firstName} onChange={set('firstName')} />
+                        <input ref={first} required maxLength={40} autoComplete="given-name" placeholder="Ryan" value={form.firstName} onChange={set('firstName')} />
                       </label>
                       <label>
                         <span>Last name</span>
-                        <input maxLength={40} autoComplete="family-name" placeholder="Sharma" value={form.lastName} onChange={set('lastName')} />
+                        <input maxLength={40} autoComplete="family-name" placeholder="Mitchell" value={form.lastName} onChange={set('lastName')} />
                       </label>
                     </div>
                     <div className="lp-dc-phone">
@@ -228,7 +228,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                     </div>
                     <label>
                       <span>Email</span>
-                      <input type="email" maxLength={255} autoComplete="email" placeholder="priya@example.com" value={form.email} onChange={set('email')} />
+                      <input type="email" maxLength={255} autoComplete="email" placeholder="ryan@example.com" value={form.email} onChange={set('email')} />
                     </label>
                     {/* People never see this field; bots fill it. */}
                     <label className="lp-dc-trap" aria-hidden>
@@ -262,6 +262,23 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
     </>
   );
 };
+
+/**
+ * The demo call offered where people decide (the hero): a card that says what happens, with the
+ * button. The same dialog as everywhere else.
+ */
+export const TryCallCard: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <div className={`lp-try ${className}`.trim()}>
+    <span className="lp-try-icon" aria-hidden>
+      <PhoneCall />
+    </span>
+    <div className="lp-try-text">
+      <b>Hear the AI call you</b>
+      <span>Enter your number and RealtyVA calls you within seconds, the way it calls a new lead. Free.</span>
+    </div>
+    <DemoCallButton className="lp-btn lp-btn-primary lp-try-btn" />
+  </div>
+);
 
 /** The call chapter's "try it yourself": the button and what to expect. */
 export const TryTheCall: React.FC = () => (

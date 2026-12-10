@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check } from 'lucide-react';
 import { BookDemoButton } from './BookDemo';
+import { TryCallCard } from './DemoCallModal';
 import { LeadTimeline } from './LeadTimeline';
 import { usePauseOffscreen } from './useLandingLook';
 
@@ -50,6 +51,7 @@ export const Hero: React.FC = () => {
             </Link>
             <BookDemoButton className="lp-btn lp-btn-ghost" />
           </div>
+          <TryCallCard className="lp-load d5" />
           <ul className="lp-assure lp-load d5">
             {ASSURANCES.map((a) => (
               <li key={a}>
