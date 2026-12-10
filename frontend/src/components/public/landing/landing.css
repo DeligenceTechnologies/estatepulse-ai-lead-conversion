@@ -200,8 +200,7 @@
 .lp-win-bar i { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--line-2); }
 .lp-win-bar .url { margin: 0 auto; font-family: var(--mono); font-size: 11.5px; color: var(--faint); background: color-mix(in srgb, var(--ink) 5%, transparent); padding: 3px 14px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
 .lp-scene { position: relative; min-width: 0; }
-.lp-chap-scene { position: relative; min-width: 0; padding-bottom: 28px; }
-.lp-example-tag { position: absolute; right: 6px; bottom: 0; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; color: var(--faint); }
+.lp-chap-scene { position: relative; min-width: 0; }
 .lp-scene-note { display: flex; align-items: center; gap: 8px; margin: 14px 4px 0; font-size: 13.5px; color: var(--muted); }
 .lp-scene-note svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
 
@@ -295,7 +294,7 @@
 @media (max-width: 560px) { .lp-hs-float { display: none; } .lp-hscene:has(.lp-hs-ask) { padding-bottom: 44px; } }
 
 /* Ask RealtyVA's home page (step 3) */
-.lp-app-wrap { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; padding-bottom: 28px; }
+.lp-app-wrap { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; }
 .lp-app-win { border-radius: 22px; }
 .lp-app-grid { display: grid; grid-template-columns: minmax(0, 1fr); height: 520px; }
 @media (min-width: 760px) { .lp-app-grid { grid-template-columns: minmax(0, 1fr) 270px; height: 560px; } }

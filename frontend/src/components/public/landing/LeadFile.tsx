@@ -4,7 +4,7 @@ import { Check, MessageSquareText, PhoneCall, StickyNote } from 'lucide-react';
 import { EASE_OUT } from './motion';
 
 /**
- * Lead memory, shown as one example lead's file filling in from each place a
+ * Lead memory, shown as one made-up lead's file filling in from each place a
  * fact can come from (telnyx/lead-memory.service.ts for calls and texts, team
  * notes), then the next call skipping what is already known.
  */
@@ -48,7 +48,7 @@ export const LeadFile: React.FC = () => {
         <span className="lp-file-avatar">MC</span>
         <div>
           <strong>Maya Chen</strong>
-          <span>Example lead · 2 calls · 3 texts</span>
+          <span>Buyer lead · 2 calls · 3 texts</span>
         </div>
         <span className="lp-file-tag">Lead file</span>
       </div>

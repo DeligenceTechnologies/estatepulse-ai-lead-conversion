@@ -12,8 +12,7 @@ import { StepHead } from './StepHead';
  * Steps 1 and 2 of "How it works", in detail. Step 1 is getting the leads in;
  * step 2 is what happens to each one, chapter by chapter, from the first call
  * to a booked meeting, with a sticky bar that shows where the reader is. Every
- * claim here is checked against the code (see the comment in LandingPage.tsx);
- * the scenes are labelled examples.
+ * claim here is checked against the code (see the comment in LandingPage.tsx).
  */
 type Chapter = {
   id: string;
@@ -123,7 +122,6 @@ export const CaptureStep: React.FC = () => (
       </Reveal>
       <Reveal className="lp-chap-scene" delay={0.08}>
         <CaptureScene />
-        <span className="lp-example-tag">Example</span>
       </Reveal>
     </div>
   </section>
@@ -243,7 +241,6 @@ export const FollowUpStep: React.FC = () => {
               </Reveal>
               <Reveal className="lp-chap-scene" delay={0.08}>
                 <Scene />
-                <span className="lp-example-tag">Example</span>
               </Reveal>
             </article>
           ))}

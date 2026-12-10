@@ -261,8 +261,8 @@ export const ContactSection: React.FC<{ page?: boolean }> = ({ page = false }) =
           See RealtyVA <em>before you sign up.</em>
         </h2>
         <p className="lp-lede">
-          Book a 30-minute video call with {DEMO_HOST}. You’ll see the whole flow on example leads and get your
-          questions about setup answered.
+          Book a 30-minute video call with {DEMO_HOST}. You’ll see the whole flow, from a new lead to a booked
+          meeting, and get your questions about setup answered.
         </p>
         <ul className="lp-ticks">
           {DEMO_POINTS.map((p) => (

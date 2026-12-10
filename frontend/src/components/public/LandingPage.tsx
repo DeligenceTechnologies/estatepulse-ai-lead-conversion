@@ -43,7 +43,7 @@ import { Safety } from './landing/Safety';
  * later steps follow the strategy the office sets, and a booking or an opt-out
  * ends them; Calendly round-robin booking (the host becomes the agent) and live
  * transfer; there is NO automatic assignment by area. Every product picture is
- * coded and labelled as an example. No invented metrics, testimonials, customer
+ * coded, with made-up people and businesses. No invented metrics, testimonials, customer
  * logos or pricing; the only numbers are third-party, each linked to its source.
  *
  * Styling lives in landing/landing.css, scoped to `.lp`, with a dark and a light
