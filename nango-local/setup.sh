@@ -50,7 +50,7 @@ echo
 curl -fsS -m 3 "$API/health" >/dev/null || { echo "Nango did not start. See: docker logs realtyva-nango-server"; exit 1; }
 
 # The dashboard API needs no login here (FLAG_AUTH_ENABLED=false); it keeps a session cookie.
-JAR="$(mktemp -t nango-local-cookies)"
+JAR="$(mktemp -t nango-local-cookies.XXXXXX)"
 trap 'rm -f "$JAR"' EXIT
 call() { curl -fsS -m 15 -c "$JAR" -b "$JAR" -H 'Content-Type: application/json' "$@"; }
 
