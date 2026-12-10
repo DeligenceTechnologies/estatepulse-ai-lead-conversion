@@ -5,7 +5,7 @@ import { Reveal } from './Reveal';
 import { usePauseOffscreen } from './useLandingLook';
 
 /**
- * "Try the AI agent": the demo call in a section of its own, right after How it works (the hero link,
+ * "Try our AI agent": the demo call in a section of its own, right after How it works (the hero link,
  * the menu and the footer point here). The visitor plays a home buyer, and RealtyVA's AI agent phones
  * them the way it phones a new lead, on behalf of the company they enter (backend: demo-call).
  *
@@ -43,7 +43,7 @@ export const TryCallSection: React.FC = () => {
         <div className="lp-tc-band">
           <div className="lp-tc-glow" aria-hidden />
           <Reveal className="lp-tc-copy">
-            <span className="lp-eyebrow">Try the AI agent</span>
+            <span className="lp-eyebrow">Try our AI agent</span>
             <h2 id="lp-tc-title" className="lp-h2">
               Try our AI agent <em>on your own phone.</em>
             </h2>

@@ -17,7 +17,7 @@ import type { LandingLook } from './useLandingLook';
 export const NAV_LINKS = [
   { to: '/#how-it-works', label: 'How it works' },
   // The demo call's own section (TryCallSection): the visitor's phone gets the AI agent's call.
-  { to: '/#try-call', label: 'Try the AI agent' },
+  { to: '/#try-call', label: 'Try our AI agent' },
   { to: '/#integrations', label: 'Integrations' },
   { to: '/#faq', label: 'FAQ' },
   { to: '/contact', label: 'Contact us' },

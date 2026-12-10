@@ -33,7 +33,7 @@ const COLUMNS: Array<{ heading: string; links: Array<{ to: string; label: string
   {
     heading: 'Talk to us',
     links: [
-      { to: '/#try-call', label: 'Try the AI agent' },
+      { to: '/#try-call', label: 'Try our AI agent' },
       { to: '/contact', label: 'Book a demo' },
       { to: '/contact', label: 'Contact us' },
     ],
