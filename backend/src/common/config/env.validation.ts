@@ -76,6 +76,10 @@ export const envValidationSchema = Joi.object({
     NANGO_HOST: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
     // Self-hosted Connect UI only. Unset = https://connect.nango.dev.
     NANGO_CONNECT_UI_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
+    // Only when Nango's Environment Settings → Callback URL is not <NANGO_HOST>/oauth/callback
+    // (the local Docker Nango uses https://localhost:3443/oauth/callback). Shown to admins as the
+    // redirect URL to register in a provider's OAuth app.
+    NANGO_CALLBACK_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
     // Environment Settings → Webhooks → signing key (not the API key). Without it every webhook is refused.
     NANGO_WEBHOOK_SIGNING_KEY: Joi.string().empty('').optional(),
     // Comma-separated emails of the platform operators allowed to add, edit and delete Nango
@@ -186,4 +190,23 @@ export const envValidationSchema = Joi.object({
     // A chat whose last request to the model was this many tokens or more is summarized before its
     // next message: the model gets its own notes on the older messages plus the latest ones.
     ASSISTANT_COMPACT_AT_TOKENS: Joi.number().integer().min(8000).empty('').default(60000),
+
+    // "Call me now" on the homepage: RealtyVA's own Telnyx account, apart from every customer's.
+    // Without the key, number and public key the demo answers "not available".
+    DEMO_TELNYX_API_KEY: Joi.string().empty('').optional(),
+    // With its country code; spaces and dashes are fine ("+1-555-000-1234").
+    DEMO_TELNYX_FROM_NUMBER: Joi.string().empty('').optional(),
+    // Telnyx portal → Keys & Credentials → Public Key; proves call events really come from Telnyx.
+    DEMO_TELNYX_PUBLIC_KEY: Joi.string().empty('').optional(),
+    // Optional: the Voice API application the number belongs to (looked up from the number when empty)
+    // and the AI assistant to use (one is created on first use when empty).
+    DEMO_TELNYX_CONNECTION_ID: Joi.string().empty('').optional(),
+    DEMO_TELNYX_ASSISTANT_ID: Joi.string().empty('').optional(),
+    // Country calling codes the demo may dial, comma-separated (e.g. "+1,+91"). Guards against toll fraud.
+    DEMO_CALL_COUNTRIES: Joi.string().empty('').default('+1'),
+    // Tries one visitor (IP) gets per hour, and calls one phone number gets per day. 0 turns that limit off (for testing).
+    DEMO_CALL_PER_IP_PER_HOUR: Joi.number().integer().min(0).empty('').default(3),
+    DEMO_CALL_PER_NUMBER_PER_DAY: Joi.number().integer().min(0).empty('').default(1),
+    // Most demo calls placed in one UTC day, across all visitors.
+    DEMO_CALL_DAILY_LIMIT: Joi.number().integer().min(1).empty('').default(50),
 }).and('AWS_SES_ACCESS_KEY_ID', 'AWS_SES_SECRET_ACCESS_KEY');

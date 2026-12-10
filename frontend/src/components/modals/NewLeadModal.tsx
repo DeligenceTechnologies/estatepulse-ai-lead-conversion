@@ -356,7 +356,7 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
               value={form.timezone}
               placeholder="Auto (from phone number)"
               onChange={(zone) => setForm((f) => ({ ...f, timezone: zone }))}
-              className={input}
+              shape="py-2 rounded-lg"
             />
           </div>
         )}

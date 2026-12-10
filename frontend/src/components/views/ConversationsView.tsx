@@ -210,7 +210,7 @@ export const ConversationsView: React.FC = () => {
               <div className="mx-5 mt-4 flex items-start gap-2 text-xs text-rose-300 bg-rose-950/40 border border-rose-800/40 rounded-lg px-3 py-2">
                 <Ban className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>
-                  This lead has opted out. Every scheduled step was cancelled and nothing further
+                  This lead has opted out. Every scheduled step was canceled and nothing further
                   will be sent without explicit re-consent.
                 </span>
               </div>

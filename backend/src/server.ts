@@ -92,6 +92,21 @@ async function bootstrap() {
     }),
   );
 
+  // The website's Contact us form is open to anyone: a few messages per address
+  // in 15 minutes is plenty for a person and stops a script from filling the table.
+  app.use(
+    `${API_PREFIX}/contact`,
+    rateLimit({
+      windowMs: 15 * 60_000,
+      limit: testing ? Number.MAX_SAFE_INTEGER : 5,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+      skip: (req) => req.method !== 'POST',
+      handler: limited('Too many messages from here. Please try again in a few minutes, or email us.'),
+    }),
+  );
+
   // Billing writes open Stripe sessions and change subscriptions: a tighter
   // bucket per session (or address) than the general one.
   app.use(

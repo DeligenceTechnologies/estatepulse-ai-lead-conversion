@@ -7,7 +7,7 @@ import { BulkProgressPanel, TYPED_CONFIRM_ABOVE } from './BulkProgress';
 const DECIDED: Record<Exclude<AssistantAction['status'], 'proposed'>, { label: string; className: string; icon: React.ReactElement }> = {
   executing: { label: 'Running…', className: 'text-slate-400', icon: <Clock className="w-3.5 h-3.5" /> },
   executed: { label: 'Done', className: 'text-emerald-400', icon: <Check className="w-3.5 h-3.5" /> },
-  rejected: { label: 'Cancelled', className: 'text-slate-500', icon: <X className="w-3.5 h-3.5" /> },
+  rejected: { label: 'Canceled', className: 'text-slate-500', icon: <X className="w-3.5 h-3.5" /> },
   expired: { label: 'Expired', className: 'text-slate-500', icon: <Clock className="w-3.5 h-3.5" /> },
   failed: { label: 'Failed', className: 'text-rose-400', icon: <CircleAlert className="w-3.5 h-3.5" /> },
 };

@@ -109,6 +109,8 @@ export class NangoService implements OnModuleInit {
   private readonly client: Nango | null;
   private readonly signingKey: string | null;
   private readonly ui: ConnectUiConfig;
+  /** NANGO_CALLBACK_URL: the environment's own callback URL, when it is not <NANGO_HOST>/oauth/callback. */
+  private readonly callbackUrl: string | null;
   private catalog: { at: number; providers: ApiProvider[] } | null = null;
   private catalogLoading: Promise<ApiProvider[]> | null = null;
   private integrations: { at: number; configs: ApiPublicIntegration[] } | null = null;
@@ -123,6 +125,7 @@ export class NangoService implements OnModuleInit {
       ? new Nango({ apiKey, ...(host ? { host } : {}), ...(this.signingKey ? { webhookSigningKey: this.signingKey } : {}) })
       : null;
     this.ui = { apiURL: host, baseURL: config.get('NANGO_CONNECT_UI_URL', { infer: true }) || null };
+    this.callbackUrl = config.get('NANGO_CALLBACK_URL', { infer: true }) || null;
   }
 
   onModuleInit(): void {
@@ -199,10 +202,12 @@ export class NangoService implements OnModuleInit {
   }
 
   /**
-   * The redirect URL to register in a provider's OAuth app. Nango Cloud's, or
+   * The redirect URL to register in a provider's OAuth app: NANGO_CALLBACK_URL when
+   * the Nango environment has its own callback URL, else Nango Cloud's, or
    * `<NANGO_HOST>/oauth/callback` for a self-hosted Nango.
    */
   get oauthCallbackUrl(): string {
+    if (this.callbackUrl) return this.callbackUrl;
     return `${(this.ui.apiURL ?? 'https://api.nango.dev').replace(/\/+$/, '')}/oauth/callback`;
   }
 

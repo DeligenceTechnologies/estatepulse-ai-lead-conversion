@@ -604,7 +604,8 @@ export const LeadDetailModal: React.FC = () => {
                         placeholder={tz.candidates.length > 1 ? 'Choose the zone…' : 'Set the zone…'}
                         onChange={(next) => void saveZone(next)}
                         disabled={savingZone}
-                        className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white max-w-[230px] focus:outline-none focus:border-emerald-600 disabled:opacity-40"
+                        shape="py-1.5 rounded-lg"
+                        className="w-[230px] max-w-full"
                       />
                       {tz.source === 'provided' && (
                         <Button variant="link" onClick={() => void saveZone(null)} disabled={savingZone}>

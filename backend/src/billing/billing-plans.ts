@@ -78,7 +78,7 @@ export const PLANS: Readonly<Record<SubscriptionPlan, PlanDefinition>> = {
   [SubscriptionPlan.STARTER]: {
     key: SubscriptionPlan.STARTER,
     name: 'Starter',
-    description: 'For a small team getting organised.',
+    description: 'For a small team getting organized.',
     prices: { [BillingInterval.MONTHLY]: 99_900, [BillingInterval.YEARLY]: 999_900 },
     features: STARTER_FEATURES,
     limits: { maxMembers: 3, assistantMonthlyBudgetMicros: 0 },

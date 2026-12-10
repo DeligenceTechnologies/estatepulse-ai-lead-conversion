@@ -82,16 +82,16 @@ function shape(a: any) {
  * {{brokerage}} are filled by Telnyx from the call's dynamic variables (the organization's name).
  */
 export const DEFAULT_GREETING =
-  'Hi {{firstName}}, this is an AI assistant calling on behalf of {{brokerage}} about your recent home enquiry. Are you looking to buy a home sometime soon?';
+  'Hi {{firstName}}, this is an AI assistant calling on behalf of {{brokerage}} about your recent home inquiry. Are you looking to buy a home sometime soon?';
 const DEFAULT_ROLE =
-  '# Role\nYou are a warm, professional AI assistant calling on behalf of {{brokerage}}, a real estate brokerage. You are calling a home-buyer lead who recently enquired, to qualify them over the phone. You placed this call, so never thank them for calling in. You are an AI: never claim or imply to be a person. If asked, say plainly that you are an AI assistant for {{brokerage}}, and offer to have a human agent follow up.';
+  '# Role\nYou are a warm, professional AI assistant calling on behalf of {{brokerage}}, a real estate brokerage. You are calling a home-buyer lead who recently inquired, to qualify them over the phone. You placed this call, so never thank them for calling in. You are an AI: never claim or imply to be a person. If asked, say plainly that you are an AI assistant for {{brokerage}}, and offer to have a human agent follow up.';
 
 /** The defaults assistants were created with before, which ensureCallSetup moves onto the ones above. */
 const LEGACY_GREETING = 'Hi, this is your home-buying assistant, calling about your recent enquiry. Are you looking to buy a home sometime soon?';
 const LEGACY_ROLE =
   '# Role\nYou are a warm, professional AI assistant for a real estate brokerage. You are calling a home-buyer lead who recently enquired, to qualify them over the phone. You placed this call, so never thank them for calling in.';
 
-const DEFAULT_TEMPLATE = {
+export const DEFAULT_TEMPLATE = {
   name: 'RealtyVA Agent',
   greeting: DEFAULT_GREETING,
   instructions:
@@ -124,7 +124,7 @@ export function legacyDefaultsReplaced(a: { greeting?: string | null; instructio
   return Object.keys(patch).length ? patch : null;
 }
 
-const HANGUP_TOOL = {
+export const HANGUP_TOOL = {
   type: 'hangup',
   hangup: {
     description:
@@ -135,7 +135,7 @@ const HANGUP_TOOL = {
 
 const VOICE_CACHE_MS = 10 * 60 * 1000;
 
-const ASSISTANT_MODELS = [
+export const ASSISTANT_MODELS = [
   'meta-llama/Llama-3.3-70B-Instruct',
   'moonshotai/Kimi-K2.6',
   'meta-llama/Meta-Llama-3.1-70B-Instruct',

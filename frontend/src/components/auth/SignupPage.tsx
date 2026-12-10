@@ -6,7 +6,7 @@ import { messageFor } from '../../lib/api';
 import { rememberSignupClaim } from '../../lib/verifyHandoff';
 import type { CheckEmailState } from './CheckEmailPage';
 import { TimezoneSelect } from '../common/TimezoneSelect';
-import { AuthLayout, Checkbox, Field, FormError, MIN_PASSWORD_LENGTH, PasswordField, SubmitButton, inputClass } from './AuthLayout';
+import { AuthLayout, Checkbox, Field, FormError, MIN_PASSWORD_LENGTH, PasswordField, SubmitButton } from './AuthLayout';
 
 /** Offered first: the leads RealtyVA calls are in North America. The owner changes it here or later in Settings. */
 const DEFAULT_TIMEZONE = 'America/New_York';
@@ -137,13 +137,24 @@ export const SignupPage: React.FC = () => {
           maxLength={50}
           placeholder="+1 416 555 0123"
         />
-        <label className="block">
-          <span className="block text-xs font-medium text-slate-300 mb-1.5">Office time zone</span>
-          <TimezoneSelect id="timezone" value={timezone} onChange={setTimezone} disabled={busy} className={inputClass} />
+        {/* A div, not a wrapping <label>: a click anywhere in the open list would otherwise toggle the field. */}
+        <div>
+          <label id="timezone-label" htmlFor="timezone" className="block text-xs font-medium text-slate-300 mb-1.5">
+            Office time zone
+          </label>
+          <TimezoneSelect
+            id="timezone"
+            labelledBy="timezone-label"
+            value={timezone}
+            onChange={setTimezone}
+            disabled={busy}
+            size="md"
+            shape="py-2.5 rounded-lg"
+          />
           <span className="block text-2xs text-slate-500 mt-1.5">
             For your reports and calendar. Calls and texts to leads follow each lead's own time zone.
           </span>
-        </label>
+        </div>
         <PasswordField
           label="Password"
           name="password"

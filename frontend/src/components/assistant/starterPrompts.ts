@@ -17,13 +17,13 @@ export const starterPrompts = (seesAllLeads: boolean): StarterPrompt[] =>
         { icon: Flame, title: 'Which hot leads came in this week?', hint: 'And who each one is assigned to' },
         { icon: UserPlus, title: 'Which leads have no agent yet?', hint: 'So you can hand them out' },
         { icon: BarChart3, title: 'How many leads did we get in the last 7 days?', hint: 'By status and temperature' },
-        { icon: PhoneCall, title: 'Summarise the latest AI call', hint: 'What the lead wants and what happens next' },
+        { icon: PhoneCall, title: 'Summarize the latest AI call', hint: 'What the lead wants and what happens next' },
       ]
     : [
         { icon: Flame, title: 'Show my hot leads', hint: 'Newest first' },
         { icon: PhoneCall, title: 'Which of my leads did the AI call today?', hint: 'With how each call went' },
         { icon: BarChart3, title: 'How many leads do I have, by status?', hint: 'A quick count' },
-        { icon: UserPlus, title: 'Summarise my newest lead', hint: 'What they want and their budget' },
+        { icon: UserPlus, title: 'Summarize my newest lead', hint: 'What they want and their budget' },
       ];
 
 /** "Good morning" and so on, in the browser's time. */

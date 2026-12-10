@@ -1,6 +1,7 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Activity, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { BrandLogo } from '../common/BrandLogo';
 import { IconButton } from '../common/Button';
 
 /** What a badge's number means: `brand` is work waiting for you, `warning` is something to clean up. */
@@ -151,17 +152,11 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
           type="button"
           onClick={() => onSelect('dashboard')}
           title="RealtyVA home"
-          className="flex items-center gap-3 min-w-0 cursor-pointer"
+          className="flex items-center min-w-0 cursor-pointer"
         >
-          <div className="relative w-9 h-9 shrink-0 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 grid place-items-center shadow-lg shadow-emerald-500/30 ring-1 ring-inset ring-white/20">
-            <Activity className="w-[18px] h-[18px] text-on-accent" strokeWidth={2.6} aria-hidden />
-          </div>
-          <div className={`min-w-0 text-left leading-tight ${collapsed ? 'lg:hidden' : ''}`}>
-            <span className="block font-extrabold text-[15px] tracking-tight text-slate-100">
-              Realty<span className="text-emerald-400">VA</span>
-            </span>
-            <span className="block text-2xs font-medium text-slate-500">AI lead conversion</span>
-          </div>
+          {/* The full name when there is room; the mark alone in the 72px collapsed rail. */}
+          <BrandLogo variant="compact" className={`h-9 w-auto max-w-full object-contain object-left ${collapsed ? 'lg:hidden' : ''}`} />
+          <BrandLogo variant="mark" className={`hidden w-11 h-11 ${collapsed ? 'lg:block' : ''}`} />
         </button>
         <IconButton className="lg:hidden" onClick={onMobileClose} aria-label="Close menu" icon={<X />} />
       </div>

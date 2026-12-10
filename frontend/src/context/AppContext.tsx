@@ -28,62 +28,11 @@ import {
 } from '../data/mockData';
 import { formatDate } from '../lib/datetime';
 
-// A runtime list, not just a union, because the URL is parsed back into a view.
-const APP_VIEWS = [
-  // The home page: Ask RealtyVA, the assistant's full-page chat. Live API.
-  'assistant',
-  'dashboard',
-  'leads',
-  'conversations',
-  'calls',
-  'appointments',
-  'followups',
-  'agents',
-  'integrations',
-  'ai_settings',
-  'analytics',
-  // Live API: leads imported from CSV / Excel files waiting for approval, plus
-  // leads added by hand waiting for their consent (its "Consent needed" tab).
-  'import_review',
-  // Live API: leads added by hand waiting for their consent.
-  'consent_review',
-  // Live API: leads that look like the same person, to merge or dismiss.
-  'duplicates',
-  // An owner who also takes leads: their own working hours and calendar
-  // status, the same screen an agent sees. Live API.
-  'my_availability',
-  // Live API: the organization's roles and what each may do.
-  'roles',
-  // Old Calendar page; now redirects to Settings → Calendar.
-  'meetings',
-  // Live API: org_settings (timezone, business hours) plus the Telnyx and
-  // calendar connections, one tab each.
-  'settings',
-  // Live API: plans, Stripe checkout and plan changes (GET /api/billing/*).
-  'pricing',
-] as const;
+import { isRenamedPath, pathForView, viewForPath, type AppView } from './appViews';
 
-export type AppView = (typeof APP_VIEWS)[number];
-
-/** `my_availability` <-> `/my-availability`. The URL is the one source of truth for the active view. */
-export const pathForView = (view: AppView): string => '/' + view.replace(/_/g, '-');
-/** Old URLs that still open their page after a rename (bookmarks, shared links). */
-const RENAMED_VIEWS: Record<string, AppView> = {
-  meeting_types: 'meetings',
-  // Calendar members moved into Team Members (its "Calendar members" drawer).
-  calendar_members: 'agents',
-  // Team Availability was removed; old links land on Appointments.
-  team_availability: 'appointments',
-};
-
-const viewId = (pathname: string): string => pathname.replace(/^\/+|\/+$/g, '').replace(/-/g, '_');
-const isRenamedPath = (pathname: string): boolean => Object.hasOwn(RENAMED_VIEWS, viewId(pathname));
-
-export const viewForPath = (pathname: string): AppView | null => {
-  const id = viewId(pathname);
-  if (Object.hasOwn(RENAMED_VIEWS, id)) return RENAMED_VIEWS[id];
-  return (APP_VIEWS as readonly string[]).includes(id) ? (id as AppView) : null;
-};
+// Moved to ./appViews so the public routes can tell an app path from an unknown one
+// without loading this module; re-exported for the screens that import them from here.
+export { pathForView, viewForPath, type AppView };
 
 // The `calls`, `conversations` and `followupSequences` values on this context
 // are the demo store; the Calls, Conversations and Follow-ups screens read the
@@ -255,30 +204,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, load);
   }, []);
 
-  // Persistence to local storage
-  useEffect(() => {
-    localStorage.setItem('ep_leads', JSON.stringify(leads));
-  }, [leads]);
+  // Persistence to local storage, only while signed in: sign-out clears this copy
+  // (lib/accountCache), and a load still in flight must not write it back.
+  const persist = (key: string, value: unknown) => {
+    if (!getToken()) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* storage off or full: the copy is only a head start */
+    }
+  };
 
-  useEffect(() => {
-    localStorage.setItem('ep_conversations', JSON.stringify(conversations));
-  }, [conversations]);
-
-  useEffect(() => {
-    localStorage.setItem('ep_calls', JSON.stringify(calls));
-  }, [calls]);
-
-  useEffect(() => {
-    localStorage.setItem('ep_appointments', JSON.stringify(appointments));
-  }, [appointments]);
-
-  useEffect(() => {
-    localStorage.setItem('ep_audit_logs', JSON.stringify(auditLogs));
-  }, [auditLogs]);
-
-  useEffect(() => {
-    localStorage.setItem('ep_org_settings', JSON.stringify(orgSettings));
-  }, [orgSettings]);
+  useEffect(() => persist('ep_leads', leads), [leads]);
+  useEffect(() => persist('ep_conversations', conversations), [conversations]);
+  useEffect(() => persist('ep_calls', calls), [calls]);
+  useEffect(() => persist('ep_appointments', appointments), [appointments]);
+  useEffect(() => persist('ep_audit_logs', auditLogs), [auditLogs]);
+  useEffect(() => persist('ep_org_settings', orgSettings), [orgSettings]);
 
   const addAuditLog = (action: string, entityType: AuditLog['entityType'], entityId: string, description: string, actor: AuditLog['actor'] = 'System (n8n)') => {
     const newLog: AuditLog = {

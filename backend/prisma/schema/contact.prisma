@@ -1,0 +1,30 @@
+/// What a message from the website's Contact us form is about.
+enum ContactTopic {
+  demo
+  pricing
+  setup
+  partnership
+  support
+  other
+
+  @@map("contact_topic")
+}
+
+/// A message sent from the public Contact us form on the website (the home page and /contact).
+/// The sender usually has no account yet, so it belongs to no organization. Kept for the
+/// RealtyVA team to answer; where the team reads them is not decided yet.
+model ContactMessage {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  topic     ContactTopic
+  name      String       @db.VarChar(120)
+  email     String       @db.VarChar(255)
+  company   String?      @db.VarChar(160)
+  phone     String?      @db.VarChar(40)
+  message   String       @db.Text
+  /// The page the form was sent from, such as "/" or "/contact".
+  page      String?      @db.VarChar(200)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("contact_messages")
+}

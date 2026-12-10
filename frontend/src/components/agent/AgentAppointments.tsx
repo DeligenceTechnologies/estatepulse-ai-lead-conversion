@@ -80,7 +80,7 @@ export const AgentAppointments: React.FC = () => {
       ) : (
         <>
           <Section title="Upcoming" rows={upcoming} emptyNote="Nothing scheduled ahead." />
-          {past.length > 0 && <Section title="Past &amp; cancelled" rows={past} dim />}
+          {past.length > 0 && <Section title="Past &amp; canceled" rows={past} dim />}
         </>
       )}
     </div>
@@ -113,7 +113,7 @@ const Section: React.FC<{
                 <span
                   className={`text-2xs uppercase font-bold tracking-wider px-2 py-0.5 rounded-full border ${statusTone(a.status)}`}
                 >
-                  {a.status}
+                  {a.status === 'cancelled' ? 'canceled' : a.status}
                 </span>
                 {a.appointmentType && (
                   <span className="text-xs text-slate-400 truncate">{a.appointmentType}</span>

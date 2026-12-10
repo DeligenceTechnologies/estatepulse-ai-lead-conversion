@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { emailLogoUrl } from '@/common/mail/email-layout';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { MailService } from '@/common/service/mail.service';
 import type { DailySummaryEnv } from '@/common/utils/interface';
@@ -208,6 +209,7 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
             kind: 'daily_summary',
             to: owner.email,
             ...dailySummaryEmail({
+              logoUrl: emailLogoUrl(this.appUrl),
               firstName: owner.firstName,
               organizationName: org.name,
               dayLabel,

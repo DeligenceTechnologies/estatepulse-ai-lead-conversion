@@ -35,7 +35,7 @@ export class CalendlyAdapter extends CalendarAdapterBase implements IntegrationA
   readonly features = [
     'The AI assistant books meetings into Calendly during live calls',
     'Reads the availability of every member of your Calendly organization',
-    'Booked and cancelled meetings stay in sync with RealtyVA',
+    'Booked and canceled meetings stay in sync with RealtyVA',
     'Sign in with Calendly; tokens are kept and refreshed by Nango, never stored by RealtyVA',
   ];
   readonly capabilities = ['calendar', 'booking'] as const;

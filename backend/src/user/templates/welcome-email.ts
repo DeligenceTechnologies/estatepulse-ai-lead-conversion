@@ -1,3 +1,5 @@
+import { emailBrandHeader } from '@/common/mail/email-layout';
+
 export interface WelcomeEmailInput {
   firstName: string;
   organizationName: string;
@@ -6,6 +8,8 @@ export interface WelcomeEmailInput {
   password: string;
   /** The sign-in page; the button is left out when unknown. */
   loginUrl?: string;
+  /** The header logo (emailLogoUrl); the text logo when unset. */
+  logoUrl?: string;
 }
 
 /** Every value is user-supplied, so it is escaped before it goes into HTML. */
@@ -45,9 +49,7 @@ export function welcomeEmail(input: WelcomeEmailInput): { subject: string; html:
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
           <tr>
-            <td style="background:#059669;padding:20px 28px;">
-              <span style="font-size:18px;font-weight:700;color:#ffffff;">RealtyVA</span>
-            </td>
+            ${emailBrandHeader(input.logoUrl)}
           </tr>
           <tr>
             <td style="padding:28px;">

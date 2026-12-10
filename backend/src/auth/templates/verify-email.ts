@@ -1,6 +1,8 @@
 import { escapeHtml, note, paragraph, renderEmailLayout } from '@/common/mail/email-layout';
 
 export interface VerifyEmailInput {
+  /** The header logo (emailLogoUrl); the text logo when unset. */
+  logoUrl?: string;
   firstName: string;
   organizationName: string;
   verifyUrl: string;
@@ -13,6 +15,7 @@ export function verifyEmail(input: VerifyEmailInput): { subject: string; html: s
   const hours = `${input.expiresInHours} hours`;
 
   const html = renderEmailLayout({
+    logoUrl: input.logoUrl,
     subject,
     preheader: `Confirm your email to finish setting up ${input.organizationName}.`,
     heading: `Welcome, ${input.firstName}!`,
