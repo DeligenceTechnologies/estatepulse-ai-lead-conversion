@@ -19,23 +19,55 @@ export function nationalDigits(raw: string, code: string): string {
   return digits;
 }
 
-/** Numbers this browser already got a demo call on, by UTC day; the server enforces the same limit. */
+/** Demo calls one number gets a day: the server's DEMO_CALL_PER_NUMBER_PER_DAY default, which holds the real limit. */
+export const CALLS_PER_NUMBER_PER_DAY = 3;
+
+/**
+ * Demo calls this browser asked for today, per number ("day:count"), so a number that used up its
+ * calls is told so before the bot check. Older entries ("day" alone) count as one call.
+ */
 const CALLED_KEY = 'rv_demo_called';
 export const today = () => new Date().toISOString().slice(0, 10);
-export function calledToday(phone: string): boolean {
+
+function readToday(): Record<string, number> {
+  const seen = JSON.parse(localStorage.getItem(CALLED_KEY) ?? '{}') as Record<string, unknown>;
+  const day = today();
+  const counts: Record<string, number> = {};
+  for (const [phone, v] of Object.entries(seen)) {
+    if (typeof v !== 'string') continue;
+    const [d, n] = v.split(':');
+    if (d === day) counts[phone] = Math.max(1, Number(n) || 1);
+  }
+  return counts;
+}
+
+function writeToday(counts: Record<string, number>): void {
+  const day = today();
+  localStorage.setItem(CALLED_KEY, JSON.stringify(Object.fromEntries(Object.entries(counts).map(([p, n]) => [p, `${day}:${n}`]))));
+}
+
+export function usedUpToday(phone: string): boolean {
   try {
-    const seen = JSON.parse(localStorage.getItem(CALLED_KEY) ?? '{}') as Record<string, string>;
-    return seen[phone] === today();
+    return (readToday()[phone] ?? 0) >= CALLS_PER_NUMBER_PER_DAY;
   } catch {
     return false;
   }
 }
-export function rememberCalled(phone: string): void {
+
+/** One more call placed to this number today. */
+export function rememberCall(phone: string): void {
   try {
-    const seen = JSON.parse(localStorage.getItem(CALLED_KEY) ?? '{}') as Record<string, string>;
-    const day = today();
-    const kept = Object.fromEntries(Object.entries(seen).filter(([, d]) => d === day));
-    localStorage.setItem(CALLED_KEY, JSON.stringify({ ...kept, [phone]: day }));
+    const counts = readToday();
+    writeToday({ ...counts, [phone]: (counts[phone] ?? 0) + 1 });
+  } catch {
+    // Storage blocked: the server still holds the limit.
+  }
+}
+
+/** The server said this number has had all its calls today. */
+export function rememberUsedUp(phone: string): void {
+  try {
+    writeToday({ ...readToday(), [phone]: CALLS_PER_NUMBER_PER_DAY });
   } catch {
     // Storage blocked: the server still holds the limit.
   }

@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { CallDemo } from './CallDemo';
-import { TryTheCall } from './DemoCallModal';
 import { PAINS } from './Problem';
 import { BookScene, CaptureScene, ScoreScene, TextScene, VoiceNote } from './ProductScenes';
 import { Reveal } from './Reveal';
@@ -21,8 +20,6 @@ type Chapter = {
   body: string;
   points: string[];
   Scene: React.FC;
-  /** Shown under the points, e.g. the call chapter's "Let the AI agent call me". */
-  Cta?: React.FC;
 };
 
 /** Step 1's points (the sources are the ones in integrations.ts that bring leads in). */
@@ -43,7 +40,6 @@ const FOLLOW_UP: Chapter[] = [
       'A recording notice plays before recording starts',
       'Answering machines and voicemail handled the way you set',
     ],
-    Cta: TryTheCall,
     Scene: () => (
       <>
         <CallDemo />
@@ -217,7 +213,7 @@ export const FollowUpStep: React.FC = () => {
         </nav>
 
         <div className="lp-chap-list">
-          {FOLLOW_UP.map(({ id, label, title, body, points, Scene, Cta }, i) => (
+          {FOLLOW_UP.map(({ id, label, title, body, points, Scene }, i) => (
             <article
               key={id}
               id={`product-${id}`}
@@ -237,7 +233,6 @@ export const FollowUpStep: React.FC = () => {
                 </h3>
                 <p className="lp-lede">{body}</p>
                 <Ticks points={points} />
-                {Cta && <Cta />}
               </Reveal>
               <Reveal className="lp-chap-scene" delay={0.08}>
                 <Scene />

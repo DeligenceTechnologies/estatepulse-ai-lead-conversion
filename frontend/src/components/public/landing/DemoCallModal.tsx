@@ -5,12 +5,12 @@ import { PhoneCall, X } from 'lucide-react';
 import { api, ApiError, messageFor, type DemoCallInput } from '../../../lib/api';
 import { useTheme } from '../../../lib/theme';
 import { CountryPicker } from './CountryPicker';
-import { COUNTRIES, calledToday, demoName, demoPhone, rememberCalled, type CountryId } from './demoPhone';
+import { CALLS_PER_NUMBER_PER_DAY, COUNTRIES, demoName, demoPhone, rememberCall, rememberUsedUp, usedUpToday, type CountryId } from './demoPhone';
 import { Turnstile, TURNSTILE_SITE_KEY } from './Turnstile';
 
 type State = { kind: 'form' } | { kind: 'sending' } | { kind: 'sent'; name: string } | { kind: 'error'; message: string };
 
-const ONE_A_DAY = 'This number already had its demo call today. Each number gets one call a day; try again tomorrow or use another number.';
+const USED_UP = `This number already had its ${CALLS_PER_NUMBER_PER_DAY} demo calls today. Try again tomorrow or use another number.`;
 const BAD_NAME = 'Enter just your first name, in letters.';
 const NO_CAPTCHA = 'Please complete the check above the button, then try again.';
 
@@ -101,8 +101,8 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
       setState({ kind: 'error', message: `Enter a valid mobile number for ${country.label}, e.g. ${country.code} ${country.example}.` });
       return;
     }
-    if (calledToday(phone)) {
-      setState({ kind: 'error', message: ONE_A_DAY });
+    if (usedUpToday(phone)) {
+      setState({ kind: 'error', message: USED_UP });
       return;
     }
     if (TURNSTILE_SITE_KEY && !captcha) {
@@ -121,12 +121,12 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
     };
     try {
       await api.demoCall(body);
-      rememberCalled(phone);
+      rememberCall(phone);
       setState({ kind: 'sent', name: body.firstName });
     } catch (err) {
       const already = err instanceof ApiError && err.code === 'RATE_LIMITED' && /this number/i.test(err.message);
-      if (already) rememberCalled(phone);
-      setState({ kind: 'error', message: already ? ONE_A_DAY : errorText(err) });
+      if (already) rememberUsedUp(phone);
+      setState({ kind: 'error', message: already ? USED_UP : errorText(err) });
     } finally {
       // The server used the token, whatever it answered.
       setCaptchaReset((n) => n + 1);
@@ -156,7 +156,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                 </span>
                 <div>
                   <h2 id={titleId}>{state.kind === 'sent' ? 'Your demo call is on its way' : 'Let our AI agent call you'}</h2>
-                  <p>A free product demo, not a sales call. One call per number a day.</p>
+                  <p>A free product demo, not a sales call. Up to 10 minutes.</p>
                 </div>
                 <button type="button" className="lp-icon-btn" onClick={close} aria-label="Close">
                   <X />
@@ -222,7 +222,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                           onChange={set('phone')}
                         />
                       </div>
-                      <span className="lp-dc-hint">The demo calls US and Indian mobile numbers, once per number a day.</span>
+                      <span className="lp-dc-hint">The demo calls US and Indian mobile numbers, up to {CALLS_PER_NUMBER_PER_DAY} times a day each.</span>
                     </div>
                     <label>
                       <span>Company name</span>
@@ -266,11 +266,3 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
     </>
   );
 };
-
-/** The call chapter's "try it yourself": the button and what to expect. */
-export const TryTheCall: React.FC = () => (
-  <div className="lp-dc-cta">
-    <DemoCallButton />
-    <span className="lp-dc-note">You play the buyer · Free product demo · US and Indian numbers</span>
-  </div>
-);

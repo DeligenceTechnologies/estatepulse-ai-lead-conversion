@@ -139,6 +139,13 @@ describe('DemoCallService', () => {
     expect(calls('/v2/calls')).toHaveLength(1);
   });
 
+  it('calls a number as many times a day as set, then says how many it had', async () => {
+    const { service, calls } = setup({ DEMO_CALL_PER_NUMBER_PER_DAY: 3, DEMO_CALL_PER_IP_PER_HOUR: 0 });
+    for (let i = 0; i < 3; i++) await service.request(form, 'ip');
+    await expect(service.request(form, 'ip')).rejects.toThrow(/this number already had its 3 demo calls today/i);
+    expect(calls('/v2/calls')).toHaveLength(3);
+  });
+
   it('allows three tries an hour from one address', async () => {
     const { service } = setup();
     for (const n of ['0101', '0102', '0103']) await service.request({ ...form, phone: `+1289555${n}` }, 'ip');
@@ -164,10 +171,10 @@ describe('DemoCallService', () => {
     expect(store.get(`demo-call:day:${new Date().toISOString().slice(0, 10)}`)).toBe(0);
   });
 
-  it('ends every demo call after five minutes', async () => {
+  it('ends every demo call after ten minutes', async () => {
     const { service, sent } = setup();
     await service.request(form, 'ip');
-    expect(sent('/v2/calls').body.time_limit_secs).toBe(300);
+    expect(sent('/v2/calls').body.time_limit_secs).toBe(600);
   });
 
   describe('what the AI says aloud', () => {

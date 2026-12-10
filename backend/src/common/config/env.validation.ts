@@ -204,7 +204,7 @@ export const envValidationSchema = Joi.object({
     DEMO_CALL_COUNTRIES: Joi.string().empty('').default('+1'),
     // Tries one visitor (IP) gets per hour, and calls one phone number gets per day. 0 turns that limit off (for testing).
     DEMO_CALL_PER_IP_PER_HOUR: Joi.number().integer().min(0).empty('').default(3),
-    DEMO_CALL_PER_NUMBER_PER_DAY: Joi.number().integer().min(0).empty('').default(1),
+    DEMO_CALL_PER_NUMBER_PER_DAY: Joi.number().integer().min(0).empty('').default(3),
     // Most demo calls placed in one UTC day, across all visitors.
     DEMO_CALL_DAILY_LIMIT: Joi.number().integer().min(1).empty('').default(50),
     // Cloudflare Turnstile secret key: the "Call me now" form must pass its check before anything is

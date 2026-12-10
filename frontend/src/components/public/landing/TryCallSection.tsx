@@ -10,7 +10,7 @@ import { usePauseOffscreen } from './useLandingLook';
  * them the way it phones a new lead, on behalf of the company they enter (backend: demo-call).
  *
  * Everything said matches the demo: the default greeting with their first name and company, it says it
- * is an AI, it asks the built-in questions and hangs up after 5 minutes at most. The demo books nothing
+ * is an AI, it asks the built-in questions and hangs up after 10 minutes at most. The demo books nothing
  * and transfers nothing, so nothing here says it does.
  */
 const STEPS = [
@@ -45,7 +45,7 @@ export const TryCallSection: React.FC = () => {
           <Reveal className="lp-tc-copy">
             <span className="lp-eyebrow">Try the AI agent</span>
             <h2 id="lp-tc-title" className="lp-h2">
-              Test our AI agent <em>on your own phone.</em>
+              Try our AI agent <em>on your own phone.</em>
             </h2>
             <p className="lp-lede">
               You play a home buyer who just asked about a home. Our AI agent calls you the way it would call a new lead
@@ -67,7 +67,7 @@ export const TryCallSection: React.FC = () => {
             <div className="lp-tc-cta">
               <DemoCallButton className="lp-btn lp-btn-primary lp-tc-btn" />
               <span className="lp-dc-note">
-                A free product demo, not a sales call. Up to 5 minutes, US and Indian mobile numbers.
+                A free product demo, not a sales call. Up to 10 minutes, US and Indian mobile numbers.
               </span>
             </div>
           </Reveal>
@@ -81,7 +81,7 @@ export const TryCallSection: React.FC = () => {
                     <span className="lp-tcp-avatar">O</span>
                     <b>Oakline Realty</b>
                     <span className="lp-tcp-live">
-                      <i /> AI agent on the call · 0:24
+                      <i /> AI agent on the call
                     </span>
                   </div>
                   <ol className="lp-tcp-chat">

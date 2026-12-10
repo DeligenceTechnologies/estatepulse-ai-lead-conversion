@@ -21,7 +21,7 @@ const BAD_COMPANY = 'Enter just your company’s name, or leave it empty.';
 const NOT_NANP = 'The demo can call US and Canadian numbers only.';
 const CAPTCHA_FAILED = 'Please complete the check above the button, then try again.';
 /** Longest a demo call may last; Telnyx hangs up at this point (its default is 4 hours). */
-const MAX_CALL_SECS = 300;
+const MAX_CALL_SECS = 600;
 const TURNSTILE_VERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 /** Canadian area codes shared by more than one province or territory, so not in nanp-regions.json. */
 const SHARED_CANADIAN_AREAS = new Set(['782', '867', '902']);
@@ -237,7 +237,10 @@ export class DemoCallService {
       const key = phoneKey(phone);
       const n = await r.incr(key);
       if (n === 1) await r.expire(key, DAY_SECS);
-      if (n > perNumber) throw new AppError('RATE_LIMITED', 'We already called this number today. Try again tomorrow.');
+      if (n > perNumber) {
+        const said = perNumber === 1 ? 'We already called this number today.' : `This number already had its ${perNumber} demo calls today.`;
+        throw new AppError('RATE_LIMITED', `${said} Try again tomorrow.`);
+      }
     }
     const dayKey = `demo-call:day:${new Date().toISOString().slice(0, 10)}`;
     const today = await r.incr(dayKey);

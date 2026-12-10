@@ -57,7 +57,7 @@ export const PRIVACY: LegalDocument = {
         [
           'what your message is about, your name, email address and message, and your company and phone number if you give them;',
           'if you book a demo, the name, email address and answers you enter on the booking page;',
-          'if you ask for a demo call, the first name, phone number and company name you enter, and the call itself, which runs through our telephony provider (currently Telnyx) and may be kept there, including what was said. We keep the phone number for one day, to allow one demo call per number a day.',
+          'if you ask for a demo call, the first name, phone number and company name you enter, and the call itself, which runs through our telephony provider (currently Telnyx) and may be kept there, including what was said. We keep the phone number for one day, to limit how many demo calls a number gets each day.',
         ],
         'We also store the credentials you give us for connected services, such as your telephony provider. These are stored encrypted.',
       ],
