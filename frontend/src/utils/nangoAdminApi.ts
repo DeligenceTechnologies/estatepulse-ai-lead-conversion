@@ -3,7 +3,7 @@ import { apiFetch } from '../lib/api';
 /**
  * Managing the integrations of our Nango environment from the app
  * (backend/src/integrations/nango-admin). Platform operators only: the server
- * checks NANGO_ADMIN_EMAILS on every call. Secrets are write-only: the API
+ * checks NANGO_ADMIN_USER_IDS on every call. Secrets are write-only: the API
  * never returns a client secret or private key, only whether one is stored.
  */
 
