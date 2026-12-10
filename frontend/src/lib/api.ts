@@ -39,6 +39,7 @@ export type ErrorCode =
   | 'VALIDATION_ERROR'
   | 'BAD_REQUEST'
   | 'INVALID_CREDENTIALS'
+  | 'LOGIN_LOCKED'
   | 'ACCOUNT_INACTIVE'
   | 'UNAUTHENTICATED'
   | 'TOKEN_EXPIRED'
@@ -189,6 +190,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   VALIDATION_ERROR: 'Please check the highlighted fields and try again.',
   BAD_REQUEST: 'That request could not be completed.',
   INVALID_CREDENTIALS: 'That email and password combination is not correct.',
+  LOGIN_LOCKED: 'Too many wrong passwords for this account. Try again in 15 minutes, or use Forgot password to set a new one.',
   ACCOUNT_INACTIVE: 'This account is inactive. Contact your administrator.',
   UNAUTHENTICATED: 'Please sign in to continue.',
   TOKEN_EXPIRED: 'Your session has expired. Please sign in again.',

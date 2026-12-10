@@ -8,6 +8,7 @@ import { AccountEmailService } from './account-email.service';
 import { AuthErrorCode, authError } from './auth.constants';
 import type { SessionMeta } from './auth.types';
 import type { ResetPasswordDto } from './dto/reset-password.dto';
+import { LoginThrottleService } from './login-throttle.service';
 
 const TOKEN_TTL_MINUTES = 30;
 /** A second link for the same account inside this window is not sent. */
@@ -40,6 +41,7 @@ export class PasswordResetService {
     private readonly prisma: PrismaService,
     private readonly emails: AccountEmailService,
     private readonly audit: AuditService,
+    private readonly throttle: LoginThrottleService,
   ) {}
 
   /**
@@ -103,6 +105,8 @@ export class PasswordResetService {
         tx,
       );
     });
+    // A new password lifts a lock from wrong guesses: the owner can sign in at once.
+    await this.throttle.clear(user.email);
 
     await this.emails.sendPasswordChanged({
       userId: user.id,

@@ -8,6 +8,7 @@ import { AuthErrorCode, authError } from './auth.constants';
 import { AccountEmailService } from './account-email.service';
 import { AuthTokenService } from './auth-token.service';
 import { EmailVerificationService } from './email-verification.service';
+import { LoginThrottleService } from './login-throttle.service';
 import type { AuthContext, IssuedTokens, SessionMeta } from './auth.types';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
@@ -28,6 +29,7 @@ export class AuthService {
     private readonly tokens: AuthTokenService,
     private readonly emails: AccountEmailService,
     private readonly verification: EmailVerificationService,
+    private readonly throttle: LoginThrottleService,
   ) {}
 
   /**
@@ -97,6 +99,7 @@ export class AuthService {
   }
 
   async login({ email, password, keepSignIn = false }: LoginDto, meta: SessionMeta) {
+    await this.throttle.assertNotLocked(email);
     const user = await this.prisma.user.findUnique({
       where: { email },
       include: { organization: { select: { status: true } } },
@@ -104,8 +107,10 @@ export class AuthService {
 
     const isMatch = await verifyPassword(password, user?.password ?? (await dummyPasswordHash));
     if (!user || !isMatch) {
+      await this.throttle.recordFailure(email);
       throw authError(HttpStatus.UNAUTHORIZED, 'Invalid credentials', AuthErrorCode.INVALID_CREDENTIALS);
     }
+    await this.throttle.clear(email);
     if (user.status !== 'active' || user.organization.status !== 'active') {
       throw authError(HttpStatus.FORBIDDEN, 'This account is inactive.', AuthErrorCode.ACCOUNT_INACTIVE);
     }
