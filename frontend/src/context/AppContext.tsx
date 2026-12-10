@@ -10,19 +10,6 @@ import { isRenamedPath, pathForView, viewForPath, type AppView } from './appView
 // without loading this module; re-exported for the screens that import them from here.
 export { pathForView, viewForPath, type AppView };
 
-/**
- * Sections that are navigable but not built yet. Lives beside AppView so the
- * locked list cannot drift from the view union: App.tsx renders ComingSoonView
- * for these, and Header/Sidebar hide their demo chrome while one is open.
- */
-const LOCKED_VIEWS: readonly AppView[] = [
-  // 'dashboard' is live: it reads GET /api/dashboard and GET /api/agents.
-  // 'appointments' is live: it reads the real appointments table, populated by
-  // the calendar sync from agents' connected Calendly accounts.
-  'analytics',
-];
-
-export const isLockedView = (view: AppView): boolean => LOCKED_VIEWS.includes(view);
 
 /**
  * App-wide navigation state and the lead lookup the shared lead modal uses. Every screen reads its

@@ -18,7 +18,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAssistant } from '../assistant/AssistantProvider';
-import { isLockedView, type AppView } from '../../context/AppContext';
+import type { AppView } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { LEADS_CHANGED_EVENT, leadsApi } from '../../api/client';
 import { consentReviewCount } from '../../utils/consentReviewApi';
@@ -156,10 +156,5 @@ export function useOwnerNav(): NavGroup[] {
     },
   ];
 
-  return groups
-    .filter((group) => group.items.length > 0)
-    .map((group) => ({
-      ...group,
-      items: group.items.map((item) => ({ ...item, soon: isLockedView(item.id) })),
-    }));
+  return groups.filter((group) => group.items.length > 0);
 }

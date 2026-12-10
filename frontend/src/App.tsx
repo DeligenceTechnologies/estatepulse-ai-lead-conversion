@@ -9,15 +9,13 @@ import { AppProvider, useApp, type AppView } from './context/AppContext';
 import { useOwnerNav } from './components/layout/Sidebar';
 import { AppShell } from './components/layout/AppShell';
 
-// Views. Only the sections under active development are imported; the rest
-// render ComingSoonView, so their prototype dummy data never reaches the UI.
+// Views.
 import { AssistantHome } from './components/assistant/AssistantHome';
 import { DashboardView } from './components/views/DashboardView';
 import { LeadsView } from './components/views/LeadsView';
 import { AgentsView } from './components/views/AgentsView';
 import { IntegrationsView } from './components/views/IntegrationsView';
 import { AISettingsView } from './components/views/AISettingsView';
-import { ComingSoonView } from './components/views/ComingSoonView';
 import { ConsentReviewView } from './components/views/ConsentReviewView';
 import { ImportReviewView } from './components/views/ImportReviewView';
 import { DuplicatesView } from './components/views/DuplicatesView';
@@ -59,7 +57,6 @@ const AppContent: React.FC = () => {
         {activeView === 'ai_settings' && <AISettingsView />}
         {activeView === 'settings' && <SettingsView />}
         {activeView === 'pricing' && <PricingView />}
-        {activeView === 'analytics' && <ComingSoonView title="Analytics & ROI" />}
       </AppShell>
 
       {/* Global Modals */}
