@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeftRight,
+  BookOpen,
   Briefcase,
   Check,
   ChevronDown,
@@ -178,6 +179,17 @@ export const ProfileMenu: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenS
             >
               <Palette className="w-3.5 h-3.5" /> Appearance
             </button>
+            {/* The public product guide, in a new tab so the app stays where it was. */}
+            <a
+              href="/guide"
+              target="_blank"
+              rel="noopener noreferrer"
+              role="menuitem"
+              className={item}
+              onClick={() => setOpen(false)}
+            >
+              <BookOpen className="w-3.5 h-3.5" /> Product guide
+            </a>
             <button
               type="button"
               role="menuitem"

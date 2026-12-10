@@ -21,6 +21,7 @@ const COLUMNS: Array<{ heading: string; links: Array<{ to: string; label: string
       { to: '/#safety', label: 'Safety and control' },
       { to: '/#integrations', label: 'Integrations' },
       { to: '/#faq', label: 'FAQ' },
+      { to: '/guide', label: 'Product guide' },
     ],
   },
   {

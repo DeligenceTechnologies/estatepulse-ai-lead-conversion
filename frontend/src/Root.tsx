@@ -29,6 +29,8 @@ const BillingCancelPage = React.lazy(() =>
   import('./components/billing/BillingReturnPage').then((m) => ({ default: m.BillingCancelPage })),
 );
 const SlackLinkPage = React.lazy(() => import('./components/slack/SlackLinkPage').then((m) => ({ default: m.SlackLinkPage })));
+/** The product guide: long, with its own styles, so the home page does not download it. */
+const GuidePage = React.lazy(() => import('./components/public/guide/GuidePage').then((m) => ({ default: m.GuidePage })));
 
 const Lazy: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <React.Suspense fallback={<div className="min-h-screen bg-slate-950" />}>{children}</React.Suspense>
@@ -89,7 +91,7 @@ const AppOrNotFound: React.FC = () => {
  * /leads, ...) all fall through `*` to the role's shell, which maps the path to
  * a view itself: AppContext's activeView for an owner, AgentApp for an agent.
  *
- * /terms, /privacy and /contact are listed so they stay out of `*`, which would show a
+ * /terms, /privacy, /contact and /guide are listed so they stay out of `*`, which would show a
  * visitor "Page not found". They render for everyone, signed in or not.
  */
 export const Root: React.FC = () => (
@@ -104,6 +106,14 @@ export const Root: React.FC = () => (
     <Route path="/terms" element={<TermsPage />} />
     <Route path="/privacy" element={<PrivacyPage />} />
     <Route path="/contact" element={<ContactPage />} />
+    <Route
+      path="/guide"
+      element={
+        <React.Suspense fallback={null}>
+          <GuidePage />
+        </React.Suspense>
+      }
+    />
     {/* Where Stripe Checkout returns to. Signed in, but outside the shells: no sidebar mid-checkout. */}
     <Route
       path="/billing/success"

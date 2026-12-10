@@ -20,6 +20,7 @@ export const NAV_LINKS = [
   { to: '/#try-call', label: 'Try our AI agent' },
   { to: '/#integrations', label: 'Integrations' },
   { to: '/#faq', label: 'FAQ' },
+  { to: '/guide', label: 'Guide' },
   { to: '/contact', label: 'Contact us' },
 ];
 
