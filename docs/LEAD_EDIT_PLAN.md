@@ -1,14 +1,16 @@
 # Lead Manual Edit — Plan
 
-> Abhi kisi lead ko haath se edit karne ka koi option nahi hai, na backend mein na frontend mein.
-> `manual-lead.service.ts` mein ye jaan-boojh kar likha hai: _"an imported one is corrected where it came from and synced again"_.
-> Ye plan batata hai ki edit **kahan** lagana hai aur **kaise** kaam karna chahiye.
+> Status: built since (`backend/src/lead/lead-edit.service.ts`). Kept for reference.
+>
+> When this was written there was no way to edit a lead by hand, in the backend or the frontend.
+> `manual-lead.service.ts` says so on purpose: _"an imported one is corrected where it came from and synced again"_.
+> This plan says **where** editing goes and **how** it should work.
 
 ---
 
-## 1. Kya edit ho sakta hai, kya nahi
+## 1. What can be edited, and what cannot
 
-| ✅ Edit form mein | ❌ Edit form mein NAHI (inke apne flow hain) |
+| ✅ In the edit form | ❌ NOT in the edit form (they have their own flows) |
 |---|---|
 | First name, Last name | Status → `PATCH /portal/:id/status` |
 | Phone, Email | Temperature, Score → AI scoring |
@@ -18,16 +20,16 @@
 | Notes (`motivation`) | Time zone → `PUT /:id/timezone` |
 | | `aiSummary`, `memorySummary` |
 
-Status, consent ya DNC ko edit form mein daalne se audit aur compliance bypass ho jayega.
+Putting status, consent or DNC in the edit form would get around their audit and compliance checks.
 
 ---
 
 ## 2. Backend — `PATCH /v1/leads/:leadId`
 
 **Files:**
-- `backend/src/lead/dto/update-lead.dto.ts`: naya DTO. `CreateLeadDto` ke fields lo, sab optional karo, `consent` aur `startOutreach` hata do, aur `financingStatus` jodo. Kisi field ko clear karne ke liye `null` bhejna allowed ho.
-- `backend/src/lead/lead-edit.service.ts`: naya service.
-- `backend/src/lead/leads.controller.ts`: route jodo.
+- `backend/src/lead/dto/update-lead.dto.ts`: a new DTO. Take the fields of `CreateLeadDto`, make them all optional, drop `consent` and `startOutreach`, and add `financingStatus`. Sending `null` clears a field.
+- `backend/src/lead/lead-edit.service.ts`: a new service.
+- `backend/src/lead/leads.controller.ts`: add the route.
 
 ```ts
 @Patch(':leadId')
@@ -37,54 +39,54 @@ update(@CurrentAuth() auth, @Param('leadId', ParseUUIDPipe) leadId, @Body() body
 }
 ```
 
-**Service ka flow:**
+**What the service does:**
 
-1. **Lead dhoondho:** `where: { id, ...visibleLeads(auth) }` lagao. Isse assigned-only agent sirf apni leads edit kar payega. Lead na mile to `NOT_FOUND`.
-2. **Validate karo:**
-   - phone ya email mein se kam se kam ek bacha rahe
-   - `minBudget <= maxBudget`, jo values pehle se save hain unke saath mila kar
-3. **Phone badla ho to:**
-   - `parsePhoneNumberFromString` se parse karo. Valid na ho to error do ("Start with the country code…").
-   - `normalizedPhone` aur `phoneValid` update karo.
-   - Agar `reviewReasons` mein `PHONE_UNPARSED_REASON` tha, to use hata do.
-4. **Email badla ho to:** `normalizedEmail` aur `emailValid` update karo.
-5. **DNC check dobara chalao:** naya phone `ContactSuppression` mein ho, ya kisi DNC lead ka phone/email ho, to `dncStatus=true` aur `automationPaused=true` set karo.
-6. **Ek hi transaction mein:**
+1. **Find the lead:** use `where: { id, ...visibleLeads(auth) }`, so an agent who sees only assigned leads can edit only their own. No lead → `NOT_FOUND`.
+2. **Validate:**
+   - at least one of phone or email is left
+   - `minBudget <= maxBudget`, checked together with the values already saved
+3. **If the phone changed:**
+   - parse it with `parsePhoneNumberFromString`. If it is not valid, return an error ("Start with the country code…").
+   - update `normalizedPhone` and `phoneValid`.
+   - if `reviewReasons` has `PHONE_UNPARSED_REASON`, remove it.
+4. **If the email changed:** update `normalizedEmail` and `emailValid`.
+5. **Run the DNC check again:** if the new phone is in `ContactSuppression`, or is the phone or email of a DNC lead, set `dncStatus=true` and `automationPaused=true`.
+6. **In one transaction:**
    - `lead.update(...)`
    - `audit.record({ action: 'lead.updated', payload: { changed: { field: [old, new] } } })`
-7. **Transaction ke baad:**
-   - `LeadStateService.quietly({ type: 'lead_edited', source: 'agent', … })` taaki Activity timeline mein dikhe
-   - phone badla ho to queue mein pade calls aur texts jagao, kyunki time zone phone se nikalta hai. `LeadTimezoneService.wake()` ko reusable bana kar use karo.
-   - `events.publish({ type: 'lead.updated' })` taaki list refresh ho
-8. **Return:** updated row, usi shape mein jo `toLeadRow` deta hai.
+7. **After the transaction:**
+   - `LeadStateService.quietly({ type: 'lead_edited', source: 'agent', … })` so it shows in the Activity timeline
+   - if the phone changed, wake the calls and texts waiting in the queue, because the time zone comes from the phone. Make `LeadTimezoneService.wake()` reusable and call it.
+   - `events.publish({ type: 'lead.updated' })` so the list refreshes
+8. **Return:** the updated row, in the same shape `toLeadRow` gives.
 
-**Sync se takraav:**
-- **HubSpot:** `crm-sync.service.ts` three-way merge karta hai, to manual edit ko local change maan ke conflict flag karega, chupchap overwrite nahi karega. Ye theek hai.
-- **Google Sheets / File import:** inka behaviour verify nahi hua. Implement karne se pehle check karo ki dobara sync karne par edit overwrite hota hai ya nahi.
-- **Webhook:** har submission nayi lead banata hai, to koi takraav nahi.
-- **AI calls:** budget aur location ke columns sirf padhte hain, overwrite nahi karte.
+**Clashes with sync:**
+- **HubSpot:** `crm-sync.service.ts` does a three-way merge, so it treats a manual edit as a local change and flags a conflict instead of quietly overwriting it. That is fine.
+- **Google Sheets / file import:** not checked yet. Before building, check whether syncing again overwrites the edit.
+- **Webhook:** every submission makes a new lead, so there is no clash.
+- **AI calls:** they only read the budget and location columns, never overwrite them.
 
 ---
 
-## 3. Frontend — Edit button kahan lagane hain
+## 3. Frontend — where the Edit buttons go
 
-| # | Jagah | File | Kya lagana hai | Priority |
+| # | Place | File | What to add | Priority |
 |---|---|---|---|---|
-| 1 | Lead detail header, Quick Actions (Assign ke paas) | `components/modals/LeadDetailModal.tsx` (~line 340) | **"Edit lead"** button, jo pura form khole | P0 |
-| 2 | Review banner, jab reason galat phone ka ho | `LeadDetailModal.tsx` (~line 487) | **"Fix phone"** button, "Approve" ke saath | P0 |
-| 3 | Time zone card, jab "No phone number" dikhe | `LeadDetailModal.tsx` (~line 530) | **"Add phone"** link. Abhi UI kehta hai "Add a phone number first" lekin add karne ki jagah hai hi nahi | P0 |
-| 4 | Overview field cards (Budget, Location, Timeline, Bedrooms, Financing) | `LeadDetailModal.tsx` (~line 469) | Har card pe ✏️ pencil, wahin inline edit | P1 |
-| 5 | Leads table, row actions (Call ke paas) | `components/views/LeadsView.tsx` (~line 797) | ✏️ icon jo seedha edit form khole | P1 |
-| 6 | Agent ka lead modal | `components/agent/AgentLeads.tsx` | #1 jaisa button, sirf assigned leads ke liye | P1 |
-| 7 | Built-in qualification answers | `components/leads/LeadQualificationMemory.tsx` | Custom answers jaisa edit, built-in sawalon (budget/timeline/location) ke liye bhi, isi PATCH se | P2 |
+| 1 | Lead detail header, Quick Actions (next to Assign) | `components/modals/LeadDetailModal.tsx` (~line 340) | an **"Edit lead"** button that opens the full form | P0 |
+| 2 | Review banner, when the reason is a bad phone | `LeadDetailModal.tsx` (~line 487) | a **"Fix phone"** button, next to "Approve" | P0 |
+| 3 | Time zone card, when it shows "No phone number" | `LeadDetailModal.tsx` (~line 530) | an **"Add phone"** link. The UI says "Add a phone number first", but there is nowhere to add one | P0 |
+| 4 | Overview field cards (Budget, Location, Timeline, Bedrooms, Financing) | `LeadDetailModal.tsx` (~line 469) | a ✏️ pencil on each card, edited in place | P1 |
+| 5 | Leads table, row actions (next to Call) | `components/views/LeadsView.tsx` (~line 797) | a ✏️ icon that opens the edit form | P1 |
+| 6 | The agent's lead modal | `components/agent/AgentLeads.tsx` | a button like #1, for assigned leads only | P1 |
+| 7 | Built-in qualification answers | `components/leads/LeadQualificationMemory.tsx` | edit them like custom answers, for the built-in questions (budget/timeline/location) too, through the same PATCH | P2 |
 
-**Form:** naya form banane ke bajaye `NewLeadModal.tsx` ko `mode="edit"` aur `initial={lead}` dekar reuse karo:
-- consent aur start-outreach checkbox edit mode mein chhupa do
-- title "Edit lead" aur button "Save changes" rakho
-- sirf badle hue fields bhejo
-- save ke baad modal aur list dono refresh karo
+**Form:** instead of a new form, reuse `NewLeadModal.tsx` with `mode="edit"` and `initial={lead}`:
+- hide the consent and start-outreach checkboxes in edit mode
+- title "Edit lead", button "Save changes"
+- send only the fields that changed
+- after saving, refresh both the modal and the list
 
-**API helper:** `updateLead(leadId, patch)` jodo, wahi helper file mein jahan `createLead` hai.
+**API helper:** add `updateLead(leadId, patch)` in the same file as `createLead`.
 
 ---
 
@@ -96,12 +98,12 @@ update(@CurrentAuth() auth, @Param('leadId', ParseUUIDPipe) leadId, @Body() body
 4. Inline pencil, table action, agent modal (#4, #5, #6)
 5. Built-in qualification edit (#7)
 
-## 5. Check karne wali cheezein (manual testing)
+## 5. What to check (manual testing)
 
-- [ ] Phone ko DNC number se badlo → lead DNC aur paused ho jaye
-- [ ] Galat phone theek karo → "phone unparsed" review reason hat jaye
-- [ ] Phone aur email dono khali karo → error aaye
-- [ ] Assigned-only agent dusre ki lead edit kare → 404 aaye
-- [ ] Edit ke baad Activity timeline mein `lead_edited` event dikhe, purani aur nayi value ke saath
-- [ ] HubSpot lead edit karke sync karo → conflict flag ho, overwrite na ho
-- [ ] Google Sheet ki lead edit karke dobara sync karo → dekho edit bacha ya overwrite hua
+- [ ] Change the phone to a DNC number → the lead becomes DNC and paused
+- [ ] Fix a bad phone → the "phone unparsed" review reason goes away
+- [ ] Clear both phone and email → an error
+- [ ] An assigned-only agent edits someone else's lead → 404
+- [ ] After an edit, the Activity timeline shows a `lead_edited` event with the old and new values
+- [ ] Edit a HubSpot lead and sync → a conflict is flagged, nothing is overwritten
+- [ ] Edit a Google Sheet lead and sync again → see whether the edit stays or is overwritten
