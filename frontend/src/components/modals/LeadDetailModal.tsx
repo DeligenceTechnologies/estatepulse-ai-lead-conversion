@@ -156,7 +156,6 @@ export const LeadDetailModal: React.FC = () => {
     selectedLeadId,
     setSelectedLeadId,
     findLead,
-    agents
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'conversation' | 'calls' | 'appointments'>('overview');
@@ -296,12 +295,11 @@ export const LeadDetailModal: React.FC = () => {
 
   if (!selectedLeadId || !lead) return null;
 
-  const assignedAgent = agents.find(a => a.id === lead.assignedAgentId) || agents[0];
   const count = (n: number | undefined) => (activity ? ` (${n})` : '');
 
   const agentLabel = isLive
     ? liveAgent?.name ?? 'Unassigned'
-    : lead.assignedAgentId ? assignedAgent.name : 'Unassigned';
+    : lead.assignedAgentName ?? 'Unassigned';
 
 
   return (
