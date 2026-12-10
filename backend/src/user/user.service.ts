@@ -20,6 +20,7 @@ import { toWorkingHoursJson } from '@/common/utils/working-hours';
 import { cleanServiceAreas } from '@/transfer/live-transfer';
 import { assertMemberAreas, assertMemberPhone } from './member-contact';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
+import { assertCanGrant, assertCanManageMember, type Actor } from '@/role/privilege';
 
 
 /** A new member; phone and areas may be missing only for one imported from a calendar. */
@@ -72,7 +73,7 @@ export class UserService {
    * A member added on Team (`web`) must come with a phone and areas. One brought in from a calendar
    * (Calendly, Cal.com) has neither there; they are asked for the first time the member is edited.
    */
-  async create(dto: NewMember, source: UserSource = UserSource.web) {
+  async create(dto: NewMember, actor: AuthContext, source: UserSource = UserSource.web) {
     const organization = await this.prisma.organization.findUnique({
       where: { id: dto.orgId },
       select: { id: true, name: true },
@@ -85,7 +86,8 @@ export class UserService {
       assertMemberPhone(fields.phone);
       assertMemberAreas(serviceAreas);
     }
-    await this.findRolesInOrg(roleIds, dto.orgId);
+    // Never more access than the person adding them holds, and the Owner role only from an Owner.
+    assertCanGrant(await this.actor(actor), await this.findRolesInOrg(roleIds, dto.orgId));
     // The plan's member limit (PLAN_LIMIT_REACHED); one place for Team and calendar imports alike.
     await this.entitlements.assertCanAddMembers(dto.orgId);
 
@@ -168,7 +170,7 @@ export class UserService {
    * everywhere and emails them a notice (never the password). Changing your own
    * password this way keeps the session you are using.
    */
-  async update(id: string, orgId: string, { password, roleIds, workingHours, serviceAreas, ...dto }: UpdateUserDto, actor?: AuthContext) {
+  async update(id: string, orgId: string, { password, roleIds, workingHours, serviceAreas, ...dto }: UpdateUserDto, actor: AuthContext) {
     const current = await this.prisma.user.findFirst({
       where: { id, orgId },
       select: {
@@ -176,11 +178,15 @@ export class UserService {
         status: true,
         phone: true,
         acceptsLiveTransfers: true,
-        roles: { select: { role: { select: { isSystem: true } } } },
+        roles: { select: { role: { select: { isSystem: true, permissions: true } } } },
         organization: { select: { name: true } },
       },
     });
     if (!current) throw new NotFoundException('User not found');
+    // Their email, password, roles or status: an Owner's only by an Owner, anyone's only by someone
+    // holding all of their access, and new roles never beyond the editor's own.
+    const by = await this.actor(actor);
+    assertCanManageMember(by, current.roles.map(({ role }) => role));
     // Phone and areas are required: an edit may leave them as they are, never clear them.
     if (dto.phone !== undefined) assertMemberPhone(dto.phone);
     if (serviceAreas !== undefined) assertMemberAreas(serviceAreas);
@@ -188,6 +194,7 @@ export class UserService {
     if (dto.acceptsLiveTransfers && dto.phone === undefined) assertMemberPhone(current.phone);
 
     const newRoles = roleIds ? await this.findRolesInOrg(roleIds, current.orgId) : undefined;
+    if (newRoles) assertCanGrant(by, newRoles);
     const isOwner = current.roles.some(({ role }) => role.isSystem);
     const losesOwner = newRoles ? !newRoles.some((role) => role.isSystem) : false;
     if (isOwner && current.status === 'active' && losesOwner) {
@@ -196,7 +203,7 @@ export class UserService {
 
     const passwordChangedAt = password !== undefined ? new Date() : undefined;
     const passwordHash = password !== undefined ? await hashPassword(password) : undefined;
-    const bySelf = actor?.userId === id;
+    const bySelf = actor.userId === id;
 
     let updated;
     try {
@@ -251,12 +258,13 @@ export class UserService {
     return flattenRoles(updated);
   }
 
-  async remove(id: string, orgId: string) {
+  async remove(id: string, orgId: string, actor: AuthContext) {
     const current = await this.prisma.user.findFirst({
       where: { id, orgId },
-      select: { orgId: true, status: true, roles: { select: { role: { select: { isSystem: true } } } } },
+      select: { orgId: true, status: true, roles: { select: { role: { select: { isSystem: true, permissions: true } } } } },
     });
     if (!current) throw new NotFoundException('User not found');
+    assertCanManageMember(await this.actor(actor), current.roles.map(({ role }) => role));
     if (current.roles.some(({ role }) => role.isSystem) && current.status === 'active') {
       await this.assertAnotherOwner(id, current.orgId);
     }
@@ -271,12 +279,18 @@ export class UserService {
   private async findRolesInOrg(roleIds: string[], orgId: string) {
     const roles = await this.prisma.role.findMany({
       where: { id: { in: roleIds }, orgId },
-      select: { id: true, isSystem: true },
+      select: { id: true, isSystem: true, permissions: true },
     });
     if (roles.length !== new Set(roleIds).size) {
       throw new BadRequestException('Every role must belong to this organization');
     }
     return roles;
+  }
+
+  /** The caller's permissions, and whether they hold the Owner role (in their own organization). */
+  private async actor(auth: AuthContext): Promise<Actor> {
+    const owner = await this.prisma.role.count({ where: { id: { in: auth.roleIds }, orgId: auth.organizationId, isSystem: true } });
+    return { permissions: auth.permissions, isOwner: owner > 0 };
   }
 
   private async assertAnotherOwner(userId: string, orgId: string) {
