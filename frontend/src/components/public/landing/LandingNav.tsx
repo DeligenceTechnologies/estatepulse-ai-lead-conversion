@@ -16,6 +16,8 @@ import type { LandingLook } from './useLandingLook';
  */
 export const NAV_LINKS = [
   { to: '/#how-it-works', label: 'How it works' },
+  // The demo call's own section (TryCallSection).
+  { to: '/#try-call', label: 'Try a call' },
   { to: '/#integrations', label: 'Integrations' },
   { to: '/#faq', label: 'FAQ' },
   { to: '/contact', label: 'Contact us' },
