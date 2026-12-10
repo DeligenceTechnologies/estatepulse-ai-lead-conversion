@@ -43,7 +43,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['lead source', 'connect form', 'jotform', 'tally', 'typeform', 'google forms', 'webhook', 'website form', 'zapier', 'make', 'integrations'],
     who: 'Owners (owner app). Connecting needs Connect and manage lead sources and accounts (integration.update).',
     where: 'Lead Sources > Integrations',
-    body: 'Open Integrations in the sidebar (tabs All, Calendar, CRM, Messaging, Other and Custom, plus a search box). Click the app\'s card, for example Tally, Jotform or Google Forms, then Connect and sign in. On the connected account click Set up, choose the form (for Google Forms, paste the Google Form link) and click Save and import. Any other app or website: on the Webhook card (Custom tab) click Create, then Create a webhook. Typeform shows Coming soon. Add a Time Zone field to your form so calls and texts follow the lead\'s local time.',
+    body: 'Open Integrations in the sidebar (tabs All, Calendar, CRM, Messaging, Other and Custom, plus a search box). Click the app\'s card, for example Tally, Jotform or Google Forms, then Connect and sign in. On the connected account click Set up, choose the form (for Google Forms, paste the Google Form link) and click Save and import. An app under Coming soon cannot be connected yet. Any other app or website: on the Webhook card (Custom tab) click Create, then Create a webhook. Add a Time Zone field to your form so calls and texts follow the lead\'s local time.',
   },
   {
     id: 'connect-crm-or-sheet',
@@ -51,7 +51,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['google sheets', 'spreadsheet', 'hubspot', 'follow up boss', 'fub', 'boldtrail', 'kvcore', 'airtable', 'crm', 'sync', 'import from crm', 'integrations'],
     who: 'Owners (owner app). Connecting needs Connect and manage lead sources and accounts (integration.update).',
     where: 'Lead Sources > Integrations',
-    body: 'Open Integrations, click the app\'s card, then Connect and sign in. Google Sheets: click Set up, paste the Google Sheet link, choose the tab and click Save and import. Airtable: Set up, choose the base and table, then Save and import. HubSpot and Follow Up Boss import contacts once connected; Sync now pulls again, and HubSpot\'s Map fields matches your own properties. Imported leads arrive Waiting for review: open each one and click Approve and start outreach. BoldTrail shows Coming soon. Configuration required means it cannot be used on this server yet.',
+    body: 'Open Integrations, click the app\'s card, then Connect and sign in. Google Sheets: click Set up, paste the Google Sheet link, choose the tab and click Save and import. Airtable: Set up, choose the base and table, then Save and import. HubSpot and Follow Up Boss import contacts once connected; Sync now pulls again, and HubSpot\'s Map fields matches your own properties. Imported leads arrive Waiting for review: open each one and click Approve and start outreach. An app under Coming soon (BoldTrail, and Follow Up Boss until it is set up) cannot be connected yet.',
   },
   {
     id: 'primary-sync',
