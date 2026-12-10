@@ -336,7 +336,7 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
           </div>
         </div>
         <p className="text-2xs text-slate-500 -mt-2">
-          Phone or email is required. Start the phone with the country code, e.g. +1 or +91.
+          Phone or email is required. Start the phone with the country code, e.g. +1.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

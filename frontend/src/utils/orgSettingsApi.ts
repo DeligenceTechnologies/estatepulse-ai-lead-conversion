@@ -8,7 +8,7 @@ import type { WorkingDay } from './workingHours';
  */
 export interface OrgSettings {
   id: string;
-  /** IANA zone the business hours are read in (server default Asia/Kolkata). */
+  /** IANA zone the business hours are read in (server default America/New_York). */
   timezone: string;
   /** Seven days (server default Mon-Fri 09:00-18:00, weekend off). */
   workingHours: WorkingDay[];

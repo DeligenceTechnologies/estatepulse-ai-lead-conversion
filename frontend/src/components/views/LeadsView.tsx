@@ -136,7 +136,7 @@ const attentionReasons = (l: LiveLead): string[] => [
   // Such a lead must never be auto-dialed. Only said here when the lead carries no warning of
   // its own about the number — otherwise this is the same news twice.
   ...(l.phone && !l.phoneValid && !(l.needsReview && l.reviewReasons.some((r) => r.startsWith('Phone')))
-    ? ['Phone cannot be dialled — fix it where this lead came from and sync again']
+    ? ['Phone cannot be dialed — fix it where this lead came from and sync again']
     : []),
   // Nothing to call or text: no number at all (an unparseable one is reported just above).
   ...(l.timezone && !l.timezone.hasPhone && !l.phone ? ['No phone number — this lead cannot be called or texted.'] : []),

@@ -47,10 +47,10 @@ export class CreateUserDto {
   @MaxLength(50)
   phone!: string;
 
-  /** IANA time zone, e.g. "Asia/Kolkata"; the database defaults to Asia/Kolkata. */
+  /** IANA time zone, e.g. "America/Chicago"; the database defaults to America/New_York. */
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsTimeZone({ message: 'timezone must be a valid IANA time zone, e.g. Asia/Kolkata' })
+  @IsTimeZone({ message: 'timezone must be a valid IANA time zone, e.g. America/Chicago' })
   @MaxLength(100)
   timezone?: string;
 

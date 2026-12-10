@@ -13,7 +13,7 @@ export const LEAD_FIELDS: { key: string; label: string; hint?: string }[] = [
   { key: 'firstName', label: 'First name' },
   { key: 'lastName', label: 'Last name' },
   { key: 'email', label: 'Email' },
-  { key: 'phone', label: 'Phone', hint: 'Needs the country code, e.g. +91' },
+  { key: 'phone', label: 'Phone', hint: 'Needs the country code, e.g. +1' },
   { key: 'location', label: 'Location' },
   { key: 'timeline', label: 'Timeline' },
   { key: 'minBudget', label: 'Budget (min)' },

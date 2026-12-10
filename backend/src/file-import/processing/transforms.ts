@@ -149,7 +149,7 @@ export function applyTransform(
           value: scalarText,
           warning: scalarText.trim().startsWith('+')
             ? `"${scalarText}" is not a phone number we can read`
-            : `"${scalarText}" has no country code, so we cannot tell which country it is from — add one, e.g. +91 98765 43210`,
+            : `"${scalarText}" has no country code, so we cannot tell which country it is from — add one, e.g. +1 512 555 0100`,
         };
       }
       return { value: parsed.number };
@@ -158,7 +158,7 @@ export function applyTransform(
     case 'timezone': {
       if (!scalarText.trim()) return { value: null };
       const zone = parseTimeZone(scalarText);
-      return zone ? { value: zone } : { value: null, warning: `Unrecognised time zone "${scalarText}" — the lead's phone number decides instead` };
+      return zone ? { value: zone } : { value: null, warning: `Unrecognized time zone "${scalarText}" — the lead's phone number decides instead` };
     }
 
     case 'number': {
@@ -176,7 +176,7 @@ export function applyTransform(
       if (hit) return { value: hit };
       return {
         value: transform.fallback ?? null,
-        warning: `Unrecognised option "${textValues[0]}"`,
+        warning: `Unrecognized option "${textValues[0]}"`,
       };
     }
 

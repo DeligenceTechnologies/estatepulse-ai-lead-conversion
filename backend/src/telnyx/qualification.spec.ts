@@ -293,7 +293,7 @@ describe('memoryVariables edge cases', () => {
 
   it('counts a blank text field as not answered', () => {
     const v = memoryVariables(normalizeQuestions(null), { ...emptyLead, location: '   ' });
-    expect(v.questionsToAsk).toContain('Which area or neighbourhood are you looking in?');
+    expect(v.questionsToAsk).toContain('Which area or neighborhood are you looking in?');
   });
 
   it('asks every enabled question when no lead is known (the assistant defaults)', () => {

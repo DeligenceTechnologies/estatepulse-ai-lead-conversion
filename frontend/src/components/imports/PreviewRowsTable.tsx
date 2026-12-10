@@ -67,7 +67,7 @@ export const PreviewRowsTable: React.FC<{
               {noCountryCode} {noCountryCode === 1 ? 'row carries a phone number' : 'rows carry phone numbers'} with no country code
             </span>
             . We do not guess one — the same digits are a valid number in dozens of countries, and a wrong guess is a lead
-            nobody can reach. These rows are flagged and will never be dialled. Add the code in your sheet (+91 98765 43210)
+            nobody can reach. These rows are flagged and will never be dialed. Add the code in your sheet (+1 512 555 0100)
             and import again.
           </span>
         </div>

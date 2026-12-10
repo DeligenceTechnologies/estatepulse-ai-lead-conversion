@@ -41,9 +41,9 @@ const MAX_LEADS_LIMIT = 1000;
 /** The device's zone, else the server default. */
 const browserTimeZone = (): string => {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
   } catch {
-    return 'Asia/Kolkata';
+    return 'America/New_York';
   }
 };
 
@@ -349,7 +349,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     onChange={(e) => setPhone(e.target.value)}
                     autoComplete="off"
                     maxLength={50}
-                    placeholder="+91 98765 43210"
+                    placeholder="+1 512 555 0100"
                     required
                     aria-required="true"
                     disabled={saving}

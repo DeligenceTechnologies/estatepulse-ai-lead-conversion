@@ -89,7 +89,7 @@ export const EXTRACTION_JSON_SCHEMA = {
         'When the caller intends to buy. within_30_days, 1_3_months, 3_6_months, over_6_months, or unknown if they never said.',
     },
     budget_identified: { type: 'boolean', description: 'The caller stated a budget, price range or price ceiling.' },
-    location_identified: { type: 'boolean', description: 'The caller named a city, area, neighbourhood or zip code.' },
+    location_identified: { type: 'boolean', description: 'The caller named a city, area, neighborhood or zip code.' },
     pre_approved: { type: 'boolean', description: 'The caller said they are pre-approved for a mortgage or buying all cash.' },
     appointment_requested: {
       type: 'boolean',
@@ -123,7 +123,7 @@ export const EXTRACTION_JSON_SCHEMA = {
     },
     location: {
       type: ['string', 'null'],
-      description: 'Where they want to buy (city, area, neighbourhood or zip), as the caller said it. null if not said.',
+      description: 'Where they want to buy (city, area, neighborhood or zip), as the caller said it. null if not said.',
     },
     bedrooms: { type: ['integer', 'null'], description: 'Bedrooms they need, as a whole number. null if not said.' },
     financing: {

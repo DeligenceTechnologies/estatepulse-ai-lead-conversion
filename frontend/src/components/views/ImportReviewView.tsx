@@ -435,7 +435,7 @@ export const ImportReviewView: React.FC = () => {
                           className={`block truncate ${i.lead?.phone && !i.lead.phoneValid ? 'text-amber-300' : ''}`}
                           title={
                             i.lead?.phone && !i.lead.phoneValid
-                              ? `${i.lead.phone} — no country code, so this cannot be dialled. Add the code in the file and upload it again.`
+                              ? `${i.lead.phone} — no country code, so this cannot be dialed. Add the code in the file and upload it again.`
                               : (i.lead?.phone ?? undefined)
                           }
                         >

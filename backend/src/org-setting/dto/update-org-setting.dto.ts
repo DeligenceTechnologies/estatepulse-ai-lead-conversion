@@ -6,7 +6,7 @@ import { MAX_CONTACT_COUNTRIES } from '@/telnyx/destinations';
 export class UpdateOrgSettingDto {
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsTimeZone({ message: 'timezone must be a valid IANA time zone, e.g. Asia/Kolkata' })
+  @IsTimeZone({ message: 'timezone must be a valid IANA time zone, e.g. America/Chicago' })
   @MaxLength(100)
   timezone?: string;
 
