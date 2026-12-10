@@ -28,6 +28,8 @@ import { TryCallSection } from './landing/TryCallSection';
  *   2. The problem: sourced numbers on slow replies, and the three reasons it
  *      keeps happening (Problem.tsx, PAINS).
  *   3. How it works: three steps, one per reason, each linking down.
+ *   3a. Try the AI agent (#try-call): the visitor plays a home buyer and the AI
+ *      agent calls their phone, the way it calls a new lead (TryCallSection).
  *   4. Step 1, catch every lead (#capture).
  *   5. Step 2, follow up in minutes (#follow-up): call, text, book, score.
  *   6. Step 3, run it all by asking (#assistant): the assistant, things to ask,
@@ -71,9 +73,9 @@ export const LandingPage: React.FC = () => {
         <WorksWith />
         <Problem />
         <HowItWorks />
+        <TryCallSection />
         <CaptureStep />
         <FollowUpStep />
-        <TryCallSection />
         <AssistantStep />
         <AskExamples />
         <AssistantEverywhere />

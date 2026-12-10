@@ -21,7 +21,7 @@ type Chapter = {
   body: string;
   points: string[];
   Scene: React.FC;
-  /** Shown under the points, e.g. the call chapter's "Get a call now". */
+  /** Shown under the points, e.g. the call chapter's "Let the AI agent call me". */
   Cta?: React.FC;
 };
 

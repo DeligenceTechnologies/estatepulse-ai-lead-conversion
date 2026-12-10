@@ -50,12 +50,12 @@ export const Hero: React.FC = () => {
             </Link>
             <BookDemoButton className="lp-btn lp-btn-ghost" />
           </div>
-          {/* The demo call has its own section further down (TryCallSection); this points to it. */}
+          {/* The demo call has its own section, right after How it works (TryCallSection); this points to it. */}
           <a className="lp-try-link lp-load d5" href="#try-call">
             <span className="lp-try-link-icon" aria-hidden>
               <PhoneCall />
             </span>
-            Hear the AI call your phone, free <ArrowDown />
+            Try the AI agent on your own phone, free <ArrowDown />
           </a>
           <ul className="lp-assure lp-load d5">
             {ASSURANCES.map((a) => (

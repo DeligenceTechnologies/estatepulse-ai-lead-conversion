@@ -19,10 +19,11 @@ interface FormFields {
   lastName: string;
   country: CountryId;
   phone: string;
+  company: string;
   email: string;
   website: string;
 }
-const EMPTY: FormFields = { firstName: '', lastName: '', country: 'US', phone: '', email: '', website: '' };
+const EMPTY: FormFields = { firstName: '', lastName: '', country: 'US', phone: '', company: '', email: '', website: '' };
 
 /** The server words its own refusals for the visitor ("We already called this number today"). */
 function errorText(err: unknown): string {
@@ -31,8 +32,9 @@ function errorText(err: unknown): string {
 }
 
 /**
- * "Get a call now": a button that opens the speed-to-lead demo in a dialog. The visitor fills in what
- * a buyer would and RealtyVA's AI calls them once, the way it calls a new lead (backend: demo-call).
+ * "Let the AI agent call me": a button that opens the demo call in a dialog. The visitor plays a home
+ * buyer and RealtyVA's AI agent calls them once, the way it calls a new lead, on behalf of the company
+ * they enter (RealtyVA when they leave it empty; backend: demo-call).
  *
  * Built like BookDemoButton: a native <dialog> rendered at the page's root (.lp), so it keeps the
  * page's light or dark look, with the same backdrop, card and header. Escape, the close button or a
@@ -42,7 +44,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   className = 'lp-btn lp-btn-primary',
   children = (
     <>
-      <PhoneCall /> Get a call now
+      <PhoneCall /> Let the AI agent call me
     </>
   ),
 }) => {
@@ -112,6 +114,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
       firstName: form.firstName.trim(),
       phone,
       ...(form.lastName.trim() ? { lastName: form.lastName.trim() } : {}),
+      ...(form.company.trim() ? { company: form.company.trim() } : {}),
       ...(form.email.trim() ? { email: form.email.trim() } : {}),
       ...(form.website ? { website: form.website } : {}),
       ...(captcha ? { captchaToken: captcha } : {}),
@@ -152,8 +155,8 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                   <PhoneCall />
                 </span>
                 <div>
-                  <h2 id={titleId}>{state.kind === 'sent' ? 'Your demo call is on its way' : 'Hear RealtyVA call a lead'}</h2>
-                  <p>A speed-to-lead demo. Free, and one call per number a day.</p>
+                  <h2 id={titleId}>{state.kind === 'sent' ? 'Your demo call is on its way' : 'Let our AI agent call you'}</h2>
+                  <p>A free product demo, not a sales call. One call per number a day.</p>
                 </div>
                 <button type="button" className="lp-icon-btn" onClick={close} aria-label="Close">
                   <X />
@@ -168,8 +171,8 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                     </span>
                     <h3>Calling you now{state.name ? `, ${state.name}` : ''}.</h3>
                     <p>
-                      Your phone should ring within a minute. Answer it like a buyer would: tell it what you’re looking for,
-                      or ask it anything.
+                      Your phone should ring within a minute. You’re the home buyer: tell the AI what you’re looking for, or
+                      ask it anything.
                     </p>
                     <button type="button" className="lp-btn lp-btn-primary" onClick={close}>
                       Done
@@ -177,25 +180,20 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                   </div>
                 ) : (
                   <form onSubmit={submit}>
-                    <p className="lp-dc-lede">What happens the moment a lead comes in:</p>
+                    <p className="lp-dc-lede">How the demo works:</p>
                     <ol className="lp-dc-flow">
                       <li>
-                        <strong>A lead fills in your form.</strong> RealtyVA texts them, then its AI calls about a minute
-                        later, while the home is still on their mind.
+                        <strong>You play a home buyer</strong> who just asked about a home on your website.
                       </li>
                       <li>
-                        <strong>It asks what your agent would.</strong> Area, budget, timeline, bedrooms and financing,
-                        then it scores the lead hot, warm or cold.
+                        <strong>Our AI agent calls you within a minute,</strong> speaking for the company you enter below.
                       </li>
                       <li>
-                        <strong>It hands over a next step.</strong> A meeting booked on your calendar, or the live call put
-                        through to an agent when the lead wants a person.
+                        <strong>It asks what a buyer gets asked:</strong> area, budget, timeline, bedrooms and financing.
+                        Answer as a buyer would, or ask it anything.
                       </li>
                     </ol>
-                    <p className="lp-dc-tagline">The AI makes the first call. Your agents close the deal.</p>
-                    <p className="lp-dc-try">
-                      Try it: enter your details and RealtyVA will call you just as it would call one of your leads.
-                    </p>
+                    <p className="lp-dc-try">Your details</p>
 
                     <div className="lp-dc-row">
                       <label>
@@ -227,6 +225,11 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                       <span className="lp-dc-hint">The demo calls US and Indian mobile numbers, once per number a day.</span>
                     </div>
                     <label>
+                      <span>Company name</span>
+                      <input maxLength={40} autoComplete="organization" placeholder="Oakline Realty" value={form.company} onChange={set('company')} />
+                      <span className="lp-dc-hint">The AI calls on behalf of this company. Leave it empty to hear RealtyVA.</span>
+                    </label>
+                    <label>
                       <span>Email</span>
                       <input type="email" maxLength={255} autoComplete="email" placeholder="ryan@example.com" value={form.email} onChange={set('email')} />
                     </label>
@@ -249,8 +252,9 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                       {busy ? 'Placing the call…' : 'Call me now'}
                     </button>
                     <p className="lp-dc-fine">
-                      By tapping “Call me now” you agree to one call from RealtyVA’s AI at this number, for this demo. The AI
-                      says it’s an AI. We don’t share your details. See our <Link to="/privacy">Privacy Policy</Link>.
+                      By tapping “Call me now” you agree to one demo call from RealtyVA’s AI agent at this number. It’s a product
+                      demo, not a sales call, and the AI says it’s an AI. We don’t share your details. See our{' '}
+                      <Link to="/privacy">Privacy Policy</Link>.
                     </p>
                   </form>
                 )}
@@ -267,6 +271,6 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
 export const TryTheCall: React.FC = () => (
   <div className="lp-dc-cta">
     <DemoCallButton />
-    <span className="lp-dc-note">Hear it on your own phone · Free · US and Indian numbers</span>
+    <span className="lp-dc-note">You play the buyer · Free product demo · US and Indian numbers</span>
   </div>
 );

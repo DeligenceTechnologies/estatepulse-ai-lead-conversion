@@ -175,7 +175,8 @@
 .lp-menu .lp-menu-signin { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; color: var(--accent); }
 @media (min-width: 720px) { .lp-menu { left: auto; right: 32px; width: 300px; } }
 /* The four links and the buttons fit from 960px; narrower screens get the menu. */
-@media (min-width: 960px) { .lp-nav-links { display: flex; } .lp-nav-cta { margin-left: 0; } .lp-menu-btn, .lp-menu { display: none; } }
+/* The five section links need about 1060px; below that they fold into the menu. */
+@media (min-width: 1060px) { .lp-nav-links { display: flex; } .lp-nav-cta { margin-left: 0; } .lp-menu-btn, .lp-menu { display: none; } }
 @media (min-width: 1180px) { .lp-nav-links { gap: 32px; } }
 @media (max-width: 600px) { .lp-signin { display: none; } .lp-nav-pill { padding-left: 12px; gap: 8px; } .lp-brand-logo { height: 30px; } }
 @media (max-width: 480px) { .lp-brand-logo { display: none; } .lp-brand-mark { display: block; } }
@@ -1059,7 +1060,7 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
   .lp *, .lp *::before, .lp *::after { animation: none !important; transition: none !important; }
 }
 
-/* Speed-to-lead demo call ("Get a call now", DemoCallModal.tsx): the Book a demo dialog's shell, sized for a form */
+/* The demo call ("Let the AI agent call me", DemoCallModal.tsx): the Book a demo dialog's shell, sized for a form */
 .lp-dc-cta { display: grid; justify-items: start; gap: 10px; margin-top: 10px; }
 .lp-dc-cta .lp-btn svg { width: 18px; height: 18px; }
 .lp-dc-note { font-size: 13px; color: var(--muted); }
@@ -1070,8 +1071,7 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-dc-flow { display: grid; gap: 10px; margin: 0; padding: 0 0 0 20px; list-style: decimal; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .lp-dc-flow li::marker { color: var(--accent); font-weight: 700; }
 .lp-dc-flow strong { color: var(--ink); font-weight: 700; }
-.lp-dc-tagline { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; }
-.lp-dc-try { margin: 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.lp-dc-try { margin: 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 700; }
 .lp-dc-body label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; }
 .lp-dc-label { font-size: 13px; font-weight: 700; }
 .lp-dc-body input { height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 15px; font-weight: 400; outline: none; transition: border-color 0.15s; }
@@ -1082,7 +1082,7 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-dc-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .lp-dc-phone { display: grid; gap: 6px; }
 .lp-dc-phone-row { display: grid; grid-template-columns: 112px 1fr; gap: 8px; }
-.lp-dc-hint { font-size: 12px; color: var(--muted); }
+.lp-dc-hint { font-size: 12px; font-weight: 400; color: var(--muted); }
 .lp-dc-trap { position: absolute !important; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .lp-dc-error { margin: 0; padding: 10px 14px; border-radius: 12px; font-size: 14px; color: #e5484d; background: color-mix(in srgb, #e5484d 10%, transparent); }
 .lp-dc-captcha { min-height: 65px; display: flex; justify-content: center; }
@@ -1122,38 +1122,45 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-try-link-icon { position: relative; width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); animation: lp-ping 1.8s infinite; }
 .lp-try-link-icon svg { width: 16px; height: 16px; }
 
-/* Try it yourself: the demo call's own section. */
+/* Try the AI agent: the demo call's own section (TryCallSection.tsx). Its phone is .lp-tcp, kept apart
+   from the call chapter's .lp-phone card (CallDemo.tsx). */
 .lp-tc-band { position: relative; isolation: isolate; overflow: hidden; display: grid; gap: 40px; align-items: center; padding: 56px 56px; border-radius: 32px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); background: radial-gradient(70% 90% at 100% 50%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%), radial-gradient(60% 70% at 0% 0%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 70%), var(--surface); box-shadow: var(--shadow); }
 @media (min-width: 960px) { .lp-tc-band { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 56px; } }
 .lp-tc-glow { position: absolute; inset: 0; z-index: -1; background-image: linear-gradient(color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px); background-size: 44px 44px; -webkit-mask-image: radial-gradient(ellipse 60% 70% at 100% 50%, #000 10%, transparent 70%); mask-image: radial-gradient(ellipse 60% 70% at 100% 50%, #000 10%, transparent 70%); }
 .lp-tc-copy { display: grid; gap: 18px; justify-items: start; }
-.lp-tc-copy .lp-ticks { margin: 4px 0 6px; }
-.lp-tc-copy .lp-ticks li { font-size: 15.5px; }
-.lp-tc-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.lp-tc-steps { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 16px; }
+.lp-tc-steps li { display: flex; gap: 14px; align-items: flex-start; }
+.lp-tc-steps .n { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 50%; font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.lp-tc-steps h3 { margin: 4px 0 3px; font-size: 16.5px; font-weight: 700; letter-spacing: -0.01em; }
+.lp-tc-steps p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--muted); }
+.lp-tc-cta { display: grid; justify-items: start; gap: 10px; margin-top: 4px; }
 .lp-tc-cta .lp-tc-btn { height: 56px; padding: 0 30px; font-size: 16px; }
 .lp-tc-cta .lp-tc-btn svg { width: 19px; height: 19px; }
 .lp-tc-stage { display: grid; place-items: center; }
-.lp-phone { position: relative; width: min(100%, 300px); aspect-ratio: 300 / 580; padding: 12px; border-radius: 48px; background: #050b16; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 40px 80px -30px rgba(2, 10, 22, 0.75), 0 0 80px -20px color-mix(in srgb, var(--accent) 45%, transparent); }
-.lp-phone-notch { position: absolute; top: 22px; left: 50%; z-index: 2; width: 92px; height: 24px; border-radius: 999px; background: #050b16; transform: translateX(-50%); }
-.lp-phone-screen { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 64px 18px 26px; border-radius: 38px; text-align: center; color: #eaf1fa; background: radial-gradient(90% 55% at 50% 18%, rgba(45, 212, 191, 0.28), transparent 70%), linear-gradient(180deg, #0d2747, #041124 75%); }
-.lp-phone-status { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: #7dd3c8; }
-.lp-phone-avatar { position: relative; width: 86px; height: 86px; margin: 22px 0 14px; display: grid; place-items: center; border-radius: 50%; background: #0a1d36; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
-.lp-phone-avatar img { width: 52px; height: 52px; object-fit: contain; }
-.lp-phone-avatar i { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid #2dd4bf; animation: lp-tc-ring 2.4s var(--ease) infinite; }
-.lp-phone-avatar i + i { animation-delay: 1.2s; }
-@keyframes lp-tc-ring { from { transform: scale(1); opacity: 0.8; } to { transform: scale(1.75); opacity: 0; } }
-.lp-phone-name { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
-.lp-phone-sub { margin-top: 4px; font-size: 13px; color: #9aabc3; }
-.lp-phone-said { margin: auto 0 0; padding: 12px 14px; border-radius: 16px; font-size: 12.5px; line-height: 1.5; text-align: left; color: #dbe6f3; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.1); }
-.lp-phone-said span { display: block; margin-bottom: 4px; font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #7dd3c8; }
-.lp-phone-actions { display: flex; justify-content: center; gap: 64px; margin-top: 20px; }
-.lp-phone-actions > span { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; color: #fff; }
-.lp-phone-actions svg { width: 24px; height: 24px; }
-.lp-phone-actions .no { background: #ef4444; }
-.lp-phone-actions .yes { background: #22c55e; animation: lp-tc-nudge 1.6s ease-in-out infinite; }
-@keyframes lp-tc-nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-@media (max-width: 720px) { .lp-tc-band { padding: 34px 22px; border-radius: 24px; gap: 32px; } .lp-tc-cta .lp-tc-btn { width: 100%; } .lp-phone { width: min(100%, 270px); } }
-@media (prefers-reduced-motion: reduce) { .lp-try-link-icon, .lp-phone-avatar i, .lp-phone-actions .yes { animation: none; } }
+.lp-tcp-wrap { margin: 0; width: 100%; display: grid; justify-items: center; gap: 16px; }
+.lp-tcp-wrap figcaption { max-width: 32ch; font-size: 13px; text-align: center; color: var(--muted); }
+.lp-tcp { position: relative; width: min(100%, 300px); aspect-ratio: 300 / 600; padding: 12px; border-radius: 48px; background: #050b16; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 40px 80px -30px rgba(2, 10, 22, 0.75), 0 0 80px -20px color-mix(in srgb, var(--accent) 45%, transparent); }
+.lp-tcp-notch { position: absolute; top: 22px; left: 50%; z-index: 2; width: 92px; height: 24px; border-radius: 999px; background: #050b16; transform: translateX(-50%); }
+.lp-tcp-screen { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 56px 14px 20px; border-radius: 38px; color: #eaf1fa; background: radial-gradient(90% 40% at 50% 6%, rgba(45, 212, 191, 0.24), transparent 70%), linear-gradient(180deg, #0d2747, #041124 75%); }
+.lp-tcp-head { display: grid; justify-items: center; gap: 3px; padding-bottom: 14px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.lp-tcp-avatar { width: 46px; height: 46px; margin-bottom: 5px; display: grid; place-items: center; border-radius: 50%; font-size: 19px; font-weight: 800; color: #041124; background: linear-gradient(135deg, #99f6e4, #2dd4bf); }
+.lp-tcp-head b { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
+.lp-tcp-live { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #9aabc3; }
+.lp-tcp-live i { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; animation: lp-ping 1.8s infinite; }
+.lp-tcp-chat { flex: 1; min-height: 0; list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 9px; align-content: start; }
+.lp-tcp-chat li { max-width: 92%; padding: 8px 11px; border-radius: 14px; font-size: 12px; line-height: 1.45; animation: lp-tcp-in 0.5s var(--ease) both; }
+.lp-tcp-chat li span { display: block; margin-bottom: 2px; font-family: var(--mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.lp-tcp-chat .ai { justify-self: start; border-bottom-left-radius: 4px; color: #dbe6f3; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1); }
+.lp-tcp-chat .ai span { color: #7dd3c8; }
+.lp-tcp-chat .you { justify-self: end; border-bottom-right-radius: 4px; color: #041124; background: #5eead4; }
+.lp-tcp-chat .you span { color: #0b5a51; }
+.lp-tcp-chat li:nth-child(2) { animation-delay: 0.9s; }
+.lp-tcp-chat li:nth-child(3) { animation-delay: 1.8s; }
+@keyframes lp-tcp-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.lp-tcp-end { align-self: center; width: 50px; height: 50px; margin-top: 10px; flex: none; display: grid; place-items: center; border-radius: 50%; color: #fff; background: #ef4444; }
+.lp-tcp-end svg { width: 22px; height: 22px; }
+@media (max-width: 720px) { .lp-tc-band { padding: 34px 22px; border-radius: 24px; gap: 32px; } .lp-tc-cta, .lp-tc-cta .lp-tc-btn { width: 100%; } .lp-tcp { width: min(100%, 284px); } }
+@media (prefers-reduced-motion: reduce) { .lp-try-link-icon, .lp-tcp-live i, .lp-tcp-chat li { animation: none; } }
 /* From the hero link, the band itself (not the section's padding) lands just under the nav. */
 .lp main .lp-tc { scroll-margin-top: 12px; }
 @media (max-width: 720px) { .lp main .lp-tc { scroll-margin-top: 28px; } }
