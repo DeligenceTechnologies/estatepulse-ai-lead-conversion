@@ -1,0 +1,235 @@
+@import 'tailwindcss';
+
+/*
+ * Every colour lives here. Components use the role names (bg-surface,
+ * text-fg-muted, bg-brand-600 ...), so a theme switch is one attribute on
+ * <html>: data-theme="dark" | "light".
+ */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #0b1017;
+  --surface: #111821;
+  --surface-2: #161f2a;
+  --surface-3: #1d2834;
+  --line: #233040;
+  --line-strong: #31414f;
+  --fg: #eef2f6;
+  --fg-body: #cfd7e0;
+  --fg-muted: #a3b0be;
+  --fg-subtle: #7f8d9c;
+  --overlay: rgb(3 7 12 / 0.66);
+
+  --brand-50: #ecfdf5;
+  --brand-100: #d1fae5;
+  --brand-200: #a7f3d0;
+  --brand-300: #6ee7b7;
+  --brand-400: #34d399;
+  --brand-500: #10b981;
+  --brand-600: #059669;
+  --brand-700: #047857;
+  --brand-soft: rgb(16 185 129 / 0.14);
+  --brand-ink: #34d399;
+
+  /* Status: icon + label always ride along, colour never works alone. */
+  --good: #22c55e;
+  --good-soft: rgb(34 197 94 / 0.14);
+  --good-ink: #4ade80;
+  --warn: #fbb315;
+  --warn-soft: rgb(251 179 21 / 0.14);
+  --warn-ink: #fcd34d;
+  --bad: #ef4444;
+  --bad-soft: rgb(239 68 68 / 0.15);
+  --bad-ink: #f87171;
+  --info: #3b82f6;
+  --info-soft: rgb(59 130 246 / 0.15);
+  --info-ink: #7ab4ff;
+
+  /* Chart chrome and categorical slots (validated order, dark steps). */
+  --grid: #222d39;
+  --axis: #3a4856;
+  --s1: #338ced;
+  --s2: #e76624;
+  --s3: #00a888;
+  --s4: #d28e05;
+  --s5: #e24d8b;
+  --s6: #0aac23;
+  --s7: #9887ef;
+  --s8: #eb6263;
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px -12px rgb(0 0 0 / 0.6);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --page: #f3f2ee;
+  --surface: #fdfcf9;
+  --surface-2: #f6f5f0;
+  --surface-3: #eeece5;
+  --line: #e4e1d8;
+  --line-strong: #cfcabd;
+  --fg: #1a1714;
+  --fg-body: #3a342d;
+  --fg-muted: #5c544a;
+  --fg-subtle: #766d61;
+  --overlay: rgb(20 17 14 / 0.4);
+
+  --brand-soft: rgb(5 150 105 / 0.1);
+  --brand-ink: #047857;
+  --good: #16a34a;
+  --good-soft: rgb(22 163 74 / 0.1);
+  --good-ink: #15803d;
+  --warn: #d97706;
+  --warn-soft: rgb(217 119 6 / 0.11);
+  --warn-ink: #a16207;
+  --bad: #dc2626;
+  --bad-soft: rgb(220 38 38 / 0.09);
+  --bad-ink: #b91c1c;
+  --info: #2563eb;
+  --info-soft: rgb(37 99 235 / 0.09);
+  --info-ink: #1d4ed8;
+
+  --grid: #ebe8e0;
+  --axis: #c9c4b8;
+  --s1: #257de0;
+  --s2: #f47230;
+  --s3: #00b894;
+  --s4: #f2a600;
+  --s5: #ee7fac;
+  --s6: #008a17;
+  --s7: #6a4ce2;
+  --s8: #ec4647;
+  --shadow: 0 1px 2px rgb(40 30 20 / 0.05), 0 8px 24px -16px rgb(40 30 20 / 0.18);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-body: var(--fg-body);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-overlay: var(--overlay);
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-300: var(--brand-300);
+  --color-brand-400: var(--brand-400);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-ink: var(--brand-ink);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-good-ink: var(--good-ink);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-ink: var(--warn-ink);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-bad-ink: var(--bad-ink);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-ink: var(--info-ink);
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --shadow-card: var(--shadow);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--page);
+  color: var(--fg-body);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.anim-rise {
+  animation: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.anim-slide {
+  animation: slide-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.anim-fade {
+  animation: fade 0.2s ease both;
+}
+.anim-pop {
+  animation: pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .anim-rise,
+  .anim-slide,
+  .anim-fade,
+  .anim-pop {
+    animation: none;
+  }
+}

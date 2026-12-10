@@ -1,0 +1,57 @@
+import {BrowserRouter, Navigate, Route, Routes} from 'react-router-dom';
+import {Shell} from './components/layout/Shell';
+import {ToastProvider} from './components/ui';
+import {AppProvider, useApp} from './lib/app';
+import {AiUsage} from './pages/AiUsage';
+import {AuditLog} from './pages/AuditLog';
+import {Billing} from './pages/Billing';
+import {Dashboard} from './pages/Dashboard';
+import {Integrations} from './pages/Integrations';
+import {Leads} from './pages/Leads';
+import {Login} from './pages/Login';
+import {Messaging} from './pages/Messaging';
+import {NotFound} from './pages/NotFound';
+import {OrganizationDetail} from './pages/OrganizationDetail';
+import {Organizations} from './pages/Organizations';
+import {Reports} from './pages/Reports';
+import {Settings} from './pages/Settings';
+import {Support} from './pages/Support';
+import {SystemStatus} from './pages/SystemStatus';
+import {Users} from './pages/Users';
+
+const Gate = () => {
+  const {signedIn} = useApp();
+  if (!signedIn) return <Login />;
+  return (
+    <Routes>
+      <Route element={<Shell />}>
+        <Route index element={<Dashboard />} />
+        <Route path="organizations" element={<Organizations />} />
+        <Route path="organizations/:id" element={<OrganizationDetail />} />
+        <Route path="users" element={<Users />} />
+        <Route path="leads" element={<Leads />} />
+        <Route path="billing" element={<Billing />} />
+        <Route path="integrations" element={<Integrations />} />
+        <Route path="messaging" element={<Messaging />} />
+        <Route path="ai" element={<AiUsage />} />
+        <Route path="system" element={<SystemStatus />} />
+        <Route path="support" element={<Support />} />
+        <Route path="audit" element={<AuditLog />} />
+        <Route path="reports" element={<Reports />} />
+        <Route path="settings" element={<Settings />} />
+        <Route path="login" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+};
+
+export const App = () => (
+  <AppProvider>
+    <ToastProvider>
+      <BrowserRouter>
+        <Gate />
+      </BrowserRouter>
+    </ToastProvider>
+  </AppProvider>
+);
