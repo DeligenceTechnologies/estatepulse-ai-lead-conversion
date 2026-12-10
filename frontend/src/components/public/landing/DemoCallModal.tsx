@@ -263,23 +263,6 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   );
 };
 
-/**
- * The demo call offered where people decide (the hero): a card that says what happens, with the
- * button. The same dialog as everywhere else.
- */
-export const TryCallCard: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <div className={`lp-try ${className}`.trim()}>
-    <span className="lp-try-icon" aria-hidden>
-      <PhoneCall />
-    </span>
-    <div className="lp-try-text">
-      <b>Hear the AI call you</b>
-      <span>Enter your number and RealtyVA calls you within seconds, the way it calls a new lead. Free.</span>
-    </div>
-    <DemoCallButton className="lp-btn lp-btn-primary lp-try-btn" />
-  </div>
-);
-
 /** The call chapter's "try it yourself": the button and what to expect. */
 export const TryTheCall: React.FC = () => (
   <div className="lp-dc-cta">

@@ -17,6 +17,7 @@ import { MemoryLayers } from './landing/MemoryLayers';
 import { Problem } from './landing/Problem';
 import { Reveal } from './landing/Reveal';
 import { Safety } from './landing/Safety';
+import { TryCallSection } from './landing/TryCallSection';
 
 /**
  * The public home page, shown at `/` to anyone who is not signed in.
@@ -72,6 +73,7 @@ export const LandingPage: React.FC = () => {
         <HowItWorks />
         <CaptureStep />
         <FollowUpStep />
+        <TryCallSection />
         <AssistantStep />
         <AskExamples />
         <AssistantEverywhere />

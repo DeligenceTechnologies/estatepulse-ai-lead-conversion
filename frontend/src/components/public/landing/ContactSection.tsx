@@ -5,7 +5,6 @@ import { ApiError, messageFor } from '../../../lib/api';
 import { LEGAL_ENTITY } from '../../../content/legal';
 import { sendContactMessage, type ContactTopic } from '../../../utils/contactApi';
 import { BookDemoButton } from './BookDemo';
-import { TryCallCard } from './DemoCallModal';
 import { Reveal } from './Reveal';
 
 /**
@@ -277,7 +276,6 @@ export const ContactSection: React.FC<{ page?: boolean }> = ({ page = false }) =
             Create your organization
           </Link>
         </div>
-        <TryCallCard />
         <p className="lp-contact-mail">
           <Mail /> Prefer email? Write to{' '}
           <a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>{LEGAL_ENTITY.contactEmail}</a>

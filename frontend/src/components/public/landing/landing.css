@@ -946,9 +946,7 @@ h3.lp-ask-steps-title { margin: 64px 0 36px; text-align: center; font-size: 22px
 .lp-contact-pitch .lp-h2 { font-size: clamp(30px, 3.4vw, 44px); }
 .lp-contact-pitch .lp-ticks { margin: 2px 0 4px; }
 .lp-contact-pitch .lp-ticks li { font-size: 15px; }
-.lp-contact-pitch .lp-try { align-self: stretch; max-width: none; margin-top: auto; padding: 18px 18px 18px 20px; background: rgba(45, 212, 191, 0.1); border-color: rgba(45, 212, 191, 0.5); box-shadow: 0 0 0 4px rgba(45, 212, 191, 0.07), 0 22px 48px -24px rgba(45, 212, 191, 0.6); }
-.lp-contact-pitch .lp-try-text b { font-size: 16.5px; }
-.lp-contact-mail { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.lp-contact-mail { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: auto 0 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .lp-contact-mail svg { width: 16px; height: 16px; color: var(--accent); }
 .lp-contact-mail a { color: var(--ink); font-weight: 700; }
 .lp-contact-card { padding: 36px 36px 28px; border-radius: 28px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); transition: background-color 0.3s, border-color 0.3s; }
@@ -1065,16 +1063,6 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-dc-cta { display: grid; justify-items: start; gap: 10px; margin-top: 10px; }
 .lp-dc-cta .lp-btn svg { width: 18px; height: 18px; }
 .lp-dc-note { font-size: 13px; color: var(--muted); }
-.lp-try { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 560px; padding: 14px 14px 14px 16px; border-radius: 20px; border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); box-shadow: 0 18px 40px -28px color-mix(in srgb, var(--accent) 60%, transparent); }
-.lp-try-icon { position: relative; width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); animation: lp-ping 1.8s infinite; }
-.lp-try-icon svg { width: 20px; height: 20px; }
-.lp-try-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.lp-try-text b { font-size: 15px; font-weight: 800; color: var(--ink); }
-.lp-try-text span { font-size: 13.5px; line-height: 1.45; color: var(--muted); }
-.lp-try .lp-try-btn { height: 44px; padding: 0 18px; font-size: 14px; flex: none; }
-.lp-try .lp-try-btn svg { width: 17px; height: 17px; }
-@media (max-width: 560px) { .lp-try { flex-wrap: wrap; } .lp-try-text { flex-basis: calc(100% - 58px); } .lp-try .lp-try-btn { width: 100%; } }
-@media (prefers-reduced-motion: reduce) { .lp-try-icon { animation: none; } }
 .lp-demo-card.lp-dc-card { width: min(100%, 560px); height: auto; max-height: 100%; }
 .lp-dc-body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 24px; }
 .lp-dc-body form { display: grid; gap: 14px; }
@@ -1125,3 +1113,47 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-cc-list .code { color: var(--muted); font-size: 13px; }
 .lp-cc-list .tick { width: 16px; height: 16px; color: var(--accent); }
 @media (max-width: 600px) { .lp-demo-card.lp-dc-card { width: 100%; height: 100%; max-height: none; } .lp-dc-row { grid-template-columns: 1fr; } }
+
+/* Hero: a quiet link down to the demo call section. */
+.lp-try-link { display: inline-flex; align-items: center; gap: 10px; margin-top: -6px; font-size: 15px; font-weight: 700; color: var(--ink); text-decoration: none; }
+.lp-try-link > svg { width: 16px; height: 16px; color: var(--accent); transition: transform 0.25s var(--ease); }
+.lp-try-link:hover > svg { transform: translateY(3px); }
+.lp-try-link:hover { color: var(--accent); }
+.lp-try-link-icon { position: relative; width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); animation: lp-ping 1.8s infinite; }
+.lp-try-link-icon svg { width: 16px; height: 16px; }
+
+/* Try it yourself: the demo call's own section. */
+.lp-tc-band { position: relative; isolation: isolate; overflow: hidden; display: grid; gap: 40px; align-items: center; padding: 56px 56px; border-radius: 32px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); background: radial-gradient(70% 90% at 100% 50%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%), radial-gradient(60% 70% at 0% 0%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 70%), var(--surface); box-shadow: var(--shadow); }
+@media (min-width: 960px) { .lp-tc-band { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 56px; } }
+.lp-tc-glow { position: absolute; inset: 0; z-index: -1; background-image: linear-gradient(color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px); background-size: 44px 44px; -webkit-mask-image: radial-gradient(ellipse 60% 70% at 100% 50%, #000 10%, transparent 70%); mask-image: radial-gradient(ellipse 60% 70% at 100% 50%, #000 10%, transparent 70%); }
+.lp-tc-copy { display: grid; gap: 18px; justify-items: start; }
+.lp-tc-copy .lp-ticks { margin: 4px 0 6px; }
+.lp-tc-copy .lp-ticks li { font-size: 15.5px; }
+.lp-tc-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.lp-tc-cta .lp-tc-btn { height: 56px; padding: 0 30px; font-size: 16px; }
+.lp-tc-cta .lp-tc-btn svg { width: 19px; height: 19px; }
+.lp-tc-stage { display: grid; place-items: center; }
+.lp-phone { position: relative; width: min(100%, 300px); aspect-ratio: 300 / 580; padding: 12px; border-radius: 48px; background: #050b16; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 40px 80px -30px rgba(2, 10, 22, 0.75), 0 0 80px -20px color-mix(in srgb, var(--accent) 45%, transparent); }
+.lp-phone-notch { position: absolute; top: 22px; left: 50%; z-index: 2; width: 92px; height: 24px; border-radius: 999px; background: #050b16; transform: translateX(-50%); }
+.lp-phone-screen { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 64px 18px 26px; border-radius: 38px; text-align: center; color: #eaf1fa; background: radial-gradient(90% 55% at 50% 18%, rgba(45, 212, 191, 0.28), transparent 70%), linear-gradient(180deg, #0d2747, #041124 75%); }
+.lp-phone-status { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: #7dd3c8; }
+.lp-phone-avatar { position: relative; width: 86px; height: 86px; margin: 22px 0 14px; display: grid; place-items: center; border-radius: 50%; background: #0a1d36; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.lp-phone-avatar img { width: 52px; height: 52px; object-fit: contain; }
+.lp-phone-avatar i { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid #2dd4bf; animation: lp-tc-ring 2.4s var(--ease) infinite; }
+.lp-phone-avatar i + i { animation-delay: 1.2s; }
+@keyframes lp-tc-ring { from { transform: scale(1); opacity: 0.8; } to { transform: scale(1.75); opacity: 0; } }
+.lp-phone-name { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+.lp-phone-sub { margin-top: 4px; font-size: 13px; color: #9aabc3; }
+.lp-phone-said { margin: auto 0 0; padding: 12px 14px; border-radius: 16px; font-size: 12.5px; line-height: 1.5; text-align: left; color: #dbe6f3; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.1); }
+.lp-phone-said span { display: block; margin-bottom: 4px; font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #7dd3c8; }
+.lp-phone-actions { display: flex; justify-content: center; gap: 64px; margin-top: 20px; }
+.lp-phone-actions > span { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; color: #fff; }
+.lp-phone-actions svg { width: 24px; height: 24px; }
+.lp-phone-actions .no { background: #ef4444; }
+.lp-phone-actions .yes { background: #22c55e; animation: lp-tc-nudge 1.6s ease-in-out infinite; }
+@keyframes lp-tc-nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@media (max-width: 720px) { .lp-tc-band { padding: 34px 22px; border-radius: 24px; gap: 32px; } .lp-tc-cta .lp-tc-btn { width: 100%; } .lp-phone { width: min(100%, 270px); } }
+@media (prefers-reduced-motion: reduce) { .lp-try-link-icon, .lp-phone-avatar i, .lp-phone-actions .yes { animation: none; } }
+/* From the hero link, the band itself (not the section's padding) lands just under the nav. */
+.lp main .lp-tc { scroll-margin-top: 12px; }
+@media (max-width: 720px) { .lp main .lp-tc { scroll-margin-top: 28px; } }
