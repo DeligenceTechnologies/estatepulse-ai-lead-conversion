@@ -26,7 +26,7 @@ export const PRIVACY: LegalDocument = {
         [
           'Account users: the owners and agents who sign in to the Service.',
           'Leads: the people our customers contact through the Service.',
-          'People who contact us: anyone who sends us a message or books a demo from our website.',
+          'People who contact us: anyone who sends us a message, books a demo or asks for a demo call from our website.',
         ],
         'For leads, the customer decides who is contacted and why, and we handle that information on the customer’s behalf and on their instructions. If you were contacted by a business using the Service and have a question or request about your information, please contact that business first. We will help them respond.',
       ],
@@ -56,7 +56,8 @@ export const PRIVACY: LegalDocument = {
         'About people who contact us through our website:',
         [
           'what your message is about, your name, email address and message, and your company and phone number if you give them;',
-          'if you book a demo, the name, email address and answers you enter on the booking page.',
+          'if you book a demo, the name, email address and answers you enter on the booking page;',
+          'if you ask for a demo call, the first name, phone number and company name you enter, and the call itself, which runs through our telephony provider (currently Telnyx) and may be kept there, including what was said. We keep the phone number for one day, to allow one demo call per number a day.',
         ],
         'We also store the credentials you give us for connected services, such as your telephony provider. These are stored encrypted.',
       ],
@@ -70,7 +71,7 @@ export const PRIVACY: LegalDocument = {
           'to answer questions in Ask RealtyVA and carry out the tasks a user approves;',
           'to sign you in and keep accounts secure;',
           'to send service emails, such as email verification, password resets, lead assignments and summaries;',
-          'to answer messages sent through our website and hold the demos people book;',
+          'to answer messages sent through our website, place the demo calls people ask for and hold the demos people book;',
           'to fix problems, prevent abuse and meet legal obligations.',
         ],
         'We do not sell personal information.',

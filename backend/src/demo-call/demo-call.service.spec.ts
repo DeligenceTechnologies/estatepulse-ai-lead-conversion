@@ -192,6 +192,52 @@ describe('DemoCallService', () => {
       await service.onEvent(answered({ demo: 1, firstName: 'call 888-555-0100 now' }), {});
       expect(sent('/actions/').body.greeting).toMatch(/^Hi there\b/);
     });
+
+    it('calls on behalf of the company the visitor names', async () => {
+      const { service, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
+      await service.request({ ...form, company: '  Oakline   Realty ' }, 'ip');
+      const state = JSON.parse(Buffer.from(sent('/v2/calls').body.client_state, 'base64').toString());
+      expect(state).toEqual({ demo: 1, firstName: 'Priya', company: 'Oakline Realty' });
+
+      await service.onEvent(answered(state), {});
+      const { body } = sent('/actions/');
+      expect(body.greeting).toContain('on behalf of Oakline Realty about');
+      expect(body.dynamic_variables.brokerage).toBe('Oakline Realty');
+    });
+
+    it('takes company names with numbers and the marks they use', async () => {
+      for (const company of ['RE/MAX Gold', 'Century 21 Homes', 'St. John’s Realty', 'Smith & Co.', 'Riverbank Homes', 'Maison Côté']) {
+        const { service, sent } = setup();
+        await service.request({ ...form, company }, 'ip');
+        expect(JSON.parse(Buffer.from(sent('/v2/calls').body.client_state, 'base64').toString()).company).toBe(company);
+      }
+    });
+
+    it('refuses a company that could carry a message or sound like a bank or the police', async () => {
+      const bad = [
+        'Visit evil.com',
+        'Call 8885550100',
+        'Chase Bank',
+        'IRS',
+        'Police Department',
+        'Canada Revenue CRA',
+        'your account is locked today now',
+        'x'.repeat(41),
+        '!!!',
+      ];
+      for (const company of bad) {
+        const { service, fetchMock } = setup();
+        await expect(service.request({ ...form, company }, 'ip')).rejects.toThrow(/company/);
+        expect(fetchMock).not.toHaveBeenCalled();
+      }
+    });
+
+    it('calls for RealtyVA when the company in the call state is not a company', async () => {
+      const { service, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
+      await service.onEvent(answered({ demo: 1, firstName: 'Priya', company: 'Fraud Department' }), {});
+      expect(sent('/actions/').body.greeting).toContain('on behalf of RealtyVA about');
+      expect(sent('/actions/').body.dynamic_variables.brokerage).toBe('RealtyVA');
+    });
   });
 
   describe('which +1 numbers it calls', () => {

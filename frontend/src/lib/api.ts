@@ -715,6 +715,8 @@ export const api = {
 export interface DemoCallInput {
   firstName: string;
   lastName?: string;
+  /** The visitor's company: the AI calls on its behalf. */
+  company?: string;
   /** With the country code. */
   phone: string;
   email?: string;

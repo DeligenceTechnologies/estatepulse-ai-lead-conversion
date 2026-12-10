@@ -17,6 +17,7 @@ import type { DemoCallDto } from './demo-call.dto';
 const DAY_SECS = 86_400;
 const UNAVAILABLE = 'The demo call is not available right now. Please try again later.';
 const BAD_NAME = 'Enter just your first name, in letters.';
+const BAD_COMPANY = 'Enter just your company’s name, or leave it empty.';
 const NOT_NANP = 'The demo can call US and Canadian numbers only.';
 const CAPTCHA_FAILED = 'Please complete the check above the button, then try again.';
 /** Longest a demo call may last; Telnyx hangs up at this point (its default is 4 hours). */
@@ -25,8 +26,14 @@ const TURNSTILE_VERIFY = 'https://challenges.cloudflare.com/turnstile/v0/sitever
 /** Canadian area codes shared by more than one province or territory, so not in nanp-regions.json. */
 const SHARED_CANADIAN_AREAS = new Set(['782', '867', '902']);
 const ASSISTANT_KEY = 'demo-call:assistant-id';
-/** The name the AI gives as the brokerage it calls for, in the greeting and its role. */
+/** The brokerage the AI calls for, in the greeting and its role, when the visitor names no company. */
 const BRAND = 'RealtyVA';
+/**
+ * Words that would make a call to a stranger sound like a bank, a tax office, a court or the police.
+ * The AI says the company name aloud, so these are refused (demoCompany).
+ */
+const NOT_A_COMPANY =
+  /\b(bank|banking|police|sheriff|court|courts|government|irs|cra|fbi|tax|taxes|fraud|immigration|medicare|social security|warrant|collections?)\b/i;
 
 /** What the AI is told about this call, on top of its usual instructions. */
 const CONTEXT =
@@ -40,6 +47,8 @@ export interface DemoCallEvent {
 interface DemoState {
   demo: 1;
   firstName: string;
+  /** The visitor's company, said as the brokerage; absent means RealtyVA. */
+  company?: string;
 }
 
 /**
@@ -48,7 +57,8 @@ interface DemoState {
  * same greeting, instructions and qualification questions a customer's AI agent starts with.
  *
  * Guards, because anyone on the internet can ask for a call to any number:
- *  - the first name the AI says aloud is letters only (safeName), so it cannot carry a message;
+ *  - the first name the AI says aloud is letters only (safeName), and the company name is a short name
+ *    that cannot sound like a bank or the police (demoCompany), so neither can carry a message;
  *  - Cloudflare Turnstile must pass (TURNSTILE_SECRET_KEY; required in production);
  *  - only the country codes in DEMO_CALL_COUNTRIES, and for +1 only US and Canadian area codes,
  *    never the Caribbean, toll-free or premium ones that share +1;
@@ -76,6 +86,8 @@ export class DemoCallService {
 
     const firstName = demoName(dto.firstName);
     if (!firstName) throw invalid('firstName', BAD_NAME);
+    const company = dto.company ? demoCompany(dto.company) : '';
+    if (dto.company && !company) throw invalid('company', BAD_COMPANY);
 
     const phone = normalizePhone(dto.phone);
     const digits = phone.length - 1;
@@ -98,7 +110,7 @@ export class DemoCallService {
       // Ready before dialing, so the AI speaks the moment the call is answered.
       await this.assistantId(env.apiKey);
       const connectionId = await this.connection(env.apiKey, env.fromNumber);
-      const state: DemoState = { demo: 1, firstName };
+      const state: DemoState = { demo: 1, firstName, ...(company ? { company } : {}) };
       await telnyx(env.apiKey, '/calls', {
         method: 'POST',
         body: JSON.stringify({
@@ -137,6 +149,7 @@ export class DemoCallService {
     const state = readState(body.data?.payload?.client_state);
     if (type !== 'call.answered' || !ccid || !state) return;
 
+    const brokerage = state.company || BRAND;
     const assistant = await this.assistantId(env.apiKey).catch((error: Error) => {
       this.logger.error(`Demo assistant unavailable: ${error.message}`);
       return null;
@@ -145,8 +158,8 @@ export class DemoCallService {
       assistant &&
       (await this.action(env.apiKey, ccid, 'ai_assistant_start', {
         assistant: { id: assistant },
-        dynamic_variables: variables(state.firstName),
-        greeting: DEFAULT_TEMPLATE.greeting.replaceAll('{{firstName}}', state.firstName).replaceAll('{{brokerage}}', BRAND),
+        dynamic_variables: variables(state.firstName, brokerage),
+        greeting: DEFAULT_TEMPLATE.greeting.replaceAll('{{firstName}}', state.firstName).replaceAll('{{brokerage}}', brokerage),
       }));
     // Nobody would ever speak: the person is not left on a silent line.
     if (!started) await this.action(env.apiKey, ccid, 'hangup', {});
@@ -311,10 +324,10 @@ export class DemoCallService {
 }
 
 /** The variables the default script uses, for a brand-new lead nobody knows anything about. */
-function variables(firstName: string): Record<string, string> {
+function variables(firstName: string, brokerage = BRAND): Record<string, string> {
   return {
     firstName,
-    brokerage: BRAND,
+    brokerage,
     ...memoryVariables(DEFAULT_QUESTIONS, null),
     conversationSummary: 'none',
     teamNotes: 'none',
@@ -326,8 +339,10 @@ function readState(raw: string | undefined): DemoState | null {
   if (!raw) return null;
   try {
     const s = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) as Partial<DemoState>;
-    // Checked again here: the name is about to be said aloud.
-    return s.demo === 1 && typeof s.firstName === 'string' ? { demo: 1, firstName: demoName(s.firstName) || 'there' } : null;
+    if (s.demo !== 1 || typeof s.firstName !== 'string') return null;
+    // Checked again here: both are about to be said aloud.
+    const company = demoCompany(s.company);
+    return { demo: 1, firstName: demoName(s.firstName) || 'there', ...(company ? { company } : {}) };
   } catch {
     return null;
   }
@@ -345,6 +360,20 @@ function phoneKey(phone: string): string {
 function demoName(raw: unknown): string {
   const name = safeName(raw);
   return name && name.split(' ').length <= 2 && !/\p{L}\.\p{L}{2,}/u.test(name) ? name : '';
+}
+
+/**
+ * The company the AI will say it calls for, or '' when it is not one: at most 40 characters and five
+ * words, letters and numbers with the marks company names use, nothing shaped like a web address, no
+ * run of four digits (a phone number or an amount), and nothing that sounds like a bank, a tax office,
+ * a court or the police (NOT_A_COMPANY).
+ */
+function demoCompany(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const name = raw.replace(/\s+/g, ' ').trim();
+  if (!name || name.length > 40 || name.split(' ').length > 5) return '';
+  if (!/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}&'’ .,/-]*$/u.test(name)) return '';
+  return /\p{L}\.\p{L}{2,}/u.test(name) || /\d{4}/.test(name) || NOT_A_COMPANY.test(name) ? '' : name;
 }
 
 /** A +1 number in a US state, DC or a Canadian province or territory: "+1" and ten digits. */

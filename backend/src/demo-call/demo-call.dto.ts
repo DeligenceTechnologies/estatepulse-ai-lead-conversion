@@ -10,6 +10,9 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
  */
 const NAME = /^[\p{L}\p{M}][\p{L}\p{M}'’ .-]*$/u;
 
+/** A company name: letters and numbers, with the marks company names use (& ' . , / -). */
+const COMPANY = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}&'’ .,/-]*$/u;
+
 /** The homepage "Call me now" form. */
 export class DemoCallDto {
   @Transform(trim)
@@ -25,6 +28,17 @@ export class DemoCallDto {
   @MaxLength(40, { message: 'Enter just your last name' })
   @Matches(NAME, { message: 'Enter just your last name, in letters' })
   lastName?: string;
+
+  /**
+   * The visitor's company. The AI calls "on behalf of" it, so it is said aloud: the service checks it
+   * again (demoCompany) before it is used. Empty means RealtyVA.
+   */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || undefined : value))
+  @IsOptional()
+  @IsString()
+  @MaxLength(40, { message: 'Enter just your company’s name, up to 40 characters' })
+  @Matches(COMPANY, { message: 'Enter just your company’s name, in letters and numbers' })
+  company?: string;
 
   /** With the country code: "+1 555 012 3456". */
   @Transform(trim)
