@@ -67,7 +67,7 @@ export const TryCallSection: React.FC = () => {
             <div className="lp-tc-cta">
               <DemoCallButton className="lp-btn lp-btn-primary lp-tc-btn" />
               <span className="lp-dc-note">
-                A free product demo, not a sales call. Up to 10 minutes, US and Indian mobile numbers.
+                A free product demo, not a sales call. US and Indian mobile numbers.
               </span>
             </div>
           </Reveal>

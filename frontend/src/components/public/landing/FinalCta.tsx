@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, PhoneCall } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { BookDemoButton } from './BookDemo';
 import { DemoCallButton } from './DemoCallModal';
 import { Reveal } from './Reveal';
@@ -44,9 +44,7 @@ export const FinalCta: React.FC = () => (
           <Link className="lp-btn lp-btn-primary" to="/signup">
             Create your organization <ArrowRight />
           </Link>
-          <DemoCallButton className="lp-btn lp-btn-ghost">
-            <PhoneCall /> Try the AI agent
-          </DemoCallButton>
+          <DemoCallButton className="lp-btn lp-btn-ghost" />
           <BookDemoButton className="lp-btn lp-btn-ghost" />
         </Reveal>
       </div>

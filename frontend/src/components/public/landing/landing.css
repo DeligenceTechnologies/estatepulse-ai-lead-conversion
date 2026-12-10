@@ -1060,7 +1060,7 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
   .lp *, .lp *::before, .lp *::after { animation: none !important; transition: none !important; }
 }
 
-/* The demo call ("Let the AI agent call me", DemoCallModal.tsx): the Book a demo dialog's shell, sized for a form */
+/* The demo call ("Try our AI agent", DemoCallModal.tsx): the Book a demo dialog's shell, sized for a form */
 .lp-dc-note { font-size: 13px; color: var(--muted); }
 .lp-demo-card.lp-dc-card { width: min(100%, 560px); height: auto; max-height: 100%; }
 .lp-dc-body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 24px; }

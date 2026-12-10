@@ -32,7 +32,7 @@ function errorText(err: unknown): string {
 }
 
 /**
- * "Let the AI agent call me": a button that opens the demo call in a dialog. The visitor plays a home
+ * "Try our AI agent": a button that opens the demo call in a dialog. The visitor plays a home
  * buyer and RealtyVA's AI agent calls them once, the way it calls a new lead, on behalf of the company
  * they enter (RealtyVA when they leave it empty; backend: demo-call).
  *
@@ -44,7 +44,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   className = 'lp-btn lp-btn-primary',
   children = (
     <>
-      <PhoneCall /> Let the AI agent call me
+      <PhoneCall /> Try our AI agent
     </>
   ),
 }) => {
@@ -155,8 +155,8 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                   <PhoneCall />
                 </span>
                 <div>
-                  <h2 id={titleId}>{state.kind === 'sent' ? 'Your demo call is on its way' : 'Let our AI agent call you'}</h2>
-                  <p>A free product demo, not a sales call. Up to 10 minutes.</p>
+                  <h2 id={titleId}>{state.kind === 'sent' ? 'Your demo call is on its way' : 'Try our AI agent'}</h2>
+                  <p>A free product demo, not a sales call.</p>
                 </div>
                 <button type="button" className="lp-icon-btn" onClick={close} aria-label="Close">
                   <X />

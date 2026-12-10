@@ -9,9 +9,10 @@
       try {
         var d = document.documentElement.dataset;
         var a = JSON.parse(localStorage.getItem('ep_appearance') || 'null');
-        if (!a && (localStorage.getItem('ep_theme') === 'light' || localStorage.getItem('ep_landing_look') === 'beige')) a = { mode: 'light' };
+        // Light by default; dark only when chosen (also with the old toggles).
+        if (!a) a = { mode: localStorage.getItem('ep_theme') === 'dark' || localStorage.getItem('ep_landing_look') === 'midnight' ? 'dark' : 'light' };
         if (a) {
-          var light = a.mode === 'light' || (a.mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+          var light = a.mode !== 'dark' && (a.mode !== 'system' || matchMedia('(prefers-color-scheme: light)').matches);
           if (light) d.theme = 'light';
           if (a.accent && a.accent !== 'emerald') d.accent = a.accent;
           if (a.shape && a.shape !== 'rounded') d.shape = a.shape;

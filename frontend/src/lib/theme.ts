@@ -58,7 +58,8 @@ export const ACCENTS: { id: Accent; label: string; group: AccentGroup }[] = [
   { id: 'gold', label: 'Gold', group: 'warm' },
 ];
 
-export const DEFAULT_APPEARANCE: Appearance = { mode: 'dark', accent: 'emerald', shape: 'rounded', buttonStyle: 'solid' };
+/** Light until someone picks otherwise (index.html applies the same default before first paint). */
+export const DEFAULT_APPEARANCE: Appearance = { mode: 'light', accent: 'emerald', shape: 'rounded', buttonStyle: 'solid' };
 
 const KEY = 'ep_appearance';
 /** The old key, from when only light/dark could be chosen. */
@@ -89,8 +90,9 @@ function read(): Appearance {
         buttonStyle: pick(v.buttonStyle, STYLES, DEFAULT_APPEARANCE.buttonStyle),
       };
     }
-    if (localStorage.getItem(LEGACY_KEY) === 'light' || localStorage.getItem(LANDING_KEY) === 'beige')
-      return { ...DEFAULT_APPEARANCE, mode: 'light' };
+    // Someone who chose dark with an old toggle keeps it.
+    if (localStorage.getItem(LEGACY_KEY) === 'dark' || localStorage.getItem(LANDING_KEY) === 'midnight')
+      return { ...DEFAULT_APPEARANCE, mode: 'dark' };
   } catch {
     // Private mode or a corrupt value: fall back to the default look.
   }
