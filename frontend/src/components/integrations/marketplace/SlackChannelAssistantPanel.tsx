@@ -66,7 +66,7 @@ export const SlackChannelAssistantPanel: React.FC<{ connection: IntegrationConne
 
       <p className="text-2xs text-slate-500">
         {on
-          ? `Anyone in a channel with RealtyVA can @mention it, and it answers in a thread there that the whole channel can read.${
+          ? `Anyone in a channel with RealtyVA can @mention it, and it answers in a thread there that the whole channel can read, guests included. Channels shared with another company get no answers.${
               stored.at ? ` On since ${new Date(stored.at).toLocaleDateString()}.` : ''
             }`
           : 'Now an @mention in a channel gets a private note asking the person to message RealtyVA directly. Direct messages work either way.'}
@@ -76,12 +76,13 @@ export const SlackChannelAssistantPanel: React.FC<{ connection: IntegrationConne
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3 space-y-2 text-2xs text-amber-100">
           <p>
             When this is on, anyone in a channel with RealtyVA can @mention it, and it answers in a thread in that channel.{' '}
-            <strong>Everyone in the channel can read the answer</strong>: lead names, phone numbers, emails, notes and texts that the person who asked is
-            allowed to see.
+            <strong>Everyone in the channel can read the answer, guests included</strong>: lead names, phone numbers, emails, notes and texts that the
+            person who asked is allowed to see.
           </p>
           <p>
             Each person still links their own RealtyVA account first, the assistant does only what that person may do in RealtyVA, and every change still
-            waits for their Approve. Use it in channels that only your team is in.
+            waits for their Approve. Use it in channels that only your team is in. In a channel shared with another company (Slack Connect) it never
+            answers.
           </p>
           <label className="flex items-start gap-2 text-slate-200 cursor-pointer">
             <input type="checkbox" className="mt-0.5" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={saving} />
