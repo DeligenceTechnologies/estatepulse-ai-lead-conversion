@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
+import { NumberNotAllowedError, destinationRefusal, orgDestinationRefusal } from './destinations';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { isTelnyxKeyRejected, telnyx } from './telnyx-api';
 import { VoicemailService } from './voicemail/voicemail.service';
@@ -28,11 +30,15 @@ export class VoiceService {
     private readonly creds: TelnyxCredentialsService,
     config: ConfigService<IntegrationEnv, true>,
     private readonly voicemail: VoicemailService,
+    private readonly prisma: PrismaService,
   ) {
     this.publicUrl = (config.get('PUBLIC_API_URL', { infer: true }) ?? '').replace(/\/+$/, '');
   }
 
   async placeCall(orgId: string, to: string, clientState: Record<string, unknown>): Promise<{ call_control_id?: string }> {
+    // Not a premium-rate number, nor one in a country the office does not call: the call would be on the office's account.
+    const refused = await orgDestinationRefusal(this.prisma, orgId, to);
+    if (refused) throw new NumberNotAllowedError(refused);
     const c = await this.creds.getCreds(orgId);
     if (!c?.apiKey) throw new Error('No provider connected');
     if (!c.fromNumber) throw new Error('No from number configured');
@@ -73,6 +79,9 @@ export class VoiceService {
    * which names the transfer attempt.
    */
   async dialAgent(orgId: string, to: string, clientState: Record<string, unknown>, timeoutSecs: number): Promise<{ call_control_id?: string }> {
+    // An agent may be abroad, so their country is not checked; a premium-rate number never is dialed.
+    const refused = destinationRefusal(to, null);
+    if (refused) throw new NumberNotAllowedError(refused, "The agent's phone: ");
     const c = await this.creds.getCreds(orgId);
     if (!c?.apiKey) throw new Error('No provider connected');
     if (!c.fromNumber) throw new Error('No from number configured');

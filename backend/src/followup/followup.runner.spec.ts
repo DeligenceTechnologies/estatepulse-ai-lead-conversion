@@ -25,6 +25,7 @@ function setup(steps: unknown[], currentStep: number) {
     call: { findFirst: vi.fn(async () => null as Record<string, unknown> | null) },
     sequence: { findUnique: vi.fn(async () => ({ steps, closeOutHours: 48, closeOutUnresponsive: true })) },
     organization: { findUnique: vi.fn(async () => ({ name: 'Acme Realty' })) },
+    organizationSetting: { findUnique: vi.fn(async () => null as { contactCountries: string[] } | null) },
     calendarMeeting: { count: vi.fn(async () => 0) },
     sequenceEnrollment: { update: vi.fn(async () => ({})) },
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -37,7 +38,7 @@ function setup(steps: unknown[], currentStep: number) {
   };
   const sms = { sendSms: vi.fn(async (_org: string, _to: string, text: string) => ({ id: 'msg-1', text })) };
   const calls = { enqueue: vi.fn(async () => 'job-1') };
-  const activity = { recordSms: vi.fn(), recordCallFailed: vi.fn(), leadVariables: vi.fn(async () => ({ firstName: 'Ana', location: 'Austin' })) };
+  const activity = { recordSms: vi.fn(), recordCallFailed: vi.fn(), markInvalid: vi.fn(async () => undefined), leadVariables: vi.fn(async () => ({ firstName: 'Ana', location: 'Austin' })) };
   const conversations = { appendOurMessage: vi.fn(async () => undefined) };
   const optOuts = { optOut: vi.fn(async () => ['lead-1']) };
   const runner = new FollowupRunner(
@@ -429,5 +430,42 @@ describe('FollowupRunner consent', () => {
     s.prisma.lead.findUnique.mockResolvedValue({ firstName: 'Ana', phone: '+12895550100', timezone: 'UTC', status: 'follow_up', dncStatus: false, consentStatus: 'pending', automationPaused: false } as any);
     await s.execute();
     expect(s.sms.sendSms).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('FollowupRunner numbers the AI may not contact', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const leadWith = (phone: string) => ({ firstName: 'Ana', phone, timezone: 'UTC', status: 'follow_up', dncStatus: false, consentStatus: 'granted', automationPaused: false }) as any;
+
+  it('ends the sequence for a premium-rate number, says why and marks the lead invalid, sending nothing', async () => {
+    const s = setup([smsStep('one'), smsStep('two')], 1);
+    s.prisma.lead.findUnique.mockResolvedValue(leadWith('+19005550188'));
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.prisma.sequenceEnrollment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'stopped', stoppedReason: 'number_not_allowed' }) }),
+    );
+    expect(s.events().find((e: any) => e.type === 'sequence_stopped')?.reason).toContain('premium-rate');
+    expect(s.activity.markInvalid).toHaveBeenCalledWith('lead-1', expect.stringContaining('premium-rate'));
+  });
+
+  it('ends it for a country the office does not contact without marking the lead; sends once the country is added', async () => {
+    const abroad = setup([smsStep('one')], 1);
+    abroad.prisma.lead.findUnique.mockResolvedValue(leadWith('+919876543210'));
+    await abroad.execute();
+    expect(abroad.sms.sendSms).not.toHaveBeenCalled();
+    expect(abroad.activity.markInvalid).not.toHaveBeenCalled();
+    expect(abroad.events().find((e: any) => e.type === 'sequence_stopped')?.reason).toContain('India');
+
+    const added = setup([smsStep('one')], 1);
+    added.prisma.lead.findUnique.mockResolvedValue(leadWith('+919876543210'));
+    added.prisma.organizationSetting.findUnique.mockResolvedValue({ contactCountries: ['US', 'IN'] });
+    await added.execute();
+    expect(added.sms.sendSms).toHaveBeenCalledTimes(1);
   });
 });

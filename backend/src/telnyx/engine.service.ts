@@ -12,6 +12,7 @@ import { INACTIVE_STATUSES, IN_STRATEGY_STATUSES, OUTCOME_STATUSES, callbackPend
 import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
 import { ActivityService } from './activity.service';
 import { OptOutService } from './opt-out.service';
+import { orgDestinationRefusal } from './destinations';
 import { OptedOutError, SMS_RETRY_DELAYS_MS, SmsService, isTransientSmsError } from './sms.service';
 import { StrategyStoreService, offsetMs, stepOffsets, type StrategyStep } from './strategy-store.service';
 import { CallQueue } from './calls/call.queue';
@@ -489,6 +490,14 @@ export class EngineService implements OnModuleDestroy {
     if (!mayContact(lead)) {
       // Withdrawn consent ends the strategy for this lead.
       this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: CONSENT_WITHDRAWN });
+      return this.stop(e);
+    }
+    // A premium-rate number, or one in a country the office does not contact, ends the strategy once rather
+    // than failing at every step. A number nobody can dial goes the usual way (the time-zone hold).
+    const refused = lead.phone ? await orgDestinationRefusal(this.prisma, e.orgId, lead.phone) : null;
+    if (refused && refused.kind !== 'invalid') {
+      this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: refused.reason });
+      if (refused.kind !== 'country') await this.activity.markInvalid(e.leadId, `Invalid number: ${refused.reason}`);
       return this.stop(e);
     }
     if (callbackPending(lead)) {

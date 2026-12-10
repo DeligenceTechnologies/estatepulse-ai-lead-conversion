@@ -66,6 +66,7 @@ import { StrategyEditor } from './StrategyEditor';
 import { PhoneNumberCard } from './PhoneNumberCard';
 import { CallPacingCard } from './CallPacingCard';
 import { ContactWindowCard } from './ContactWindowCard';
+import { ContactCountriesCard } from './ContactCountriesCard';
 import { CallCapacityCard } from './CallCapacityCard';
 import { LeadTemperatureCard } from './LeadTemperatureCard';
 import { QualificationQuestionsCard } from './QualificationQuestionsCard';
@@ -98,6 +99,7 @@ const TAB_LABEL = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record
 /** Which tab holds each card that other pages link to as /ai-settings#<id>. */
 const HASH_TAB: Record<string, TabId> = {
   'contact-window': 'outreach',
+  'contact-countries': 'outreach',
   'call-capacity': 'outreach',
   'call-pacing': 'outreach',
   'qualification-questions': 'qualify',
@@ -791,6 +793,10 @@ export const AISettingsView: React.FC = () => {
         {/* The ids are link targets (OutreachPicker's "Change" links): /ai-settings#<id>. */}
         <div id="contact-window" className="scroll-mt-24 rounded-2xl transition-shadow">
           <ContactWindowCard blurb="When and how often the AI may contact a lead. Follow-up sequences use the same rules." />
+        </div>
+
+        <div id="contact-countries" className="scroll-mt-24 rounded-2xl transition-shadow">
+          <ContactCountriesCard />
         </div>
 
         <div id="call-capacity" className="scroll-mt-24 rounded-2xl transition-shadow">

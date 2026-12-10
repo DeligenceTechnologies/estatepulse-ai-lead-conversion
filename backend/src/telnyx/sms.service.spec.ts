@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NumberNotAllowedError } from './destinations';
 import { OptedOutError, SmsService, isTransientSmsError } from './sms.service';
 
 const US = '+15125550188';
 const CA = '+12899174129';
 
-function setup(opts: { suppressed?: string[]; earlierTexts?: number } = {}) {
+function setup(opts: { suppressed?: string[]; earlierTexts?: number; countries?: string[] } = {}) {
   const prisma = {
+    organizationSetting: { findUnique: vi.fn(async () => (opts.countries ? { contactCountries: opts.countries } : null)) },
     contactSuppression: {
       findMany: vi.fn(async ({ where }: any) =>
         (where.normalizedPhone.in as string[]).filter((p) => (opts.suppressed ?? []).includes(p)).map((normalizedPhone) => ({ normalizedPhone })),
@@ -44,6 +46,21 @@ describe('SmsService.sendSms', () => {
     const s = setup({ suppressed: [CA] });
     expect(await s.service.sendSms('org-1', US, 'Hi Ana')).toEqual({ id: 'msg-1', text: 'Hi Ana' });
     expect(s.prisma.message.count).not.toHaveBeenCalled();
+  });
+
+  it('never texts a premium-rate number, or one in a country the office does not contact (SMS pumping)', async () => {
+    const s = setup();
+    await expect(s.service.sendSms('org-1', '+19005550188', 'Hi')).rejects.toThrow(NumberNotAllowedError);
+    await expect(s.service.sendSms('org-1', '+919876543210', 'Hi')).rejects.toThrow(/India, which is not one of the countries/);
+    // Even the texts the rules require after an opt-out.
+    await expect(s.service.sendSms('org-1', '+448712345678', 'Unsubscribed', { evenIfOptedOut: true })).rejects.toThrow(/premium-rate/);
+    expect(s.fetch).not.toHaveBeenCalled();
+    expect(isTransientSmsError(new NumberNotAllowedError({ kind: 'country', reason: 'x' }))).toBe(false);
+  });
+
+  it('texts a country once the office added it', async () => {
+    const s = setup({ countries: ['US', 'CA', 'IN'] });
+    expect(await s.service.sendSms('org-1', '+919876543210', 'Hi')).toEqual({ id: 'msg-1', text: 'Hi' });
   });
 
   describe('an outreach text (SMS01)', () => {

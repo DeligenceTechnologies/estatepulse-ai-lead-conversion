@@ -55,6 +55,7 @@ function setup(steps: StrategyStep[] = SCREENSHOT, guardrails: Record<string, un
       }),
     },
     organization: { findUnique: vi.fn(async () => ({ name: 'Acme Realty', settings: { timezone: 'UTC' } })) },
+    organizationSetting: { findUnique: vi.fn(async () => null as { contactCountries: string[] } | null) },
     calendarMeeting: { count: vi.fn(async () => 0) },
     $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma)),
   };
@@ -62,7 +63,7 @@ function setup(steps: StrategyStep[] = SCREENSHOT, guardrails: Record<string, un
   const strategies = { getStrategy: vi.fn(async () => strategy) };
   const smsService = { sendSms: vi.fn(async (_org: string, _to: string, text: string) => ({ id: 'msg-1', text })) };
   const queue = { enqueue: vi.fn(async () => 'job-1') };
-  const activity = { recordSms: vi.fn(), recordCallFailed: vi.fn(), exitStrategy: vi.fn(), leadVariables: vi.fn(async () => ({ firstName: 'Ana' })) };
+  const activity = { recordSms: vi.fn(), recordCallFailed: vi.fn(), exitStrategy: vi.fn(), markInvalid: vi.fn(async () => undefined), leadVariables: vi.fn(async () => ({ firstName: 'Ana' })) };
   const followup = {
     sequenceForTrigger: vi.fn(async () => undefined),
     enroll: vi.fn(),
@@ -319,6 +320,38 @@ describe('EngineService strategy', () => {
     await pending.engine.enroll(ORG, LEAD);
     await vi.advanceTimersByTimeAsync(0);
     expect(pending.texts()).toEqual(['text s1']);
+  });
+
+  it('stops at once for a premium-rate number, says why and marks the lead invalid: nothing goes out', async () => {
+    const s = setup();
+    s.prisma.lead.findUnique.mockResolvedValue({ ...s.lead, phone: '+19005550188' });
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(60 * MIN);
+    expect(s.texts()).toEqual([]);
+    expect(s.queue.enqueue).not.toHaveBeenCalled();
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+    const stopped = (s.prisma.leadEvent.create.mock.calls as any[]).filter((c) => c[0].data.type === 'strategy_stopped');
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0][0].data.reason).toContain('premium-rate');
+    expect(s.activity.markInvalid).toHaveBeenCalledWith(LEAD, expect.stringContaining('premium-rate'));
+  });
+
+  it("stops for a country the office does not contact without marking the lead, and goes as usual once it is added", async () => {
+    const abroad = setup();
+    abroad.prisma.lead.findUnique.mockResolvedValue({ ...abroad.lead, phone: '+919876543210' });
+    await abroad.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(abroad.texts()).toEqual([]);
+    expect(abroad.activity.markInvalid).not.toHaveBeenCalled();
+    const stopped = (abroad.prisma.leadEvent.create.mock.calls as any[]).filter((c) => c[0].data.type === 'strategy_stopped');
+    expect(stopped[0][0].data.reason).toContain('India');
+
+    const added = setup();
+    added.prisma.lead.findUnique.mockResolvedValue({ ...added.lead, phone: '+919876543210' });
+    added.prisma.organizationSetting.findUnique.mockResolvedValue({ contactCountries: ['US', 'CA', 'IN'] });
+    await added.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(added.texts()).toEqual(['text s1']);
   });
 
   it('stops once the lead withdraws consent mid-strategy, and says why', async () => {
