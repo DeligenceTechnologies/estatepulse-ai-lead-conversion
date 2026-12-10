@@ -86,7 +86,7 @@ export const LandingFooter: React.FC = () => (
           {LEGAL_ENTITY.companyName}. All rights reserved.
         </p>
         <p>
-          Contact: <a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>{LEGAL_ENTITY.contactEmail}</a>
+          {LEGAL_ENTITY.postalAddress} · Contact: <a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>{LEGAL_ENTITY.contactEmail}</a>
         </p>
       </div>
     </div>

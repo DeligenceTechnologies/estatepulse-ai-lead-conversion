@@ -1,6 +1,6 @@
 import { LEGAL_ENTITY, type LegalDocument } from './legal';
 
-const { productName, companyName, contactEmail } = LEGAL_ENTITY;
+const { productName, companyName, contactEmail, postalAddress } = LEGAL_ENTITY;
 
 /**
  * Privacy Policy shown at /privacy.
@@ -16,7 +16,7 @@ export const PRIVACY: LegalDocument = {
     {
       id: 'who-we-are',
       heading: 'Who we are',
-      body: [`${productName} is provided by ${companyName}. You can reach us about privacy at ${contactEmail}.`],
+      body: [`${productName} is provided by ${companyName}, ${postalAddress}. You can reach us about privacy at ${contactEmail}.`],
     },
     {
       id: 'whose-information',
@@ -91,6 +91,7 @@ export const PRIVACY: LegalDocument = {
           'Connected services: any form, spreadsheet, CRM, calendar, Slack workspace or mailbox a customer chooses to connect receives or sends the information needed for that connection.',
         ],
         'We may also disclose information where the law requires it.',
+        'These providers may store and process information outside Canada, including in the United States and India. While it is there, it is subject to the laws of that country, and the authorities there may be able to access it.',
       ],
     },
     {
@@ -123,6 +124,7 @@ export const PRIVACY: LegalDocument = {
       heading: 'Your choices and rights',
       body: [
         'Depending on where you live, you may have the right to ask for a copy of your personal information, to have it corrected or deleted, or to object to how it is used. Contact us to make a request.',
+        'If you are not satisfied with our answer, you can complain to the Office of the Privacy Commissioner of Canada, or to the privacy regulator where you live.',
         'If you are a lead, you can stop text messages at any time by replying STOP, and you can tell the caller on any call that you do not want to be contacted again.',
       ],
     },
@@ -136,7 +138,7 @@ export const PRIVACY: LegalDocument = {
     {
       id: 'contact',
       heading: 'Contact',
-      body: [`Questions or requests about privacy can be sent to ${contactEmail}.`],
+      body: [`Questions or requests about privacy can be sent to ${contactEmail}, or by mail to ${companyName}, ${postalAddress}.`],
     },
   ],
 };
