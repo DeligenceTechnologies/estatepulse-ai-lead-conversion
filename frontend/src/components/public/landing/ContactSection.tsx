@@ -4,6 +4,7 @@ import { ArrowRight, Check, CircleCheck, Mail, Send } from 'lucide-react';
 import { ApiError, messageFor } from '../../../lib/api';
 import { LEGAL_ENTITY } from '../../../content/legal';
 import { sendContactMessage, type ContactTopic } from '../../../utils/contactApi';
+import { emailError, nameError, phoneError, toE164 } from '../../../lib/validation';
 import { BookDemoButton } from './BookDemo';
 import { Reveal } from './Reveal';
 
@@ -42,17 +43,19 @@ const EMPTY: Values = {
   message: '',
   website: '',
 };
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE = /^\+?[\d\s().-]{7,30}$/;
 const ORDER: Field[] = ['topic', 'name', 'email', 'company', 'phone', 'message'];
 
 /** The form's own checks, run before sending; the server checks the same things again. */
 export function checkContactForm(v: Values): Errors {
   const errors: Errors = {};
   if (!v.topic) errors.topic = 'Choose what we can help with.';
-  if (!v.name.trim()) errors.name = 'Enter your name.';
-  if (!EMAIL.test(v.email.trim())) errors.email = 'Enter a valid email address, like you@company.com.';
-  if (v.phone.trim() && !PHONE.test(v.phone.trim())) errors.phone = 'Enter a valid phone number, or leave it blank.';
+  const name = v.name.trim() ? nameError(v.name, { label: 'Name' }) : 'Enter your name.';
+  if (name) errors.name = name;
+  // We reply by email, so not a placeholder or a throwaway inbox.
+  const email = emailError(v.email, { allowDisposable: false });
+  if (email) errors.email = email;
+  const phone = phoneError(v.phone, { required: false });
+  if (phone) errors.phone = phone;
   if (!v.message.trim()) errors.message = 'Tell us a little about what you need.';
   return errors;
 }
@@ -100,7 +103,7 @@ const ContactForm: React.FC = () => {
         name: values.name.trim(),
         email: values.email.trim(),
         company: values.company.trim() || undefined,
-        phone: values.phone.trim() || undefined,
+        phone: values.phone.trim() ? toE164(values.phone) ?? values.phone.trim() : undefined,
         message: values.message.trim(),
         page: pathname,
         website: values.website || undefined,
@@ -174,7 +177,7 @@ const ContactForm: React.FC = () => {
       </div>
       <div className="lp-cf-row">
         <label htmlFor={fid('name')}>Full name</label>
-        <input {...field('name')} type="text" autoComplete="name" maxLength={120} required />
+        <input {...field('name')} type="text" autoComplete="name" maxLength={100} required />
         {err('name')}
       </div>
       <div className="lp-cf-row">
@@ -193,7 +196,7 @@ const ContactForm: React.FC = () => {
         <label htmlFor={fid('phone')}>
           Phone <span>(optional)</span>
         </label>
-        <input {...field('phone')} type="tel" autoComplete="tel" inputMode="tel" maxLength={30} />
+        <input {...field('phone')} type="tel" autoComplete="tel" inputMode="tel" maxLength={30} placeholder="+1 512 555 0142" />
         {err('phone')}
       </div>
       <div className="lp-cf-row full">

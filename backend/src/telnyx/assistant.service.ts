@@ -12,6 +12,22 @@ import { withSmsSection } from './sms/sms-prompt';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
 import { callToolsSettings, withCallToolsSection } from './tools/call-tools';
 import { DEFAULT_VOICE_ID } from './voices/voice-catalog';
+import { phoneE164 } from '@/common/validation/contact-rules';
+
+/**
+ * Where a call goes when the agent fails: a SIP address, or a number with its country code (kept
+ * as E.164). Blank turns it off. Anything else would only surface as a dropped live call.
+ */
+function fallbackDestination(raw: unknown): string | null {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  if (/^sip:[^\s@]+@[^\s@]+$/i.test(text)) return text;
+  const e164 = phoneE164(text);
+  if (!e164) {
+    throw new AppError('VALIDATION_ERROR', 'Enter the fallback number with its country code (e.g. +1 512 555 0147), a SIP address, or leave it blank.');
+  }
+  return e164;
+}
 
 const BASE = 'https://api.telnyx.com/v2/ai/assistants';
 
@@ -406,7 +422,7 @@ export class AssistantService {
       if (patch.user_idle_reply_secs != null) ts.user_idle_reply_secs = Number(patch.user_idle_reply_secs);
       if (patch.disable_dtmf != null) ts.disable_dtmf = !!patch.disable_dtmf;
       if (patch.noise_suppression != null) ts.noise_suppression = patch.noise_suppression;
-      if (patch.fallback_destination != null) ts.fallback_destination = patch.fallback_destination || null;
+      if (patch.fallback_destination != null) ts.fallback_destination = fallbackDestination(patch.fallback_destination);
       if (patch.record_calls != null) ts.recording_settings = { ...(ts.recording_settings ?? {}), enabled: false };
       body.telephony_settings = ts;
     }

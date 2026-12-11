@@ -79,6 +79,11 @@ describe('decodeError', () => {
     expect(messageFor(error)).toBe('Phone should not be empty');
   });
 
+  it("shows the server's own words for a validation error without field details", () => {
+    const error = decodeError(400, { error: { code: 'VALIDATION_ERROR', message: '"5125550100" is not a phone number we can dial.' } });
+    expect(messageFor(error)).toBe('"5125550100" is not a phone number we can dial.');
+  });
+
   it('keeps a business-rule message for the user', () => {
     const error = decodeError(400, { statusCode: 400, message: 'Old password is incorrect' });
     expect(messageFor(error)).toBe('Old password is incorrect');

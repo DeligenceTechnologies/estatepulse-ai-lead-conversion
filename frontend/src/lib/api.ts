@@ -258,6 +258,8 @@ export function messageFor(err: unknown): string {
     if (err.code === 'VALIDATION_ERROR' && err.details?.length) {
       return err.details[0].message;
     }
+    // A check the server words for the person ("… is not a phone number we can dial"): say it, not a generic line.
+    if (err.code === 'VALIDATION_ERROR' && err.message && err.status < 500) return err.message;
     if (SERVER_WORDED.includes(err.code) && err.message) return err.message;
     // A code this client predates (a newer server's): its own message is the best there is.
     if (!(err.code in MESSAGES) && err.message && err.status < 500) return err.message;

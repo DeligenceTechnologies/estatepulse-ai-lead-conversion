@@ -44,6 +44,7 @@ import { Button } from '../common/Button';
 import { AppearanceSettings } from '../settings/AppearanceSettings';
 import { BillingSettings } from '../billing/BillingSettings';
 import { AssistantSettings } from '../settings/AssistantSettings';
+import { browserTimeZone } from '../../lib/validation';
 
 type SettingsTab = 'general' | 'telnyx' | 'calendar' | 'assistant' | 'billing' | 'appearance';
 
@@ -59,13 +60,7 @@ const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ElementT
 const isTab = (value: string | null): value is SettingsTab => TABS.some((t) => t.id === value);
 
 /** The device's zone, offered as a one-click choice. */
-const browserZone = (): string | null => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
-  } catch {
-    return null;
-  }
-};
+const browserZone = (): string | null => browserTimeZone('') || null;
 
 const localDateIn = (timeZone: string, now: Date): string => {
   try {

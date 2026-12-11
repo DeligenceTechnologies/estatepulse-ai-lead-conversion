@@ -81,6 +81,7 @@ import { KnowledgeCard } from './KnowledgeCard';
 import { ToolEditorModal } from '../modals/ToolEditorModal';
 import { formatDate } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
+import { phoneError, toE164 } from '../../lib/validation';
 
 /** The page's sections. Each is a tab, so the owner sees one topic at a time. */
 type TabId = 'agent' | 'outreach' | 'voice' | 'qualify' | 'data' | 'compliance';
@@ -93,6 +94,10 @@ const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ classN
   { id: 'data', label: 'Tools & data', icon: Database, title: 'What it can do and know', blurb: 'Texting, tools it can run during a call, fixed variables and agent takeover.' },
   { id: 'compliance', label: 'Compliance', icon: Scale, title: 'Who you are to leads', blurb: 'Business details shown in texts, and the rules the agent always follows.' },
 ];
+
+/** Where a failed call goes: blank (hang up), a SIP address, or a number with its country code. */
+const fallbackDestinationError = (raw: string): string | null =>
+  /^sip:[^\s@]+@[^\s@]+$/i.test(raw.trim()) ? null : phoneError(raw, { label: 'Fallback number', required: false });
 
 const TAB_LABEL = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record<TabId, string>;
 
@@ -199,6 +204,8 @@ export const AISettingsView: React.FC = () => {
   const [userIdleReplySecs, setUserIdleReplySecs] = useState(10);
   const [noiseSuppression, setNoiseSuppression] = useState<NoiseSuppression>('disabled');
   const [fallbackDestination, setFallbackDestination] = useState('');
+  // Its problem shows once the box has been left, not while the number is half typed.
+  const [fallbackTouched, setFallbackTouched] = useState(false);
   const [disableDtmf, setDisableDtmf] = useState(false);
   const [disableGreetingInterruption, setDisableGreetingInterruption] = useState(false);
   const [interruptThreshold, setInterruptThreshold] = useState<number | null>(null);
@@ -321,6 +328,14 @@ export const AISettingsView: React.FC = () => {
     e.preventDefault();
     if (!agentReady) return;
 
+    // A wrong fallback number would only show up on a failed live call: caught here instead.
+    const fallbackProblem = fallbackDestinationError(fallbackDestination);
+    if (fallbackProblem) {
+      setFallbackTouched(true);
+      toast.error(fallbackProblem);
+      return;
+    }
+
     // Deploy prompt + tone + voice + call behavior to the live AI voice agent. Contact hours are
     // not written here: they live in strategy.guardrails, which ContactWindowCard saves.
     setDeploying(true);
@@ -353,7 +368,9 @@ export const AISettingsView: React.FC = () => {
         user_idle_reply_secs: userIdleReplySecs,
         post_call_processing: postCall,
         noise_suppression: noiseSuppression,
-        fallback_destination: fallbackDestination,
+        fallback_destination: fallbackDestination.trim().toLowerCase().startsWith('sip:')
+          ? fallbackDestination.trim()
+          : toE164(fallbackDestination) ?? fallbackDestination.trim(),
         disable_dtmf: disableDtmf,
         disable_greeting_interruption: disableGreetingInterruption,
         interrupt_prediction_threshold: interruptThreshold,
@@ -920,10 +937,17 @@ export const AISettingsView: React.FC = () => {
                 value={fallbackDestination}
                 onChange={(e) => setFallbackDestination(e.target.value)}
                 placeholder="+15125550147"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white font-mono focus:outline-none focus:border-emerald-500"
+                onBlur={() => setFallbackTouched(true)}
+                aria-invalid={fallbackTouched && fallbackDestinationError(fallbackDestination) ? true : undefined}
+                className={`w-full bg-slate-950 border rounded-xl px-3.5 py-2 text-white font-mono focus:outline-none focus:border-emerald-500 ${
+                  fallbackTouched && fallbackDestinationError(fallbackDestination) ? 'border-rose-500/70' : 'border-slate-800'
+                }`}
               />
+              {fallbackTouched && fallbackDestinationError(fallbackDestination) && (
+                <span role="alert" className="text-xs text-rose-400 mt-1 block">{fallbackDestinationError(fallbackDestination)}</span>
+              )}
               <span className="text-xs text-slate-500 mt-1 block">
-                Leave blank to hang up instead. A caller hearing silence is worse than a caller hearing a person.
+                With the country code (e.g. +1 512 555 0147), or a SIP address. Leave blank to hang up instead. A caller hearing silence is worse than a caller hearing a person.
               </span>
             </div>
 

@@ -11,9 +11,9 @@ import { CreateContactMessageDto } from './dto/create-contact-message.dto';
 const valid = {
   topic: 'demo',
   name: '  Jordan Lee ',
-  email: ' Jordan@Example.COM ',
+  email: ' Jordan@OaklineRealty.COM ',
   company: ' Oakline Realty ',
-  phone: '(512) 555-0142',
+  phone: '+1 (512) 555-0142',
   message: ' We get about 200 leads a month. ',
   page: '/contact',
 };
@@ -34,7 +34,13 @@ describe('Contact us form', () => {
   it('accepts a full message and tidies it', async () => {
     const { dto, fields } = await check(valid);
     expect(fields).toEqual([]);
-    expect(dto).toMatchObject({ name: 'Jordan Lee', email: 'jordan@example.com', company: 'Oakline Realty', message: 'We get about 200 leads a month.' });
+    expect(dto).toMatchObject({
+      name: 'Jordan Lee',
+      email: 'jordan@oaklinerealty.com',
+      company: 'Oakline Realty',
+      phone: '+15125550142',
+      message: 'We get about 200 leads a month.',
+    });
   });
 
   it('needs a topic, a name, a real email and a message', async () => {
@@ -48,6 +54,13 @@ describe('Contact us form', () => {
     expect(blank.dto.company).toBeUndefined();
     expect(blank.dto.phone).toBeUndefined();
     expect((await check({ ...valid, phone: 'call me' })).fields).toEqual(['phone']);
+    expect((await check({ ...valid, phone: '(512) 555-0142' })).fields).toEqual(['phone']);
+  });
+
+  it('refuses a name with digits, a placeholder email and a throwaway inbox', async () => {
+    expect((await check({ ...valid, name: 'Jordan 2' })).fields).toEqual(['name']);
+    expect((await check({ ...valid, email: 'abc@xyz.com' })).fields).toEqual(['email']);
+    expect((await check({ ...valid, email: 'jordan@mailinator.com' })).fields).toEqual(['email']);
   });
 
   it('refuses fields the form does not have, and pages that are not paths', async () => {
@@ -63,9 +76,9 @@ describe('Contact us form', () => {
       data: {
         topic: 'demo',
         name: 'Jordan Lee',
-        email: 'jordan@example.com',
+        email: 'jordan@oaklinerealty.com',
         company: 'Oakline Realty',
-        phone: '(512) 555-0142',
+        phone: '+15125550142',
         message: 'We get about 200 leads a month.',
         page: '/contact',
       },

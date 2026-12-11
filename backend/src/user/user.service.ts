@@ -23,6 +23,7 @@ import { cleanServiceAreas } from '@/transfer/live-transfer';
 import { assertMemberAreas, assertMemberPhone } from './member-contact';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
 import { assertCanGrant, assertCanManageMember, type Actor } from '@/role/privilege';
+import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
 
 
 /** A new member; phone and areas may be missing only for one imported from a calendar. */
@@ -89,6 +90,8 @@ export class UserService {
     if (source === UserSource.web) {
       assertMemberPhone(fields.phone);
       assertMemberAreas(serviceAreas);
+      // The welcome email goes to this address: a domain that takes no mail would leave them locked out.
+      await assertEmailDomainAcceptsMail(fields.email);
     }
     // Never more access than the person adding them holds, and the Owner role only from an Owner.
     assertCanGrant(await this.actor(actor), await this.findRolesInOrg(roleIds, dto.orgId));
@@ -210,6 +213,7 @@ export class UserService {
     assertCanManageMember(by, current.roles.map(({ role }) => role));
     // Phone and areas are required: an edit may leave them as they are, never clear them.
     if (dto.phone !== undefined) assertMemberPhone(dto.phone);
+    if (dto.email !== undefined) await assertEmailDomainAcceptsMail(dto.email);
     if (serviceAreas !== undefined) assertMemberAreas(serviceAreas);
     // A live transfer rings their phone, so turning it on needs one even on an older member without it.
     if (dto.acceptsLiveTransfers && dto.phone === undefined) assertMemberPhone(current.phone);

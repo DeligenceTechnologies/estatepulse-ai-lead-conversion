@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsEmailAddress, IsPersonName } from '@/common/validation/decorators';
 
 /** leads.min_budget / max_budget are Decimal(12, 2): ten whole digits. */
 const MAX_BUDGET = 9_999_999_999;
@@ -19,12 +20,14 @@ export class UpdateLeadDto {
   @IsString({ message: 'First name cannot be empty.' })
   @MinLength(1)
   @MaxLength(100)
+  @IsPersonName('First name')
   firstName?: string;
 
   @Transform(trimOrNull)
   @IsOptional()
   @IsString()
   @MaxLength(100)
+  @IsPersonName('Last name')
   lastName?: string | null;
 
   @Transform(trimOrNull)
@@ -35,8 +38,9 @@ export class UpdateLeadDto {
 
   @Transform(trimOrNull)
   @IsOptional()
-  @IsEmail()
+  @IsString()
   @MaxLength(255)
+  @IsEmailAddress()
   email?: string | null;
 
   @Transform(trimOrNull)

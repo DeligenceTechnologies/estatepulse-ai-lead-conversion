@@ -14,6 +14,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { DEFAULT_ROLES, effectivePermissions } from '@/role/permissions';
+import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
 
 const OMIT_PASSWORD = { password: true } as const;
 
@@ -38,6 +39,8 @@ export class AuthService {
    */
   async register(dto: RegisterDto, meta: SessionMeta) {
     const { organizationName, password, timezone: chosenZone, ...owner } = dto;
+    // A typo'd or made-up domain (gmial.con, xyz.abc) would leave the account waiting on an email that never comes.
+    await assertEmailDomainAcceptsMail(owner.email);
     const verificationRequired = this.verification.required;
     const passwordHash = await hashPassword(password);
     // The office zone the form offered (America/New_York unless changed); the owner's own zone starts the same.
