@@ -42,7 +42,7 @@ export const PRIVACY: LegalDocument = {
           'the IP address and browser details of each sign-in session;',
           'working details an owner sets for agents, such as territories, working hours and lead capacity;',
           'what you ask Ask RealtyVA, its answers, and anything you ask it to remember;',
-          'if you connect Slack, the link between your Slack user and your account;',
+          'if you link your Slack account, the link between your Slack user and your RealtyVA account, with the Slack name and email shown for it;',
           'if your organization subscribes to a paid plan, the plan and its billing status. Card details are collected by our payment provider; we do not receive or store full card numbers.',
         ],
         'About leads, as provided by the customer or collected during contact:',

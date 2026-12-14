@@ -25,8 +25,9 @@ interface LookupByEmail extends SlackResponse {
 
 /**
  * Posts queued Slack alerts as the office's bot, through Nango's proxy. An
- * agent's DM is found by their RealtyVA email (users.lookupByEmail); an agent
- * not in the workspace is skipped. Slack's limit is about one message a second
+ * agent's DM goes to the Slack account they linked; without a link, to the
+ * member with their RealtyVA email (users.lookupByEmail); an agent not in the
+ * workspace is skipped. Slack's limit is about one message a second
  * per channel, so posting is paced, and a rate-limit answer retries later.
  */
 @Processor(SLACK_QUEUE, { autorun: false, limiter: { max: 5, duration: 1_000 } })
@@ -66,7 +67,7 @@ export class SlackPostWorker extends WorkerHost implements OnApplicationBootstra
     const client = new ProviderClient(this.nango, row.providerConfigKey, row.nangoConnectionId);
 
     try {
-      const channel = 'channel' in to ? to.channel : await this.slackUserId(client, row.externalAccountId ?? orgId, to.email);
+      const channel = 'channel' in to ? to.channel : await this.agentDm(client, orgId, row.externalAccountId, to);
       if (!channel) return 'skipped';
       const thread = 'channel' in to && to.threadTs ? { thread_ts: to.threadTs } : {};
       // Never retried by Nango: a lost answer would post the alert twice.
@@ -87,6 +88,17 @@ export class SlackPostWorker extends WorkerHost implements OnApplicationBootstra
       // Rate limited, or Slack or Nango unreachable: the queue retries with a growing pause.
       throw error;
     }
+  }
+
+  /**
+   * Where an agent's own alert goes: the Slack account they linked (whatever its email), else the
+   * workspace member with their RealtyVA email, for agents who have not linked one yet.
+   */
+  private async agentDm(client: ProviderClient, orgId: string, teamId: string | null, to: { userId: string; email: string }): Promise<string | null> {
+    if (!teamId) return null;
+    const link = await this.prisma.slackUserLink.findFirst({ where: { orgId, userId: to.userId, teamId }, select: { slackUserId: true } });
+    if (link) return link.slackUserId;
+    return this.slackUserId(client, teamId, to.email);
   }
 
   /** The agent's Slack user id in this workspace, or null when no member has that email. */

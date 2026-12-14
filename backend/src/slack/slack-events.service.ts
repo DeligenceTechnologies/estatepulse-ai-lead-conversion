@@ -11,6 +11,7 @@ import { SLACK_PROVIDER } from '@/integrations/adapters/slack/slack.adapter';
 import { ConnectionsService } from '@/integrations/connections/connections.service';
 import { NangoError, NangoService } from '@/integrations/nango/nango.service';
 import { SlackAssistantService, type SlackBlockActions } from './assistant/slack-assistant.service';
+import { SlackLinkService, type SlackUserChange } from './assistant/slack-link.service';
 
 /** How long an event id is remembered, so a redelivered event is handled once. */
 const EVENT_DEDUPE_TTL_SECONDS = 60 * 60;
@@ -33,7 +34,8 @@ export interface SlackEnvelope {
 interface SlackEvent {
   type?: string;
   subtype?: string;
-  user?: string;
+  /** A Slack user id; in user_change, the whole user object. */
+  user?: string | SlackUserChange;
   bot_id?: string;
   channel?: string;
   channel_type?: string;
@@ -53,7 +55,8 @@ export type SlackVerdict = 'ok' | 'invalid_signature' | 'not_configured';
  * the workspace's team id, which the Slack adapter stored at connect time.
  *
  * Handled here: the app being removed from a workspace (the connection is
- * parked as "reconnect"), and @mentions in channels (the bot answers only in
+ * parked as "reconnect"), a linked member changing or being deactivated in
+ * Slack (user_change), and @mentions in channels (the bot answers only in
  * direct messages, so it says so privately). Direct messages and Approve/Cancel
  * clicks go to the assistant (SlackAssistantService).
  */
@@ -69,6 +72,7 @@ export class SlackEventsService {
     private readonly nango: NangoService,
     private readonly connections: ConnectionsService,
     private readonly assistant: SlackAssistantService,
+    private readonly links: SlackLinkService,
   ) {
     this.signingSecret = config.get<string>('SLACK_SIGNING_SECRET')?.trim() || null;
   }
@@ -105,6 +109,10 @@ export class SlackEventsService {
         case 'message':
           if (event.channel_type === 'im') await this.onDirectMessage(teamId, event);
           return;
+        case 'user_change':
+          // A linked member deactivated in Slack loses the link; a new email or name is only shown.
+          if (event.user && typeof event.user === 'object') await this.links.onSlackUserChanged(teamId, event.user);
+          return;
         default:
           return;
       }
@@ -140,16 +148,17 @@ export class SlackEventsService {
    * people outside the office would read the answers.
    */
   private async onMention(teamId: string, event: SlackEvent, sharedWithOtherCompany: boolean): Promise<void> {
-    if (event.bot_id || event.subtype || !event.user || !event.channel) return;
+    if (event.bot_id || event.subtype || typeof event.user !== 'string' || !event.channel) return;
+    const user = event.user;
     const row = await this.connectionFor(teamId);
     if (!row) return;
     if (channelAssistantOn(row.settings) && !sharedWithOtherCompany) {
-      await this.assistant.onMention(row, teamId, { user: event.user, channel: event.channel, text: event.text, ts: event.ts, thread_ts: event.thread_ts });
+      await this.assistant.onMention(row, teamId, { user, channel: event.channel, text: event.text, ts: event.ts, thread_ts: event.thread_ts });
       return;
     }
     await this.post(row, 'chat.postEphemeral', {
       channel: event.channel,
-      user: event.user,
+      user,
       ...(event.thread_ts ? { thread_ts: event.thread_ts } : {}),
       text: sharedWithOtherCompany
         ? 'This channel is shared with another company, so I don’t answer here: your office’s lead details stay private. Find RealtyVA under Apps in the sidebar and send me a message there.'
@@ -159,7 +168,7 @@ export class SlackEventsService {
 
   /** A DM to the bot: the assistant answers a linked member, and offers anyone else the link. */
   private async onDirectMessage(teamId: string, event: SlackEvent): Promise<void> {
-    if (event.bot_id || event.subtype || !event.user || !event.channel) return;
+    if (event.bot_id || event.subtype || typeof event.user !== 'string' || !event.channel) return;
     const row = await this.connectionFor(teamId);
     if (!row) return;
     await this.assistant.onDirectMessage(row, teamId, { user: event.user, channel: event.channel, text: event.text, ts: event.ts, thread_ts: event.thread_ts });

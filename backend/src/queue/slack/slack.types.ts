@@ -1,6 +1,7 @@
 /**
  * Where a Slack post goes: a channel (or DM) by id, optionally only for one member there
- * (ephemeral, "Only visible to you") and inside a thread; or an agent's DM, found by their email.
+ * (ephemeral, "Only visible to you") and inside a thread; or an agent's DM: the Slack account they
+ * linked, else the member with their RealtyVA email.
  */
 export type SlackTarget = { channel: string; ephemeralTo?: string; threadTs?: string } | { userId: string; email: string };
 

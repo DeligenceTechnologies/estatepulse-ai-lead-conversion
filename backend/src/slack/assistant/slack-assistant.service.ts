@@ -188,7 +188,7 @@ export class SlackAssistantService {
                 type: 'actions',
                 elements: [{ type: 'button', style: 'primary', text: { type: 'plain_text', text: 'Link my account' }, url, action_id: 'open_in_realtyva' }],
               },
-              { type: 'context', elements: [{ type: 'mrkdwn', text: 'The link works for 30 minutes, and only for the RealtyVA user with the same email as this Slack account.' }] },
+              { type: 'context', elements: [{ type: 'mrkdwn', text: 'The link works for 30 minutes. If this Slack account uses a different email than RealtyVA, you’ll confirm it’s you with Slack.' }] },
             ]
           : []),
       ],

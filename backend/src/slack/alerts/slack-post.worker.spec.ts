@@ -6,7 +6,7 @@ import { SlackPostWorker } from './slack-post.worker';
 type Call = { method?: string; endpoint: string; data?: any; params?: any; retries?: number };
 
 /** Answers Nango proxy calls by Slack method. */
-const setup = (opts: { status?: string; answers?: Record<string, unknown> } = {}) => {
+const setup = (opts: { status?: string; answers?: Record<string, unknown>; links?: { orgId: string; userId: string; teamId: string; slackUserId: string }[] } = {}) => {
   const calls: Call[] = [];
   const cache = new Map<string, string>();
   const reauth: string[] = [];
@@ -15,6 +15,10 @@ const setup = (opts: { status?: string; answers?: Record<string, unknown> } = {}
     {
       integrationConnection: {
         findFirst: async () => ({ status: opts.status ?? 'connected', providerConfigKey: 'slack', nangoConnectionId: 'nango-1', externalAccountId: 'T1' }),
+      },
+      slackUserLink: {
+        findFirst: async ({ where }: any) =>
+          (opts.links ?? []).find((l) => l.orgId === where.orgId && l.userId === where.userId && l.teamId === where.teamId) ?? null,
       },
     } as any,
     { proxy: async (config: Call) => (calls.push(config), answers[config.endpoint]) } as any,
@@ -48,6 +52,18 @@ describe('SlackPostWorker', () => {
     await worker.process(job({ userId: 'agent-1', email: 'agent@office.com' }));
     expect(calls.filter((c) => c.endpoint === '/users.lookupByEmail')).toHaveLength(1);
     expect(calls.filter((c) => c.endpoint === '/chat.postMessage').map((c) => c.data.channel)).toEqual(['U_AGENT', 'U_AGENT']);
+  });
+
+  it('DMs the Slack account the agent linked, whatever its email, without looking anyone up by email', async () => {
+    const { worker, calls } = setup({ links: [{ orgId: 'org-1', userId: 'agent-1', teamId: 'T1', slackUserId: 'U_LINKED' }] });
+    expect(await worker.process(job({ userId: 'agent-1', email: 'rahul@abc.com' }))).toBe('posted');
+    expect(calls.map((c) => [c.endpoint, c.data?.channel])).toEqual([['/chat.postMessage', 'U_LINKED']]);
+  });
+
+  it('never uses a link from another office or workspace for an agent', async () => {
+    const { worker, calls } = setup({ links: [{ orgId: 'org-2', userId: 'agent-1', teamId: 'T1', slackUserId: 'U_OTHER' }, { orgId: 'org-1', userId: 'agent-1', teamId: 'T9', slackUserId: 'U_OLD' }] });
+    await worker.process(job({ userId: 'agent-1', email: 'agent@office.com' }));
+    expect(calls.filter((c) => c.endpoint === '/chat.postMessage').map((c) => c.data.channel)).toEqual(['U_AGENT']);
   });
 
   it('skips an agent who is not in the workspace, and remembers that for a while', async () => {
