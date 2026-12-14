@@ -105,9 +105,14 @@ describe('SlackAdapter scopes', () => {
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
     const manifest = readFileSync(resolve(__dirname, '../../../../../docs/slack/slack-app-manifest.dev.yaml'), 'utf8');
-    const block = manifest.split('    bot:\n')[1].split('\n\n')[0];
-    const scopes = [...block.matchAll(/^\s+- ([a-z_:.]+)/gm)].map((m) => m[1]);
-    expect(scopes).toEqual([...SLACK_BOT_SCOPES]);
+    const list = (key: string) => {
+      const block = manifest.split(`    ${key}:\n`)[1].split(/\n(?! {6}- )/)[0];
+      return [...block.matchAll(/^\s+- ([a-z_:.]+)/gm)].map((m) => m[1]);
+    };
+    expect(list('bot')).toEqual([...SLACK_BOT_SCOPES]);
+    // Sign in with Slack's user scopes, for members linking their own account: never in the bot install.
+    expect(list('user')).toEqual(['openid', 'email', 'profile']);
+    expect(SLACK_BOT_SCOPES.some((s) => ['openid', 'email', 'profile'].includes(s))).toBe(false);
   });
 });
 
