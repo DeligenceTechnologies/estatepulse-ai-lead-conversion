@@ -1,4 +1,4 @@
-import { Building2, CalendarCheck, ClipboardCheck, History, House, KeyRound, PhoneMissed, Tag, type LucideIcon } from 'lucide-react';
+import { Building2, CalendarCheck, History, House, PhoneForwarded, Tag, Zap, type LucideIcon } from 'lucide-react';
 
 /**
  * The real estate scenarios a visitor can pick in the demo call form (DemoCallModal.tsx).
@@ -11,12 +11,11 @@ import { Building2, CalendarCheck, ClipboardCheck, History, House, KeyRound, Pho
 export type ScenarioId =
   | 'buyer-qualification'
   | 'seller-qualification'
-  | 'viewing-booking'
-  | 'missed-call'
-  | 'old-lead'
-  | 'new-inquiry'
-  | 'rental'
-  | 'post-viewing';
+  | 'follow-up'
+  | 'appointment-scheduling'
+  | 'call-transfer'
+  | 'property-inquiry'
+  | 'live-actions';
 
 export interface DemoScenario {
   id: ScenarioId;
@@ -31,57 +30,52 @@ export const SCENARIOS: readonly DemoScenario[] = [
   {
     id: 'buyer-qualification',
     label: 'Buyer Lead Qualification',
-    description: 'The AI understands buyer requirements, preferred location, budget, property type, and purchase timeline.',
+    description: 'AI understands the buyer’s budget, preferred location, property type, financing status, and purchasing timeline.',
     icon: House,
     live: true,
   },
   {
     id: 'seller-qualification',
     label: 'Seller Lead Qualification',
-    description: 'The AI understands property details, selling intent, and expected selling timeline.',
+    description: 'AI understands property location, estimated value expectations, selling timeline, and seller motivation.',
     icon: Tag,
     live: false,
   },
   {
-    id: 'viewing-booking',
-    label: 'Property Viewing & Appointment Booking',
-    description: 'The AI discusses property interest and helps coordinate a viewing.',
-    icon: CalendarCheck,
-    live: false,
-  },
-  {
-    id: 'missed-call',
-    label: 'Missed Call Recovery',
-    description: 'The AI reconnects with a prospect and understands their original inquiry.',
-    icon: PhoneMissed,
-    live: false,
-  },
-  {
-    id: 'old-lead',
-    label: 'Old Lead Follow-up',
-    description: 'The AI reconnects with an older lead and checks their current interest.',
+    id: 'follow-up',
+    label: 'Lead Follow-up & Nurturing',
+    description: 'AI reconnects with old or unresponsive leads, checks their interest, and identifies the next step.',
     icon: History,
     live: false,
   },
   {
-    id: 'new-inquiry',
-    label: 'New Property Inquiry',
-    description: 'The AI handles initial property questions and understands the prospect’s requirements.',
+    id: 'appointment-scheduling',
+    label: 'Appointment Scheduling',
+    description: 'AI checks availability, books property viewings or consultations, and sends confirmations.',
+    icon: CalendarCheck,
+    live: false,
+  },
+  {
+    id: 'call-transfer',
+    label: 'Live Call Transfer to Agent',
+    description: 'AI understands when a caller needs a human agent and transfers the call with relevant context.',
+    icon: PhoneForwarded,
+    live: false,
+  },
+  {
+    id: 'property-inquiry',
+    label: 'Property-Specific Inquiry',
+    description:
+      'AI answers questions about a specific listing using property information, pricing, amenities, and availability from its knowledge base.',
     icon: Building2,
     live: false,
   },
   {
-    id: 'rental',
-    label: 'Rental & Tenant Inquiry',
-    description: 'The AI handles rental-related questions and understands tenant requirements.',
-    icon: KeyRound,
-    live: false,
-  },
-  {
-    id: 'post-viewing',
-    label: 'Post-Viewing Follow-up',
-    description: 'The AI collects feedback after a property viewing and identifies the next steps.',
-    icon: ClipboardCheck,
+    id: 'live-actions',
+    label: 'Real-Time Actions During Calls',
+    description:
+      'Experience how RealtyVA schedules meetings, transfers calls, sends SMS, updates CRM records, and handles do-not-contact requests during conversations.',
+    icon: Zap,
     live: false,
   },
 ];

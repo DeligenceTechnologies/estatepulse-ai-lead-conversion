@@ -21,25 +21,24 @@ describe('Experience AI Agent section', () => {
 });
 
 describe('demo scenarios', () => {
-  it('lists the eight scenarios in order, each with its own description', () => {
+  it('lists the seven scenarios in order, each with its own description', () => {
     expect(SCENARIOS.map((s) => s.label)).toEqual([
       'Buyer Lead Qualification',
       'Seller Lead Qualification',
-      'Property Viewing & Appointment Booking',
-      'Missed Call Recovery',
-      'Old Lead Follow-up',
-      'New Property Inquiry',
-      'Rental & Tenant Inquiry',
-      'Post-Viewing Follow-up',
+      'Lead Follow-up & Nurturing',
+      'Appointment Scheduling',
+      'Live Call Transfer to Agent',
+      'Property-Specific Inquiry',
+      'Real-Time Actions During Calls',
     ]);
-    expect(new Set(SCENARIOS.map((s) => s.id)).size).toBe(8);
-    expect(new Set(SCENARIOS.map((s) => s.description)).size).toBe(8);
+    expect(new Set(SCENARIOS.map((s) => s.id)).size).toBe(7);
+    expect(new Set(SCENARIOS.map((s) => s.description)).size).toBe(7);
   });
 
   it('opens on buyer qualification, the only scenario the demo call runs today', () => {
     expect(DEFAULT_SCENARIO).toBe('buyer-qualification');
     expect(SCENARIOS.filter((s) => s.live).map((s) => s.id)).toEqual(['buyer-qualification']);
-    expect(scenarioById('rental').label).toBe('Rental & Tenant Inquiry');
+    expect(scenarioById('call-transfer').label).toBe('Live Call Transfer to Agent');
   });
 });
 
@@ -58,7 +57,12 @@ describe('demo call request', () => {
   it('sends only the fields the API accepts: never the scenario', () => {
     // The API refuses unknown fields (forbidNonWhitelisted), so a scenario in the body would fail every call.
     const body = demoCallBody(form, '+1 512 555 0142', 'token');
-    expect(body).toEqual({ firstName: 'Ryan', phone: '+1 512 555 0142', company: 'Oakline Realty', captchaToken: 'token' });
+    expect(body).toEqual({
+      firstName: 'Ryan',
+      phone: '+1 512 555 0142',
+      company: 'Oakline Realty',
+      captchaToken: 'token',
+    });
     expect(body).not.toHaveProperty('scenario');
   });
 
