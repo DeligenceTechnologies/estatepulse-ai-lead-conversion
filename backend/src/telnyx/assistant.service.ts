@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { withBookingSection } from '@/calendar/booking/booking-prompt';
+import { withBookingSection, withoutBookingSection } from '@/calendar/booking/booking-prompt';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { knowledgeEntries, withKnowledgeSection } from './knowledge';
@@ -8,7 +8,7 @@ import { memoryVariables, qualificationSection, withQualificationSection } from 
 import { QualificationQuestionsService } from './qualification-questions.service';
 import { SmsConversationService } from './sms/sms-conversation.service';
 import { RECORDING_NOTICE } from './recording-notice';
-import { withSmsSection } from './sms/sms-prompt';
+import { withSmsSection, withoutSmsSection } from './sms/sms-prompt';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
 import { callToolsSettings, withCallToolsSection } from './tools/call-tools';
 import { DEFAULT_VOICE_ID } from './voices/voice-catalog';
@@ -288,12 +288,19 @@ export class AssistantService {
     await this.syncKnowledge(orgId).catch(() => undefined);
   }
 
+  /**
+   * The booking section follows the In-call booking switch both ways. A form
+   * save sends back the prompt the page loaded, so with booking off since then
+   * it would otherwise put the removed section back. When the setting cannot
+   * be read, the prompt is left as sent rather than guessed at.
+   */
   private async keepBookingSection(orgId: string, instructions: string): Promise<string> {
     const settings = await this.prisma.organizationSetting
       .findUnique({ where: { orgId }, select: { inCallBooking: true } })
-      .catch(() => null);
+      .catch(() => undefined);
+    if (settings === undefined) return instructions;
     const cfg = (settings?.inCallBooking ?? null) as { eventTypeName?: string; durationMinutes?: number } | null;
-    if (!cfg?.eventTypeName || !cfg.durationMinutes) return instructions;
+    if (!cfg?.eventTypeName || !cfg.durationMinutes) return withoutBookingSection(String(instructions));
     return withBookingSection(String(instructions), cfg.eventTypeName, cfg.durationMinutes);
   }
 
@@ -324,7 +331,8 @@ export class AssistantService {
     if (patch.instructions != null) {
       const withKnowledge = await this.keepKnowledgeSection(orgId, String(patch.instructions), Boolean(retrievalTool(cur)));
       const withBooking = await this.keepBookingSection(orgId, withQualificationSection(withKnowledge));
-      const withTexting = texting ? withSmsSection(withBooking) : withBooking;
+      // Both ways, like booking: with texting off, a save must not bring back its section (and the internal URL in it).
+      const withTexting = texting ? withSmsSection(withBooking) : withoutSmsSection(withBooking);
       body.instructions = await this.keepCallToolsSection(orgId, withTexting);
     }
     if (patch.greeting != null) body.greeting = withoutRecordingNotice(patch.greeting);

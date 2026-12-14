@@ -8,6 +8,7 @@ import { Button } from '../../common/Button';
 import { SheetError, SheetModal, errorText } from '../../common/SheetModal';
 import { relativeTime } from '../marketplace/parts';
 import { CopyField } from './CopyField';
+import { formatDateTime } from '../../../lib/datetime';
 
 const DELIVERY_LABEL: Record<Delivery['status'], { label: string; cls: string }> = {
   held: { label: 'Held', cls: 'text-sky-300' },
@@ -41,7 +42,7 @@ const Deliveries: React.FC<{ webhookId: string }> = ({ webhookId }) => {
             {outcomeText(d)}
             {d.usedPreviousSecret && <span className="text-amber-300"> · signed with the previous secret</span>}
           </span>
-          <span className="shrink-0 text-slate-500" title={new Date(d.receivedAt).toLocaleString()}>
+          <span className="shrink-0 text-slate-500" title={formatDateTime(d.receivedAt)}>
             {relativeTime(d.receivedAt)}
           </span>
         </li>

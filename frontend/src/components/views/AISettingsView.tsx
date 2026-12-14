@@ -81,10 +81,21 @@ import { KnowledgeCard } from './KnowledgeCard';
 import { ToolEditorModal } from '../modals/ToolEditorModal';
 import { formatDate } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
-import { phoneError, toE164 } from '../../lib/validation';
+import { toE164 } from '../../lib/validation';
+import { messageFor } from '../../lib/api';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
+import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
+import {
+  BOOKING_SECTION,
+  SMS_SECTION,
+  isAppVariablesUrl,
+  rebuildPrompt,
+  withSectionFrom,
+  type PromptSection,
+} from '../../utils/promptSections';
 
 /** The page's sections. Each is a tab, so the owner sees one topic at a time. */
-type TabId = 'agent' | 'outreach' | 'voice' | 'qualify' | 'data' | 'compliance';
+type TabId = AgentTab;
 
 const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }>; title: string; blurb: string }> = [
   { id: 'agent', label: 'Agent & prompt', icon: Bot, title: 'Who your agent is', blurb: 'The number it uses, its name, tone, greeting and the instructions it follows.' },
@@ -94,10 +105,6 @@ const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ classN
   { id: 'data', label: 'Tools & data', icon: Database, title: 'What it can do and know', blurb: 'Texting, tools it can run during a call, fixed variables and agent takeover.' },
   { id: 'compliance', label: 'Compliance', icon: Scale, title: 'Who you are to leads', blurb: 'Business details shown in texts, and the rules the agent always follows.' },
 ];
-
-/** Where a failed call goes: blank (hang up), a SIP address, or a number with its country code. */
-const fallbackDestinationError = (raw: string): string | null =>
-  /^sip:[^\s@]+@[^\s@]+$/i.test(raw.trim()) ? null : phoneError(raw, { label: 'Fallback number', required: false });
 
 const TAB_LABEL = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record<TabId, string>;
 
@@ -142,22 +149,33 @@ export const AISettingsView: React.FC = () => {
 
   // Provider connection (Bring-Your-Own-Telnyx).
   const [status, setStatus] = useState<TelnyxStatus | null>(null);
+  // A failed status check, kept apart from the status: it is not the same as "not connected".
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusChecking, setStatusChecking] = useState(false);
   const [assistants, setAssistants] = useState<AssistantSummary[]>([]);
   const [switching, setSwitching] = useState(false);
+  /** The assistant the form was loaded from, so a status refresh reloads it only when another one is attached. */
+  const loadedFor = useRef<string | null>(null);
 
   const refreshStatus = () => {
+    setStatusChecking(true);
     getTelnyxStatus()
       .then((s) => {
         setStatus(s);
+        setStatusError(null);
         if (s.connected) listAssistants().then(setAssistants).catch(() => setAssistants([]));
-        if (s.hasAssistant) loadAgent();
+        // A number change keeps the same agent: reloading it then would only wipe unsaved edits.
+        if (s.hasAssistant && loadedFor.current !== s.assistantId) loadAgent(s.assistantId);
       })
-      .catch(() => setStatus({ connected: false, hasAssistant: false } as TelnyxStatus));
+      // Keep the last known status: a failed check must not hide the form or offer to connect again.
+      .catch((e) => setStatusError(messageFor(e)))
+      .finally(() => setStatusChecking(false));
   };
   useEffect(refreshStatus, []);
 
-  const switchAgent = (id: string) => {
+  const switchAgent = async (id: string) => {
     if (!id || (status && id === status.assistantId)) return;
+    if (!(await confirmDiscard('You have unsaved changes to this agent. Switch agents and discard them?'))) return;
     setSwitching(true);
     attachAssistant(id)
       .then(refreshStatus)
@@ -211,8 +229,12 @@ export const AISettingsView: React.FC = () => {
   const [interruptThreshold, setInterruptThreshold] = useState<number | null>(null);
   const [dynamicVarsWebhook, setDynamicVarsWebhook] = useState('');
   const [smsEnabled, setSmsEnabled] = useState(false);
+  // False until read: the save leaves the SMS section alone while the switch is unknown.
+  const [smsKnown, setSmsKnown] = useState(false);
   const [smsBusy, setSmsBusy] = useState(false);
   const [dataRetention, setDataRetention] = useState(true);
+  // In-call booking, as its card last read it; null until then.
+  const [bookingOn, setBookingOn] = useState<boolean | null>(null);
 
   // Tools / Workflows
   const [tools, setTools] = useState<AssistantTool[]>([]);
@@ -225,6 +247,12 @@ export const AISettingsView: React.FC = () => {
 
   /** The prompt as it was last read from the assistant, to tell an owner's unsaved typing from a stale copy. */
   const loadedPrompt = useRef<string | null>(null);
+  // The same, as state, so the page re-renders when unsaved edits appear or go.
+  const [savedPrompt, setSavedPrompt] = useState<string | null>(null);
+  const rememberPrompt = (prompt: string) => {
+    loadedPrompt.current = prompt;
+    setSavedPrompt(prompt);
+  };
 
   /**
    * A knowledge change rewrites the assistant's prompt section and can attach
@@ -239,21 +267,46 @@ export const AISettingsView: React.FC = () => {
       .then((a) => {
         const next = stripTone(a.instructions);
         setSystemPrompt((current) => (current === loadedPrompt.current ? next : current));
-        loadedPrompt.current = next;
+        rememberPrompt(next);
         setTools(a.tools || []);
       })
       .catch(() => undefined);
   };
 
+  /**
+   * After a switch that rewrites one marked section of the prompt (answer
+   * texts, in-call booking), that section in the prompt box is made the same as
+   * on the agent, and the rest of the box, unsaved edits included, is kept.
+   * Otherwise the next Save changes would write the old section back.
+   */
+  const syncSection = (section: PromptSection, withWebhook = false) => {
+    getAssistant()
+      .then((a) => {
+        const fresh = stripTone(a.instructions);
+        setSystemPrompt((current) => withSectionFrom(current, fresh, section));
+        rememberPrompt(withSectionFrom(loadedPrompt.current ?? fresh, fresh, section));
+        if (withWebhook) {
+          // The texting switch also sets or clears the lead-details URL.
+          const url = a.dynamic_variables_webhook_url ?? '';
+          setDynamicVarsWebhook(url);
+          setSavedRest((r) => (r ? { ...r, dynamicVarsWebhook: url } : r));
+        }
+      })
+      .catch(() => undefined);
+  };
+
   // On mount, pull the live agent config so the UI reflects reality.
-  const loadAgent = () => {
+  const loadAgent = (forAssistant?: string) => {
     setAgentLoading(true);
     setAgentError(null);
     getAssistant()
       .then((a) => {
+        if (forAssistant) loadedFor.current = forAssistant;
+        // What is on screen once this render lands is the saved state, for telling unsaved edits apart.
+        restPending.current = true;
         setAssistantName(a.name);
-        loadedPrompt.current = stripTone(a.instructions);
-        setSystemPrompt(loadedPrompt.current);
+        rememberPrompt(stripTone(a.instructions));
+        setSystemPrompt(stripTone(a.instructions));
         const t = extractTone(a.instructions);
         if (t) setTone(t as Tone);
         setGreeting(a.greeting);
@@ -295,7 +348,10 @@ export const AISettingsView: React.FC = () => {
       .finally(() => setAgentLoading(false));
     listModels().then(setModels);
     getSmsConversation()
-      .then((s) => setSmsEnabled(s.enabled))
+      .then((s) => {
+        setSmsEnabled(s.enabled);
+        setSmsKnown(true);
+      })
       .catch(() => undefined);
   };
 
@@ -305,6 +361,8 @@ export const AISettingsView: React.FC = () => {
     try {
       const s = next ? await enableSmsConversation() : await disableSmsConversation();
       setSmsEnabled(s.enabled);
+      setSmsKnown(true);
+      syncSection(SMS_SECTION, true);
       toast.success(s.enabled ? 'The agent now answers texts from leads.' : 'Texts from leads now go to a person.');
     } catch (e: any) {
       toast.error(e?.message || 'Could not change who answers texts.');
@@ -324,17 +382,75 @@ export const AISettingsView: React.FC = () => {
    */
   const agentReady = !agentLoading && !agentError;
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!agentReady) return;
+  // Every field Save changes sends, apart from the prompt (tracked on its own above).
+  const formRest: Record<string, unknown> = {
+    tone, greeting, model, voice, voiceSpeed, backgroundAudio, allowInterruptions, recordCalls, maxCallMins,
+    dynamicVars, similarityBoost, style, useSpeakerBoost, expressiveMode, languageBoost, sttModel, sttLanguage,
+    eotThreshold, eotTimeoutMs, userIdleSecs, postCall, userIdleReplySecs, noiseSuppression, fallbackDestination,
+    disableDtmf, disableGreetingInterruption, interruptThreshold, dynamicVarsWebhook, dataRetention,
+  };
+  // Those fields as last loaded or saved; taken once a load has rendered, so it matches the screen exactly.
+  const [savedRest, setSavedRest] = useState<Record<string, unknown> | null>(null);
+  const restPending = useRef(false);
+  useEffect(() => {
+    if (!restPending.current) return;
+    restPending.current = false;
+    setSavedRest(formRest);
+  });
 
-    // A wrong fallback number would only show up on a failed live call: caught here instead.
-    const fallbackProblem = fallbackDestinationError(fallbackDestination);
-    if (fallbackProblem) {
-      setFallbackTouched(true);
-      toast.error(fallbackProblem);
+  /** Edits on this page that Save changes has not sent yet. Cards with their own Save button are not counted. */
+  const dirty =
+    agentReady &&
+    !restPending.current &&
+    savedPrompt !== null &&
+    savedRest !== null &&
+    (systemPrompt !== savedPrompt || JSON.stringify(formRest) !== JSON.stringify(savedRest));
+  const confirmDiscard = useUnsavedChanges(dirty);
+
+  /** The reload button: it replaces every field with what the agent has, so unsaved edits are asked about first. */
+  const reloadAgent = async () => {
+    if (await confirmDiscard('You have unsaved changes to this agent. Reload it and discard them?')) loadAgent();
+  };
+
+  /** Opens the tab (and Advanced) holding the field and puts the cursor in it. */
+  const showField = (problem: { tab: TabId; field: string; advanced?: boolean }) => {
+    goTab(problem.tab);
+    if (problem.advanced) setShowAdvanced(true);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(problem.field);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+    });
+  };
+
+  const handleSave = async () => {
+    if (!agentReady || deploying) return;
+
+    // Every field is checked here, whichever tab it is on: a value out of range on a hidden tab
+    // must say so and open that tab, not stop the save without a word.
+    const problem = firstAgentProblem({
+      maxCallMins,
+      fallbackDestination,
+      userIdleReplySecs,
+      userIdleSecs,
+      eotTimeoutMs,
+      dynamicVarsWebhook,
+      smsEnabled,
+    });
+    if (problem) {
+      if (problem.field === AGENT_FIELD.fallback) setFallbackTouched(true);
+      showField(problem);
+      toast.error(`${TAB_LABEL[problem.tab]}: ${problem.message}`);
       return;
     }
+
+    // The prompt is rebuilt from the switches as they are now, so a section that was turned off
+    // after this page loaded is not written back.
+    const typed = systemPrompt;
+    const prompt = rebuildPrompt(typed, { booking: bookingOn, sms: smsKnown ? smsEnabled : null });
+    // RealtyVA's own lead-details URL belongs to the agent only while it answers texts.
+    const variablesUrl = isAppVariablesUrl(dynamicVarsWebhook) ? '' : dynamicVarsWebhook;
+    const sentRest = formRest;
 
     // Deploy prompt + tone + voice + call behavior to the live AI voice agent. Contact hours are
     // not written here: they live in strategy.guardrails, which ContactWindowCard saves.
@@ -345,8 +461,8 @@ export const AISettingsView: React.FC = () => {
         return acc;
       }, {} as Record<string, string>);
 
-      await updateAssistant({
-        instructions: applyTone(systemPrompt, tone),
+      const saved = await updateAssistant({
+        instructions: applyTone(prompt, tone),
         greeting,
         model,
         voice: voice || undefined,
@@ -376,13 +492,20 @@ export const AISettingsView: React.FC = () => {
         interrupt_prediction_threshold: interruptThreshold,
         dynamic_variables,
         // While the agent answers texts, the lead-details URL and the SMS feature belong to RealtyVA.
-        ...(smsEnabled ? {} : { dynamic_variables_webhook_url: dynamicVarsWebhook }),
+        ...(smsEnabled ? {} : { dynamic_variables_webhook_url: variablesUrl }),
         data_retention: dataRetention,
         // `tools` is deliberately absent. Tools are saved the moment they are
         // edited, through their own endpoint, so that saving this form can
         // never silently rewrite them — and so a shared tool is never forked
         // into a private copy. See the Tools card below.
       });
+      // The box now shows the prompt as the agent has it (with the sections the server keeps),
+      // unless the owner kept typing while it saved.
+      const live = stripTone(saved?.instructions ?? applyTone(prompt, tone));
+      setSystemPrompt((current) => (current === typed ? live : current));
+      rememberPrompt(live);
+      if (!smsEnabled && variablesUrl !== dynamicVarsWebhook) setDynamicVarsWebhook(variablesUrl);
+      setSavedRest({ ...sentRest, ...(smsEnabled ? {} : { dynamicVarsWebhook: variablesUrl }) });
       toast.success('AI agent settings saved & deployed');
     } catch (err: any) {
       toast.error(err.message || "Couldn't save your AI agent settings. Please try again.");
@@ -550,9 +673,25 @@ export const AISettingsView: React.FC = () => {
       {/* The connection itself is made in Settings → Telnyx. This page
           only reports what that connection is, and sends you there if there
           isn't one — a prompt editor should not open on a credentials form. */}
-      {status === null && (
+      {status === null && !statusError && (
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl text-xs text-slate-400 flex items-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" /> Checking your Telnyx connection…
+        </div>
+      )}
+
+      {/* The check failed. With a status from before, the page stays as it was; with none, it waits for a
+          retry rather than claiming nothing is connected. */}
+      {statusError && (
+        <div role="alert" className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
+          <div className="text-xs text-rose-200 leading-relaxed flex-1">
+            <div className="font-semibold text-rose-100">Couldn't check your Telnyx connection</div>
+            {statusError}
+            {status && <div className="text-rose-300/80 mt-0.5">Showing what it was the last time it could be checked.</div>}
+          </div>
+          <Button variant="danger-soft" size="sm" onClick={refreshStatus} loading={statusChecking} icon={<RefreshCw />}>
+            Retry
+          </Button>
         </div>
       )}
 
@@ -579,8 +718,10 @@ export const AISettingsView: React.FC = () => {
         </div>
       )}
 
+      {/* Not a <form>: the cards on these tabs save on their own, and Enter in any of their
+          fields must not deploy the whole agent. Save changes is the only way to deploy. */}
       {status && status.connected && status.hasAssistant && (
-      <form onSubmit={handleSave} className="space-y-5">
+      <div className="space-y-5">
 
         {/* What the agent runs on, in one slim bar. Read-only: the credentials are
             edited in Settings → Telnyx. The agent switcher stays — picking which
@@ -628,7 +769,7 @@ export const AISettingsView: React.FC = () => {
                 <span className="text-slate-400">Editing</span>
                 <select
                   value={status.assistantId}
-                  onChange={(e) => switchAgent(e.target.value)}
+                  onChange={(e) => void switchAgent(e.target.value)}
                   disabled={switching}
                   className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 h-8 text-white focus:outline-none focus:border-emerald-500 max-w-[200px]"
                 >
@@ -697,7 +838,7 @@ export const AISettingsView: React.FC = () => {
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" /> Live: {assistantName}
                 </span>
               )}
-              <IconButton size="sm" onClick={loadAgent} aria-label="Reload from agent" icon={<RefreshCw />} />
+              <IconButton size="sm" onClick={() => void reloadAgent()} aria-label="Reload from agent" icon={<RefreshCw />} />
             </div>
           </div>
 
@@ -873,8 +1014,9 @@ export const AISettingsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Max Call Length (minutes)</label>
+              <label htmlFor={AGENT_FIELD.maxCallMins} className="block text-slate-300 font-semibold mb-1">Max Call Length (minutes)</label>
               <input
+                id={AGENT_FIELD.maxCallMins}
                 type="number" min={1} max={120}
                 value={maxCallMins}
                 onChange={(e) => setMaxCallMins(Number(e.target.value))}
@@ -929,10 +1071,11 @@ export const AISettingsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">
+              <label htmlFor={AGENT_FIELD.fallback} className="block text-slate-300 font-semibold mb-1">
                 If the agent fails, send the call to
               </label>
               <input
+                id={AGENT_FIELD.fallback}
                 type="tel"
                 value={fallbackDestination}
                 onChange={(e) => setFallbackDestination(e.target.value)}
@@ -952,10 +1095,11 @@ export const AISettingsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">
+              <label htmlFor={AGENT_FIELD.idleReply} className="block text-slate-300 font-semibold mb-1">
                 Check in after silence (seconds)
               </label>
               <input
+                id={AGENT_FIELD.idleReply}
                 type="number" min={0} max={120}
                 value={userIdleReplySecs}
                 onChange={(e) => setUserIdleReplySecs(Number(e.target.value))}
@@ -1087,8 +1231,8 @@ export const AISettingsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Idle Timeout (seconds, 0 = off)</label>
-              <input type="number" min={0} max={120} value={userIdleSecs} onChange={(e) => setUserIdleSecs(Number(e.target.value))} className="w-32 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500" />
+              <label htmlFor={AGENT_FIELD.idleTimeout} className="block text-slate-300 font-semibold mb-1">Idle Timeout (seconds, 0 = off)</label>
+              <input id={AGENT_FIELD.idleTimeout} type="number" min={0} max={120} value={userIdleSecs} onChange={(e) => setUserIdleSecs(Number(e.target.value))} className="w-32 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500" />
             </div>
             <div className="flex items-end gap-6 md:col-span-2">
               {[
@@ -1126,8 +1270,8 @@ export const AISettingsView: React.FC = () => {
               <input type="range" min={0} max={1} step={0.05} value={eotThreshold} onChange={(e) => setEotThreshold(Number(e.target.value))} className="w-full accent-emerald-500" />
             </div>
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">End-of-turn Timeout (ms)</label>
-              <input type="number" min={500} max={15000} step={100} value={eotTimeoutMs} onChange={(e) => setEotTimeoutMs(Number(e.target.value))} className="w-40 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500" />
+              <label htmlFor={AGENT_FIELD.eotTimeout} className="block text-slate-300 font-semibold mb-1">End-of-turn Timeout (ms)</label>
+              <input id={AGENT_FIELD.eotTimeout} type="number" min={500} max={15000} step={100} value={eotTimeoutMs} onChange={(e) => setEotTimeoutMs(Number(e.target.value))} className="w-40 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500" />
             </div>
           </div>
         </div>
@@ -1143,7 +1287,7 @@ export const AISettingsView: React.FC = () => {
 
         <LeadTemperatureCard />
 
-        <InCallBookingCard />
+        <InCallBookingCard onStatus={setBookingOn} onToggled={() => syncSection(BOOKING_SECTION)} />
 
         <CallToolsCard />
 
@@ -1191,11 +1335,12 @@ export const AISettingsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">
+              <label htmlFor={AGENT_FIELD.variablesUrl} className="block text-slate-300 font-semibold mb-1">
                 Fetch lead details from your own URL
                 <span className="text-slate-500 font-normal ml-1">— optional</span>
               </label>
               <input
+                id={AGENT_FIELD.variablesUrl}
                 type="url"
                 value={dynamicVarsWebhook}
                 onChange={(e) => setDynamicVarsWebhook(e.target.value)}
@@ -1403,14 +1548,21 @@ export const AISettingsView: React.FC = () => {
         </section>
 
         {/* Always in reach, on every tab: the one button that deploys the agent's settings. */}
-        <div className="sticky bottom-0 z-20 -mx-6 px-6 py-3 bg-slate-950/90 backdrop-blur border-t border-slate-800/80 flex flex-wrap items-center gap-3">
+        {/* Flush with the window bottom even though the page keeps --dock-space free under its
+            content for the assistant button; the right padding keeps Save clear of that button and the hint under it. */}
+        <div className="sticky bottom-[calc(var(--dock-space,0px)_*_-1)] z-20 -mx-6 pl-6 pr-[calc(1.5rem_+_var(--dock-space,0px)_*_2)] py-3 bg-slate-950/90 backdrop-blur border-t border-slate-800/80 flex flex-wrap items-center gap-3">
           <p className="text-2xs text-slate-400 flex-1 min-w-[200px] leading-relaxed">
             Saves the persona, prompt, voice, call and data settings to your live agent. Cards with their own Save button
             (strategy, contact hours, questions…) save on their own.
           </p>
+          {dirty && !deploying && (
+            <span className="text-2xs font-semibold text-amber-300 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" /> Unsaved changes
+            </span>
+          )}
           <Button
-            type="submit"
             size="lg"
+            onClick={() => void handleSave()}
             loading={deploying}
             disabled={!agentReady}
             title={agentReady ? undefined : agentLoading ? 'Loading your agent…' : 'Your agent did not load. Reload it first.'}
@@ -1420,11 +1572,10 @@ export const AISettingsView: React.FC = () => {
           </Button>
         </div>
 
-      </form>
+      </div>
       )}
 
-      {/* Outside the form on purpose: the modal saves through its own endpoint,
-          and nesting it here would make Enter inside it submit the whole page. */}
+      {/* Kept out of the settings above: the modal saves through its own endpoint. */}
       {toolModalOpen && (
         <ToolEditorModal
           tool={editingTool}

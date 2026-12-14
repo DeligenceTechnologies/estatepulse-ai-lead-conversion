@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AssistantService } from './assistant.service';
 import { KNOWLEDGE_PROMPT_START, knowledgeSection } from './knowledge';
 import { QUALIFICATION_PROMPT_START, normalizeQuestions } from './qualification';
-import { SMS_PROMPT_START } from './sms/sms-prompt';
+import { SMS_PROMPT_START, smsSection } from './sms/sms-prompt';
+import { BOOKING_PROMPT_START, bookingSection } from '@/calendar/booking/booking-prompt';
 
 const FACTS = [
   { title: 'Areas served', body: 'Plano, Frisco, McKinney and Allen.' },
@@ -168,6 +169,29 @@ describe('an owner saving the base prompt from AI Settings', () => {
     // section and the facts live in the same string. One write serves both.
     expect(bodies[0].instructions).toContain(SMS_PROMPT_START);
     expect(bodies[0].instructions).toContain(KNOWLEDGE_PROMPT_START);
+  });
+});
+
+describe('a save after a switch was turned off', () => {
+  // The page sends back the prompt it loaded. Turning texting or in-call booking
+  // off since then must not let that save put the removed section back.
+  it('takes out the texting and booking sections when both are off', async () => {
+    const loaded = `# Role\nBe nice.\n\n${bookingSection('Intro call', 30)}\n\n${smsSection()}`;
+    const s = setup({ instructions: loaded }, { texting: false });
+    await s.service.updateAssistant('org-1', { instructions: loaded });
+
+    const { instructions } = s.patches()[0].body;
+    expect(instructions).toContain('# Role\nBe nice.');
+    expect(instructions).not.toContain(SMS_PROMPT_START);
+    expect(instructions).not.toContain(BOOKING_PROMPT_START);
+    expect(instructions).not.toContain('assistant-variables');
+  });
+
+  it('leaves the booking section as sent when the settings cannot be read', async () => {
+    const loaded = `# Role\nBe nice.\n\n${bookingSection('Intro call', 30)}`;
+    const s = setup({ instructions: loaded }, { settingsFail: true });
+    await s.service.updateAssistant('org-1', { instructions: loaded });
+    expect(s.patches()[0].body.instructions).toContain(BOOKING_PROMPT_START);
   });
 });
 

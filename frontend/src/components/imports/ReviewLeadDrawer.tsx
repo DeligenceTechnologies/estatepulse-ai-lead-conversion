@@ -3,6 +3,7 @@ import { AlertTriangle, Ban, PhoneOff, X } from 'lucide-react';
 import type { ImportKind, ReviewItem } from '../../utils/fileImportApi';
 import { SourceBadge } from './ImportHistoryModal';
 import { IconButton, Button } from '../common/Button';
+import { formatDate } from '../../lib/datetime';
 
 /** What a row's source is called when it is named in full. */
 export const KIND_NAME: Record<ImportKind, string> = {
@@ -87,7 +88,7 @@ export const ReviewLeadDrawer: React.FC<{ item: ReviewItem; warnings: string[]; 
                 <SourceBadge kind={kind} />
                 <span className="truncate">{item.source?.name ?? '—'}</span>
                 <span>· row {item.rowNumber}</span>
-                <span>· imported {new Date(item.importedAt).toLocaleDateString()}</span>
+                <span>· imported {formatDate(item.importedAt)}</span>
               </div>
             </div>
           </div>

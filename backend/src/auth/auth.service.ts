@@ -102,7 +102,7 @@ export class AuthService {
   }
 
   async login({ email, password, keepSignIn = false }: LoginDto, meta: SessionMeta) {
-    await this.throttle.assertNotLocked(email);
+    await this.throttle.assertNotLocked(email, meta.ipAddress);
     const user = await this.prisma.user.findUnique({
       where: { email },
       include: { organization: { select: { status: true } } },
@@ -110,7 +110,7 @@ export class AuthService {
 
     const isMatch = await verifyPassword(password, user?.password ?? (await dummyPasswordHash));
     if (!user || !isMatch) {
-      await this.throttle.recordFailure(email);
+      await this.throttle.recordFailure(email, meta.ipAddress);
       throw authError(HttpStatus.UNAUTHORIZED, 'Invalid credentials', AuthErrorCode.INVALID_CREDENTIALS);
     }
     await this.throttle.clear(email);

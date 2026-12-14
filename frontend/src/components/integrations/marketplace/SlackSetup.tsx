@@ -16,6 +16,10 @@ interface StoredAlerts {
  * Slack alerts: which alert goes to which channel (or nowhere), and whether
  * agents get alerts about their own leads as a direct message. The alert
  * list and the channels come from the server; it re-checks every channel.
+ *
+ * Until both lists have loaded nothing can be saved. A list that failed to
+ * load stays unknown (with a Retry), never empty: saving against an empty
+ * channel list turned every alert off.
  */
 export const SlackSetup: React.FC<{
   connection: IntegrationConnection;
@@ -30,38 +34,51 @@ export const SlackSetup: React.FC<{
   );
   const [dmAgents, setDmAgents] = useState(stored.dmAgents !== false);
   const [error, setError] = useState<string | null>(null);
+  const [alertsError, setAlertsError] = useState<string | null>(null);
+  const [channelsError, setChannelsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const loadAlerts = useCallback(async () => {
+    setAlertsError(null);
+    try {
+      setAlerts(await integrationsApi.resources(connection.id, 'alerts'));
+    } catch (e) {
+      setAlertsError(messageFor(e));
+    }
+  }, [connection.id]);
 
   const loadChannels = useCallback(async () => {
     setChannels(null);
+    setChannelsError(null);
     try {
       setChannels(await integrationsApi.resources(connection.id, 'channels'));
     } catch (e) {
-      setError(messageFor(e));
-      setChannels([]);
+      setChannelsError(messageFor(e));
     }
   }, [connection.id]);
 
   useEffect(() => {
     setError(null);
-    void integrationsApi
-      .resources(connection.id, 'alerts')
-      .then(setAlerts)
-      .catch((e) => {
-        setError(messageFor(e));
-        setAlerts([]);
-      });
+    setAlerts(null);
+    void loadAlerts();
     void loadChannels();
-  }, [connection.id, loadChannels]);
+  }, [loadAlerts, loadChannels]);
+
+  const loadError = alertsError ?? channelsError;
+  const retry = () => {
+    if (alertsError) void loadAlerts();
+    if (channelsError) void loadChannels();
+  };
 
   const known = new Set((channels ?? []).map((c) => c.id));
   const setAll = (channelId: string) => setPicked(Object.fromEntries((alerts ?? []).map((a) => [a.id, channelId])));
 
   const save = async () => {
+    if (!alerts || !channels) return;
     setSaving(true);
     setError(null);
     try {
-      const chosen = Object.fromEntries((alerts ?? []).map((a) => [a.id, picked[a.id] && known.has(picked[a.id]) ? picked[a.id] : null]));
+      const chosen = Object.fromEntries(alerts.map((a) => [a.id, picked[a.id] && known.has(picked[a.id]) ? picked[a.id] : null]));
       const updated = await integrationsApi.updateSettings(connection.id, { channels: chosen, dmAgents });
       toast.success('Slack alerts saved.');
       onSaved(updated);
@@ -72,7 +89,8 @@ export const SlackSetup: React.FC<{
     }
   };
 
-  const loading = !alerts || !channels;
+  // Both lists known: until then (loading, or a load failed) nothing can be picked or saved.
+  const ready = alerts !== null && channels !== null;
   const channelOptions = (channels ?? []).map((c) => (
     <option key={c.id} value={c.id}>
       #{c.name}
@@ -86,7 +104,7 @@ export const SlackSetup: React.FC<{
         <div className="flex items-center gap-2 text-xs font-bold text-white">
           <BellRing className="w-4 h-4 text-slate-400" /> Slack alerts
         </div>
-        <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => void loadChannels()} disabled={!channels || saving}>
+        <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => void loadChannels()} disabled={(!channels && !channelsError) || saving}>
           Refresh channels
         </Button>
       </div>
@@ -95,6 +113,19 @@ export const SlackSetup: React.FC<{
         channel shows up here after you invite the RealtyVA app to it in Slack.
       </p>
 
+      {loadError && (
+        <Notice tone="error">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {alertsError ? 'The alert list could not be loaded' : 'Your Slack channels could not be loaded'}: {loadError} Your saved
+              alert settings are unchanged.
+            </span>
+            <Button variant="danger-soft" size="sm" onClick={retry}>
+              Retry
+            </Button>
+          </div>
+        </Notice>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -102,7 +133,7 @@ export const SlackSetup: React.FC<{
           Same channel for all
         </label>
         <div className="w-56">
-          <Select id={`slack-${connection.id}-all`} className="w-full" value="" disabled={loading || saving} onChange={(e) => e.target.value && setAll(e.target.value === 'off' ? '' : e.target.value)}>
+          <Select id={`slack-${connection.id}-all`} className="w-full" value="" disabled={!ready || saving} onChange={(e) => e.target.value && setAll(e.target.value === 'off' ? '' : e.target.value)}>
             <option value="">Choose…</option>
             <option value="off">Turn all off</option>
             {channelOptions}
@@ -134,10 +165,10 @@ export const SlackSetup: React.FC<{
                   className="w-full"
                   aria-label={`Channel for: ${a.name}`}
                   value={missing ? '' : value}
-                  disabled={loading || saving}
+                  disabled={!ready || saving}
                   onChange={(e) => setPicked((p) => ({ ...p, [a.id]: e.target.value }))}
                 >
-                  <option value="">{channels ? 'Off' : 'Loading channels…'}</option>
+                  <option value="">{channels ? 'Off' : channelsError ? 'Channels not loaded' : 'Loading channels…'}</option>
                   {channelOptions}
                 </Select>
               </div>
@@ -160,7 +191,7 @@ export const SlackSetup: React.FC<{
         <Button variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
-        <Button size="sm" icon={<Save />} onClick={() => void save()} disabled={loading || saving} loading={saving}>
+        <Button size="sm" icon={<Save />} onClick={() => void save()} disabled={!ready || saving} loading={saving}>
           Save alerts
         </Button>
       </div>

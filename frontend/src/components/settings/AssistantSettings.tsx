@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { messageFor } from '../../lib/api';
 import { formatDateTime } from '../../lib/datetime';
+import { parseDollars } from '../../lib/numberInput';
 import {
   getAssistantLog,
   getAssistantSettings,
@@ -16,6 +17,9 @@ import {
 } from '../../utils/assistantSettingsApi';
 import { Button } from '../common/Button';
 import { Switch } from '../views/VoicemailCard';
+
+/** The server's ceiling for the office limit (MAX_MONTHLY_LIMIT_USD in assistant-settings.service.ts). */
+const MAX_LIMIT_USD = 100_000;
 
 const STATUS: Record<AssistantLogEntry['status'], { label: string; className: string }> = {
   executed: { label: 'Done', className: 'text-emerald-300' },
@@ -87,8 +91,11 @@ export const AssistantSettings: React.FC = () => {
   };
 
   const { settings, usage, canEdit } = view;
-  const limitValue = limit.trim() === '' ? null : Number(limit);
-  const limitValid = limitValue === null || (Number.isFinite(limitValue) && limitValue >= 1);
+  // Read from the text here, "$1,000" included: a number box hands back "" for that in Firefox and
+  // Safari, which saved as "no limit". Empty is the one way to mean no limit.
+  const limitEmpty = limit.trim() === '';
+  const limitValue = limitEmpty ? null : parseDollars(limit);
+  const limitValid = limitEmpty || (limitValue !== null && limitValue >= 1 && limitValue <= MAX_LIMIT_USD);
   const limitChanged = limitValue !== settings.monthlyLimitUsd;
 
   return (
@@ -123,9 +130,7 @@ export const AssistantSettings: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-slate-400">$</span>
           <input
-            type="number"
-            min={1}
-            step="1"
+            type="text"
             inputMode="decimal"
             value={limit}
             disabled={!canEdit}
@@ -141,7 +146,13 @@ export const AssistantSettings: React.FC = () => {
             </Button>
           )}
         </div>
-        {!limitValid && <p className="mt-2 text-xs text-rose-300">Enter at least $1, or leave it empty.</p>}
+        {!limitValid && (
+          <p className="mt-2 text-xs text-rose-300">
+            {limitValue === null
+              ? 'Enter an amount in dollars, like 50 or 1,000, or leave it empty.'
+              : `Enter an amount from $1 to $${MAX_LIMIT_USD.toLocaleString('en-US')}, or leave it empty.`}
+          </p>
+        )}
         {limitValue !== null && limitValid && limitValue * 1_000_000 > usage.planBudgetMicros && (
           <p className="mt-2 text-xs text-slate-400">This is above your plan's allowance, so the plan's {usd(usage.planBudgetMicros)} still applies.</p>
         )}

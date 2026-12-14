@@ -272,9 +272,10 @@ const TAB_FILTER: Record<Tab, Pick<ListLeadsParams, 'status' | 'temperature'>> =
 
 export const LeadsView: React.FC = () => {
   // Set when the reader takes leads: their own entry in the agent filter reads "Mine".
-  const { user, role } = useAuth();
-  const isOwner = role === 'owner';
-  // "Add Leads" (owner only): one lead typed in by hand, or a file import where the server has it switched on.
+  const { user, can } = useAuth();
+  // The permission the server checks on adding leads, not the Owner role: a custom role can reach this screen too.
+  const isOwner = can('lead.import');
+  // "Add Leads": one lead typed in by hand, or a file import where the server has it switched on.
   const [canImport, setCanImport] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -300,7 +301,15 @@ export const LeadsView: React.FC = () => {
   // Search, filters and paging all happen server-side; any change of filter starts over at the first page.
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(readPageSize);
-  useEffect(() => setPage(1), [debouncedSearch, selectedTab, sourceFilter, agentFilter, pageSize]);
+  // Reset during render, not in an effect: an effect runs after the new filter
+  // has already been fetched with the old page number, so page 2 of a one-page
+  // filter came back empty ("No leads match" beside "Hot (24)").
+  const filterKey = JSON.stringify([debouncedSearch, selectedTab, sourceFilter, agentFilter, pageSize]);
+  const [pageFilterKey, setPageFilterKey] = useState(filterKey);
+  if (pageFilterKey !== filterKey) {
+    setPageFilterKey(filterKey);
+    setPage(1);
+  }
 
   const params = useMemo<ListLeadsParams>(
     () => ({
@@ -508,10 +517,18 @@ export const LeadsView: React.FC = () => {
       ) : error ? (
         <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex items-start gap-3">
           <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
-          <div className="text-xs text-rose-200">
+          <div className="text-xs text-rose-200 flex-1">
             <div className="font-semibold text-rose-100">Live leads unavailable</div>
             {error}
           </div>
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={refreshing}
+            className="shrink-0 rounded-lg border border-rose-400/40 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 disabled:opacity-60"
+          >
+            {refreshing ? 'Retrying…' : 'Retry'}
+          </button>
         </div>
       ) : null}
 
@@ -603,7 +620,10 @@ export const LeadsView: React.FC = () => {
 
       {/* Leads Table (PRD Section 37) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
+        {/* `relative` makes this scroller the containing block of the sr-only
+            "Actions" label (position: absolute); without it the label sat
+            against the page and widened it sideways on phones and tablets. */}
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-slate-950/60 text-slate-500 uppercase font-semibold text-2xs tracking-wider border-b border-slate-800">
               <tr>
@@ -619,7 +639,15 @@ export const LeadsView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
-              {data === null ? (
+              {data === null && error ? (
+                // The first load failed: the banner above says why and offers Retry.
+                // A pulsing skeleton here would read as "still loading" forever.
+                <tr>
+                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                    Leads could not be loaded.
+                  </td>
+                </tr>
+              ) : data === null ? (
                 // Skeleton rows in the table's own shape while the first fetch runs.
                 Array.from({ length: 6 }, (_, i) => (
                   <tr key={i} aria-hidden="true" className="animate-pulse">

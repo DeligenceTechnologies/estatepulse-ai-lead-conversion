@@ -140,6 +140,7 @@ export class UserService {
   private async queueCredentials(
     userId: string,
     input: Omit<WelcomeEmailInput, 'setPasswordUrl' | 'expiresInDays' | 'logoUrl'>,
+    dedupeKey = `user.welcome:${userId}`,
   ): Promise<CredentialsEmailResult> {
     if (!this.mail.enabled) {
       return { sent: false, to: input.email, reason: 'Email is not configured on the server' };
@@ -156,7 +157,7 @@ export class UserService {
       const setPasswordUrl = `${this.appUrl}/reset-password?token=${encodeURIComponent(token)}&invite=1`;
       await this.emailQueue.enqueue(
         { kind: 'user.welcome', to: input.email, ...welcomeEmail({ ...input, setPasswordUrl, expiresInDays: INVITE_LINK_DAYS, logoUrl: this.logoUrl }) },
-        { dedupeKey: `user.welcome:${userId}`, sensitive: true },
+        { dedupeKey, sensitive: true },
       );
       return { sent: true, to: input.email };
     } catch (error) {
@@ -193,6 +194,11 @@ export class UserService {
    * A new password here is an administrator's reset: it signs the member out
    * everywhere and emails them a notice (never the password). Changing your own
    * password this way keeps the session you are using.
+   *
+   * A new email does the same sign-out, and cancels every unused invite, reset
+   * and verify link: those were sent to the old address, and if that address
+   * was a typo, whoever owns it could otherwise set a password and sign in as
+   * the member. A member who never signed in gets a fresh invite at the new one.
    */
   async update(id: string, orgId: string, { password, roleIds, workingHours, serviceAreas, ...dto }: UpdateUserDto, actor: AuthContext) {
     const current = await this.prisma.user.findFirst({
@@ -200,6 +206,9 @@ export class UserService {
       select: {
         orgId: true,
         status: true,
+        email: true,
+        lastLoginAt: true,
+        passwordChangedAt: true,
         phone: true,
         acceptsLiveTransfers: true,
         roles: { select: { role: { select: { isSystem: true, permissions: true } } } },
@@ -229,6 +238,9 @@ export class UserService {
     const passwordChangedAt = password !== undefined ? new Date() : undefined;
     const passwordHash = password !== undefined ? await hashPassword(password) : undefined;
     const bySelf = actor.userId === id;
+    const emailChanged = dto.email !== undefined && dto.email.trim().toLowerCase() !== current.email.toLowerCase();
+    // Either change signs the member out of every other session.
+    const signOutAt = passwordChangedAt ?? (emailChanged ? new Date() : undefined);
 
     let updated;
     try {
@@ -246,11 +258,28 @@ export class UserService {
           omit: OMIT_PASSWORD,
           include: WITH_ROLES,
         });
-        if (passwordChangedAt) {
+        if (signOutAt) {
           await tx.userSession.updateMany({
             where: { userId: id, revokedAt: null, ...(bySelf ? { id: { not: actor!.sessionId } } : {}) },
-            data: { revokedAt: passwordChangedAt },
+            data: { revokedAt: signOutAt },
           });
+        }
+        if (emailChanged) {
+          await tx.passwordResetToken.updateMany({ where: { userId: id, usedAt: null }, data: { usedAt: signOutAt } });
+          await tx.emailVerificationToken.updateMany({ where: { userId: id, usedAt: null }, data: { usedAt: signOutAt } });
+          await this.audit.record(
+            {
+              orgId: current.orgId,
+              actorType: 'user',
+              actorId: actor?.userId ?? null,
+              action: 'user.email_changed',
+              entityType: 'user',
+              entityId: id,
+            },
+            tx,
+          );
+        }
+        if (passwordChangedAt) {
           await this.audit.record(
             {
               orgId: current.orgId,
@@ -279,6 +308,21 @@ export class UserService {
         kind: bySelf ? 'self' : 'admin',
         changedAt: passwordChangedAt,
       });
+    }
+    // Their old invite link was just cancelled, so a member who never got in
+    // needs a new one, at the address that is now on file.
+    if (emailChanged && !bySelf && !current.lastLoginAt && !current.passwordChangedAt && updated.status === 'active') {
+      const credentialsEmail = await this.queueCredentials(
+        id,
+        {
+          firstName: updated.firstName,
+          organizationName: current.organization.name,
+          roleName: updated.roles.map(({ role }) => role.name).join(', '),
+          email: updated.email,
+        },
+        `user.welcome:${id}:${updated.email.toLowerCase()}`,
+      );
+      return { ...flattenRoles(updated), credentialsEmail };
     }
     return flattenRoles(updated);
   }

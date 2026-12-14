@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Beaker, Plus, Trash2, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -12,6 +12,8 @@ import {
   type ToolType,
 } from '../../utils/assistantApi';
 import { IconButton, Button } from '../common/Button';
+import { webUrlError } from '../../lib/webUrl';
+import { cleanTool, timeoutError, toolProblem, transferTargetError, TIMEOUT_MAX_MS, TIMEOUT_MIN_MS } from './toolChecks';
 
 /**
  * Build one tool for the AI agent.
@@ -79,8 +81,12 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
     toRows(tool?.webhook?.body_parameters ?? tool?.webhook?.query_parameters),
   );
   const [headers, setHeaders] = useState(tool?.webhook?.headers ?? []);
+  // The box as typed, so a cleared box stays empty and is reported, instead of turning into 0.
+  const [timeoutText, setTimeoutText] = useState(String(tool?.webhook?.timeout_ms ?? 5000));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Field problems show once Save has been tried, not while the first characters are typed.
+  const [tried, setTried] = useState(false);
 
   // Test panel — only reachable for a webhook tool that has been saved once,
   // since the provider tests it by id and an unsaved tool does not have one.
@@ -97,6 +103,9 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
     setDraft(blankTool(next));
     setParams([]);
     setHeaders([]);
+    setTimeoutText(String(blankTool(next).webhook?.timeout_ms ?? 5000));
+    setTried(false);
+    setError(null);
   };
 
   const setWebhook = (patch: Partial<NonNullable<AssistantTool['webhook']>>) =>
@@ -107,10 +116,12 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
     if (type !== 'webhook') return draft;
     const schema = toSchema(params);
     const useQuery = (w?.method ?? 'POST') === 'GET';
+    const timeout = timeoutError(timeoutText) ? w?.timeout_ms : Number(timeoutText.trim());
     return {
       ...draft,
       webhook: {
         ...w!,
+        timeout_ms: timeout,
         headers: headers.filter((h) => h.name.trim()),
         // GET has no body, so the same rows become query parameters instead.
         // Both keys are cleared first so switching method cannot leave the
@@ -119,26 +130,23 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
         query_parameters: useQuery ? schema : undefined,
       },
     };
-  }, [draft, type, params, headers, w]);
+  }, [draft, type, params, headers, w, timeoutText]);
 
-  const validate = (): string | null => {
-    if (type === 'webhook') {
-      if (!w?.name?.trim()) return 'Give the tool a name — the agent uses it to decide when to call it.';
-      if (!/^[a-zA-Z0-9_-]+$/.test(w.name.trim())) return 'The name may only contain letters, numbers, hyphens and underscores.';
-      if (!w?.description?.trim()) return 'Describe what the tool does. The agent reads this to decide when to use it.';
-      if (!w?.url?.trim()) return 'A webhook tool needs a URL to call.';
-    }
-    if (type === 'transfer') {
-      const targets = draft.transfer?.targets ?? [];
-      if (targets.length === 0 || !targets.some((t) => t.to.trim())) {
-        return 'Add at least one number to transfer to.';
-      }
-    }
-    return null;
-  };
+  // What was on screen when the editor opened, i.e. the saved tool. The test
+  // runs the saved tool, so it is offered only while the screen still matches it.
+  const opened = useRef<string | null>(null);
+  if (opened.current === null) opened.current = JSON.stringify(built);
+  const edited = JSON.stringify(built) !== opened.current;
+
+  // Shown under their fields once Save has been tried.
+  const urlProblem = tried && type === 'webhook' ? webUrlError(w?.url ?? '', { label: 'The URL' }) : null;
+  const timeoutProblem = tried && type === 'webhook' ? timeoutError(timeoutText) : null;
+  const targetProblem = (to: string, name: string) =>
+    tried && type === 'transfer' && (to.trim() || name.trim()) ? transferTargetError(to) : null;
 
   const save = async () => {
-    const problem = validate();
+    setTried(true);
+    const problem = toolProblem(built, timeoutText);
     if (problem) {
       setError(problem);
       return;
@@ -146,7 +154,7 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
     setSaving(true);
     setError(null);
     try {
-      await onSave(built);
+      await onSave(cleanTool(built));
       toast.success('Tool saved.');
       onClose();
     } catch (e: any) {
@@ -157,6 +165,8 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
   };
 
   const runTest = async () => {
+    // The provider tests the tool as saved; with edits on screen the result would describe something else.
+    if (edited) return;
     setTesting(true);
     setTestError(null);
     setTestResult(null);
@@ -238,13 +248,20 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
                   />
                 </div>
                 <div>
-                  <label className={label}>Timeout (ms)</label>
+                  <label htmlFor="tool-timeout" className={label}>Timeout (ms)</label>
                   <input
+                    id="tool-timeout"
                     type="number"
-                    className={input}
-                    value={w.timeout_ms ?? 5000}
-                    onChange={(e) => setWebhook({ timeout_ms: Number(e.target.value) })}
+                    inputMode="numeric"
+                    min={TIMEOUT_MIN_MS}
+                    max={TIMEOUT_MAX_MS}
+                    step={100}
+                    className={`${input} ${timeoutProblem ? 'border-rose-500/70' : ''}`}
+                    value={timeoutText}
+                    onChange={(e) => setTimeoutText(e.target.value)}
+                    aria-invalid={timeoutProblem ? true : undefined}
                   />
+                  {timeoutProblem && <p role="alert" className="text-xs text-rose-400 mt-1">{timeoutProblem}</p>}
                 </div>
               </div>
 
@@ -272,13 +289,17 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
                   </select>
                 </div>
                 <div>
-                  <label className={label}>URL</label>
+                  <label htmlFor="tool-url" className={label}>URL</label>
                   <input
-                    className={`${input} font-mono`}
+                    id="tool-url"
+                    type="url"
+                    className={`${input} font-mono ${urlProblem ? 'border-rose-500/70' : ''}`}
                     value={w.url}
                     onChange={(e) => setWebhook({ url: e.target.value })}
                     placeholder="https://your-portal.com/api/leads/{{leadId}}/qualified"
+                    aria-invalid={urlProblem ? true : undefined}
                   />
+                  {urlProblem && <p role="alert" className="text-xs text-rose-400 mt-1">{urlProblem}</p>}
                 </div>
               </div>
               <p className="text-xs text-slate-500 -mt-2">
@@ -405,11 +426,11 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
               </div>
               <p className="text-xs text-slate-500 mb-2">
                 The agent picks by name, so name them the way you would say it out loud — "the listing agent",
-                "the front desk".
+                "the front desk". Write each number with its country code (+1 512 555 0147), or use a SIP address.
               </p>
               <div className="space-y-2">
                 {(draft.transfer?.targets ?? []).map((t, i) => (
-                  <div key={i} className="flex gap-2 items-center">
+                  <div key={i} className="flex gap-2 items-start">
                     <input
                       className={input}
                       value={t.name}
@@ -424,20 +445,28 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
                       }
                       placeholder="Senior buying agent"
                     />
-                    <input
-                      className={`${input} font-mono`}
-                      value={t.to}
-                      onChange={(e) =>
-                        setDraft((d) => ({
-                          ...d,
-                          transfer: {
-                            ...d.transfer!,
-                            targets: d.transfer!.targets.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)),
-                          },
-                        }))
-                      }
-                      placeholder="+15125550147"
-                    />
+                    <div className="w-full">
+                      <input
+                        type="tel"
+                        className={`${input} font-mono ${targetProblem(t.to, t.name) ? 'border-rose-500/70' : ''}`}
+                        value={t.to}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            transfer: {
+                              ...d.transfer!,
+                              targets: d.transfer!.targets.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)),
+                            },
+                          }))
+                        }
+                        placeholder="+1 512 555 0147"
+                        aria-invalid={targetProblem(t.to, t.name) ? true : undefined}
+                        aria-label={`Number for ${t.name.trim() || `destination ${i + 1}`}`}
+                      />
+                      {targetProblem(t.to, t.name) && (
+                        <p role="alert" className="text-xs text-rose-400 mt-1">{targetProblem(t.to, t.name)}</p>
+                      )}
+                    </div>
                     <IconButton
                       size="sm"
                       className="hover:text-rose-300!"
@@ -512,7 +541,7 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
                 <Beaker className="w-3.5 h-3.5 text-amber-400" /> Test it
               </h4>
               <p className="text-xs text-slate-500 mb-2">
-                Calls the webhook for real, with these arguments in place of the ones the agent would choose.
+                Calls the saved webhook for real, with these arguments in place of the ones the agent would choose.
                 Lead variables are filled with example values.
               </p>
               <textarea
@@ -521,9 +550,23 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
                 onChange={(e) => setTestArgs(e.target.value)}
                 placeholder='{ "temperature": "hot" }'
               />
-              <Button variant="outline" size="sm" className="mt-2" onClick={runTest} loading={testing}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={runTest}
+                loading={testing}
+                disabled={edited}
+                title={edited ? 'Save your changes first: the test calls the saved tool.' : undefined}
+              >
                 {testing ? 'Calling…' : 'Send test request'}
               </Button>
+              {edited && (
+                <p className="mt-2 text-xs text-amber-300">
+                  You have changed this tool. Save it, then open it again to test: the test calls the saved version, not
+                  the changes on screen.
+                </p>
+              )}
 
               {testError && (
                 <div className="mt-2 text-xs text-rose-300 bg-rose-950/40 border border-rose-800/40 rounded-lg px-3 py-2">

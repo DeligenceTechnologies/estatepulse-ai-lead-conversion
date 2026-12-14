@@ -5,7 +5,9 @@
 
 import React from 'react';
 import { Navigate } from 'react-router-dom';
-import { AppProvider, useApp, type AppView } from './context/AppContext';
+import { AppProvider, pathForView, useApp, type AppView } from './context/AppContext';
+import { useAuth } from './context/AuthContext';
+import { canOpenView, firstOpenView } from './lib/access';
 import { useOwnerNav } from './components/layout/Sidebar';
 import { AppShell } from './components/layout/AppShell';
 
@@ -33,7 +35,14 @@ import { LeadDetailModal } from './components/modals/LeadDetailModal';
 
 const AppContent: React.FC = () => {
   const { activeView, setActiveView } = useApp();
+  const { permissions } = useAuth();
   const navGroups = useOwnerNav();
+
+  // A page whose API this person may not call (a bookmark, an old link, the default /dashboard for
+  // someone without lead.read) opens the first page they can use instead of a "no permission" error.
+  if (!canOpenView(activeView, permissions)) {
+    return <Navigate to={pathForView(firstOpenView(permissions))} replace />;
+  }
 
   return (
     <>

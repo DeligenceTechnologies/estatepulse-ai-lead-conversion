@@ -1,32 +1,35 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Panel } from '../common/Panel';
-import { AlertTriangle, Building2, CalendarClock, Flame, Loader2, MessageSquare, RefreshCw, Users } from 'lucide-react';
+import { Building2, CalendarClock, Flame, Loader2, MessageSquare, RefreshCw, Users } from 'lucide-react';
 import { messageFor } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateTime } from '../../lib/datetime';
 import { getAgentDashboard, getMyConversations, type AgentDashboard as Stats, type ConversationRow } from '../../utils/agentMeApi';
 import { Button } from '../common/Button';
+import { LoadError } from '../common/LoadError';
 
 const RECENT_THREADS = 5;
 
 /**
  * One count. The number is whatever the server answered — including zero, which
- * is a real answer here rather than a placeholder.
+ * is a real answer here rather than a placeholder. With no answer it spins while
+ * loading and shows a dash once the read failed, never a zero.
  */
 const Card: React.FC<{
   label: string;
   value: number | null;
+  loading: boolean;
   hint: string;
   icon: React.ReactNode;
-}> = ({ label, value, hint, icon }) => (
+}> = ({ label, value, loading, hint, icon }) => (
   <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-2">
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs text-slate-400 font-semibold">{label}</span>
       <span className="text-slate-500">{icon}</span>
     </div>
     <div className="text-2xl font-bold text-white font-mono">
-      {value === null ? <Loader2 className="w-5 h-5 animate-spin text-slate-600" /> : value}
+      {value !== null ? value : loading ? <Loader2 className="w-5 h-5 animate-spin text-slate-600" /> : '—'}
     </div>
     <p className="text-2xs text-slate-500 leading-relaxed">{hint}</p>
   </div>
@@ -43,15 +46,20 @@ export const AgentDashboard: React.FC = () => {
   const [stats, setStats] = useState<Stats | null>(null);
   const [threads, setThreads] = useState<ConversationRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const [s, t] = await Promise.all([getAgentDashboard(), getMyConversations(RECENT_THREADS)]);
       setStats(s);
       setThreads(t);
       setError(null);
     } catch (e) {
+      // Whatever loaded before stays on screen; the error says it may be out of date.
       setError(messageFor(e));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -79,43 +87,47 @@ export const AgentDashboard: React.FC = () => {
             </span>
           </p>
         </div>
-        <Button variant="outline" onClick={() => void load()} icon={<RefreshCw className={stats === null ? 'animate-spin' : ''} />}>
+        <Button variant="outline" onClick={() => void load()} disabled={loading} icon={<RefreshCw className={loading ? 'animate-spin' : ''} />}>
           Refresh
         </Button>
       </div>
 
       {error && (
-        <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex items-start gap-3">
-          <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
-          <div className="text-xs text-rose-200 leading-relaxed">
-            <div className="font-semibold text-rose-100">Could not load your dashboard</div>
-            {error}
-          </div>
-        </div>
+        <LoadError
+          variant="inline"
+          title={stats === null ? "Couldn't load your dashboard" : "Couldn't refresh your dashboard"}
+          message={error}
+          onRetry={() => void load()}
+          retrying={loading}
+        />
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card
           label="My Active Leads"
           value={stats?.activeLeads ?? null}
+          loading={loading}
           hint="Assigned to you and not closed or lost."
           icon={<Users className="w-4 h-4" />}
         />
         <Card
           label="New Leads"
           value={stats?.newLeads ?? null}
+          loading={loading}
           hint="Assigned to you and not yet contacted."
           icon={<Flame className="w-4 h-4" />}
         />
         <Card
           label="Upcoming Appointments"
           value={stats?.upcomingAppointments ?? null}
+          loading={loading}
           hint="Scheduled with you, from now onwards."
           icon={<CalendarClock className="w-4 h-4" />}
         />
         <Card
           label="Total Assigned Leads"
           value={stats?.totalAssignedLeads ?? null}
+          loading={loading}
           hint="Everything currently in your name."
           icon={<Users className="w-4 h-4" />}
         />
@@ -134,9 +146,14 @@ export const AgentDashboard: React.FC = () => {
         className="min-h-56 max-h-80"
       >
         {threads === null ? (
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
-          </div>
+          loading ? (
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
+            </div>
+          ) : (
+            // The error above says why; no "no conversations yet" while we do not know.
+            <p className="text-xs text-slate-500">Your conversations could not be loaded.</p>
+          )
         ) : threads.length === 0 ? (
           <p className="text-xs text-slate-500">No text conversations with your leads yet.</p>
         ) : (

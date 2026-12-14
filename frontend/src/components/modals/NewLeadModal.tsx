@@ -14,7 +14,7 @@ import { TimezoneSelect } from '../common/TimezoneSelect';
 import { PhoneInput } from '../common/PhoneInput';
 import { emailError, nameError, phoneError, toE164 } from '../../lib/validation';
 import { Select } from '../common/Select';
-import { SheetError, SheetModal, errorDetails, errorText } from '../common/SheetModal';
+import { SheetError, SheetModal, errorDetails, errorText, useConfirmClose } from '../common/SheetModal';
 import { Button } from '../common/Button';
 
 interface CreateProps {
@@ -184,6 +184,11 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
   const hasContact = Boolean(form.phone.trim() || form.email.trim());
   const patch = editing && loaded ? patchOf(loaded, form) : null;
   const unchanged = patch !== null && Object.keys(patch).length === 0;
+  // Anything typed, even what would not save (letters in a budget), counts: closing asks before it is lost.
+  const dirty = editing
+    ? loaded !== null && JSON.stringify(form) !== JSON.stringify(loaded)
+    : JSON.stringify(form) !== JSON.stringify(EMPTY_FORM) || consent;
+  const cancel = useConfirmClose(dirty, props.onClose);
 
   /**
    * The name, email and phone checks (lib/validation), the same as every form's. Editing checks only
@@ -333,6 +338,7 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
       }
       icon={icon}
       wide
+      dirty={dirty}
       onClose={props.onClose}
     >
       <form onSubmit={submit} className="space-y-4">
@@ -518,7 +524,7 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
         {error && <SheetError message={error.message} details={error.details} />}
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
-          <Button variant="secondary" onClick={props.onClose}>
+          <Button variant="secondary" onClick={cancel}>
             Cancel
           </Button>
           <Button

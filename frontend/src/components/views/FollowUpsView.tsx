@@ -16,7 +16,7 @@ import {
 import { toast } from 'react-toastify';
 import { confirmToast } from '../../lib/toast';
 import { useAuth } from '../../context/AuthContext';
-import { useApp } from '../../context/AppContext';
+import { useOpenLead } from '../leads/useOpenLead';
 import { messageFor } from '../../lib/api';
 import { useLiveQuery } from '../../lib/useLiveQuery';
 import { EnrollLeadsModal } from '../modals/EnrollLeadsModal';
@@ -112,9 +112,12 @@ const relative = (iso: string | null, now: number): string => {
 const COUNTDOWN_TICK_MS = 15_000;
 
 export const FollowUpsView: React.FC = () => {
-  const { setSelectedLeadId } = useApp();
-  const { role } = useAuth();
-  const isOwner = role === 'owner';
+  // Reads the lead by id: an enrolled lead is often not in the list loaded at startup.
+  const openLead = useOpenLead();
+  const { can } = useAuth();
+  // Editing controls follow the permission the server checks, not the Owner role: a custom
+  // role can reach this screen too, and an Owner holds every permission anyway.
+  const isOwner = can('automation.update');
 
   const [editing, setEditing] = useState<Sequence | null | undefined>(undefined);
   const [enrolling, setEnrolling] = useState<Sequence | null>(null);
@@ -418,7 +421,7 @@ export const FollowUpsView: React.FC = () => {
                   {enrollments.map((e) => (
                     <tr
                       key={e.id}
-                      onClick={() => setSelectedLeadId(e.leadId)}
+                      onClick={() => void openLead(e.leadId)}
                       className="border-t border-slate-800 hover:bg-slate-800/40 cursor-pointer transition-colors"
                     >
                       <td className="px-5 py-3">

@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   Briefcase,
+  Building2,
   Check,
   ChevronDown,
   KeyRound,
@@ -27,6 +28,9 @@ const PROFILE_OPTIONS: Record<Role, { label: string; hint: string; icon: React.R
   agent: { label: 'Agent', hint: 'Work your leads and appointments', icon: <Briefcase className="w-4 h-4" /> },
 };
 
+/** The office app for someone without the Owner role (a custom role's permissions open it): not "Owner". */
+const OFFICE_OPTION = { label: 'Office', hint: 'The office pages your role can open', icon: <Building2 className="w-4 h-4" /> };
+
 const item =
   'w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-300 hover:text-emerald-300 hover:bg-emerald-500/5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed';
 
@@ -40,7 +44,9 @@ const item =
  * page the sidebar does not.
  */
 export const ProfileMenu: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenSettings }) => {
-  const { user, organization, roleName, role, profiles, switchProfile, logout, logoutAll } = useAuth();
+  const { user, organization, roleName, role, roles, profiles, switchProfile, logout, logoutAll } = useAuth();
+  const isOwner = roles.some((r) => r.isSystem);
+  const optionFor = (profile: Role) => (profile === 'owner' && !isOwner ? OFFICE_OPTION : PROFILE_OPTIONS[profile]);
   const [open, setOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
@@ -77,7 +83,7 @@ export const ProfileMenu: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenS
     }
   };
 
-  const subtitle = canSwitch && role ? PROFILE_OPTIONS[role].label : roleName;
+  const subtitle = canSwitch && role ? optionFor(role).label : roleName;
 
   return (
     <div className="relative" ref={ref}>
@@ -123,7 +129,7 @@ export const ProfileMenu: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenS
               <p className="px-1 mb-1.5 text-2xs font-bold uppercase tracking-wider text-slate-500">View as</p>
               <div role="radiogroup" aria-label="View as" className="space-y-1">
                 {profiles.map((profile) => {
-                  const option = PROFILE_OPTIONS[profile];
+                  const option = optionFor(profile);
                   const active = profile === role;
                   return (
                     <button

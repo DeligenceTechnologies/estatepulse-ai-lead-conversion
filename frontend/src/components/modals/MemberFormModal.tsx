@@ -35,6 +35,7 @@ import { PhoneInput } from '../common/PhoneInput';
 import { browserTimeZone, emailError, nameError, phoneError, toE164 } from '../../lib/validation';
 import { WorkingHoursEditor, invalidDay } from '../team/WorkingHoursEditor';
 import { IconButton, Button } from '../common/Button';
+import { useConfirmClose } from '../common/SheetModal';
 
 const MIN_PASSWORD_LENGTH = 8;
 const DEFAULT_MAX_LEADS = 25;
@@ -152,8 +153,14 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const leadCap = Number(maxLeads);
   const leadCapValid = maxLeads.trim() !== '' && Number.isInteger(leadCap) && leadCap >= 0 && leadCap <= MAX_LEADS_LIMIT;
 
+  // What the form held when it opened; any difference makes closing ask first, so a stray Escape does not lose it.
+  const snapshot = JSON.stringify([firstName, lastName, email, phone, [...roleIds].sort(), timezone, maxLeads, workingHours, liveTransfers, areasText, password]);
+  const [initial] = useState(snapshot);
+  const dirty = !created && snapshot !== initial;
+  const confirmClose = useConfirmClose(dirty, onClose);
+
   const close = (): void => {
-    if (!saving) onClose();
+    if (!saving) confirmClose();
   };
 
   useEffect(() => {

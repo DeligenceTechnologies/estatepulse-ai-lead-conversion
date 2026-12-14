@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, Loader2, PhoneCall, Plus, Settings2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, PhoneCall, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { getTelnyxStatus, type TelnyxStatus } from '../../utils/assistantApi';
+import { messageFor } from '../../lib/api';
+import { Button } from '../common/Button';
 import { IntegrationCard } from './IntegrationCard';
 import { ProviderConnect } from './ProviderConnect';
 
@@ -58,24 +60,67 @@ const TelnyxConnectModal: React.FC<{
   );
 };
 
+/** The Retry line shown when the status could not be read. */
+const StatusError: React.FC<{ message: string; retrying: boolean; onRetry: () => void; stale?: boolean }> = ({
+  message,
+  retrying,
+  onRetry,
+  stale,
+}) => (
+  <div role="alert" className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2">
+    <AlertTriangle className="w-3.5 h-3.5 text-rose-400 mt-0.5 shrink-0" />
+    <div className="text-xs text-rose-200 leading-relaxed flex-1">
+      <div className="font-semibold text-rose-100">Couldn't check your Telnyx connection</div>
+      {message}
+      {stale && <div className="text-rose-300/80 mt-0.5">Showing what it was the last time it could be checked.</div>}
+    </div>
+    <Button variant="danger-soft" size="sm" onClick={onRetry} loading={retrying} icon={<RefreshCw />}>
+      Retry
+    </Button>
+  </div>
+);
+
 export const TelnyxCard: React.FC = () => {
   const [status, setStatus] = useState<TelnyxStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [open, setOpen] = useState(false);
 
+  // A failed check is not a disconnected account: the last known status stays,
+  // and with none the card offers Retry, never a Connect form whose save would
+  // overwrite a key that still works.
   const load = useCallback(async () => {
+    setRetrying(true);
     try {
       setStatus(await getTelnyxStatus());
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setStatus({ connected: false, hasAssistant: false } as TelnyxStatus);
+      setError(messageFor(e));
+    } finally {
+      setRetrying(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  if (status === null && error) {
+    return (
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-violet-600/20 text-violet-300 flex items-center justify-center border border-violet-500/30 shrink-0">
+            <PhoneCall className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-white">Telnyx</h3>
+            <p className="text-xs text-slate-400">The account your AI agent calls and texts from</p>
+          </div>
+        </div>
+        <StatusError message={error} retrying={retrying} onRetry={() => void load()} />
+      </div>
+    );
+  }
 
   const loading = status === null;
   const connected = !!status?.connected;
@@ -113,12 +158,7 @@ export const TelnyxCard: React.FC = () => {
           variant: 'primary',
         }}
       >
-        {error && (
-          <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2">
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 mt-0.5 shrink-0" />
-            <div className="text-xs text-rose-200 leading-relaxed">{error}</div>
-          </div>
-        )}
+        {error && <StatusError message={error} retrying={retrying} onRetry={() => void load()} stale />}
 
         {loading ? (
           <div className="bg-slate-950 border border-slate-800/80 rounded-xl p-4 text-xs text-slate-400 flex items-center gap-2">

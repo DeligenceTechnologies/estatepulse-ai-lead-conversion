@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   ApiError,
+  NETWORK_MESSAGE,
   SESSION_ENDED_EVENT,
   api,
   clearToken,
@@ -20,6 +21,7 @@ import {
   type RegisterInput,
   type Role,
 } from '../lib/api';
+import { profilesFor } from '../lib/access';
 import { setDisplayTimeZone } from '../lib/datetime';
 import { offerVerifiedSession } from '../lib/verifyHandoff';
 
@@ -30,11 +32,14 @@ interface AuthContextType {
   user: AuthUser | null;
   organization: AuthOrganization | null;
   /**
-   * Which shell is showing. A user who holds the Owner role and another role
-   * may switch between the two; everyone else has exactly one.
+   * Which shell is showing. A user who may open both (see `profiles`) may
+   * switch between the two; everyone else has exactly one.
    */
   role: Role | null;
-  /** The shells this user may open: 'owner' with the Owner role, 'agent' with any other. */
+  /**
+   * The shells this user may open: 'owner' (the office app) with the Owner role or any permission
+   * that opens an office screen, 'agent' (their own leads) with any other role. See profilesFor.
+   */
   profiles: Role[];
   /** Opens the other shell on its dashboard. Only for a profile in `profiles`. */
   switchProfile: (profile: Role) => void;
@@ -131,8 +136,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // A network failure is not proof the session is bad — keep it, surface
         // a retry, and do not strand the user on a spinner.
         if (err instanceof ApiError && err.code === 'NETWORK') {
-          setRestoreError('Cannot reach the server.');
-          toast.error('Cannot reach the server.', { toastId: 'restore-network' });
+          setRestoreError(NETWORK_MESSAGE);
+          toast.error(NETWORK_MESSAGE, { toastId: 'restore-network' });
           reset();
           return;
         }
@@ -268,12 +273,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const permissions = me?.permissions ?? [];
 
-  const profiles: Role[] = me
-    ? [
-        ...(me.roles.some((r) => r.isSystem) ? (['owner'] as const) : []),
-        ...(me.roles.some((r) => !r.isSystem) ? (['agent'] as const) : []),
-      ]
-    : [];
+  // From permissions, not role names: a custom role with, say, integration.read gets the office app
+  // with Integrations in it, rather than the agent workspace that has no such screen.
+  const profiles: Role[] = me ? profilesFor(me.roles, permissions) : [];
 
   // The last profile this user chose on this browser. A view preference only:
   // permissions come from the server whichever shell is showing.

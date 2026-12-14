@@ -180,9 +180,22 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       return;
     }
 
-    if (call.call_control_id) await this.slots.rename(orgId, slotId, call.call_control_id);
-    else await this.slots.release(orgId, slotId);
-    await this.activity.startCall(orgId, leadId, call.call_control_id, intent);
+    // The lead's phone is ringing from here on, so nothing below may fail the
+    // job: a retry would dial them a second time, and the first call, with no
+    // record, would never get the AI and play them silence. The record (which
+    // lets the AI join) comes first; the slot bookkeeping after it only logs.
+    try {
+      await this.activity.startCall(orgId, leadId, call.call_control_id, intent);
+    } catch (error) {
+      this.logger.error(`Call ${call.call_control_id ?? '(no id)'} to lead ${leadId} was placed but not fully recorded: ${(error as Error).message}`);
+    }
+    try {
+      if (call.call_control_id) await this.slots.rename(orgId, slotId, call.call_control_id);
+      else await this.slots.release(orgId, slotId);
+    } catch (error) {
+      // The slot then lapses on its own expiry: at worst it holds one place a little longer.
+      this.logger.warn(`Slot bookkeeping for the call to lead ${leadId} failed: ${(error as Error).message}`);
+    }
   }
 
   /** A strategy call needs the lead still in the strategy; a sequence call, its enrolment still active. A callback has its own check. */

@@ -40,6 +40,17 @@ describe('StrategyStoreService', () => {
     expect((prisma.organizationSetting.upsert.mock.calls[0] as any)[0].update.outreachStrategy.guardrails.quietHours).toEqual({ start: '20:00', end: '09:30' });
   });
 
+  it('refuses max AI call attempts that are not a whole number from 1 to 10, since 0 would stop every call', async () => {
+    for (const maxVoiceAttempts of [0, 2.5, 50, null, '3']) {
+      const { service, prisma } = store(defaultStrategy());
+      await expect(service.saveStrategy('org-1', { guardrails: { maxVoiceAttempts } })).rejects.toThrow(/1 to 10/);
+      expect(prisma.organizationSetting.upsert).not.toHaveBeenCalled();
+    }
+    const { service, prisma } = store(defaultStrategy());
+    await service.saveStrategy('org-1', { guardrails: { maxVoiceAttempts: 5 } });
+    expect((prisma.organizationSetting.upsert.mock.calls[0] as any)[0].update.outreachStrategy.guardrails.maxVoiceAttempts).toBe(5);
+  });
+
   it('fills in what a saved strategy lost, without overriding what it has', async () => {
     const lost = await store({ steps: STEPS }).service.getStrategy('org-1');
     expect(lost.steps).toEqual(STEPS);

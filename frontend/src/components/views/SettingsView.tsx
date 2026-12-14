@@ -45,6 +45,7 @@ import { AppearanceSettings } from '../settings/AppearanceSettings';
 import { BillingSettings } from '../billing/BillingSettings';
 import { AssistantSettings } from '../settings/AssistantSettings';
 import { browserTimeZone } from '../../lib/validation';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
 type SettingsTab = 'general' | 'telnyx' | 'calendar' | 'assistant' | 'billing' | 'appearance';
 
@@ -331,6 +332,13 @@ const GeneralSettings: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
+  const changes: OrgSettingsUpdate = {};
+  if (saved && timezone !== saved.timezone) changes.timezone = timezone;
+  if (saved && !sameWeek(hours, saved.workingHours)) changes.workingHours = hours;
+  const dirty = Object.keys(changes).length > 0;
+  // Another settings tab, another page or closing the tab would drop the draft: ask first.
+  useUnsavedChanges(dirty, 'You have unsaved changes to your timezone or business hours. Leave without saving them?');
+
   if (loadError) {
     return (
       <div role="alert" className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-5 flex items-start gap-3">
@@ -365,10 +373,6 @@ const GeneralSettings: React.FC = () => {
     );
   }
 
-  const changes: OrgSettingsUpdate = {};
-  if (timezone !== saved.timezone) changes.timezone = timezone;
-  if (!sameWeek(hours, saved.workingHours)) changes.workingHours = hours;
-  const dirty = Object.keys(changes).length > 0;
   const badDay = invalidDay(hours) !== -1;
 
   const save = async (): Promise<void> => {

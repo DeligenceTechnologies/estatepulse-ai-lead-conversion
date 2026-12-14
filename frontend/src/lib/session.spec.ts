@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api as clientApi } from '../api/client';
 import {
+  ApiError,
+  NETWORK_MESSAGE,
   SESSION_ENDED_EVENT,
   api,
   clearToken,
   consumeSessionEndReason,
   decodeError,
+  friendly,
   getToken,
   hasStoredSession,
+  isTransient,
   messageFor,
   refreshAccessToken,
   rememberSession,
@@ -283,5 +287,77 @@ describe('lib/api sign-out clears the cached account data', () => {
 
     expect(getToken()).toBeNull();
     expect(store.has('ep_leads')).toBe(false);
+  });
+});
+
+/** What a customer reads when a request fails on the way: never developer notes about ports or backends. */
+describe('lib/api network failures', () => {
+  const offline = () => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+  const developerWords = /backend|port \d|API is running|start the/i;
+
+  it('says it in customer words from apiFetch', async () => {
+    offline();
+    const error = await api.validateResetToken('t').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).code).toBe('NETWORK');
+    expect(messageFor(error)).toBe("We couldn't reach RealtyVA. Check your connection and try again.");
+    expect(messageFor(error)).not.toMatch(developerWords);
+  });
+
+  it('says the same from the api/client wrapper', async () => {
+    offline();
+    const error = await clientApi.health().catch((e: unknown) => e);
+    expect((error as Error).message).toBe(NETWORK_MESSAGE);
+    expect((error as Error).message).not.toMatch(developerWords);
+  });
+
+  it('words a bare server failure from api/client for people', async () => {
+    stubFetch(() => new Response('<html>Bad gateway</html>', { status: 502 }));
+    const error = await clientApi.health().catch((e: unknown) => e);
+    expect((error as Error).message).toBe('Something went wrong on our end. Please try again.');
+  });
+});
+
+describe('lib/api isTransient', () => {
+  it('is true for failures worth trying again as they are', () => {
+    expect(isTransient(new ApiError('NETWORK', NETWORK_MESSAGE, 0))).toBe(true);
+    expect(isTransient(decodeError(500, { statusCode: 500, message: 'Internal server error' }))).toBe(true);
+    expect(isTransient(decodeError(503, { error: { code: 'ASSISTANT_UNAVAILABLE', message: 'x' } }))).toBe(true);
+    expect(isTransient(decodeError(429, { statusCode: 429, message: 'ThrottlerException: Too Many Requests' }))).toBe(true);
+  });
+
+  it('is false when the server says the request itself cannot succeed', () => {
+    expect(isTransient(decodeError(400, { statusCode: 400, message: 'x', code: 'PASSWORD_RESET_INVALID' }))).toBe(false);
+    expect(isTransient(decodeError(400, { statusCode: 400, message: 'x', code: 'EMAIL_VERIFICATION_INVALID' }))).toBe(false);
+    expect(isTransient(decodeError(403, { statusCode: 403, message: 'Forbidden resource' }))).toBe(false);
+    expect(isTransient(new Error('boom'))).toBe(false);
+  });
+});
+
+describe('lib/api friendly', () => {
+  it('passes the answer through', async () => {
+    await expect(friendly(Promise.resolve(42))).resolves.toBe(42);
+  });
+
+  it("re-words a failure for people and keeps what it was", async () => {
+    const raw = decodeError(429, { statusCode: 429, message: 'ThrottlerException: Too Many Requests' });
+    const error = await friendly(Promise.reject(raw)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe('Too many attempts. Please wait a minute and try again.');
+    expect((error as ApiError).code).toBe('RATE_LIMITED');
+    expect((error as ApiError).status).toBe(429);
+    // Wording it twice changes nothing.
+    expect(messageFor(error)).toBe((error as ApiError).message);
+  });
+
+  it('keeps a message the server wrote for people', async () => {
+    const raw = decodeError(403, { statusCode: 403, message: 'You do not have permission to perform this action.' });
+    const error = await friendly(Promise.reject(raw)).catch((e: unknown) => e);
+    expect((error as ApiError).message).toBe('You do not have permission to perform this action.');
+  });
+
+  it('turns a code error into a plain one', async () => {
+    const error = await friendly(Promise.reject(new TypeError("Cannot read properties of undefined (reading 'map')"))).catch((e: unknown) => e);
+    expect((error as ApiError).message).toBe('Something went wrong on our end. Please try again.');
   });
 });

@@ -35,7 +35,8 @@ export function parseAuth(raw: unknown): CustomAuth | null {
 
 export const createSchema = z.object({
   name: z.string().trim().min(1, 'Give the webhook a name').max(100),
-  auth: authSchema.default({ mode: 'none' }),
+  // A secret unless the caller asks for none: a URL alone, once leaked, lets anyone create leads the AI then calls.
+  auth: authSchema.default({ mode: 'header_secret', headerName: 'x-webhook-secret' }),
   deliveryIdHeader: ownHeader.optional(),
 });
 export type CreateBody = z.infer<typeof createSchema>;

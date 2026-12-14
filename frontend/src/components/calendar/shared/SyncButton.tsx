@@ -3,6 +3,7 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
 import { syncCalendar } from '../../../utils/calendarApi';
+import { formatDateTime } from '../../../lib/datetime';
 
 const TICK_MS = 30_000;
 
@@ -73,7 +74,7 @@ export const SyncButton: React.FC<{
       <span
         className={`hidden sm:inline-flex items-center gap-1.5 text-2xs tabular-nums truncate ${error ? 'text-amber-300' : 'text-slate-500'}`}
         aria-live="polite"
-        title={error ?? (syncedAt ? new Date(syncedAt).toLocaleString() : undefined)}
+        title={error ?? (syncedAt ? formatDateTime(syncedAt) : undefined)}
       >
         {error && !syncing && <AlertTriangle className="w-3 h-3 shrink-0" />}
         {error && !syncing ? 'Last sync failed' : status}

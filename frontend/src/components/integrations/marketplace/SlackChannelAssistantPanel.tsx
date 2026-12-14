@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
 import { integrationsApi, type IntegrationConnection } from '../../../utils/integrationsApi';
 import { Button } from '../../common/Button';
+import { formatDate } from '../../../lib/datetime';
 
 interface Stored {
   on?: boolean;
@@ -67,7 +68,7 @@ export const SlackChannelAssistantPanel: React.FC<{ connection: IntegrationConne
       <p className="text-2xs text-slate-500">
         {on
           ? `Anyone in a channel with RealtyVA can @mention it, and it answers in a thread there that the whole channel can read, guests included. Channels shared with another company get no answers.${
-              stored.at ? ` On since ${new Date(stored.at).toLocaleDateString()}.` : ''
+              stored.at ? ` On since ${formatDate(stored.at)}.` : ''
             }`
           : 'Now an @mention in a channel gets a private note asking the person to message RealtyVA directly. Direct messages work either way.'}
       </p>
