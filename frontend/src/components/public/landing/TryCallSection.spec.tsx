@@ -35,9 +35,8 @@ describe('demo scenarios', () => {
     expect(new Set(SCENARIOS.map((s) => s.description)).size).toBe(7);
   });
 
-  it('opens on buyer qualification, the only scenario the demo call runs today', () => {
+  it('opens on buyer qualification', () => {
     expect(DEFAULT_SCENARIO).toBe('buyer-qualification');
-    expect(SCENARIOS.filter((s) => s.live).map((s) => s.id)).toEqual(['buyer-qualification']);
     expect(scenarioById('call-transfer').label).toBe('Live Call Transfer to Agent');
   });
 });

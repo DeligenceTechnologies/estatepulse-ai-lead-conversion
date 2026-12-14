@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Info, PhoneCall, ShieldCheck, X } from 'lucide-react';
+import { PhoneCall, ShieldCheck, X } from 'lucide-react';
 import { api, ApiError, messageFor, type DemoCallInput } from '../../../lib/api';
 import { useTheme } from '../../../lib/theme';
 import { CountryPicker } from './CountryPicker';
@@ -44,8 +44,8 @@ function errorText(err: unknown): string {
 /**
  * The demo-call request. The scenario is not in it: DemoCallDto has no such field and the API refuses
  * fields it does not know (forbidNonWhitelisted), so sending it would fail every request. When the
- * backend supports scenarios, add `scenario` to DemoCallDto and DemoCallInput, send form.scenario
- * here, and mark the scenarios the call runs as live in demoScenarios.ts.
+ * backend supports scenarios, add `scenario` to DemoCallDto and DemoCallInput and send form.scenario
+ * here.
  */
 export function demoCallBody(form: FormFields, phone: string, captchaToken: string | null): DemoCallInput {
   return {
@@ -63,8 +63,7 @@ export function demoCallBody(form: FormFields, phone: string, captchaToken: stri
  * "Experience AI Agent": a button that opens the demo call in a dialog ("Customize your AI demo"). The
  * visitor picks a real estate scenario (01), enters their details (02), and RealtyVA's AI agent calls
  * them once, the way it calls a new lead, on behalf of the company they enter (RealtyVA when they leave
- * it empty; backend: demo-call). The call runs the buyer conversation whatever the scenario; the form
- * says so when another scenario is picked (demoScenarios.ts).
+ * it empty; backend: demo-call). The scenario is not sent yet: see demoCallBody.
  *
  * The details scroll; the button and its fine print stay at the bottom of the card.
  * Built like BookDemoButton: a native <dialog> rendered at the page's root (.lp), so it keeps the
@@ -225,12 +224,6 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                       />
                       <div className="lp-dc-scenario" aria-live="polite">
                         <p>{scenario.description}</p>
-                        {!scenario.live && (
-                          <p className="lp-dc-scenario-note">
-                            <Info aria-hidden />
-                            For now, the demo call itself runs the buyer conversation, whichever scenario you pick.
-                          </p>
-                        )}
                       </div>
                     </section>
 

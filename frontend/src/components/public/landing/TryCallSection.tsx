@@ -12,7 +12,7 @@ import { usePauseOffscreen } from './useLandingLook';
  *
  * The call itself: the default greeting with their first name and company, it says it is an AI, it asks
  * the built-in buyer questions and hangs up after 10 minutes at most. It books nothing and transfers
- * nothing. It does not yet change with the scenario (demoScenarios.ts); the dialog tells the visitor so.
+ * nothing. It does not yet change with the scenario (demoScenarios.ts): that needs backend support.
  */
 const STEPS = [
   {
