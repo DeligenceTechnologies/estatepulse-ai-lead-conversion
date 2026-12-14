@@ -146,6 +146,17 @@ export const Root: React.FC = () => (
         </RequireAuth>
       }
     />
+    {/* Where Sign in with Slack sends the browser back (via the API's callback). Same page. */}
+    <Route
+      path="/slack/connect"
+      element={
+        <RequireAuth>
+          <Lazy>
+            <SlackLinkPage />
+          </Lazy>
+        </RequireAuth>
+      }
+    />
     <Route path="*" element={<AppOrNotFound />} />
   </Routes>
 );
