@@ -1,11 +1,11 @@
 import React from 'react';
-import { PhoneCall, PhoneOff } from 'lucide-react';
+import { PhoneOff } from 'lucide-react';
 import { DemoCallButton } from './DemoCallModal';
 import { Reveal } from './Reveal';
 import { usePauseOffscreen } from './useLandingLook';
 
 /**
- * "Try our AI agent": the demo call in a section of its own, right after How it works (the hero link,
+ * "Experience AI Agent": the demo call in a section of its own, right after How it works (the hero link,
  * the menu and the footer point here). The visitor picks a real estate scenario and enters their
  * details in the dialog (DemoCallModal.tsx), and RealtyVA's AI agent phones them the way it phones a
  * new lead, on behalf of the company they enter (backend: demo-call).
@@ -44,7 +44,7 @@ export const TryCallSection: React.FC = () => {
         <div className="lp-tc-band">
           <div className="lp-tc-glow" aria-hidden />
           <Reveal className="lp-tc-copy">
-            <span className="lp-eyebrow">Try our AI agent</span>
+            <span className="lp-eyebrow">Experience AI Agent</span>
             <h2 id="lp-tc-title" className="lp-h2">
               Experience Your <em>AI Real Estate Assistant</em>
             </h2>
@@ -66,9 +66,7 @@ export const TryCallSection: React.FC = () => {
               ))}
             </ol>
             <div className="lp-tc-cta">
-              <DemoCallButton className="lp-btn lp-btn-primary lp-tc-btn">
-                <PhoneCall /> Experience AI Agent
-              </DemoCallButton>
+              <DemoCallButton className="lp-btn lp-btn-primary lp-tc-btn" />
               <span className="lp-dc-note">
                 A free product demo, not a sales call. US and Indian mobile numbers.
               </span>

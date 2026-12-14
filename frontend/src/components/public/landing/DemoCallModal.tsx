@@ -60,7 +60,7 @@ export function demoCallBody(form: FormFields, phone: string, captchaToken: stri
 }
 
 /**
- * "Try our AI agent": a button that opens the demo call in a dialog ("Customize your AI demo"). The
+ * "Experience AI Agent": a button that opens the demo call in a dialog ("Customize your AI demo"). The
  * visitor picks a real estate scenario (01), enters their details (02), and RealtyVA's AI agent calls
  * them once, the way it calls a new lead, on behalf of the company they enter (RealtyVA when they leave
  * it empty; backend: demo-call). The call runs the buyer conversation whatever the scenario; the form
@@ -75,7 +75,7 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   className = 'lp-btn lp-btn-primary',
   children = (
     <>
-      <PhoneCall /> Try our AI agent
+      <PhoneCall /> Experience AI Agent
     </>
   ),
 }) => {

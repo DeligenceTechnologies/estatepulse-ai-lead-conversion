@@ -5,7 +5,7 @@ import { demoCallBody } from './DemoCallModal';
 import { DEFAULT_SCENARIO, SCENARIOS, scenarioById } from './demoScenarios';
 import { TryCallSection } from './TryCallSection';
 
-describe('Try our AI agent section', () => {
+describe('Experience AI Agent section', () => {
   const html = renderToString(
     <MemoryRouter>
       <TryCallSection />
