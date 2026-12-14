@@ -1,0 +1,115 @@
+/// open: waiting on RealtyVA. pending: RealtyVA answered and waits on the customer.
+/// resolved: answered; a reply from the customer opens it again, and it closes itself after 7 quiet days.
+/// closed: done for good; the customer opens a new request instead.
+enum SupportTicketStatus {
+  open
+  pending
+  resolved
+  closed
+
+  @@map("support_ticket_status")
+}
+
+/// Sets the first-response target: urgent 1 hour, high 4 hours, normal 24 hours, low 3 days.
+enum SupportPriority {
+  low
+  normal
+  high
+  urgent
+
+  @@map("support_priority")
+}
+
+enum SupportTopic {
+  billing
+  integrations
+  messaging
+  assistant
+  account
+  bug
+  other
+
+  @@map("support_topic")
+}
+
+/// customer: someone in the office. staff: RealtyVA support. system: a change (status, priority, assignee).
+enum SupportAuthorType {
+  customer
+  staff
+  system
+
+  @@map("support_author_type")
+}
+
+/// A help request from an office to RealtyVA support (the customer app's Help & support, or opened
+/// by staff for the office). People are kept by id and name: a deleted user leaves the thread readable.
+model SupportTicket {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  /// What people quote: "#1042".
+  number         Int                 @unique @default(autoincrement())
+  orgId          String              @map("organization_id") @db.Uuid
+  requesterId    String?             @map("requester_id") @db.Uuid
+  requesterName  String              @map("requester_name") @db.VarChar(160)
+  requesterEmail String              @map("requester_email") @db.VarChar(255)
+  subject        String              @db.VarChar(200)
+  topic          SupportTopic
+  priority       SupportPriority     @default(normal)
+  status         SupportTicketStatus @default(open)
+  /// The RealtyVA staff member handling it.
+  assigneeId     String?             @map("assignee_id") @db.Uuid
+  /// app (the customer app) | staff (opened by RealtyVA) | website (from a Contact us message).
+  source         String              @default("app") @db.VarChar(20)
+  /// Where and how it was sent: page, browser, plan. Support-safe facts only.
+  context        Json                @default("{}")
+
+  firstResponseDueAt DateTime  @map("first_response_due_at") @db.Timestamptz(6)
+  firstRespondedAt   DateTime? @map("first_responded_at") @db.Timestamptz(6)
+  lastCustomerAt     DateTime? @map("last_customer_at") @db.Timestamptz(6)
+  lastStaffAt        DateTime? @map("last_staff_at") @db.Timestamptz(6)
+  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(6)
+  closedAt           DateTime? @map("closed_at") @db.Timestamptz(6)
+  /// RealtyVA answered and the requester has not opened it since.
+  customerUnread     Boolean   @default(false) @map("customer_unread")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  messages     SupportMessage[]
+
+  @@index([status, priority])
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([assigneeId, status])
+  @@index([requesterId, createdAt(sort: Desc)])
+  @@map("support_tickets")
+}
+
+/// One entry in a ticket's thread: a message, a staff-only note (internal), or a change (system).
+model SupportMessage {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  ticketId   String            @map("ticket_id") @db.Uuid
+  authorType SupportAuthorType @map("author_type")
+  authorId   String?           @map("author_id") @db.Uuid
+  authorName String            @map("author_name") @db.VarChar(160)
+  body       String            @db.Text
+  /// Staff only: never shown to the customer or emailed.
+  internal   Boolean           @default(false)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
+}
+
+/// A saved reply support staff insert into a message.
+model SupportMacro {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  title       String   @db.VarChar(80)
+  body        String   @db.Text
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("support_macros")
+}

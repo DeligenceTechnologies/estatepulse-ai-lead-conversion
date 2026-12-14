@@ -220,7 +220,10 @@ export class ChatTakeoverService {
       providerId = (await this.sms.sendSms(orgId, phone, body)).id ?? null;
     } catch (error) {
       this.logger.warn(`lead ${leadId}: agent text not sent: ${(error as Error).message}`);
-      row = await this.prisma.message.update({ where: { id: row.id }, data: { deliveryStatus: 'failed', failedAt: new Date() } });
+      row = await this.prisma.message.update({
+        where: { id: row.id },
+        data: { deliveryStatus: 'failed', failedAt: new Date(), failureCode: 'send_error', failureReason: (error as Error).message.slice(0, 255) },
+      });
       this.changed(orgId, leadId);
       return toMessageRow(row);
     }

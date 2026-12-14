@@ -10,6 +10,7 @@ import { EmailQueue } from '@/queue/email/email.queue';
 import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 import { collectDailySummary, isQuietDay, type SummaryWindow } from './daily-summary.stats';
 import { dailySummaryEmail } from './templates/daily-summary-email';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 /** A claim older than this was left by an instance that died mid-send, and is taken over. */
 const STALE_CLAIM_MS = 10 * 60_000;
@@ -94,6 +95,7 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
 
   /** Public for a manual run; overlapping calls are dropped. */
   async tick(now = new Date()): Promise<void> {
+    heartbeat('daily-summary', this.config.get('DAILY_SUMMARY_POLL_MS', { infer: true }));
     if (this.running || this.stopped) return;
     this.running = true;
     this.inFlight = (async () => {

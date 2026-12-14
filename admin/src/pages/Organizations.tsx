@@ -22,7 +22,8 @@ const STATUSES: Status[] = ['all', 'active', 'inactive'];
 
 const pick = <T extends string>(v: string | null, allowed: readonly T[], fallback: T): T => (v && (allowed as readonly string[]).includes(v) ? (v as T) : fallback);
 
-export const OrgStatus = ({status}: {status: string}) => (status === 'active' ? <StatusPill tone="good">Active</StatusPill> : <StatusPill tone="warn">Inactive</StatusPill>);
+/** Only RealtyVA staff switch an organization off, so inactive reads as suspended. */
+export const OrgStatus = ({status}: {status: string}) => (status === 'active' ? <StatusPill tone="good">Active</StatusPill> : <StatusPill tone="bad">Suspended</StatusPill>);
 
 /** Every customer organization, a page at a time. Filters live in the URL. */
 export const Organizations = () => {
@@ -83,7 +84,7 @@ export const Organizations = () => {
             tabs={[
               {value: 'all', label: 'All', count: data?.counts.all},
               {value: 'active', label: 'Active', count: data?.counts.active},
-              {value: 'inactive', label: 'Inactive', count: data?.counts.inactive},
+              {value: 'inactive', label: 'Suspended', count: data?.counts.inactive},
             ]}
           />
         </div>

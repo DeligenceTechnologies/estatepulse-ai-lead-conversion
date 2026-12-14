@@ -78,13 +78,14 @@ export class AssistantOrchestrator {
         throw error;
       }
 
-      await this.usage.record(orgId, turn.model, turn.usage);
+      const costMicros = await this.usage.record(orgId, turn.model, turn.usage);
       this.watchCache(provider.name, threadId, step, turn);
       const saved = await this.threads.append(orgId, threadId, {
         role: AssistantRole.assistant,
         content: turn.content,
         model: turn.model,
         usage: turn.usage,
+        costMicros,
         stopReason: turn.stop,
       });
 

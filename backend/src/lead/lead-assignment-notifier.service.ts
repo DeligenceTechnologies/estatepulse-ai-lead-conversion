@@ -61,7 +61,7 @@ export class LeadAssignmentNotifier {
       }),
       this.prisma.user.findFirst({
         where: { id: event.agentId, orgId: event.orgId },
-        select: { email: true, firstName: true, status: true, organization: { select: { name: true } } },
+        select: { email: true, firstName: true, status: true, organization: { select: { name: true, status: true } } },
       }),
       event.actorId
         ? this.prisma.user.findFirst({
@@ -70,7 +70,8 @@ export class LeadAssignmentNotifier {
           })
         : null,
     ]);
-    if (!lead || !agent || agent.status !== 'active' || lead.assignedToId !== event.agentId) return;
+    // A suspended organization's members cannot sign in to see it: no email.
+    if (!lead || !agent || agent.status !== 'active' || agent.organization.status !== 'active' || lead.assignedToId !== event.agentId) return;
 
     const leadUrl = this.appUrl ? `${this.appUrl}/leads?lead=${encodeURIComponent(event.leadId)}` : undefined;
     await this.emailQueue.enqueue(

@@ -50,6 +50,7 @@ model User {
   suggestedKnowledge  KnowledgeSuggestion[] @relation("KnowledgeSuggestedBy")
   decidedKnowledge    KnowledgeSuggestion[] @relation("KnowledgeDecidedBy")
   reviewedImportRows  ImportRow[]
+  accountSuspensions  AccountSuspension[]
 
   @@index([orgId])
   @@map("users")

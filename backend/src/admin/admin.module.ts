@@ -1,15 +1,31 @@
 import { Module } from '@nestjs/common';
+import { AiPlatformModule } from '@/assistant/platform/ai-platform.module';
+import { AuthModule } from '@/auth/auth.module';
+import { AdminAiService } from './admin-ai.service';
+import { AdminSystemService } from './admin-system.service';
+import { AdminSupportController } from './admin-support.controller';
+import { AdminAuditController } from './admin-audit.controller';
+import { AdminAuditService } from './admin-audit.service';
+import { AdminSupportService } from './admin-support.service';
+import { SupportModule } from '@/support/support.module';
+import { IntegrationsModule } from '@/integrations/integrations.module';
 import { AdminActivityService } from './admin-activity.service';
 import { AdminDashboardService } from './admin-dashboard.service';
 import { AdminDemoCallsService } from './admin-demo-calls.service';
 import { AdminOrganizationsService } from './admin-organizations.service';
 import { AdminController } from './admin.controller';
+import { AdminNangoController } from './admin-nango.controller';
 import { AdminSearchService } from './admin-search.service';
+import { AdminLeadsService } from './admin-leads.service';
+import { AdminMessagingService } from './admin-messaging.service';
+import { AdminSuspensionService } from './admin-suspension.service';
+import { AdminUsersService } from './admin-users.service';
 import { AdminService } from './admin.service';
 import { PlatformAdminGuard } from './platform-admin.guard';
 
 @Module({
-  controllers: [AdminController],
-  providers: [AdminService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, PlatformAdminGuard],
+  imports: [AuthModule, IntegrationsModule, AiPlatformModule, SupportModule],
+  controllers: [AdminController, AdminNangoController, AdminSupportController, AdminAuditController],
+  providers: [AdminService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminLeadsService, AdminMessagingService, AdminAiService, AdminSystemService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
 })
 export class AdminModule {}

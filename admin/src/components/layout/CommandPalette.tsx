@@ -2,7 +2,7 @@ import {CornerDownLeft, Loader2, Search, SearchX, X} from 'lucide-react';
 import {Fragment, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {useNavigate} from 'react-router-dom';
-import {Avatar, useToast} from '../ui';
+import {Avatar} from '../ui';
 import {cx, num, timeAgo} from '@/lib/format';
 import {SEARCH_MIN, useSearch, type SearchLead, type SearchOrg, type SearchUser} from '@/lib/search';
 import {ALL_NAV, type NavItem} from './nav';
@@ -48,19 +48,14 @@ const Mark = ({text, words}: {text: string; words: string[]}) => {
   );
 };
 
-/** Enter on a person or lead copies this; on a page or an organization it opens it. */
-const copyTarget = (h: Hit): {value: string; label: string} | null => {
-  if (h.kind === 'org') return h.org.ownerEmail ? {value: h.org.ownerEmail, label: 'owner email'} : {value: h.org.id, label: 'ID'};
-  if (h.kind === 'user') return {value: h.user.email, label: 'email'};
-  if (h.kind === 'lead') return h.lead.email ? {value: h.lead.email, label: 'email'} : {value: h.lead.id, label: 'ID'};
-  return null;
-};
+/** Where Enter on a result goes. */
+const pathOf = (h: Hit): string =>
+  h.kind === 'page' ? h.page.to : h.kind === 'org' ? `/organizations/${h.org.id}` : h.kind === 'user' ? `/users/${h.user.id}` : `/leads/${h.lead.id}`;
 
 export const CommandPalette = ({open, onClose}: {open: boolean; onClose: () => void}) => {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const nav = useNavigate();
-  const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const {result, loading, error} = useSearch(open ? q : '');
@@ -97,22 +92,8 @@ export const CommandPalette = ({open, onClose}: {open: boolean; onClose: () => v
 
   const choose = (h: Hit | undefined) => {
     if (!h) return;
-    if (h.kind === 'page') {
-      nav(h.page.to);
-      onClose();
-      return;
-    }
-    if (h.kind === 'org') {
-      nav(`/organizations/${h.org.id}`);
-      onClose();
-      return;
-    }
-    const t = copyTarget(h);
-    if (!t) return;
-    navigator.clipboard
-      .writeText(t.value)
-      .then(() => toast(`Copied ${t.label}`))
-      .catch(() => toast('Could not copy', 'bad'));
+    nav(pathOf(h));
+    onClose();
   };
 
   if (!open) return null;
@@ -223,7 +204,7 @@ export const CommandPalette = ({open, onClose}: {open: boolean; onClose: () => v
             <Kbd>↓</Kbd> Navigate
           </span>
           <span className="flex items-center gap-1.5">
-            <Kbd>↵</Kbd> {current && current.kind !== 'page' ? 'Copy' : 'Open'}
+            <Kbd>↵</Kbd> Open
           </span>
           {result && (
             <span className="ml-auto tnum">
@@ -273,7 +254,7 @@ const Row = ({h, words, active}: {h: Hit; words: string[]; active: boolean}) => 
     lead = <Avatar name={o.name} size={32} square />;
     title = o.name;
     sub = [o.ownerEmail, `${num(o.members)} members`, `${num(o.leads)} leads`].filter(Boolean).join(' · ');
-    tag = o.status === 'active' ? <Tag tone="good">Active</Tag> : <Tag>Inactive</Tag>;
+    tag = o.status === 'active' ? <Tag tone="good">Active</Tag> : <Tag>Suspended</Tag>;
   } else if (h.kind === 'user') {
     const u = h.user;
     lead = <Avatar name={u.name || u.email} size={32} />;
@@ -301,7 +282,7 @@ const Row = ({h, words, active}: {h: Hit; words: string[]; active: boolean}) => 
       </div>
       {active && h.kind !== 'page' ? (
         <span className="flex shrink-0 items-center gap-1 text-[11px] text-fg-subtle">
-          <CornerDownLeft size={12} /> {h.kind === 'org' ? 'Open' : `Copy ${copyTarget(h)?.label}`}
+          <CornerDownLeft size={12} /> Open
         </span>
       ) : (
         tag

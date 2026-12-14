@@ -11,8 +11,13 @@ export interface AssistantUsage {
   period: string;
   usedMicros: number;
   budgetMicros: number;
+  /** The office's allowance before its own limit: its plan's, or one RealtyVA set for it. */
   planBudgetMicros: number;
   officeLimitMicros: number | null;
+  /** Set when RealtyVA gave the office an allowance of its own in place of the plan's. */
+  adminBudgetMicros?: number | null;
+  /** What decides budgetMicros: the plan, a default, RealtyVA, or the owner's own limit. */
+  budgetSource?: 'plan' | 'default' | 'admin' | 'office';
   requests: number;
 }
 

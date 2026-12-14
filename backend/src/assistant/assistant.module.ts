@@ -18,18 +18,26 @@ import { AssistantRefService } from './assistant-ref.service';
 import { AssistantSettingsService } from './assistant-settings.service';
 import { AssistantThreadService } from './assistant-thread.service';
 import { AssistantUsageService } from './assistant-usage.service';
-import { AssistantConfig, createModelProvider } from './assistant.config';
+import { AssistantConfig } from './assistant.config';
 import { AssistantController } from './assistant.controller';
 import { AssistantService } from './assistant.service';
+import { AiPlatformModule } from './platform/ai-platform.module';
+import { AiPlatformService } from './platform/ai-platform.service';
+import { RoutedModelProvider } from './platform/routed.provider';
 import { MODEL_PROVIDER } from './providers/model-provider';
 import { ToolRegistry } from './tools/tool-registry.service';
 
 @Module({
-  imports: [LeadModule, HistoryModule, CalendarModule, TelnyxModule, FollowupModule, IntegrationsModule],
+  imports: [LeadModule, HistoryModule, CalendarModule, TelnyxModule, FollowupModule, IntegrationsModule, AiPlatformModule],
   controllers: [AssistantController],
   providers: [
     { provide: AssistantConfig, inject: [ConfigService], useFactory: AssistantConfig.fromConfigService },
-    { provide: MODEL_PROVIDER, inject: [AssistantConfig], useFactory: createModelProvider },
+    // The provider, model and effort are read per request from the admin console's settings (the .env's until saved there).
+    {
+      provide: MODEL_PROVIDER,
+      inject: [AssistantConfig, AiPlatformService],
+      useFactory: (config: AssistantConfig, platform: AiPlatformService) => (config.enabled ? new RoutedModelProvider(platform) : null),
+    },
     ToolRegistry,
     AssistantRefService,
     AssistantSettingsService,

@@ -22,6 +22,8 @@ export class ClaudeProvider implements ModelProvider {
     apiKey: string,
     private readonly model: string,
     client?: Anthropic,
+    /** Set in the admin console (AiPlatformService); medium is this model family's own default. */
+    private readonly effort: 'low' | 'medium' | 'high' = 'medium',
   ) {
     this.client = client ?? new Anthropic({ apiKey, maxRetries: 2, timeout: 120_000 });
   }
@@ -31,7 +33,7 @@ export class ClaudeProvider implements ModelProvider {
       {
         model: this.model,
         max_tokens: MAX_OUTPUT_TOKENS,
-        output_config: { effort: 'medium' },
+        output_config: { effort: this.effort },
         // A deploy that changes the system prompt or a tool edits the start of every open chat, and
         // the model's earlier thinking is tied to the exact history it was made in. Dropping those
         // blocks lets the chat go on; failing the request would break every open chat until "New chat".

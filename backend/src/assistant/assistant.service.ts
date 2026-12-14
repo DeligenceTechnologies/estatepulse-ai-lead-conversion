@@ -1,5 +1,5 @@
 import { AssistantSettingsService } from './assistant-settings.service';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { AssistantRole, type Prisma } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
 import { Feature } from '@/billing/billing-plans';
@@ -18,6 +18,7 @@ import { AssistantConfig } from './assistant.config';
 import { contextBlock } from './assistant.prompt';
 import { AssistantThreadService, MAX_THREAD_MESSAGES, toActionView } from './assistant-thread.service';
 import { AssistantUsageService } from './assistant-usage.service';
+import { AiPlatformService } from './platform/ai-platform.service';
 import type { SendMessageDto } from './dto/send-message.dto';
 import type { EventSink } from './event-stream';
 import { knowledgeSnapshot, officeKnowledgeBlock, type SentContext } from './office-knowledge';
@@ -51,17 +52,24 @@ export class AssistantService {
     private readonly registry: ToolRegistry,
     private readonly compactor: AssistantCompactor,
     private readonly memory: AssistantMemoryService,
+    @Optional() private readonly platform?: AiPlatformService,
   ) {}
 
+  /** On for the server (.env) and in the admin console, with the provider's key in place. */
+  private async serverEnabled(): Promise<boolean> {
+    return this.config.enabled && (this.platform ? await this.platform.enabled() : true);
+  }
+
   async status(auth: AuthContext) {
-    const [entitlements, settings, usage] = await Promise.all([
+    const [entitlements, settings, usage, serverEnabled] = await Promise.all([
       this.entitlements.get(auth.organizationId),
       this.settings.get(auth.organizationId),
       this.usage.summary(auth.organizationId),
+      this.serverEnabled(),
     ]);
     return {
       // On for this server and for this office.
-      enabled: this.config.enabled && settings.enabled,
+      enabled: serverEnabled && settings.enabled,
       // This user's roles let them use it (assistant.use).
       allowed: auth.permissions.includes(PERMISSIONS.ASSISTANT_USE),
       officeEnabled: settings.enabled,
@@ -230,7 +238,7 @@ export class AssistantService {
   }
 
   private async admit(auth: AuthContext): Promise<void> {
-    if (!this.config.enabled) throw new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
+    if (!(await this.serverEnabled())) throw new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
     if (!(await this.settings.get(auth.organizationId)).enabled) {
       throw new AppError('ASSISTANT_OFF_FOR_OFFICE', 'Your office has turned the assistant off. An owner can turn it on in Settings > Ask RealtyVA.', undefined, 403);
     }

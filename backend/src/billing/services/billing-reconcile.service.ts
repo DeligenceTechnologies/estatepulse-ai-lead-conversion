@@ -6,6 +6,7 @@ import { BillingRepository } from '../billing.repository';
 import { StripeService } from './stripe.service';
 import { StripeWebhookService, WebhookResultKind } from './stripe-webhook.service';
 import { SubscriptionSyncService } from './subscription-sync.service';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 const BATCH = 25;
 const STALE_SUBSCRIPTION_MS = 24 * 60 * 60_000;
@@ -27,6 +28,7 @@ export class BillingReconcileService {
   @Cron(CronExpression.EVERY_10_MINUTES, { name: 'billing-reconcile' })
   async tick(): Promise<void> {
     if (!this.config.reconcileEnabled || !this.stripe.configured || this.running) return;
+    heartbeat('billing-reconcile', 10 * 60_000);
     this.running = true;
     try {
       await this.retryEvents();

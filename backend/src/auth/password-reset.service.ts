@@ -121,11 +121,24 @@ export class PasswordResetService {
   }
 
   private async issue(email: string, meta: SessionMeta): Promise<void> {
+    await this.issueTo({ email }, meta);
+  }
+
+  /**
+   * RealtyVA staff sending a member the same reset link they could ask for themselves, under the
+   * same limits. Says what happened, since staff (unlike an anonymous visitor) may know.
+   */
+  async sendForUser(userId: string): Promise<'sent' | 'inactive' | 'too_soon' | 'unavailable'> {
+    if (!this.emails.canSendLinks) return 'unavailable';
+    return this.issueTo({ id: userId }, {});
+  }
+
+  private async issueTo(where: { email: string } | { id: string }, meta: SessionMeta): Promise<'sent' | 'inactive' | 'too_soon'> {
     const user = await this.prisma.user.findUnique({
-      where: { email },
+      where,
       select: { id: true, email: true, firstName: true, status: true, organization: { select: { status: true } } },
     });
-    if (!user || user.status !== 'active' || user.organization.status !== 'active') return;
+    if (!user || user.status !== 'active' || user.organization.status !== 'active') return 'inactive';
 
     const now = new Date();
     const recent = await this.prisma.passwordResetToken.findMany({
@@ -135,7 +148,7 @@ export class PasswordResetService {
     });
     if (recent.length >= MAX_LINKS_PER_HOUR || (recent[0] && now.getTime() - recent[0].createdAt.getTime() < RESEND_COOLDOWN_MS)) {
       this.logger.warn(`Password reset for user ${user.id} not sent: requested too often`);
-      return;
+      return 'too_soon';
     }
 
     const token = randomBytes(32).toString('base64url');
@@ -159,6 +172,7 @@ export class PasswordResetService {
       token,
       expiresInMinutes: TOKEN_TTL_MINUTES,
     });
+    return 'sent';
   }
 
   private async findUsable(token: string) {

@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 /** Chats are deleted this many days after their last message. */
 export const CHAT_RETENTION_DAYS = 90;
@@ -41,6 +42,7 @@ export class AssistantRetentionService implements OnApplicationBootstrap, OnModu
 
   /** Deletes the chats past the retention period and returns how many. */
   async sweep(now = new Date()): Promise<number> {
+    heartbeat('assistant-retention', SWEEP_MS);
     if (this.running) return 0;
     this.running = true;
     const before = new Date(now.getTime() - CHAT_RETENTION_DAYS * DAY_MS);

@@ -27,11 +27,37 @@ export interface OrgListPage {
   counts: {all: number; active: number; inactive: number};
 }
 
+export type SuspensionReason = 'non_payment' | 'terms_violation' | 'spam_abuse' | 'security' | 'customer_request' | 'other';
+
+/** A suspension of the whole organization or of one member, open (liftedAt null) or lifted. */
+export interface Suspension {
+  id: string;
+  scope: 'organization' | 'member';
+  member: {id: string; name: string | null; email: string} | null;
+  reason: SuspensionReason;
+  message: string;
+  notified: boolean;
+  suspendedBy: string | null;
+  suspendedAt: string;
+  liftedAt: string | null;
+  liftedBy: string | null;
+  liftNote: string | null;
+}
+
+/** What POST …/suspend and …/reactivate answer. */
+export interface SuspensionResult {
+  status: OrgStatus;
+  emailed: number;
+  emailProblem: string | null;
+}
+
 /** GET /api/admin/organizations/:id */
 export interface OrgDetail {
   id: string;
   name: string;
   status: OrgStatus;
+  suspension: Suspension | null;
+  suspensionHistory: Suspension[];
   createdAt: string;
   updatedAt: string;
   owner: {id: string; name: string | null; email: string; phone: string | null} | null;
@@ -80,6 +106,7 @@ export interface OrgDetail {
     roles: string[];
     openLeads: number;
     liveTransfers: boolean;
+    suspension: Suspension | null;
     lastLoginAt: string | null;
     createdAt: string;
   }[];

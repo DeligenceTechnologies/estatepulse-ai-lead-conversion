@@ -1,4 +1,21 @@
-import {Activity, BarChart3, Bot, Building2, CreditCard, LayoutDashboard, LifeBuoy, MessageSquare, PhoneIncoming, PlugZap, Radar, ScrollText, Settings, Users, UserSquare2, type LucideIcon} from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  Bot,
+  Building2,
+  CreditCard,
+  LayoutDashboard,
+  LifeBuoy,
+  MessageSquare,
+  PhoneIncoming,
+  PlugZap,
+  Radar,
+  ScrollText,
+  Settings,
+  Users,
+  UserSquare2,
+  type LucideIcon,
+} from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -33,15 +50,15 @@ export const NAV: {section: string; items: NavItem[]}[] = [
     items: [
       {to: '/integrations', label: 'Integrations', icon: PlugZap, keywords: 'nango google sheets forms gmail hubspot sync'},
       {to: '/messaging', label: 'SMS & Calls', icon: MessageSquare, keywords: 'telnyx texts voice email ses'},
-      {to: '/ai', label: 'AI usage', icon: Bot, keywords: 'assistant claude openai tokens cost'},
-      {to: '/system', label: 'System status', icon: Activity, keywords: 'health uptime queue'},
+      {to: '/ai', label: 'AI assistant', icon: Bot, keywords: 'assistant ask realtyva claude openai model tokens cost price budget allowance limit'},
+      {to: '/system', label: 'System status', icon: Activity, keywords: 'health uptime queue redis database worker jobs errors migrations'},
     ],
   },
   {
     section: 'Operations',
     items: [
-      {to: '/support', label: 'Support', icon: LifeBuoy, keywords: 'tickets help inbox'},
-      {to: '/audit', label: 'Audit log', icon: ScrollText, keywords: 'events security history'},
+      {to: '/support', label: 'Support', icon: LifeBuoy, keywords: 'tickets help inbox helpdesk customer requests enquiries contact website saved replies macros sla'},
+      {to: '/audit', label: 'Audit log', icon: ScrollText, keywords: 'events security history changes who did what trail export staff actions'},
       {to: '/reports', label: 'Reports', icon: BarChart3, keywords: 'cohort retention funnel'},
       {to: '/settings', label: 'Settings', icon: Settings, keywords: 'flags plans admins api'},
     ],

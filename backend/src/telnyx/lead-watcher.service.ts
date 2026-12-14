@@ -6,6 +6,7 @@ import type { IntegrationEnv } from '@/common/utils/interface';
 import { IN_STRATEGY_STATUSES } from '@/lead/lead-status';
 import { EngineService } from './engine.service';
 import { MAY_CONTACT } from '@/lead/consent';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 const NEW_LEADS_PER_TICK = 10;
 
@@ -49,6 +50,7 @@ export class LeadWatcherService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async poll(): Promise<void> {
+    heartbeat('new-lead-watcher', this.config.get('ENGINE_POLL_MS', { infer: true }));
     if (this.running) return;
     this.running = true;
     try {

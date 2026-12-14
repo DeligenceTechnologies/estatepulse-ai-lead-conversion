@@ -9,6 +9,8 @@ import helmet from 'helmet';
 
 import { AppModule } from './app.module';
 import { securityMonitor } from './site-activity/security-monitor';
+import { RedisService } from './common/service/redis.service';
+import { attachTelemetry, requestStats } from './common/service/system-telemetry';
 import { SiteActivityRecorder } from './site-activity/site-activity.recorder';
 import { ROOT_ROUTES } from './root-routes';
 import { AppError } from './common/errors/app-error';
@@ -50,6 +52,9 @@ async function bootstrap() {
   app.set('trust proxy', config.get<string>('TRUST_PROXY')?.trim() || false);
   app.disable('x-powered-by');
   // First, so it also sees what the rate limits below turn away. It only reads each finished response.
+  // Request counts, errors and timings for the admin console's System status, and this process's heartbeat.
+  attachTelemetry(app.get(RedisService).client, config.get<string>('QUEUE_PREFIX') || undefined);
+  app.use(requestStats());
   app.use(securityMonitor(app.get(SiteActivityRecorder)));
   app.use(helmet());
   app.useBodyParser('json', { limit: '1mb' });

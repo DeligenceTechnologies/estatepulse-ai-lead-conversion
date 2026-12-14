@@ -222,10 +222,20 @@ export class InboundSmsService {
     const state = String(recipient.status ?? '');
     const delivered = state === 'delivered';
     const failed = state === 'delivery_failed' || state === 'sending_failed';
+    // Telnyx says why in errors[0] ({ code: "40008", title: "Undeliverable", detail }) and who carries the number in to[0].carrier.
+    const error = Array.isArray(payload?.errors) ? payload.errors[0] : null;
+    const carrier = typeof recipient.carrier === 'string' && recipient.carrier.trim() ? recipient.carrier.trim().slice(0, 100) : null;
     const outcome = {
       deliveryStatus: delivered ? DeliveryStatus.delivered : failed ? DeliveryStatus.failed : DeliveryStatus.sent,
       ...(delivered ? { deliveredAt: new Date() } : {}),
-      ...(failed ? { failedAt: new Date() } : {}),
+      ...(failed
+        ? {
+            failedAt: new Date(),
+            failureCode: String(error?.code ?? state).slice(0, 30),
+            failureReason: String(error?.title || error?.detail || (state === 'sending_failed' ? 'Sending failed' : 'Delivery failed')).slice(0, 255),
+          }
+        : {}),
+      ...(carrier ? { carrier } : {}),
     };
     const known = await this.prisma.message.findFirst({ where: { providerMessageId: providerId, direction: 'outbound' }, select: { id: true } });
     if (known) {

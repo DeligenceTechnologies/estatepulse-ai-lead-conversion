@@ -1,0 +1,47 @@
+/// Why RealtyVA staff suspended an account. The customer reads `message`; this is for our reports.
+enum SuspensionReason {
+  non_payment
+  terms_violation
+  spam_abuse
+  security
+  customer_request
+  other
+
+  @@map("suspension_reason")
+}
+
+/// RealtyVA staff switching an organization (user_id null) or one member off from the admin console,
+/// and back on. The switch itself is the existing status column (organizations.status / users.status =
+/// inactive), which sign-in, every request and outreach already obey; this table keeps who, why and
+/// when. At most one open row (lifted_at null) per target, enforced under a row lock in
+/// AdminSuspensionService.
+model AccountSuspension {
+  id     String  @id @default(uuid(7)) @db.Uuid
+  orgId  String  @map("organization_id") @db.Uuid
+  /// The member suspended; null when the whole organization is.
+  userId String? @map("user_id") @db.Uuid
+
+  reason   SuspensionReason
+  /// Shown to the customer in the email, as written.
+  message  String           @db.VarChar(1000)
+  /// Whether the suspension email went to them.
+  notified Boolean          @default(true)
+
+  /// The admin, kept as id and name: the record outlives their account.
+  suspendedById   String?  @map("suspended_by_id") @db.Uuid
+  suspendedByName String?  @map("suspended_by_name") @db.VarChar(200)
+  suspendedAt     DateTime @default(now()) @map("suspended_at") @db.Timestamptz(6)
+
+  liftedAt     DateTime? @map("lifted_at") @db.Timestamptz(6)
+  liftedById   String?   @map("lifted_by_id") @db.Uuid
+  liftedByName String?   @map("lifted_by_name") @db.VarChar(200)
+  /// Staff's own note on reactivating; never sent to the customer.
+  liftNote     String?   @map("lift_note") @db.VarChar(1000)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, suspendedAt(sort: Desc)])
+  @@index([userId])
+  @@map("account_suspensions")
+}

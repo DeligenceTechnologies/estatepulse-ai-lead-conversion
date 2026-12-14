@@ -11,8 +11,8 @@ enum ContactTopic {
 }
 
 /// A message sent from the public Contact us form on the website (the home page and /contact).
-/// The sender usually has no account yet, so it belongs to no organization. Kept for the
-/// RealtyVA team to answer; where the team reads them is not decided yet.
+/// The sender usually has no account yet, so it belongs to no organization. RealtyVA staff read
+/// and answer them in the admin console (Support → Website enquiries).
 model ContactMessage {
   id        String       @id @default(uuid(7)) @db.Uuid
   topic     ContactTopic
@@ -24,6 +24,9 @@ model ContactMessage {
   /// The page the form was sent from, such as "/" or "/contact".
   page      String?      @db.VarChar(200)
   createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Set when RealtyVA staff dealt with it in the admin console (Support → Website enquiries).
+  handledAt   DateTime?  @map("handled_at") @db.Timestamptz(6)
+  handledById String?    @map("handled_by_id") @db.Uuid
 
   @@index([createdAt])
   @@map("contact_messages")

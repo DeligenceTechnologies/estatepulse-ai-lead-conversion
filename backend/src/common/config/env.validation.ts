@@ -27,6 +27,9 @@ export const envValidationSchema = Joi.object({
     CORS_ORIGINS: Joi.string().empty('').optional(),
 
     APP_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
+    // The admin console's address (links in support emails to staff) and where new support requests are emailed.
+    ADMIN_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
+    SUPPORT_NOTIFY_EMAIL: Joi.string().email({ tlds: { allow: false }, multiple: true, separator: ',' }).empty('').optional(),
 
     JWT_ACCESS_SECRET: Joi.string().min(32).required(),
     JWT_REFRESH_SECRET: Joi.string().min(32).invalid(Joi.ref('JWT_ACCESS_SECRET')).required(),
@@ -82,12 +85,8 @@ export const envValidationSchema = Joi.object({
     NANGO_CALLBACK_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
     // Environment Settings → Webhooks → signing key (not the API key). Without it every webhook is refused.
     NANGO_WEBHOOK_SIGNING_KEY: Joi.string().empty('').optional(),
-    // Comma-separated user ids of the platform operators allowed to add, edit and delete Nango
-    // integrations from the app (Integrations → Manage Nango). A Nango integration is shared by
-    // every organization, so this is never granted by an organization role. Unset = nobody.
-    NANGO_ADMIN_USER_IDS: Joi.string().empty('').optional(),
-    // Add missing Nango integrations from the OAuth apps in this .env at startup (<PROVIDER>_CLIENT_ID / _CLIENT_SECRET).
-    NANGO_AUTO_SETUP: Joi.boolean().default(true),
+    // Nango integrations are added, edited and deleted by RealtyVA staff in the admin console
+    // (Integrations). Nothing here decides who may: the platform admin role does.
     // Slack app → Basic Information → Signing Secret. Checks every request Slack sends to
     // /webhooks/slack/*. Unset = those routes answer 503. (SLACK_CLIENT_ID / _SECRET are read
     // by the Nango .env sync like every other <PROVIDER>_CLIENT_ID.)

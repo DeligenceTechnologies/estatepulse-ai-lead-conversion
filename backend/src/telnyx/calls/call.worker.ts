@@ -5,6 +5,7 @@ import { CallDisposition, CallStatus, EnrollmentStatus, LeadStatus } from '@pris
 import { DelayedError, UnrecoverableError, type Job } from 'bullmq';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { QueueEnv } from '@/common/utils/interface';
+import { OrganizationSuspendedError, isOrgSuspended } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_RECHECK_MS, gateLine, nextLeadContactAt } from '@/common/utils/quiet-hours';
 import { FollowupService } from '@/followup/followup.service';
@@ -25,6 +26,8 @@ const SLOT_WAIT_JITTER_MS = 5_000;
 const LIVE_CALL_WAIT_MS = 30_000;
 /** A call row older than this still marked live is a lost hangup, not a call in progress. */
 const LIVE_CALL_MAX_AGE_MS = 30 * 60_000;
+/** How often a call queued for a suspended organization looks again. */
+const SUSPENDED_RECHECK_MS = 30 * 60_000;
 /** Our public webhook URL is down (tunnel or deploy): nothing was dialed, so the call waits this long and looks again. */
 export const WEBHOOK_WAIT_MS = 2 * 60_000;
 /** Telnyx or the network failing the dial (not the lead, not the number) is tried once more after this. */
@@ -91,6 +94,16 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
     if (!lead || lead.dncStatus || optedOut || lead.automationPaused || (callback ? CALLBACK_BLOCKED : OUTCOME_STATUSES).includes(lead.status)) {
       this.logger.log(`Call for lead ${leadId} dropped: the lead can no longer be called`);
       return;
+    }
+    // Suspended by RealtyVA staff. A strategy or sequence call waits and goes when the organization is
+    // reactivated (every check below runs again then); a callback was for an hour the lead chose, so it is dropped.
+    if (await isOrgSuspended(this.prisma, orgId)) {
+      if (callback) {
+        this.logger.log(`Callback for lead ${leadId} dropped: the organization is suspended`);
+        return;
+      }
+      this.logger.log(`Call for lead ${leadId} waits: the organization is suspended`);
+      return this.delay(job, Date.now() + SUSPENDED_RECHECK_MS, token);
     }
     if (callback && lead.callbackAt?.toISOString() !== callbackAt) {
       this.logger.log(`Callback for lead ${leadId} at ${callbackAt} dropped: it was moved or cleared since`);
@@ -159,6 +172,8 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
     } catch (error) {
       await this.slots.release(orgId, slotId);
       const message = (error as Error).message;
+      // Suspended between the check above and the dial: nothing went out, so it simply waits.
+      if (error instanceof OrganizationSuspendedError) return this.delay(job, Date.now() + SUSPENDED_RECHECK_MS, token);
       if (isCapacityError(message)) {
         this.logger.warn(`Telnyx is at capacity for org ${orgId}; call for lead ${leadId} waits: ${message}`);
         return this.delay(job, Date.now() + SLOT_WAIT_MS * 6, token);

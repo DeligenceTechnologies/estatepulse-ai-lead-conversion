@@ -1,9 +1,11 @@
 import React from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarCheck, Clock, LayoutDashboard, MessageSquare, Sparkles, Users } from 'lucide-react';
+import { CalendarCheck, Clock, LayoutDashboard, LifeBuoy, MessageSquare, Sparkles, Users } from 'lucide-react';
 import { AssistantHome } from '../assistant/AssistantHome';
 import { useAssistant } from '../assistant/AssistantProvider';
 import { AppShell } from '../layout/AppShell';
+import { SupportView } from '../views/SupportView';
+import { useSupportUnread } from '../../utils/useSupportUnread';
 import type { NavItem } from '../layout/DashboardSidebar';
 import { AgentAppointments } from './AgentAppointments';
 import { AgentAvailability } from './AgentAvailability';
@@ -11,7 +13,7 @@ import { AgentConversations } from './AgentConversations';
 import { AgentDashboard } from './AgentDashboard';
 import { AgentLeads } from './AgentLeads';
 
-type AgentView = 'assistant' | 'dashboard' | 'leads' | 'conversations' | 'appointments' | 'availability';
+type AgentView = 'assistant' | 'dashboard' | 'leads' | 'conversations' | 'appointments' | 'availability' | 'support';
 
 const NAV_ITEMS: Array<NavItem & { id: AgentView }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Your day at a glance: new leads, calls and meetings' },
@@ -23,7 +25,8 @@ const NAV_ITEMS: Array<NavItem & { id: AgentView }> = [
 
 /** The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard. */
 const ASSISTANT_ITEM: NavItem & { id: AgentView } = { id: 'assistant', label: 'Ask RealtyVA', icon: Sparkles, hint: 'Ask questions about your leads in plain English' };
-const ROUTES = [ASSISTANT_ITEM, ...NAV_ITEMS];
+const SUPPORT_ITEM: NavItem & { id: AgentView } = { id: 'support', label: 'Help & Support', icon: LifeBuoy, hint: 'Ask the RealtyVA team for help and follow your requests' };
+const ROUTES = [ASSISTANT_ITEM, ...NAV_ITEMS, SUPPORT_ITEM];
 
 /**
  * The whole application for someone whose role is `agent`.
@@ -46,6 +49,7 @@ export const AgentApp: React.FC = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { availability } = useAssistant();
+  const supportUnread = useSupportUnread();
   // The URL is the active view, as in the owner shell (AppContext). Paths are
   // shared with the owner's (/leads, /appointments); which shell answers them is
   // decided by role in Root, not by the path.
@@ -54,7 +58,7 @@ export const AgentApp: React.FC = () => {
 
   return (
     <AppShell
-      groups={[...(availability === 'ready' ? [{ items: [ASSISTANT_ITEM] }] : []), { label: 'My Workspace', items: NAV_ITEMS }]}
+      groups={[...(availability === 'ready' ? [{ items: [ASSISTANT_ITEM] }] : []), { label: 'My Workspace', items: NAV_ITEMS }, { label: 'Help', items: [{ ...SUPPORT_ITEM, badge: supportUnread, badgeTitle: `${supportUnread} new repl${supportUnread === 1 ? 'y' : 'ies'} from RealtyVA` }] }]}
       activeId={view}
       onNavigate={(id) => id !== view && navigate(`/${id}`)}
     >
@@ -64,6 +68,7 @@ export const AgentApp: React.FC = () => {
       {view === 'conversations' && <AgentConversations />}
       {view === 'appointments' && <AgentAppointments />}
       {view === 'availability' && <AgentAvailability />}
+      {view === 'support' && <SupportView />}
     </AppShell>
   );
 };

@@ -82,6 +82,8 @@ model AssistantMessage {
   /// Of outputTokens, spent thinking.
   thinkingTokens   Int           @default(0) @map("thinking_tokens")
   stopReason       String?       @map("stop_reason") @db.VarChar(32)
+  /// What this request cost in US dollars × 1,000,000, at the prices in force when it ran. Null before 2026-12-14.
+  costMicros       Int?          @map("cost_micros")
   /// The grounding check of an assistant answer (grounding.ts): { checked, unsupported: [{ kind, text }] }.
   /// Logged only for now; null when the answer had no text or made no claim.
   grounding        Json?
@@ -246,4 +248,49 @@ model AssistantMemory {
 
   @@index([orgId, userId, createdAt])
   @@map("assistant_memories")
+}
+
+/// Ask RealtyVA for every office, set by RealtyVA staff in the admin console: which provider and model
+/// answer, how hard it thinks, and the monthly allowance per office while billing is not enforced.
+/// One row (id 1); with no row the .env values apply (AI_PROVIDER, ANTHROPIC_MODEL, OPENAI_MODEL).
+/// The API keys stay in the .env, never here.
+model AiPlatformSettings {
+  id                  Int      @id @default(1)
+  /// Off: no office can use the assistant. ASSISTANT_ENABLED in the .env must be on as well.
+  enabled             Boolean  @default(true)
+  provider            String   @db.VarChar(20)
+  claudeModel         String   @map("claude_model") @db.VarChar(64)
+  openaiModel         String   @map("openai_model") @db.VarChar(64)
+  /// Claude's effort: low, medium or high. Higher thinks more and costs more.
+  effort              String   @default("medium") @db.VarChar(10)
+  /// Each office's monthly allowance while billing is not enforced; null = the highest plan's.
+  defaultBudgetMicros BigInt?  @map("default_budget_micros")
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy           String?  @map("updated_by") @db.Uuid
+
+  @@map("ai_platform_settings")
+}
+
+/// What one model costs us, in US dollars per million tokens, as the provider bills it. Every request's
+/// cost is worked out from these, and only models listed here can be picked in the admin console.
+model AiModelPrice {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  provider             String   @db.VarChar(20)
+  /// Matched by longest prefix against the model id the provider answers with (which may carry a date).
+  model                String   @unique @db.VarChar(64)
+  label                String?  @db.VarChar(80)
+  inputUsd             Decimal  @map("input_usd") @db.Decimal(12, 4)
+  outputUsd            Decimal  @map("output_usd") @db.Decimal(12, 4)
+  cacheReadUsd         Decimal  @default(0) @map("cache_read_usd") @db.Decimal(12, 4)
+  /// A 5-minute cache write.
+  cacheWriteUsd        Decimal  @default(0) @map("cache_write_usd") @db.Decimal(12, 4)
+  /// A 1-hour cache write.
+  cacheWrite1hUsd      Decimal  @default(0) @map("cache_write_1h_usd") @db.Decimal(12, 4)
+  /// Above this many prompt tokens in one request, every token of it costs longPromptMultiplier times as much.
+  longPromptTokens     Int?     @map("long_prompt_tokens")
+  longPromptMultiplier Decimal? @map("long_prompt_multiplier") @db.Decimal(6, 3)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("ai_model_prices")
 }

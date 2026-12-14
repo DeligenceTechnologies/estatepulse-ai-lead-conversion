@@ -24,6 +24,7 @@ import { SlackModule } from './slack/slack.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { CustomWebhookModule } from './custom-webhook/custom-webhook.module';
 import { ContactModule } from './contact/contact.module';
+import { SupportModule } from './support/support.module';
 import { FileImportModule } from './file-import/file-import.module';
 import { DemoCallModule } from './demo-call/demo-call.module';
 import { AdminModule } from './admin/admin.module';
@@ -60,6 +61,7 @@ import {QueueModule} from "@/queue/queue.module";
     DemoCallModule,
     AssistantModule,
     ContactModule,
+    SupportModule,
     QueueModule,
     AdminModule,
     SiteActivityModule,

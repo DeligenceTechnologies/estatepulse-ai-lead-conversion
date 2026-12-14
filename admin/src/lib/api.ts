@@ -6,7 +6,7 @@
  * app then calls /api/auth/refresh with that same cookie to get an access token, kept in memory only.
  *
  *  - Dev: vite.config.ts proxies /api to the backend, like the website does, and cookies are not
- *    per port, so localhost:3100 gets the cookie localhost:3000 received.
+ *    per port. The website's dev server also serves this app at localhost:3000/admin (one origin).
  *  - Production: set VITE_API_URL to the API origin and add this app's origin to the backend's
  *    CORS_ORIGINS.
  *

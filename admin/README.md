@@ -1,14 +1,24 @@
 # RealtyVA Admin
 
-Internal admin console for RealtyVA staff. It is a standalone Vite + React app, separate from `frontend/`. Sign-in is real (see below); the pages still show **dummy data** (`src/data/seed.ts`).
+Internal admin console for RealtyVA staff. It is a standalone Vite + React app, separate from `frontend/`, on the live API (Reports and Settings still show dummy data from `src/data/seed.ts`).
 
 ## Run
 
+Install once (`cd admin && npm install`), then run the website as usual: its dev server serves this console too.
+
+```bash
+cd frontend
+npm run dev        # website http://localhost:3000, admin console http://localhost:3000/admin/
+```
+
+Same port and origin as the website, with hot reload for both (`frontend/vite.admin-console.ts`). `ADMIN_CONSOLE=off npm run dev` starts the website alone.
+
+On its own, if you prefer:
+
 ```bash
 cd admin
-npm install
 npm run dev        # http://localhost:3100
-npm run build      # type-check + production build into dist/
+npm run build      # type-check + production build into dist/ (deployed on its own)
 ```
 
 ## Admins and sign-in
@@ -22,7 +32,7 @@ No schema change: an admin is a user of an internal organization **"RealtyVA Sta
    # --password '...' or ADMIN_PASSWORD=...; otherwise a strong one is generated and printed once
    ```
    The organization and role are created the first time. An email that already has a customer account is refused.
-2. Sign in on the RealtyVA website (`frontend/`, `/login`). The website sees `platform.admin` and sends you to this console (`VITE_ADMIN_URL`, dev `http://localhost:3100`). Customers are not affected.
+2. Sign in on the RealtyVA website (`frontend/`, `/login`). The website sees `platform.admin` and sends you to this console (`VITE_ADMIN_URL`, dev `/admin/` on the website's dev server). Customers are not affected.
 3. The console has no sign-in form: it calls `/api/auth/refresh` with the website's httpOnly refresh cookie, then `GET /api/admin/me`. No session → the website's sign-in page; signed in but not an admin → "Staff only".
 4. More admins: `POST /api/admin/admins` (admins only), or the script again. `GET /api/admin/admins` lists them.
 

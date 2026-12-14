@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { nationalNumber, normalizePhone } from './identity';
 import { type ScanLead, type ScoredPair, scorePairs } from './pair-scoring';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 const SCAN_SELECT = { id: true, normalizedPhone: true, normalizedEmail: true } as const;
 const CHUNK = 1_000;
@@ -78,6 +79,7 @@ export class DuplicateScannerService {
   /** Nightly, for every organization. Upserts are idempotent, so two instances running it at once only repeat work. */
   @Cron('30 3 * * *')
   async scanAll(): Promise<void> {
+    heartbeat('duplicate-scan', 24 * 3600_000);
     const orgs = await this.prisma.organization.findMany({ select: { id: true } });
     for (const org of orgs) {
       try {

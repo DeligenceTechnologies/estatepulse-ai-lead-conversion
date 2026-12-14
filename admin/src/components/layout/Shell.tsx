@@ -1,20 +1,12 @@
 import {ChevronsLeft, LogOut, Menu as MenuIcon, Moon, Search, Sun, X} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {NavLink, Outlet, useLocation} from 'react-router-dom';
+import {apiFetch} from '@/lib/api';
 import {useApp} from '@/lib/app';
 import {cx} from '@/lib/format';
 import {Avatar, IconButton, Menu} from '../ui';
 import {CommandPalette} from './CommandPalette';
 import {ALL_NAV, NAV} from './nav';
-
-/** Where this console's API is: the backend's host in production, this host in dev (proxied). */
-const API_HOST = (() => {
-  try {
-    return new URL(import.meta.env.VITE_API_URL || window.location.origin).host;
-  } catch {
-    return window.location.host;
-  }
-})();
 
 const Logo = ({collapsed}: {collapsed?: boolean}) => (
   <div className="flex items-center gap-2.5">
@@ -32,64 +24,85 @@ const Logo = ({collapsed}: {collapsed?: boolean}) => (
   </div>
 );
 
-const Sidebar = ({collapsed, onNavigate}: {collapsed: boolean; onNavigate?: () => void}) => (
-  <nav aria-label="Main" className="flex h-full flex-col">
-    <div className={cx('flex h-16 items-center border-b border-line', collapsed ? 'justify-center' : 'px-5')}>
-      <Logo collapsed={collapsed} />
-    </div>
-    <div className="flex-1 overflow-y-auto px-3 py-4">
-      {NAV.map((sec) => (
-        <div key={sec.section} className="mb-5">
-          {!collapsed && <div className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-fg-subtle uppercase">{sec.section}</div>}
-          <ul className="space-y-0.5">
-            {sec.items.map((it) => (
-              <li key={it.to}>
-                <NavLink
-                  to={it.to}
-                  end={it.to === '/'}
-                  onClick={onNavigate}
-                  title={collapsed ? it.label : undefined}
-                  className={({isActive}) =>
-                    cx(
-                      'group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
-                      collapsed && 'justify-center',
-                      isActive ? 'bg-brand-soft text-brand-ink' : 'text-fg-muted hover:bg-surface-3 hover:text-fg',
-                    )
-                  }
-                >
-                  {({isActive}) => (
-                    <>
-                      {isActive && <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r bg-brand-500" />}
-                      <it.icon size={18} strokeWidth={isActive ? 2.3 : 2} />
-                      {!collapsed && <span className="flex-1">{it.label}</span>}
-                      {!collapsed && it.badge ? <span className="rounded-full bg-bad px-1.5 text-[11px] font-semibold text-white tnum">{it.badge}</span> : null}
-                      {!collapsed && it.soon ? <span className="rounded-full border border-line px-1.5 text-[10px] font-medium text-fg-subtle">Soon</span> : null}
-                      {collapsed && it.badge ? <span className="absolute top-1 right-1 size-2 rounded-full bg-bad" /> : null}
-                    </>
-                  )}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-    {!collapsed && (
-      <div className="m-3 rounded-xl border border-line bg-surface-2 p-3.5">
-        <div className="flex items-center gap-2 text-[13px] font-semibold text-fg">
-          <span className="relative flex size-2">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-good opacity-60" />
-            <span className="relative inline-flex size-2 rounded-full bg-good" />
-          </span>
-          {import.meta.env.PROD ? 'Production' : 'Development'}
-        </div>
-        <p className="mt-1 truncate text-xs text-fg-subtle" title={API_HOST}>
-          API · {API_HOST}
-        </p>
+/** Live counts shown on nav items: support requests waiting on us. Polled every minute. */
+const useNavBadges = (): Record<string, number> => {
+  const [badges, setBadges] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      apiFetch<{open: number}>('/admin/support/counts')
+        .then((c) => live && setBadges({'/support': c.open}))
+        .catch(() => undefined);
+    void load();
+    const t = setInterval(() => document.visibilityState === 'visible' && void load(), 60_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, []);
+  return badges;
+};
+
+const Sidebar = ({collapsed, onNavigate, onToggle}: {collapsed: boolean; onNavigate?: () => void; onToggle?: () => void}) => {
+  const badges = useNavBadges();
+  return (
+    <nav aria-label="Main" className="flex h-full flex-col">
+      <div className={cx('flex h-16 items-center border-b border-line', collapsed ? 'justify-center' : 'px-5')}>
+        <Logo collapsed={collapsed} />
       </div>
-    )}
-  </nav>
-);
+      <div className="flex-1 overflow-y-auto px-3 py-4">
+        {NAV.map((sec) => (
+          <div key={sec.section} className="mb-5">
+            {!collapsed && <div className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-fg-subtle uppercase">{sec.section}</div>}
+            <ul className="space-y-0.5">
+              {sec.items.map((it) => (
+                <li key={it.to}>
+                  <NavLink
+                    to={it.to}
+                    end={it.to === '/'}
+                    onClick={onNavigate}
+                    title={collapsed ? it.label : undefined}
+                    className={({isActive}) =>
+                      cx(
+                        'group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
+                        collapsed && 'justify-center',
+                        isActive ? 'bg-brand-soft text-brand-ink' : 'text-fg-muted hover:bg-surface-3 hover:text-fg',
+                      )
+                    }
+                  >
+                    {({isActive}) => (
+                      <>
+                        {isActive && <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r bg-brand-500" />}
+                        <it.icon size={18} strokeWidth={isActive ? 2.3 : 2} />
+                        {!collapsed && <span className="flex-1">{it.label}</span>}
+                        {!collapsed && (badges[it.to] ?? it.badge) ? <span className="rounded-full bg-bad px-1.5 text-[11px] font-semibold text-white tnum">{badges[it.to] ?? it.badge}</span> : null}
+                        {!collapsed && it.soon ? <span className="rounded-full border border-line px-1.5 text-[10px] font-medium text-fg-subtle">Soon</span> : null}
+                        {collapsed && (badges[it.to] ?? it.badge) ? <span className="absolute top-1 right-1 size-2 rounded-full bg-bad" /> : null}
+                      </>
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      {onToggle && (
+        <div className="border-t border-line p-3">
+          <button
+            onClick={onToggle}
+            title={collapsed ? 'Expand sidebar' : undefined}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={cx('flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg', collapsed && 'justify-center')}
+          >
+            <ChevronsLeft size={18} className={cx('transition-transform', collapsed && 'rotate-180')} />
+            {!collapsed && <span>Collapse</span>}
+          </button>
+        </div>
+      )}
+    </nav>
+  );
+};
 
 /* ------------------------------------------------------------------ Shell */
 
@@ -124,7 +137,7 @@ export const Shell = () => {
   return (
     <div className="flex min-h-full">
       <aside className={cx('sticky top-0 hidden h-screen shrink-0 border-r border-line bg-surface transition-[width] duration-200 lg:block', collapsed ? 'w-[72px]' : 'w-64')}>
-        <Sidebar collapsed={collapsed} />
+        <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
       </aside>
 
       {mobile && (
@@ -143,9 +156,6 @@ export const Shell = () => {
         <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-page/85 px-4 backdrop-blur-md sm:px-6">
           <IconButton label="Open menu" className="lg:hidden" onClick={() => setMobile(true)}>
             <MenuIcon size={19} />
-          </IconButton>
-          <IconButton label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} className="hidden lg:inline-flex" onClick={() => setCollapsed((c) => !c)}>
-            <ChevronsLeft size={18} className={cx('transition-transform', collapsed && 'rotate-180')} />
           </IconButton>
 
           <button

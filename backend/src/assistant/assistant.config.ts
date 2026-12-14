@@ -1,7 +1,4 @@
 import type { ConfigService } from '@nestjs/config';
-import { ClaudeProvider } from './providers/claude.provider';
-import type { ModelProvider } from './providers/model-provider';
-import { OpenAIProvider } from './providers/openai.provider';
 
 export type AiProvider = 'claude' | 'openai';
 
@@ -11,6 +8,10 @@ export type AiProvider = 'claude' | 'openai';
  */
 export const DEFAULT_COMPACT_AT_TOKENS = 60_000;
 
+/**
+ * The assistant's .env settings. The provider, model and key here are only the defaults: what answers is
+ * decided per request by AiPlatformService (admin console > AI assistant), which reads the keys live.
+ */
 export class AssistantConfig {
   private constructor(
     readonly enabled: boolean,
@@ -40,8 +41,3 @@ export class AssistantConfig {
     );
   }
 }
-
-export const createModelProvider = (config: AssistantConfig): ModelProvider | null => {
-  if (!config.enabled || !config.apiKey) return null;
-  return config.provider === 'openai' ? new OpenAIProvider(config.apiKey, config.model) : new ClaudeProvider(config.apiKey, config.model);
-};

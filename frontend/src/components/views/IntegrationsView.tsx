@@ -12,7 +12,6 @@ import {
   PlugZap,
   RefreshCw,
   SearchX,
-  Server,
   Shapes,
   Wrench,
   Zap,
@@ -24,7 +23,6 @@ import { integrationsApi, primarySyncApi, type IntegrationConnection, type Marke
 import { Button } from '../common/Button';
 import { Notice, SearchField } from '../calendar/shared/ui';
 import { ProviderCard, ProviderCardSkeleton } from '../integrations/marketplace/ProviderCard';
-import { NangoAdminModal } from '../integrations/marketplace/NangoAdminModal';
 import { ComingSoonCard, type CustomIntegration } from '../integrations/marketplace/ComingSoonCard';
 import { ProviderDetailsModal } from '../integrations/marketplace/ProviderDetailsModal';
 import { PrimarySyncCard } from '../integrations/marketplace/PrimarySyncCard';
@@ -33,7 +31,6 @@ import { CustomWebhookCard } from '../integrations/customwebhook/CustomWebhookCa
 import { CustomWebhooksModal } from '../integrations/customwebhook/CustomWebhooksModal';
 import { CustomWebhookWizard } from '../integrations/customwebhook/CustomWebhookWizard';
 import { customWebhookApi, type CustomWebhook } from '../../utils/customWebhookApi';
-import { nangoAdminApi, type NangoAccess } from '../../utils/nangoAdminApi';
 import { useNangoConnect, type ConnectOutcome } from '../integrations/marketplace/useNangoConnect';
 
 /** The backend's page cap; RealtyVA supports far fewer providers than this. */
@@ -126,10 +123,6 @@ export const IntegrationsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detailRefresh, setDetailRefresh] = useState(0);
-  // Platform operators (NANGO_ADMIN_USER_IDS) manage the Nango environment from here; everyone else never sees the button.
-  const [nangoAccess, setNangoAccess] = useState<NangoAccess | null>(null);
-  const [managingNango, setManagingNango] = useState(false);
-  const [setupProvider, setSetupProvider] = useState<string | null>(null);
   const requestId = useRef(0);
 
   const { connect, reconnect, busyKey } = useNangoConnect();
@@ -173,18 +166,6 @@ export const IntegrationsView: React.FC = () => {
     loadWebhooks();
     setWebhooksRefresh((n) => n + 1);
   }, [loadWebhooks]);
-
-  useEffect(() => {
-    if (!canEdit) return;
-    let live = true;
-    nangoAdminApi
-      .access()
-      .then((a) => live && setNangoAccess(a))
-      .catch(() => live && setNangoAccess(null));
-    return () => {
-      live = false;
-    };
-  }, [canEdit]);
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
@@ -238,11 +219,6 @@ export const IntegrationsView: React.FC = () => {
   const readyItems = visible.filter((p) => !isConnected(p) && p.readiness === 'ready');
   const setupItems = visible.filter((p) => !isConnected(p) && p.readiness !== 'ready');
   const attention = items.filter((p) => p.connectionSummary === 'attention').length;
-  const isNangoAdmin = Boolean(nangoAccess?.allowed);
-  const openNango = (provider: string | null) => {
-    setSetupProvider(provider);
-    setManagingNango(true);
-  };
   const filtered = Boolean(search.trim()) || tab !== 'all';
 
   const open = (providerId: string) =>
@@ -328,7 +304,6 @@ export const IntegrationsView: React.FC = () => {
       connectBlocked={busyKey !== null}
       onOpen={() => open(p.id)}
       onConnect={() => void startConnect(p.id)}
-      onSetup={isNangoAdmin ? () => openNango(p.id) : undefined}
     />
   );
 
@@ -353,11 +328,6 @@ export const IntegrationsView: React.FC = () => {
             </>
           )}
           <Button variant="ghost" size="sm" icon={<RefreshCw className={loading ? 'animate-spin' : ''} />} onClick={refreshAll} aria-label="Refresh" title="Refresh" />
-          {isNangoAdmin && (
-            <Button variant="secondary" size="sm" icon={<Server />} onClick={() => openNango(null)}>
-              Manage Nango
-            </Button>
-          )}
         </div>
       </header>
 
@@ -457,7 +427,7 @@ export const IntegrationsView: React.FC = () => {
             </Section>
           )}
           {setupItems.length > 0 && (
-            <Section title={isNangoAdmin ? 'Needs setup in Nango' : 'Coming soon'} count={setupItems.length}>
+            <Section title="Coming soon" count={setupItems.length}>
               {setupItems.map(card)}
             </Section>
           )}
@@ -477,15 +447,6 @@ export const IntegrationsView: React.FC = () => {
             </Section>
           )}
         </div>
-      )}
-
-      {managingNango && nangoAccess && (
-        <NangoAdminModal
-          callbackUrl={nangoAccess.oauthCallbackUrl}
-          initialProvider={setupProvider}
-          onClose={() => setManagingNango(false)}
-          onChanged={refreshAll}
-        />
       )}
 
       {managingWebhooks && wizardFor === undefined && (

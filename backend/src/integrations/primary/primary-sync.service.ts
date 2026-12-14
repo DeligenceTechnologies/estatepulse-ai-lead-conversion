@@ -40,6 +40,7 @@ import {
   type PrimaryValues,
 } from './primary-fields';
 import type { AdapterPrimary, PrimaryJobData, PrimaryOption, PrimaryRecord, PrimaryRow, PrimarySyncView, PrimaryTargetState } from './primary.types';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 /** Leads read per step; each step writes them in app-sized batches. */
 const STEP = 100;
@@ -537,6 +538,7 @@ export class PrimarySyncService implements OnModuleInit, OnModuleDestroy {
   /** Every PRIMARY_SYNC_INTERVAL_SECONDS: a job for each primary account (job ids dedupe). Safe on several instances. */
   async sweep(): Promise<void> {
     if (this.sweeping || !this.nango.configured || !this.config.get('INTEGRATION_WORKER_ENABLED', { infer: true })) return;
+    heartbeat('primary-sync', this.intervalMs);
     this.sweeping = true;
     try {
       const rows = await this.prisma.integrationConnection.findMany({

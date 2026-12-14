@@ -17,6 +17,7 @@ const END_REASON_NOTICES: Record<SessionEndReason, string> = {
   password_changed: 'Your password was changed. Sign in with your new password.',
   password_set: 'Your password is set. Sign in with your email and new password.',
   signed_out_everywhere: 'You have been signed out on all devices.',
+  suspended: 'This account has been suspended. Check your email for details, or contact RealtyVA.',
 };
 
 export const LoginPage: React.FC = () => {

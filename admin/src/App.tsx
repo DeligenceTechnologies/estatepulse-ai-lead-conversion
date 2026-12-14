@@ -9,6 +9,7 @@ import {Billing} from './pages/Billing';
 import {Dashboard} from './pages/Dashboard';
 import {DemoCalls} from './pages/DemoCalls';
 import {Integrations} from './pages/Integrations';
+import {LeadDetail} from './pages/LeadDetail';
 import {Leads} from './pages/Leads';
 import {Login} from './pages/Login';
 import {Messaging} from './pages/Messaging';
@@ -19,6 +20,7 @@ import {Reports} from './pages/Reports';
 import {Settings} from './pages/Settings';
 import {Support} from './pages/Support';
 import {SystemStatus} from './pages/SystemStatus';
+import {UserDetail} from './pages/UserDetail';
 import {Users} from './pages/Users';
 
 const Gate = () => {
@@ -33,7 +35,9 @@ const Gate = () => {
         <Route path="organizations" element={<Organizations />} />
         <Route path="organizations/:id" element={<OrganizationDetail />} />
         <Route path="users" element={<Users />} />
+        <Route path="users/:id" element={<UserDetail />} />
         <Route path="leads" element={<Leads />} />
+        <Route path="leads/:id" element={<LeadDetail />} />
         <Route path="billing" element={<Billing />} />
         <Route path="integrations" element={<Integrations />} />
         <Route path="messaging" element={<Messaging />} />
@@ -53,7 +57,8 @@ const Gate = () => {
 export const App = () => (
   <AppProvider>
     <ToastProvider>
-      <BrowserRouter>
+      {/* Served at /admin/ on the website's dev server, at / on its own (BASE_URL). */}
+      <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/+$/, '') || undefined}>
         <Gate />
       </BrowserRouter>
     </ToastProvider>

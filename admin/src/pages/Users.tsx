@@ -1,244 +1,235 @@
-import {Ban, Download, KeyRound, LogOut, Search, ShieldCheck, ShieldOff, UserCheck} from 'lucide-react';
-import {useMemo, useState} from 'react';
-import {Link, useSearchParams} from 'react-router-dom';
-import {Avatar, Badge, Button, Card, Drawer, Input, KV, PageHeader, Select, Tabs, useConfirm, useToast} from '@/components/ui';
-import {DataTable, type Column} from '@/components/ui/DataTable';
+import {Activity, AlertTriangle, Search, UserPlus, Users as UsersIcon, Wifi, X} from 'lucide-react';
+import {useCallback, useEffect, useState} from 'react';
+import {Link, useNavigate, useSearchParams} from 'react-router-dom';
+import {Avatar, Badge, Card, Empty, IconButton, Input, PageHeader, Select, StatusPill, Tabs} from '@/components/ui';
 import {Stat} from '@/components/ui/Stat';
-import {auditLog, users as SEED, type Role, type User, type UserStatus} from '@/data/seed';
-import {ago, date, dateTime, downloadCsv, num} from '@/lib/format';
-import {FilterBar, UserStatusPill} from './shared';
+import {cx, date, num, timeAgo} from '@/lib/format';
+import {useApiGet, type OrgStatus} from '@/lib/organizations';
+import type {UserListPage, UserRoleFilter, UserSort, UserStatusTab} from '@/lib/users';
+import {Pager} from './DemoCalls';
 
-export const Users = () => {
-  const [params] = useSearchParams();
-  const toast = useToast();
-  const {ask, node} = useConfirm();
-  const [list, setList] = useState(SEED);
-  const [q, setQ] = useState(params.get('q') ?? '');
-  const [tab, setTab] = useState<'all' | UserStatus>('all');
-  const [role, setRole] = useState<'all' | Role>('all');
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = list.find((u) => u.id === openId);
+const SORTS: {value: UserSort; label: string}[] = [
+  {value: 'newest', label: 'Newest'},
+  {value: 'active', label: 'Recently active'},
+  {value: 'leads', label: 'Most open leads'},
+  {value: 'name', label: 'Name A–Z'},
+  {value: 'oldest', label: 'Oldest'},
+];
+const ROLES: {value: UserRoleFilter; label: string}[] = [
+  {value: 'all', label: 'All roles'},
+  {value: 'owner', label: 'Owners'},
+  {value: 'member', label: 'Members'},
+];
+const SIZES = ['10', '25', '50', '100'] as const;
+const TABS: UserStatusTab[] = ['all', 'active', 'suspended', 'never_signed_in', 'unverified'];
+const DEFAULTS: Record<string, string> = {status: 'all', role: 'all', sort: 'newest', size: '25', page: '1'};
 
-  const rows = useMemo(
-    () => list.filter((u) => (tab === 'all' || u.status === tab) && (role === 'all' || u.role === role) && (!q || `${u.name} ${u.email} ${u.orgName}`.toLowerCase().includes(q.toLowerCase()))),
-    [list, q, tab, role],
+const pick = <T extends string>(v: string | null, allowed: readonly T[], fallback: T): T => (v && (allowed as readonly string[]).includes(v) ? (v as T) : fallback);
+
+/** A user's own status, or their organization's when that is what stops them. */
+export const UserStatus = ({status, orgStatus}: {status: OrgStatus; orgStatus: OrgStatus}) =>
+  status !== 'active' ? (
+    <StatusPill tone="bad">Suspended</StatusPill>
+  ) : orgStatus !== 'active' ? (
+    <span title="Their organization is suspended">
+      <StatusPill tone="warn">Org suspended</StatusPill>
+    </span>
+  ) : (
+    <StatusPill tone="good">Active</StatusPill>
   );
-  const patch = (id: string, p: Partial<User>) => setList((l) => l.map((u) => (u.id === id ? {...u, ...p} : u)));
 
-  const columns: Column<User>[] = [
-    {
-      key: 'name',
-      header: 'User',
-      sort: (u) => u.name,
-      render: (u) => (
-        <div className="flex items-center gap-3">
-          <Avatar name={u.name} size={32} />
-          <div className="min-w-0">
-            <div className="truncate font-medium text-fg">{u.name}</div>
-            <div className="truncate text-xs text-fg-subtle">{u.email}</div>
-          </div>
-        </div>
-      ),
-    },
-    {key: 'org', header: 'Organization', sort: (u) => u.orgName, hideBelow: 'md', render: (u) => <span className="text-fg-body">{u.orgName}</span>},
-    {key: 'role', header: 'Role', sort: (u) => u.role, render: (u) => <Badge tone={u.role === 'Owner' ? 'brand' : u.role === 'Admin' ? 'info' : 'neutral'}>{u.role}</Badge>},
-    {key: 'status', header: 'Status', sort: (u) => u.status, render: (u) => <UserStatusPill status={u.status} />},
-    {
-      key: '2fa',
-      header: 'Security',
-      hideBelow: 'lg',
-      render: (u) => (
-        <span className="flex items-center gap-1.5 text-xs text-fg-muted">
-          {u.twoFactor ? <ShieldCheck size={14} className="text-good-ink" /> : <ShieldOff size={14} />}
-          {u.twoFactor ? '2FA' : 'No 2FA'} · {u.signIn}
-        </span>
-      ),
-    },
-    {key: 'leads', header: 'Leads', align: 'right', hideBelow: 'xl', sort: (u) => u.leadsAssigned, render: (u) => num(u.leadsAssigned)},
-    {key: 'last', header: 'Last active', sort: (u) => u.lastActiveAt, render: (u) => <span className="text-fg-muted">{u.lastActiveAt ? ago(u.lastActiveAt) : 'Never'}</span>},
-  ];
+/** Every customer login across all organizations, a page at a time. Filters live in the URL. */
+export const Users = () => {
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const status = pick(params.get('status'), TABS, 'all');
+  const role = pick(
+    params.get('role'),
+    ROLES.map((r) => r.value),
+    'all',
+  );
+  const sort = pick(
+    params.get('sort'),
+    SORTS.map((s) => s.value),
+    'newest',
+  );
+  const size = pick(params.get('size'), SIZES, '25');
+  const page = Math.max(1, Math.floor(Number(params.get('page')) || 1));
+  const q = params.get('q') ?? '';
+  const [text, setText] = useState(q);
 
-  const active = list.filter((u) => u.status === 'active');
-  const dau = active.filter((u) => u.lastActiveAt && Date.parse(u.lastActiveAt) > Date.parse('2026-12-09T10:30:00Z')).length;
+  const update = useCallback(
+    (next: Record<string, string | null>) =>
+      setParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          for (const [k, v] of Object.entries(next)) {
+            if (v === null || v === '' || DEFAULTS[k] === v) p.delete(k);
+            else p.set(k, v);
+          }
+          if (!('page' in next)) p.delete('page');
+          return p;
+        },
+        {replace: true},
+      ),
+    [setParams],
+  );
+
+  // Typing waits a moment before it searches.
+  useEffect(() => {
+    if (text.trim() === q) return;
+    const t = setTimeout(() => update({q: text.trim() || null}), 300);
+    return () => clearTimeout(t);
+  }, [text, q, update]);
+
+  const qs = new URLSearchParams({page: String(page), pageSize: size, status, role, sort});
+  if (q) qs.set('q', q);
+  const {data, error, loading, reload} = useApiGet<UserListPage>(`/admin/users?${qs}`, 'Could not load users.');
+
+  useEffect(() => {
+    if (data && data.total > 0 && page > data.pages) update({page: String(data.pages)});
+  }, [data, page, update]);
+
+  const from = data && data.total ? (data.page - 1) * data.pageSize + 1 : 0;
+  const to = data ? Math.min(data.total, data.page * data.pageSize) : 0;
+  const s = data?.summary;
+  const share = (n: number) => (s && s.total ? `${Math.round((n / s.total) * 100)}% of users` : undefined);
 
   return (
     <>
-      {node}
-      <PageHeader
-        title="Users"
-        sub="Everyone with a login across all brokerages."
-        actions={
-          <Button icon={<Download size={15} />} onClick={() => downloadCsv('users.csv', rows as unknown as Record<string, unknown>[])}>
-            Export CSV
-          </Button>
-        }
-      />
+      <PageHeader title="Users" sub="Everyone with a login across all customer organizations." />
+
       <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Total users" value={num(list.length)} delta={6.8} hint="vs last month" />
-        <Stat label="Active in last 24h" value={num(dau)} hint={`${Math.round((dau / active.length) * 100)}% of active users`} />
-        <Stat label="Two-factor adoption" value={`${Math.round((list.filter((u) => u.twoFactor).length / list.length) * 100)}%`} delta={3.2} />
-        <Stat label="Pending invites" value={list.filter((u) => u.status === 'invited').length} hint="awaiting acceptance" />
+        <Stat label="Users" value={s ? num(s.total) : '—'} hint={s ? `+${num(s.new30d)} in the last 30 days` : undefined} icon={<UsersIcon size={15} />} />
+        <Stat label="Active · 24h" value={s ? num(s.active24h) : '—'} hint={s ? share(s.active24h) : undefined} icon={<Activity size={15} />} />
+        <Stat label="Active · 7 days" value={s ? num(s.active7d) : '—'} hint={s ? share(s.active7d) : undefined} icon={<UserPlus size={15} />} />
+        <Stat label="Using the app now" value={s ? num(s.signedInNow) : '—'} hint="Seen in the last 15 minutes" icon={<Wifi size={15} />} />
       </div>
+
       <Card pad={false}>
         <div className="px-3">
           <Tabs
-            value={tab}
-            onChange={setTab}
+            value={status}
+            onChange={(v) => update({status: v})}
             tabs={[
-              {value: 'all', label: 'All', count: list.length},
-              {value: 'active', label: 'Active', count: active.length},
-              {value: 'invited', label: 'Invited', count: list.filter((u) => u.status === 'invited').length},
-              {value: 'suspended', label: 'Suspended', count: list.filter((u) => u.status === 'suspended').length},
+              {value: 'all', label: 'All', count: data?.counts.all},
+              {value: 'active', label: 'Active', count: data?.counts.active},
+              {value: 'suspended', label: 'Suspended', count: data?.counts.suspended},
+              {value: 'never_signed_in', label: 'Never signed in', count: data?.counts.never_signed_in},
+              {value: 'unverified', label: 'Email not verified', count: data?.counts.unverified},
             ]}
           />
         </div>
-        <FilterBar>
-          <Input icon={<Search size={15} />} placeholder="Search name, email, brokerage…" value={q} onChange={(e) => setQ(e.target.value)} className="w-full sm:w-72" />
-          <Select
-            label="Role"
-            value={role}
-            onChange={setRole}
-            options={[
-              {value: 'all', label: 'All roles'},
-              {value: 'Owner', label: 'Owner'},
-              {value: 'Admin', label: 'Admin'},
-              {value: 'Agent', label: 'Agent'},
-              {value: 'Viewer', label: 'Viewer'},
-            ]}
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
+          <Input
+            icon={<Search size={15} />}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Name, email, organization or ID"
+            maxLength={100}
+            className="w-full sm:w-80"
+            aria-label="Search users"
           />
-        </FilterBar>
-        <DataTable
-          rows={rows}
-          columns={columns}
-          onRowClick={(u) => setOpenId(u.id)}
-          selectable
-          initialSort={{key: 'last', dir: 'desc'}}
-          bulkActions={(ids, clear) => (
-            <>
-              <Button size="sm" icon={<LogOut size={14} />} onClick={() => (toast(`Signed out ${ids.length} users from all devices`), clear())}>
-                Force sign-out
-              </Button>
-              <Button size="sm" icon={<KeyRound size={14} />} onClick={() => (toast(`Password reset sent to ${ids.length} users`), clear())}>
-                Reset passwords
-              </Button>
-            </>
+          {text && (
+            <IconButton label="Clear search" onClick={() => setText('')}>
+              <X size={16} />
+            </IconButton>
           )}
-        />
-      </Card>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Select label="Role" value={role} onChange={(v) => update({role: v})} options={ROLES} className="w-36" />
+            <Select label="Sort" value={sort} onChange={(v) => update({sort: v})} options={SORTS} className="w-44" />
+          </div>
+        </div>
 
-      <Drawer
-        open={!!open}
-        onClose={() => setOpenId(null)}
-        title={
-          open && (
-            <div className="flex items-center gap-3">
-              <Avatar name={open.name} size={40} />
-              <div>
-                <div>{open.name}</div>
-                <div className="text-sm font-normal text-fg-subtle">{open.email}</div>
+        {error && (
+          <p className="m-3 flex items-center gap-2 rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad-ink">
+            <AlertTriangle size={14} /> {error.message}
+            <button onClick={() => void reload()} className="ml-auto font-medium hover:underline">
+              Retry
+            </button>
+          </p>
+        )}
+
+        <div className={cx('overflow-x-auto transition-opacity', loading && data && 'opacity-60')}>
+          {!data ? (
+            error ? null : (
+              <div className="space-y-2 p-4">
+                {Array.from({length: 8}, (_, i) => (
+                  <div key={i} className="h-12 animate-pulse rounded-lg bg-surface-2" />
+                ))}
               </div>
-            </div>
-          )
-        }
-        footer={
-          open && (
-            <>
-              <Button icon={<KeyRound size={15} />} onClick={() => toast(`Password reset link sent to ${open.email}`)}>
-                Reset password
-              </Button>
-              {open.status === 'suspended' ? (
-                <Button variant="primary" icon={<UserCheck size={15} />} onClick={() => (patch(open.id, {status: 'active'}), toast('User reactivated'))}>
-                  Reactivate
-                </Button>
-              ) : (
-                <Button
-                  variant="danger"
-                  icon={<Ban size={15} />}
-                  disabled={open.role === 'Owner'}
-                  title={open.role === 'Owner' ? 'Transfer ownership before suspending the owner' : undefined}
-                  onClick={() =>
-                    ask({
-                      title: `Suspend ${open.name}?`,
-                      body: 'They are signed out everywhere and cannot sign in until reactivated. Their leads stay assigned.',
-                      cta: 'Suspend user',
-                      danger: true,
-                      run: () => (patch(open.id, {status: 'suspended'}), toast('User suspended', 'bad')),
-                    })
-                  }
-                >
-                  Suspend
-                </Button>
-              )}
-            </>
-          )
-        }
-      >
-        {open && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap gap-2">
-              <UserStatusPill status={open.status} />
-              <Badge tone="brand">{open.role}</Badge>
-              <Badge>{open.signIn} sign-in</Badge>
-            </div>
-            <div className="divide-y divide-line rounded-lg border border-line px-4">
-              <KV k="Organization">
-                <Link to={`/organizations/${open.orgId}`} className="text-brand-ink hover:underline">
-                  {open.orgName}
-                </Link>
-              </KV>
-              <KV k="User ID">
-                <code className="text-xs">{open.id}</code>
-              </KV>
-              <KV k="Joined">{date(open.createdAt)}</KV>
-              <KV k="Last active">{open.lastActiveAt ? ago(open.lastActiveAt) : 'Never'}</KV>
-              <KV k="Leads assigned">{num(open.leadsAssigned)}</KV>
-            </div>
+            )
+          ) : data.items.length === 0 ? (
+            <Empty
+              icon={<UsersIcon size={18} />}
+              title={q || status !== 'all' || role !== 'all' ? 'Nothing matches' : 'No users yet'}
+              body={q ? 'Try another name, email or organization.' : undefined}
+            />
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-surface-2/60 text-left text-xs text-fg-subtle">
+                  <th className="py-2.5 pl-4 font-medium">User</th>
+                  <th className="hidden px-3 font-medium md:table-cell">Organization</th>
+                  <th className="px-3 font-medium">Role</th>
+                  <th className="px-3 font-medium">Status</th>
+                  <th className="hidden px-3 text-right font-medium lg:table-cell">Open leads</th>
+                  <th className="hidden px-3 text-right font-medium xl:table-cell">Devices</th>
+                  <th className="px-3 font-medium">Last active</th>
+                  <th className="hidden pr-4 text-right font-medium lg:table-cell">Joined</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((u) => (
+                  <tr key={u.id} onClick={() => nav(`/users/${u.id}`)} className="cursor-pointer border-t border-line/70 transition-colors hover:bg-surface-2">
+                    <td className="max-w-72 py-2.5 pl-4">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={u.name ?? u.email} size={32} />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-fg">{u.name ?? '—'}</div>
+                          <div className="truncate text-xs text-fg-subtle">{u.email}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="hidden max-w-56 px-3 md:table-cell">
+                      <Link to={`/organizations/${u.organization.id}`} onClick={(e) => e.stopPropagation()} className="block truncate text-fg-body hover:text-brand-ink hover:underline">
+                        {u.organization.name}
+                      </Link>
+                    </td>
+                    <td className="px-3">
+                      {u.owner ? <Badge tone="brand">Owner</Badge> : <Badge>{u.roles[0] ?? 'No role'}</Badge>}
+                      {u.roles.length > 1 && <span className="ml-1 text-xs text-fg-subtle">+{u.roles.length - 1}</span>}
+                    </td>
+                    <td className="px-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <UserStatus status={u.status} orgStatus={u.organization.status} />
+                        {!u.verified && <Badge tone="warn">Unverified</Badge>}
+                      </div>
+                    </td>
+                    <td className="hidden px-3 text-right text-fg tnum lg:table-cell">{num(u.openLeads)}</td>
+                    <td className="hidden px-3 text-right text-fg-body tnum xl:table-cell">{u.sessions ? num(u.sessions) : <span className="text-fg-subtle">—</span>}</td>
+                    <td className="px-3 whitespace-nowrap text-fg-muted">{u.lastActiveAt ? timeAgo(u.lastActiveAt) : u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'Never'}</td>
+                    <td className="hidden pr-4 text-right whitespace-nowrap text-fg-muted lg:table-cell">{date(u.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
 
-            <div>
-              <h3 className="mb-2 text-sm font-semibold text-fg">Security</h3>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between rounded-lg border border-line px-4 py-3">
-                  <div>
-                    <div className="text-sm font-medium text-fg">Two-factor authentication</div>
-                    <div className="text-xs text-fg-subtle">{open.twoFactor ? 'Authenticator app' : 'Not set up'}</div>
-                  </div>
-                  {open.twoFactor ? (
-                    <Button size="sm" onClick={() => (patch(open.id, {twoFactor: false}), toast('2FA reset — user must enrol again'))}>
-                      Reset 2FA
-                    </Button>
-                  ) : (
-                    <Badge>Off</Badge>
-                  )}
-                </div>
-                <div className="flex items-center justify-between rounded-lg border border-line px-4 py-3">
-                  <div>
-                    <div className="text-sm font-medium text-fg">Active sessions</div>
-                    <div className="text-xs text-fg-subtle">Chrome on macOS · Safari on iPhone</div>
-                  </div>
-                  <Button size="sm" icon={<LogOut size={13} />} onClick={() => toast('Signed out of all devices')}>
-                    Sign out all
-                  </Button>
-                </div>
-              </div>
+        {data && data.total > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[13px] text-fg-muted">
+            <div className="flex items-center gap-2">
+              <span className="tnum">
+                {num(from)}–{num(to)} of {num(data.total)}
+              </span>
+              <Select label="Rows per page" value={size} onChange={(v) => update({size: v})} options={SIZES.map((x) => ({value: x, label: `${x} / page`}))} className="h-8 w-28" />
             </div>
-
-            <div>
-              <h3 className="mb-2 text-sm font-semibold text-fg">Recent activity</h3>
-              <ul className="space-y-2.5">
-                {auditLog
-                  .filter((e) => e.actorType === 'user')
-                  .slice(0, 4)
-                  .map((e) => (
-                    <li key={e.id} className="flex justify-between gap-3 text-sm">
-                      <span className="text-fg-body">{e.action[0].toUpperCase() + e.action.slice(1)}</span>
-                      <span className="text-xs whitespace-nowrap text-fg-subtle">{dateTime(e.at)}</span>
-                    </li>
-                  ))}
-              </ul>
-            </div>
+            <Pager page={data.page} pages={data.pages} go={(p) => update({page: String(p)})} />
           </div>
         )}
-      </Drawer>
+      </Card>
     </>
   );
 };

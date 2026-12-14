@@ -1,171 +1,270 @@
-import {ArrowLeft, CheckCircle2, Inbox, Search, Send} from 'lucide-react';
-import {useMemo, useState} from 'react';
+import {ArrowLeft, Inbox, Plus, RefreshCw, Search, X} from 'lucide-react';
+import {useCallback, useEffect, useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
-import {Avatar, Badge, Button, Card, Empty, Input, PageHeader, Segmented, Select, useToast} from '@/components/ui';
-import {tickets as SEED, type Priority, type Ticket, type TicketStatus} from '@/data/seed';
-import {ago, cx, dateTime} from '@/lib/format';
-import {PriorityBadge, TicketPill} from './shared';
+import {Avatar, Badge, Button, Card, Empty, IconButton, Input, PageHeader, Select, Tabs} from '@/components/ui';
+import {cx, timeAgo} from '@/lib/format';
+import {useApiGet} from '@/lib/organizations';
+import {PRIORITY, slaText, STATUS, TOPIC, VIEWS, type Counts, type SupportView, type TicketList, type TicketPriority, type TicketTopic} from '@/lib/support';
+import {Pager} from './DemoCalls';
+import {Notice} from './NangoForms';
+import {Enquiries, Macros} from './SupportExtras';
+import {NewTicketDrawer, NoTicket, TicketPane, type NewTicketPreset} from './SupportTicket';
 
-const PRI: Record<Priority, number> = {urgent: 0, high: 1, normal: 2, low: 3};
-const MACROS = [
-  'Thanks for reaching out — I’m looking into this now and will update you shortly.',
-  'I’ve retried the charge and it went through. Your SMS and follow-ups are active again.',
-  'Could you send a screenshot of the error and the time it happened? That helps us trace it.',
-];
+type Section = 'inbox' | 'enquiries' | 'macros';
 
 export const Support = () => {
-  const [params] = useSearchParams();
-  const toast = useToast();
-  const [list, setList] = useState(SEED);
-  const [filter, setFilter] = useState<'open' | 'pending' | 'resolved' | 'all'>('open');
-  const [topic, setTopic] = useState<'all' | Ticket['topic']>('all');
+  const [params, setParams] = useSearchParams();
+  const section = (['inbox', 'enquiries', 'macros'].includes(params.get('tab') ?? '') ? params.get('tab') : 'inbox') as Section;
+  const selected = params.get('t');
+  const [view, setView] = useState<SupportView>('open');
+  const [topic, setTopic] = useState<'' | TicketTopic>('');
+  const [priority, setPriority] = useState<'' | TicketPriority>('');
   const [q, setQ] = useState('');
-  const [sel, setSel] = useState<string | null>(() => params.get('t') ?? (window.innerWidth >= 1024 ? SEED.find((x) => x.priority === 'urgent' && x.status === 'open')?.id ?? null : null));
-  const [reply, setReply] = useState('');
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [drawer, setDrawer] = useState<{open: boolean; preset: NewTicketPreset | null}>({open: false, preset: null});
 
-  const rows = useMemo(
-    () =>
-      list
-        .filter((t) => (filter === 'all' || t.status === filter) && (topic === 'all' || t.topic === topic) && (!q || `${t.subject} ${t.orgName} ${t.from}`.toLowerCase().includes(q.toLowerCase())))
-        .sort((a, b) => PRI[a.priority] - PRI[b.priority] || b.updatedAt.localeCompare(a.updatedAt)),
-    [list, filter, topic, q],
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setQuery(q.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const list = useApiGet<TicketList>(
+    `/admin/support/tickets?view=${view}&page=${page}&pageSize=25${topic ? `&topic=${topic}` : ''}${priority ? `&priority=${priority}` : ''}${query ? `&q=${encodeURIComponent(query)}` : ''}`,
+    'Could not load tickets.',
   );
-  const t = list.find((x) => x.id === sel) ?? null;
-  const patch = (id: string, p: Partial<Ticket>) => setList((l) => l.map((x) => (x.id === id ? {...x, ...p} : x)));
+  const counts = useApiGet<Counts>('/admin/support/counts', '');
+  const c = list.data?.counts ?? counts.data;
 
-  const send = (status: TicketStatus) => {
-    if (!t || !reply.trim()) return;
-    const now = '2026-12-10T10:30:00Z';
-    patch(t.id, {status, updatedAt: now, thread: [...t.thread, {from: 'admin', author: 'Rohit (Support)', body: reply.trim(), at: now}]});
-    setReply('');
-    toast(status === 'resolved' ? 'Reply sent and ticket resolved' : 'Reply sent');
+  // Keep the inbox fresh while it is open.
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void list.reload();
+        void counts.reload();
+      }
+    }, 60_000);
+    return () => clearInterval(t);
+  }, [list, counts]);
+
+  const go = (patch: Record<string, string | null>) =>
+    setParams(
+      (cur) => {
+        const next = new URLSearchParams(cur);
+        for (const [k, v] of Object.entries(patch)) v === null ? next.delete(k) : next.set(k, v);
+        return next;
+      },
+      {replace: true},
+    );
+  const select = (id: string | null) => go({t: id, tab: null});
+
+  const changed = useCallback(() => {
+    void list.reload();
+    void counts.reload();
+  }, [list, counts]);
+
+  const filtered = !!(topic || priority || query);
+  const clearFilters = () => {
+    setTopic('');
+    setPriority('');
+    setQ('');
+    setQuery('');
+    setPage(1);
   };
-
-  const counts = (s: TicketStatus) => list.filter((x) => x.status === s).length;
-
   return (
     <>
       <PageHeader
         title="Support"
-        sub={`${counts('open')} open · ${counts('pending')} waiting on customer · median first reply 38m`}
+        sub="Answer requests from offices. Your replies reach the customer in RealtyVA and by email."
         actions={
-          <Segmented
-            value={filter}
-            onChange={setFilter}
-            options={[
-              {value: 'open', label: `Open (${counts('open')})`},
-              {value: 'pending', label: 'Pending'},
-              {value: 'resolved', label: 'Resolved'},
-              {value: 'all', label: 'All'},
-            ]}
-          />
+          <div className="flex gap-2">
+            <IconButton label="Refresh" onClick={changed}>
+              <RefreshCw size={15} />
+            </IconButton>
+            <Button variant="primary" icon={<Plus size={15} />} onClick={() => setDrawer({open: true, preset: null})}>
+              New ticket
+            </Button>
+          </div>
         }
       />
-      <Card pad={false} className="grid h-[calc(100vh-13rem)] min-h-[520px] overflow-hidden lg:grid-cols-[380px_1fr]">
-        <div className={cx('flex min-h-0 flex-col border-line lg:border-r', t && 'hidden lg:flex')}>
-          <div className="space-y-2 border-b border-line p-3">
-            <Input icon={<Search size={15} />} placeholder="Search tickets…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <Select
-              label="Topic"
-              value={topic}
-              onChange={setTopic}
-              className="w-full"
-              options={[{value: 'all', label: 'All topics'}, ...(['Billing', 'Integrations', 'SMS & calls', 'AI assistant', 'Account', 'Bug'] as const).map((x) => ({value: x, label: x}))]}
-            />
-          </div>
-          <ul className="flex-1 overflow-y-auto">
-            {rows.length === 0 && <Empty icon={<Inbox size={20} />} title="Inbox zero" body="No tickets match this view." />}
-            {rows.map((x) => (
-              <li key={x.id}>
-                <button
-                  onClick={() => setSel(x.id)}
-                  className={cx('w-full border-b border-line/70 px-4 py-3 text-left transition-colors', sel === x.id ? 'bg-brand-soft' : 'hover:bg-surface-2')}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-fg-muted">{x.orgName}</span>
-                    <span className="text-[11px] whitespace-nowrap text-fg-subtle">{ago(x.updatedAt)}</span>
-                  </div>
-                  <div className={cx('mt-0.5 truncate text-sm', x.status === 'open' ? 'font-semibold text-fg' : 'text-fg-body')}>{x.subject}</div>
-                  <div className="mt-1.5 flex items-center gap-1.5">
-                    <PriorityBadge p={x.priority} />
-                    <Badge>{x.topic}</Badge>
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
 
-        <div className={cx('flex min-h-0 flex-col', !t && 'hidden lg:flex')}>
-          {!t ? (
-            <div className="flex flex-1 items-center justify-center">
-              <Empty icon={<Inbox size={20} />} title="Pick a ticket" body="Select a conversation on the left to read and reply." />
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
-                <div className="min-w-0">
-                  <button onClick={() => setSel(null)} className="mb-2 flex items-center gap-1 text-xs text-fg-muted lg:hidden">
-                    <ArrowLeft size={13} /> Back
-                  </button>
-                  <h2 className="font-semibold text-fg">{t.subject}</h2>
-                  <div className="mt-1 text-[13px] text-fg-subtle">
-                    {t.from} · {t.email} · {t.orgName}
-                  </div>
+      <div className="mb-4">
+        <Tabs
+          value={section}
+          onChange={(v) => go({tab: v === 'inbox' ? null : v, t: null})}
+          tabs={[
+            {value: 'inbox', label: 'Tickets', count: c?.open},
+            {value: 'enquiries', label: 'Website enquiries', count: c?.enquiries},
+            {value: 'macros', label: 'Saved replies'},
+          ]}
+        />
+      </div>
+
+      {section === 'enquiries' && <Enquiries onOpenTicket={(preset) => setDrawer({open: true, preset})} onChanged={changed} />}
+      {section === 'macros' && <Macros />}
+      {section === 'inbox' && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(320px,400px)_1fr]">
+          <div className={cx('min-w-0', selected && 'hidden lg:block')}>
+            <Card pad={false}>
+              <div className="space-y-3 border-b border-line p-3">
+                <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5" role="tablist" aria-label="Ticket views">
+                  {VIEWS.map((v) => {
+                    const n = c?.[v.value];
+                    const active = view === v.value;
+                    const alert = (v.value === 'overdue' || v.value === 'unassigned') && !!n;
+                    return (
+                      <button
+                        key={v.value}
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setView(v.value);
+                          setPage(1);
+                        }}
+                        className={cx(
+                          'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                          active ? 'border-brand-500 bg-brand-soft text-brand-ink' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg',
+                        )}
+                      >
+                        {v.label}
+                        {n !== undefined && <span className={cx('rounded-full px-1.5 text-[10px] tnum', alert ? 'bg-bad text-white' : active ? 'bg-brand-500/15' : 'bg-surface-3')}>{n}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
+                <Input icon={<Search size={14} />} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search #number, subject, person or office" />
                 <div className="flex items-center gap-2">
-                  <TicketPill status={t.status} />
-                  <PriorityBadge p={t.priority} />
-                  {t.status !== 'resolved' && (
-                    <Button size="sm" icon={<CheckCircle2 size={14} />} onClick={() => (patch(t.id, {status: 'resolved'}), toast('Ticket resolved'))}>
-                      Resolve
-                    </Button>
+                  <Select
+                    label="Topic"
+                    value={topic}
+                    onChange={(v) => {
+                      setTopic(v);
+                      setPage(1);
+                    }}
+                    options={[{value: '', label: 'All topics'}, ...(Object.keys(TOPIC) as TicketTopic[]).map((t) => ({value: t, label: TOPIC[t]}))]}
+                    className="min-w-0 flex-1"
+                  />
+                  <Select
+                    label="Priority"
+                    value={priority}
+                    onChange={(v) => {
+                      setPriority(v);
+                      setPage(1);
+                    }}
+                    options={[{value: '', label: 'All priorities'}, ...(['urgent', 'high', 'normal', 'low'] as TicketPriority[]).map((p) => ({value: p, label: PRIORITY[p].label}))]}
+                    className="min-w-0 flex-1"
+                  />
+                  {filtered && (
+                    <IconButton label="Clear filters" onClick={clearFilters}>
+                      <X size={15} />
+                    </IconButton>
                   )}
                 </div>
-              </div>
-              <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
-                {t.thread.map((m, i) => (
-                  <div key={i} className={cx('flex gap-3', m.from === 'admin' && 'flex-row-reverse')}>
-                    <Avatar name={m.author} size={30} />
-                    <div className={cx('max-w-[78%] rounded-xl px-4 py-2.5', m.from === 'admin' ? 'bg-brand-soft' : 'bg-surface-2')}>
-                      <div className="mb-1 flex items-center gap-2 text-xs">
-                        <span className="font-semibold text-fg">{m.author}</span>
-                        <span className="text-fg-subtle">{dateTime(m.at)}</span>
-                      </div>
-                      <p className="text-sm whitespace-pre-wrap text-fg-body">{m.body}</p>
-                    </div>
+                {list.data && (
+                  <div className="text-xs text-fg-subtle">
+                    {list.data.total} ticket{list.data.total === 1 ? '' : 's'}
+                    {filtered ? ' match' : ''} · {VIEWS.find((v) => v.value === view)?.label}
                   </div>
-                ))}
+                )}
               </div>
-              <div className="border-t border-line p-4">
-                <div className="mb-2 flex flex-wrap gap-1.5">
-                  {MACROS.map((m) => (
-                    <button key={m} onClick={() => setReply(m)} className="max-w-60 truncate rounded-full border border-line px-2.5 py-1 text-xs text-fg-muted hover:border-line-strong hover:text-fg">
-                      {m}
-                    </button>
+              {list.error && (
+                <div className="p-3">
+                  <Notice tone="bad">{list.error.message}</Notice>
+                </div>
+              )}
+              {!list.data && !list.error && (
+                <div className="space-y-2 p-3">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="h-16 animate-pulse rounded-lg bg-surface-2" />
                   ))}
                 </div>
-                <textarea
-                  value={reply}
-                  onChange={(e) => setReply(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && send('pending')}
-                  rows={3}
-                  placeholder={`Reply to ${t.from.split(' ')[0]}…  (Ctrl+Enter to send)`}
-                  className="w-full resize-none rounded-lg border border-line bg-surface-2 p-3 text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-brand-500"
-                />
-                <div className="mt-2 flex justify-end gap-2">
-                  <Button disabled={!reply.trim()} onClick={() => send('resolved')}>
-                    Send and resolve
-                  </Button>
-                  <Button variant="primary" icon={<Send size={14} />} disabled={!reply.trim()} onClick={() => send('pending')}>
-                    Send
-                  </Button>
+              )}
+              {list.data && list.data.tickets.length === 0 && (
+                <div className="p-6">
+                  <Empty
+                    icon={<Inbox size={22} />}
+                    title={view === 'open' && !filtered ? 'All caught up' : 'No tickets'}
+                    body={view === 'open' && !filtered ? 'Nobody is waiting on RealtyVA support right now.' : filtered ? 'Nothing matches these filters.' : 'Nothing in this view.'}
+                  />
                 </div>
-              </div>
-            </>
-          )}
+              )}
+              <ul className="max-h-[calc(100vh-22rem)] min-h-[300px] divide-y divide-line overflow-y-auto">
+                {list.data?.tickets.map((t) => (
+                  <li key={t.id}>
+                    <button
+                      onClick={() => select(t.id)}
+                      className={cx('relative w-full px-4 py-3 text-left transition-colors hover:bg-surface-2', selected === t.id && 'bg-brand-soft hover:bg-brand-soft')}
+                    >
+                      {selected === t.id && <span className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r bg-brand-500" />}
+                      <div className="flex items-start gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            {(t.priority === 'urgent' || t.priority === 'high') && (
+                              <span className={cx('size-2 shrink-0 rounded-full', t.priority === 'urgent' ? 'bg-bad' : 'bg-warn')} title={`${PRIORITY[t.priority].label} priority`} />
+                            )}
+                            <span className={cx('min-w-0 flex-1 truncate text-sm text-fg', t.awaitingUs ? 'font-semibold' : 'font-medium')}>{t.subject}</span>
+                          </div>
+                          <div className="mt-0.5 truncate text-xs text-fg-muted">
+                            {t.organization.name} · {t.requesterName}
+                          </div>
+                        </div>
+                        <span className="shrink-0 text-[11px] text-fg-subtle" title={t.updatedAt}>
+                          {timeAgo(t.updatedAt)}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex items-center gap-2">
+                        <Badge tone={STATUS[t.status].tone}>{STATUS[t.status].label}</Badge>
+                        {t.sla === 'overdue' || t.sla === 'due_soon' ? (
+                          <span className={cx('truncate text-[11px] font-medium', t.sla === 'overdue' ? 'text-bad-ink' : 'text-warn-ink')}>{slaText(t)}</span>
+                        ) : (
+                          <span className="truncate text-[11px] text-fg-subtle">
+                            #{t.number} · {TOPIC[t.topic]}
+                          </span>
+                        )}
+                        <span className="ml-auto shrink-0" title={t.assigneeName ? `Assigned to ${t.assigneeName}` : 'Unassigned'}>
+                          {t.assigneeName ? <Avatar name={t.assigneeName} size={20} /> : <span className="text-[11px] text-fg-subtle">Unassigned</span>}
+                        </span>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {list.data && list.data.total > list.data.pageSize && (
+                <div className="flex justify-center border-t border-line p-2">
+                  <Pager page={page} pages={Math.ceil(list.data.total / list.data.pageSize)} go={setPage} />
+                </div>
+              )}
+            </Card>
+          </div>
+          <div className={cx('min-w-0', !selected && 'hidden lg:block')}>
+            {selected ? (
+              <>
+                <button className="mb-3 flex items-center gap-1 text-sm text-fg-muted hover:text-fg lg:hidden" onClick={() => select(null)}>
+                  <ArrowLeft size={14} /> All tickets
+                </button>
+                <TicketPane key={selected} id={selected} onChanged={changed} onSelect={select} />
+              </>
+            ) : (
+              <NoTicket />
+            )}
+          </div>
         </div>
-      </Card>
+      )}
+
+      <NewTicketDrawer
+        open={drawer.open}
+        preset={drawer.preset}
+        onClose={() => setDrawer({open: false, preset: null})}
+        onCreated={(id) => {
+          setDrawer({open: false, preset: null});
+          setView('all');
+          changed();
+          select(id);
+        }}
+      />
     </>
   );
 };

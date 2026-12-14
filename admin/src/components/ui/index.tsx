@@ -83,8 +83,8 @@ const TONE: Record<Tone, string> = {
 };
 const DOT: Record<Tone, string> = {good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad', info: 'bg-info', brand: 'bg-brand-500', neutral: 'bg-fg-subtle'};
 
-export const Badge = ({tone = 'neutral', dot, children, className}: {tone?: Tone; dot?: boolean; children: ReactNode; className?: string}) => (
-  <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', TONE[tone], className)}>
+export const Badge = ({tone = 'neutral', dot, children, className, title}: {tone?: Tone; dot?: boolean; children: ReactNode; className?: string; title?: string}) => (
+  <span title={title} className={cx('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', TONE[tone], className)}>
     {dot && <span className={cx('size-1.5 rounded-full', DOT[tone])} />}
     {children}
   </span>

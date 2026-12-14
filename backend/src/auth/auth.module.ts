@@ -22,5 +22,6 @@ import { PermissionsGuard } from '@/role/guards/permissions.guard';
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
+  exports: [PasswordResetService],
 })
 export class AuthModule {}

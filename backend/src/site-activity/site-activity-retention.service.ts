@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 const BATCH = 5_000;
 /** At most this many batches a night per table; whatever is left goes the next night. */
@@ -23,6 +24,7 @@ export class SiteActivityRetentionService {
 
   @Cron('40 3 * * *', { name: 'site-activity-prune' })
   async prune(): Promise<void> {
+    heartbeat('site-activity-prune', 24 * 3600_000);
     await this.pruneTable('site_visits', this.days('SITE_VISIT_KEEP_DAYS'));
     await this.pruneTable('security_events', this.days('SECURITY_EVENT_KEEP_DAYS'));
   }
