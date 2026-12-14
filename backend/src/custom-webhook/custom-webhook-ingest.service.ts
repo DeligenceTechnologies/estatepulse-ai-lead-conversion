@@ -1,11 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CustomWebhookDeliveryStatus, CustomWebhookStatus, Prisma, type CustomWebhook } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { ConnectionAlertService } from '@/common/service/connection-alert.service';
 import { SecretBoxService } from '@/common/service/secret-box.service';
 import { aad, sha256Hex } from '@/common/utils/crypto';
 import { EventsBus } from '@/events/events.bus';
 import { authHeaderName, headerValue, verifyCustomAuth, type CustomAuth } from './auth';
-import { HELD_AWAITING_MAPPING, HELD_CAP, HELD_PAUSED, RELEASE_BATCH, TOKEN_PATTERN } from './constants';
+import { HELD_AWAITING_MAPPING, HELD_CAP, HELD_PAUSED, LIVE_DELIVERIES_PER_HOUR, RELEASE_BATCH, TOKEN_PATTERN } from './constants';
 import { CustomWebhookLeadsService, type LeadOutcome } from './custom-webhook-leads.service';
 import { parseAuth, parseMapping } from './schemas';
 
@@ -74,6 +75,7 @@ export class CustomWebhookIngestService {
     private readonly secrets: SecretBoxService,
     private readonly events: EventsBus,
     private readonly leads: CustomWebhookLeadsService,
+    private readonly alerts: ConnectionAlertService,
   ) {}
 
   async receive(params: { token: string; rawBody: Buffer; body: unknown; headers: Record<string, unknown> }): Promise<CustomIngestResult> {
@@ -105,10 +107,12 @@ export class CustomWebhookIngestService {
     // The sender's delivery id when it sends one, else the bytes themselves: a retry of a delivery we hold is a no-op.
     const dedupeKey = deliveryId ? `id:${deliveryId.slice(0, 120)}` : `sha256:${payloadHash}`;
 
+    const status =
+      webhook.status === CustomWebhookStatus.active && (await this.pausedForFlood(webhook)) ? CustomWebhookStatus.paused : webhook.status;
     const heldReason =
-      webhook.status === CustomWebhookStatus.listening
+      status === CustomWebhookStatus.listening
         ? HELD_AWAITING_MAPPING
-        : webhook.status === CustomWebhookStatus.paused
+        : status === CustomWebhookStatus.paused
           ? HELD_PAUSED
           : null;
 
@@ -307,6 +311,37 @@ export class CustomWebhookIngestService {
         .catch((e) => this.logger.error(`Could not record the failure of delivery ${delivery.id}: ${errorText(e)}`));
       return 'failed';
     }
+  }
+
+  /**
+   * True once a webhook that is on has taken LIVE_DELIVERIES_PER_HOUR deliveries
+   * in the last hour: it is paused here, so this delivery and the ones after it
+   * are held and nobody is contacted until an owner looks. Deliveries released
+   * from a hold carry their held reason and do not count. Only the request that
+   * flips the status alerts the owners.
+   */
+  private async pausedForFlood(webhook: WebhookWithSource): Promise<boolean> {
+    const recent = await this.prisma.customWebhookDelivery.count({
+      where: { webhookId: webhook.id, heldReason: null, receivedAt: { gte: new Date(Date.now() - 3_600_000) } },
+    });
+    if (recent < LIVE_DELIVERIES_PER_HOUR) return false;
+
+    const pausedAt = new Date();
+    const flipped = await this.prisma.customWebhook.updateMany({
+      where: { id: webhook.id, status: CustomWebhookStatus.active },
+      data: { status: CustomWebhookStatus.paused },
+    });
+    if (flipped.count > 0) {
+      this.logger.warn(`Custom webhook ${webhook.id} paused itself: ${recent} deliveries in the last hour`);
+      this.alerts.webhookAutoPaused({
+        orgId: webhook.orgId,
+        webhookId: webhook.id,
+        webhookName: webhook.leadSource.name,
+        perHour: LIVE_DELIVERIES_PER_HOUR,
+        pausedAt,
+      });
+    }
+    return true;
   }
 
   private verify(

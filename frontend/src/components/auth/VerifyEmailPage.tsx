@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import { CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { messageFor } from '../../lib/api';
+import { isTransient, messageFor } from '../../lib/api';
+import { Button } from '../common/Button';
 import { AuthLayout, FormError } from './AuthLayout';
 
 /**
@@ -17,18 +18,15 @@ export const VerifyEmailPage: React.FC = () => {
   const [params] = useSearchParams();
   const [token] = useState(() => params.get('token') ?? '');
   const [error, setError] = useState<string | null>(null);
+  // The request failed on the way (no connection, a server error), not because of the link: it can be tried again.
+  const [canRetry, setCanRetry] = useState(false);
   const [handedOff, setHandedOff] = useState(false);
   // The link is single use: StrictMode's second effect run must not spend it again.
   const started = useRef(false);
 
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    navigate('/verify-email', { replace: true });
-    if (!token) {
-      setError('This verification link is incomplete. Open it again from the email.');
-      return;
-    }
+  const confirmEmail = (): void => {
+    setError(null);
+    setCanRetry(false);
     verifyEmail(token)
       .then(({ handedOff: elsewhere }) => {
         if (!elsewhere) {
@@ -39,7 +37,21 @@ export const VerifyEmailPage: React.FC = () => {
         // Only works where the browser allows a page to close its own tab; the message below covers the rest.
         window.close();
       })
-      .catch((err) => setError(messageFor(err)));
+      .catch((err) => {
+        setCanRetry(isTransient(err));
+        setError(messageFor(err));
+      });
+  };
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    navigate('/verify-email', { replace: true });
+    if (!token) {
+      setError('This verification link is incomplete. Open it again from the email.');
+      return;
+    }
+    confirmEmail();
     // Runs once: the token is captured on first render and the URL is then cleared.
   }, []);
 
@@ -75,6 +87,25 @@ export const VerifyEmailPage: React.FC = () => {
         <div className="flex justify-center py-6" aria-busy="true">
           <Loader2 className="w-6 h-6 text-emerald-400 animate-spin" />
         </div>
+      </AuthLayout>
+    );
+  }
+
+  if (canRetry) {
+    return (
+      <AuthLayout
+        title="Confirming your email"
+        subtitle="We couldn't confirm your email just now."
+        footer={
+          <Link to="/login" className="text-emerald-400 hover:text-emerald-300 font-medium">
+            Back to sign in
+          </Link>
+        }
+      >
+        <FormError message={error} />
+        <Button size="lg" fullWidth icon={<RefreshCw />} onClick={confirmEmail}>
+          Try again
+        </Button>
       </AuthLayout>
     );
   }

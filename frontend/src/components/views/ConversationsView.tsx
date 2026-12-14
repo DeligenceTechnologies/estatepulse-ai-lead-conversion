@@ -1,14 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Ban, Search, UserRound } from 'lucide-react';
+import { friendly } from '../../lib/api';
 import { useLiveQuery } from '../../lib/useLiveQuery';
 import {
-  listConversations,
   listMessages,
+  pageConversations,
   type ConversationRow,
   type MessageRow,
 } from '../../utils/historyApi';
+import type { Paginated } from '../../utils/usersApi';
 import { formatDateTime } from '../../lib/datetime';
+import { ListPager } from '../common/ListPager';
+import { LoadError } from '../common/LoadError';
 import { MessageThread } from '../conversations/MessageThread';
+
+/** Threads per page of the list. */
+const PAGE_SIZE = 50;
 
 /**
  * SMS history for the office.
@@ -32,24 +39,39 @@ const TEMP_STYLES: Record<string, string> = {
 
 export const ConversationsView: React.FC = () => {
   const [q, setQ] = useState('');
+  // Applied separately from `q` so the list is not refetched on every keystroke.
+  const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const fetchThreads = useCallback(() => listConversations(), []);
-  const threadsQuery = useLiveQuery<ConversationRow[]>(fetchThreads);
-  const all = threadsQuery.data ?? [];
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(q.trim()), 350);
+    return () => clearTimeout(t);
+  }, [q]);
 
-  // Filtered in the browser: the thread list is capped at 200 and the filter is
-  // a substring match, so a round trip per keystroke would buy nothing.
-  const needle = q.trim().toLowerCase();
-  const threads = needle
-    ? all.filter(
-        (t) =>
-          t.leadName.toLowerCase().includes(needle) || (t.leadPhone ?? '').includes(needle),
-      )
-    : all;
+  // A page belongs to the search it was picked under: a new search starts again
+  // from the first page, in the same render (no extra fetch of the old page).
+  const [paging, setPaging] = useState({ search, page: 1 });
+  const page = paging.search === search ? paging.page : 1;
+  const setPage = (next: number) => setPaging({ search, page: next });
+
+  // Searched and paged on the server, so every thread is reachable, not just the newest few hundred.
+  const fetchThreads = useCallback(
+    () => friendly(pageConversations({ page, limit: PAGE_SIZE, q: search || undefined })),
+    [page, search],
+  );
+  const threadsQuery = useLiveQuery<Paginated<ConversationRow>>(fetchThreads, { refreshKey: `${page}|${search}` });
+  const threads = threadsQuery.data?.data ?? [];
+  const meta = threadsQuery.data?.meta ?? null;
+  // Failed with nothing to show: the error stands in for the list.
+  const failed = threadsQuery.data === null && threadsQuery.error !== null;
+
+  // A page past the end (threads matched fewer while it was open) steps back to the last one.
+  useEffect(() => {
+    if (meta && meta.count === 0 && meta.page > 1 && meta.total > 0) setPage(Math.max(1, meta.totalPages));
+  }, [meta]);
 
   const fetchMessages = useCallback(
-    () => (selectedId ? listMessages(selectedId) : Promise.resolve([])),
+    () => (selectedId ? friendly(listMessages(selectedId)) : Promise.resolve([])),
     [selectedId],
   );
   const messagesQuery = useLiveQuery<MessageRow[]>(fetchMessages, { refreshKey: selectedId });
@@ -96,14 +118,23 @@ export const ConversationsView: React.FC = () => {
           </div>
 
           <div className="space-y-2 max-h-[580px] overflow-y-auto custom-scrollbar pr-1">
-            {threads.length === 0 && (
-              <div className="text-xs text-slate-500 py-8 text-center">
-                {threadsQuery.data === null
-                  ? 'Loading…'
-                  : needle
-                    ? 'No threads match.'
-                    : 'No SMS threads yet.'}
-              </div>
+            {failed ? (
+              <LoadError
+                title="Couldn't load conversations"
+                message={threadsQuery.error ?? ''}
+                onRetry={threadsQuery.refresh}
+                retrying={threadsQuery.refreshing}
+              />
+            ) : (
+              threads.length === 0 && (
+                <div className="text-xs text-slate-500 py-8 text-center">
+                  {threadsQuery.data === null
+                    ? 'Loading…'
+                    : search
+                      ? 'No threads match.'
+                      : 'No SMS threads yet.'}
+                </div>
+              )
             )}
 
             {threads.map((t) => (
@@ -172,6 +203,15 @@ export const ConversationsView: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {meta && (
+            <ListPager
+              meta={meta}
+              onPageChange={setPage}
+              disabled={threadsQuery.data === null}
+              labels={{ previous: 'Newer threads', next: 'Older threads' }}
+            />
+          )}
         </div>
 
         {/* Thread */}
@@ -216,14 +256,25 @@ export const ConversationsView: React.FC = () => {
               </div>
             )}
 
-            <MessageThread
-              messages={messagesQuery.data}
-              className="p-5 max-h-[520px] overflow-y-auto custom-scrollbar"
-            />
+            {messagesQuery.data === null && messagesQuery.error ? (
+              <div className="p-5">
+                <LoadError
+                  title="Couldn't load this thread"
+                  message={messagesQuery.error}
+                  onRetry={messagesQuery.refresh}
+                  retrying={messagesQuery.refreshing}
+                />
+              </div>
+            ) : (
+              <MessageThread
+                messages={messagesQuery.data}
+                className="p-5 max-h-[520px] overflow-y-auto custom-scrollbar"
+              />
+            )}
           </div>
         ) : (
           <div className="lg:col-span-8 flex items-center justify-center p-12 text-xs text-slate-500">
-            Select a conversation.
+            {failed ? '' : 'Select a conversation.'}
           </div>
         )}
       </div>

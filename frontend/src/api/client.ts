@@ -1,4 +1,5 @@
 import {
+  NETWORK_MESSAGE,
   decodeError,
   endSessionIfUnauthenticated,
   getFreshToken,
@@ -59,7 +60,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         },
       });
     } catch {
-      throw new ApiError(0, 'NETWORK', 'Cannot reach the API. Is the backend running on port 4000?');
+      throw new ApiError(0, 'NETWORK', NETWORK_MESSAGE);
     }
   };
 
@@ -111,11 +112,11 @@ function friendlyMessage(status: number): string {
     case 404:
       return 'Not found.';
     case 429:
-      return 'Rate limited — try again shortly.';
+      return 'Too many requests. Please wait a moment and try again.';
     case 503:
-      return 'The API is temporarily unavailable.';
+      return 'RealtyVA is briefly unavailable. Please try again in a moment.';
     default:
-      return `Request failed (${status}).`;
+      return status >= 500 ? 'Something went wrong on our end. Please try again.' : 'That request could not be completed.';
   }
 }
 

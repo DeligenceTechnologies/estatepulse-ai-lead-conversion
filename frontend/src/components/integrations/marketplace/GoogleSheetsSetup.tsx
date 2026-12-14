@@ -98,7 +98,11 @@ export const GoogleSheetsSetup: React.FC<{
   }, [connection.id, spreadsheetId, sheetId]);
 
   const taken = useMemo(() => new Map(Object.entries(fieldMap).map(([target, id]) => [id, target])), [fieldMap]);
-  const canSave = Boolean(spreadsheetId && sheetId !== '' && columns?.length && (fieldMap.email || fieldMap.phone)) && !saving;
+  // The link in the box is not the sheet shown below (pasted and not opened yet, or still opening):
+  // saving now would store the sheet shown, not the one pasted.
+  const linkChanged = spreadsheetIdFrom(link) !== spreadsheetId;
+  const canSave =
+    Boolean(spreadsheetId && sheetId !== '' && columns?.length && (fieldMap.email || fieldMap.phone)) && !saving && !loadingTabs && !linkChanged;
 
   const submitLink = () => {
     const id = spreadsheetIdFrom(link);
@@ -114,10 +118,16 @@ export const GoogleSheetsSetup: React.FC<{
   };
 
   const save = async () => {
+    // From the box as it is now, and only when it is the sheet whose tab and columns are shown.
+    const id = spreadsheetIdFrom(link);
+    if (!id || id !== spreadsheetId) {
+      setError('Press Open sheet to load the link you pasted, then check the tab and columns before saving.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const updated = await integrationsApi.updateSettings(connection.id, { spreadsheetId, sheetId: Number(sheetId), fieldMap });
+      const updated = await integrationsApi.updateSettings(connection.id, { spreadsheetId: id, sheetId: Number(sheetId), fieldMap });
       toast.success(updated.latestRun ? 'Saved. Importing rows from Google Sheets now.' : 'Saved.');
       onSaved(updated);
     } catch (e) {
@@ -234,7 +244,10 @@ export const GoogleSheetsSetup: React.FC<{
         </div>
       )}
 
-      <div className="flex items-center justify-end gap-2 pt-1">
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+        {linkChanged && link.trim() && !loadingTabs && (
+          <span className="text-2xs text-amber-200 mr-auto">Press Open sheet to load this link before saving.</span>
+        )}
         <Button variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>

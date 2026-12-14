@@ -1,9 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, clearToken, messageFor } from '../../lib/api';
+import { RefreshCw } from 'lucide-react';
+import { api, clearToken, isTransient, messageFor } from '../../lib/api';
+import { Button } from '../common/Button';
 import { AuthLayout, FormError, MIN_PASSWORD_LENGTH, PasswordField, SubmitButton } from './AuthLayout';
 
-type LinkState = { kind: 'checking' } | { kind: 'ready' } | { kind: 'invalid'; message: string };
+/**
+ * `unreachable`: the check itself failed (no connection, a server error), which says nothing about
+ * the link. It stays usable and the page offers to check again.
+ */
+type LinkState =
+  | { kind: 'checking' }
+  | { kind: 'ready' }
+  | { kind: 'invalid'; message: string }
+  | { kind: 'unreachable'; message: string };
 
 const requestNewLink = (
   <Link to="/forgot-password" className="text-emerald-400 hover:text-emerald-300 font-medium">
@@ -30,20 +40,25 @@ export const ResetPasswordPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const checkLink = useCallback(() => {
+    let active = true;
+    setLink({ kind: 'checking' });
+    api
+      .validateResetToken(token)
+      .then(() => active && setLink({ kind: 'ready' }))
+      .catch((err) => active && setLink({ kind: isTransient(err) ? 'unreachable' : 'invalid', message: messageFor(err) }));
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
   useEffect(() => {
     navigate('/reset-password', { replace: true });
     if (!token) {
       setLink({ kind: 'invalid', message: 'This link is incomplete. Open it again from the email.' });
       return;
     }
-    let active = true;
-    api
-      .validateResetToken(token)
-      .then(() => active && setLink({ kind: 'ready' }))
-      .catch((err) => active && setLink({ kind: 'invalid', message: messageFor(err) }));
-    return () => {
-      active = false;
-    };
+    return checkLink();
     // Runs once: the token is captured on first render and the URL is then cleared.
   }, []);
 
@@ -81,6 +96,22 @@ export const ResetPasswordPage: React.FC = () => {
     return (
       <AuthLayout title={invite ? 'Choose your password' : 'Reset your password'} subtitle="Checking your link…" footer={footer}>
         <div className="h-24" aria-busy="true" />
+      </AuthLayout>
+    );
+  }
+
+  if (link.kind === 'unreachable') {
+    return (
+      <AuthLayout
+        title={invite ? 'Choose your password' : 'Reset your password'}
+        subtitle="We couldn't check your link."
+        footer={footer}
+      >
+        <FormError message={link.message} />
+        <p className="text-sm text-slate-400 mb-4">Your link has not been used, so you can try again.</p>
+        <Button size="lg" fullWidth icon={<RefreshCw />} onClick={() => void checkLink()}>
+          Try again
+        </Button>
       </AuthLayout>
     );
   }

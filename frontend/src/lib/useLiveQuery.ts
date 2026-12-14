@@ -87,8 +87,13 @@ export function useLiveQuery<T>(
   const maxRef = useRef(maxIntervalMs);
   maxRef.current = maxIntervalMs;
 
-  const alive = useRef(true);
-  const inFlight = useRef(false);
+  // Which effect run has a request out, or null. A number rather than a flag
+  // because a request from the previous key may still be in flight when the key
+  // changes, and it must neither block the new key's first fetch nor land its
+  // answer under the new key. Each run owns its own `alive` (below), so an
+  // answer from an earlier run is dropped however late it arrives.
+  const inFlight = useRef<number | null>(null);
+  const generation = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const delay = useRef(baseIntervalMs);
   const lastPayload = useRef<string | null>(null);
@@ -96,13 +101,17 @@ export function useLiveQuery<T>(
   const reschedule = useRef<() => void>(() => {});
 
   useEffect(() => {
-    alive.current = true;
+    const runId = ++generation.current;
+    let alive = true;
     delay.current = baseRef.current;
     // A different key means different data. Forget what the last one returned so
     // an identical-looking payload is not mistaken for "nothing changed".
     lastPayload.current = null;
     setData(null);
     setError(null);
+    // A manual refresh started under the previous key would otherwise leave the
+    // spinner on: its own `finally` no longer touches state.
+    setRefreshing(false);
 
     const clear = () => {
       if (timer.current) clearTimeout(timer.current);
@@ -110,24 +119,28 @@ export function useLiveQuery<T>(
     };
 
     const schedule = () => {
+      // A finished run must not touch the timer: by now it belongs to the run
+      // for the new key, and clearing it would stop that run's polling.
+      if (!alive) return;
       clear();
       // A hidden tab schedules nothing at all. `visibilitychange` restarts it.
-      if (!alive.current || !enabled || hidden()) return;
+      if (!enabled || hidden()) return;
       timer.current = setTimeout(() => void tick('auto'), delay.current);
     };
 
     const tick = async (reason: 'auto' | 'manual') => {
-      if (!alive.current || !enabled) return;
-      // Single-flight. Returning rather than queueing is deliberate: the next
-      // scheduled tick is a few seconds away and asks the same question.
-      if (inFlight.current) return;
+      if (!alive || !enabled) return;
+      // Single-flight within this run. Returning rather than queueing is
+      // deliberate: the next scheduled tick is a few seconds away and asks the
+      // same question. A request still out for an older key does not count.
+      if (inFlight.current === runId) return;
 
-      inFlight.current = true;
+      inFlight.current = runId;
       if (reason === 'manual') setRefreshing(true);
 
       try {
         const next = await fetcherRef.current();
-        if (!alive.current) return;
+        if (!alive) return;
 
         // One serialization drives both the render skip and the backoff, so the
         // cost of the comparison buys two things rather than one.
@@ -142,7 +155,7 @@ export function useLiveQuery<T>(
         }
         setError(null);
       } catch (e) {
-        if (!alive.current) return;
+        if (!alive) return;
         setError(messageOf(e));
         // NOT clearing `data`. See the header: blanking the screen on a blip is
         // how a transient 429 reads as "you have no leads".
@@ -152,8 +165,8 @@ export function useLiveQuery<T>(
         // what got us limited.
         delay.current = Math.min(Math.max(delay.current, baseRef.current) * 2, maxRef.current);
       } finally {
-        inFlight.current = false;
-        if (reason === 'manual' && alive.current) setRefreshing(false);
+        if (inFlight.current === runId) inFlight.current = null;
+        if (reason === 'manual' && alive) setRefreshing(false);
         schedule();
       }
     };
@@ -176,7 +189,7 @@ export function useLiveQuery<T>(
     if (enabled && !hidden()) void tick('auto');
 
     return () => {
-      alive.current = false;
+      alive = false;
       clear();
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -189,7 +202,7 @@ export function useLiveQuery<T>(
   // this finds the first tick in flight and does nothing.
   useEffect(() => {
     delay.current = baseIntervalMs;
-    if (!inFlight.current) reschedule.current();
+    if (inFlight.current === null) reschedule.current();
   }, [baseIntervalMs, maxIntervalMs]);
 
   const refresh = useCallback(() => {

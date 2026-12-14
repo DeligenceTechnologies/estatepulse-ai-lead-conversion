@@ -31,21 +31,15 @@ import {
 } from '../../utils/usersApi';
 import { DEFAULT_WORKING_HOURS, normalizeWeek, type WorkingDay } from '../../utils/workingHours';
 import { TimezoneSelect } from '../common/TimezoneSelect';
+import { PhoneInput } from '../common/PhoneInput';
+import { browserTimeZone, emailError, nameError, phoneError, toE164 } from '../../lib/validation';
 import { WorkingHoursEditor, invalidDay } from '../team/WorkingHoursEditor';
 import { IconButton, Button } from '../common/Button';
+import { useConfirmClose } from '../common/SheetModal';
 
 const MIN_PASSWORD_LENGTH = 8;
 const DEFAULT_MAX_LEADS = 25;
 const MAX_LEADS_LIMIT = 1000;
-
-/** The device's zone, else the server default. */
-const browserTimeZone = (): string => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
-  } catch {
-    return 'America/New_York';
-  }
-};
 
 /** "Austin, 78704; round rock" → ['austin', '78704', 'round rock']: what the server keeps. */
 const parseAreas = (text: string): string[] => [
@@ -57,8 +51,6 @@ const parseAreas = (text: string): string[] => [
   ),
 ];
 const sameAreas = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
-/** Enough digits, country code first, for a phone the transfer can ring. */
-const dialable = (phone: string): boolean => phone.trim().startsWith('+') && phone.replace(/\D/g, '').length >= 8;
 
 const sameWeek = (a: readonly WorkingDay[], b: readonly WorkingDay[]): boolean =>
   JSON.stringify(normalizeWeek(a)) === JSON.stringify(normalizeWeek(b));
@@ -81,6 +73,24 @@ interface MemberFormModalProps {
 const field =
   'w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 disabled:opacity-60';
 const label = 'block text-slate-300 font-semibold mb-1';
+
+type ContactField = 'firstName' | 'lastName' | 'email' | 'phone';
+/** In the order they appear, so a failed save points at the first one to fix. */
+const CONTACT_FIELDS: ContactField[] = ['firstName', 'lastName', 'email', 'phone'];
+const FIELD_IDS: Record<ContactField, string> = {
+  firstName: 'member-first-name',
+  lastName: 'member-last-name',
+  email: 'member-email',
+  phone: 'member-phone',
+};
+
+/** A field's problem in red, or its hint when there is none. */
+const FieldProblem: React.FC<{ message: string | null; hint?: string }> = ({ message, hint }) =>
+  message ? (
+    <p role="alert" className="text-rose-400 mt-1">{message}</p>
+  ) : hint ? (
+    <p className="text-slate-500 mt-1">{hint}</p>
+  ) : null;
 
 /** A titled block of the form. */
 const Section: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => (
@@ -135,13 +145,22 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const navigate = useNavigate();
   /** Set once a new member is created; the form is replaced by the outcome. */
   const [created, setCreated] = useState<CreatedMember | null>(null);
+  // A field's problem shows once it has been left, or the form was submitted.
+  const [touched, setTouched] = useState<Partial<Record<ContactField, boolean>>>({});
+  const [submitted, setSubmitted] = useState(false);
 
   const isSelf = editing && member.id === currentUserId;
   const leadCap = Number(maxLeads);
   const leadCapValid = maxLeads.trim() !== '' && Number.isInteger(leadCap) && leadCap >= 0 && leadCap <= MAX_LEADS_LIMIT;
 
+  // What the form held when it opened; any difference makes closing ask first, so a stray Escape does not lose it.
+  const snapshot = JSON.stringify([firstName, lastName, email, phone, [...roleIds].sort(), timezone, maxLeads, workingHours, liveTransfers, areasText, password]);
+  const [initial] = useState(snapshot);
+  const dirty = !created && snapshot !== initial;
+  const confirmClose = useConfirmClose(dirty, onClose);
+
   const close = (): void => {
-    if (!saving) onClose();
+    if (!saving) confirmClose();
   };
 
   useEffect(() => {
@@ -159,7 +178,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     if (firstName.trim() !== member.firstName) out.firstName = firstName.trim();
     if (lastName.trim() !== member.lastName) out.lastName = lastName.trim();
     if (email.trim().toLowerCase() !== member.email.toLowerCase()) out.email = email.trim();
-    if (phone.trim() !== (member.phone ?? '')) out.phone = phone.trim();
+    if (phone.trim() !== (member.phone ?? '')) out.phone = toE164(phone) ?? phone.trim();
     if (timezone !== member.timezone) out.timezone = timezone;
     if (leadCapValid && leadCap !== member.maxActiveLeads) out.maxActiveLeads = leadCap;
     if (!sameWeek(workingHours, member.workingHours ?? DEFAULT_WORKING_HOURS)) out.workingHours = workingHours;
@@ -174,12 +193,27 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const pending = changes();
   const nothingToSave = editing && Object.keys(pending).length === 0;
 
+  // A new member's details are all checked; an edit checks the ones it changes, so a name brought in
+  // from a calendar never blocks an unrelated change. The phone is always needed: transfers ring it.
+  const problems: Record<ContactField, string | null> = {
+    firstName: !editing || 'firstName' in pending ? nameError(firstName, { label: 'First name' }) : null,
+    lastName: !editing || 'lastName' in pending ? nameError(lastName, { label: 'Last name' }) : null,
+    email: !editing || 'email' in pending ? emailError(email, { allowDisposable: false }) : null,
+    phone: phoneError(phone),
+  };
+  const shown = (f: ContactField): string | null => (submitted || touched[f] ? problems[f] : null);
+  const leave = (f: ContactField) => () => setTouched((t) => (t[f] ? t : { ...t, [f]: true }));
+  const fieldClass = (f: ContactField): string => `${field} ${shown(f) ? '!border-rose-500/70' : ''}`;
+
   const handleSubmit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     if (saving) return;
 
-    if (!firstName.trim() || !lastName.trim() || !email.trim()) {
-      setError('First name, last name and email are required.');
+    setSubmitted(true);
+    const firstProblem = CONTACT_FIELDS.find((f) => problems[f]);
+    if (firstProblem) {
+      setError(problems[firstProblem]);
+      document.getElementById(FIELD_IDS[firstProblem])?.focus();
       return;
     }
     if (roleIds.length === 0) {
@@ -192,10 +226,6 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     }
     if (invalidDay(workingHours) !== -1) {
       setError('Every working day must end after it starts.');
-      return;
-    }
-    if (!dialable(phone)) {
-      setError('Add a phone number with its country code (e.g. +1 512 555 0100).');
       return;
     }
     if (parseAreas(areasText).length === 0) {
@@ -222,7 +252,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         email: email.trim(),
-        phone: phone.trim(),
+        phone: toE164(phone) ?? phone.trim(),
         timezone,
         maxActiveLeads: leadCap,
         workingHours,
@@ -297,27 +327,33 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   <label className={label} htmlFor="member-first-name">First Name</label>
                   <input
                     id="member-first-name"
-                    className={field}
+                    className={fieldClass('firstName')}
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
+                    onBlur={leave('firstName')}
+                    aria-invalid={shown('firstName') ? true : undefined}
                     autoComplete="off"
                     maxLength={100}
                     required
                     disabled={saving}
                   />
+                  <FieldProblem message={shown('firstName')} />
                 </div>
                 <div>
                   <label className={label} htmlFor="member-last-name">Last Name</label>
                   <input
                     id="member-last-name"
-                    className={field}
+                    className={fieldClass('lastName')}
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
+                    onBlur={leave('lastName')}
+                    aria-invalid={shown('lastName') ? true : undefined}
                     autoComplete="off"
                     maxLength={100}
                     required
                     disabled={saving}
                   />
+                  <FieldProblem message={shown('lastName')} />
                 </div>
               </div>
 
@@ -327,34 +363,37 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   <input
                     id="member-email"
                     type="email"
-                    className={field}
+                    className={fieldClass('email')}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onBlur={leave('email')}
+                    aria-invalid={shown('email') ? true : undefined}
                     autoComplete="off"
-                    maxLength={255}
+                    maxLength={254}
+                    placeholder="name@company.com"
                     required
                     disabled={saving}
                   />
-                  <p className="text-slate-500 mt-1">This is what they sign in with.</p>
+                  <FieldProblem message={shown('email')} hint="This is what they sign in with." />
                 </div>
                 <div>
-                  <label className={label} htmlFor="member-phone">
+                  <label className={label} htmlFor="member-phone" id="member-phone-label">
                     Phone
                   </label>
-                  <input
+                  <PhoneInput
                     id="member-phone"
-                    type="tel"
-                    className={field}
+                    labelledBy="member-phone-label"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    autoComplete="off"
-                    maxLength={50}
-                    placeholder="+1 512 555 0100"
+                    onChange={setPhone}
+                    onBlur={leave('phone')}
+                    invalid={Boolean(shown('phone'))}
                     required
-                    aria-required="true"
                     disabled={saving}
+                    inputClassName={field}
+                    shape="py-2 rounded-lg"
+                    size="sm"
                   />
-                  <p className="text-slate-500 mt-1">With the country code, e.g. +1 512 555 0100.</p>
+                  <FieldProblem message={shown('phone')} hint="Pick the country, then type the number." />
                 </div>
               </div>
             </Section>

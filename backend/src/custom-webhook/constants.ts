@@ -22,6 +22,15 @@ export const HELD_PAUSED = 'paused';
  */
 export const HELD_CAP = 500;
 
+/**
+ * How many deliveries a webhook that is on may take in an hour before it pauses
+ * itself. Every lead it makes is called and texted on the office's account, so
+ * a leaked URL or a runaway sender must not run unchecked. Far above what one
+ * office's real lead sources send; later deliveries are held, not dropped, and
+ * resuming releases them.
+ */
+export const LIVE_DELIVERIES_PER_HOUR = 120;
+
 /** How long a replaced secret keeps verifying. */
 export const SECRET_GRACE_MINUTES = 60;
 

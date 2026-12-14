@@ -38,6 +38,7 @@ import { useApp } from '../../context/AppContext';
 import { FromNumberSelect, useNumberLookup } from './FromNumberSelect';
 import { RichSelect } from './RichSelect';
 import { IconButton, Button } from '../common/Button';
+import { confirmToast } from '../../lib/toast';
 
 const input =
   'w-full h-11 bg-slate-950 border border-slate-800 rounded-xl px-3.5 text-sm text-white placeholder:text-slate-600 transition-colors focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15';
@@ -785,7 +786,12 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                 size="sm"
                 disabled={busy !== null && busy !== 'disconnect'}
                 loading={busy === 'disconnect'}
-                onClick={() => run('disconnect', () => disconnectTelnyx(), 'Telnyx disconnected.')}
+                onClick={async () => {
+                  // It sits beside Save and stops every call and text, so it is never one click.
+                  const question = 'Disconnect Telnyx? Your AI agent stops all calls and texts until you reconnect. Your saved keys stay on file.';
+                  if (!(await confirmToast(question, 'Disconnect'))) return;
+                  void run('disconnect', () => disconnectTelnyx(), 'Telnyx disconnected.');
+                }}
               >
                 {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
               </Button>

@@ -297,7 +297,7 @@ export class PortalLeadsController {
   @RequirePermissions(PERMISSIONS.LEAD_READ)
   async list(@CurrentAuth() auth: AuthContext) {
     const rows = await this.prisma.lead.findMany({
-      where: { orgId: auth.organizationId, ...OUTSIDE_CONSENT_REVIEW },
+      where: { orgId: auth.organizationId, mergedIntoId: null, ...OUTSIDE_CONSENT_REVIEW },
       orderBy: { createdAt: 'desc' },
       take: 500,
       select: PORTAL_LEAD_FIELDS,

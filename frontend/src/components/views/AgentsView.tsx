@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
   CircleDot,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ApiError, messageFor } from '../../lib/api';
+import { ownRolesForMemberForm } from '../../lib/access';
 import { confirmToast } from '../../lib/toast';
 import { displayName, useAuth } from '../../context/AuthContext';
 import {
@@ -28,6 +28,7 @@ import {
   type UserStatus,
 } from '../../utils/usersApi';
 import { FilterDropdown } from '../common/FilterDropdown';
+import { LoadError } from '../common/LoadError';
 import { PAGE_SIZE_OPTIONS, Pagination } from '../common/Pagination';
 import { CalendarMembersDrawer } from '../calendar/members/CalendarMembersDrawer';
 import { MemberFormModal } from '../modals/MemberFormModal';
@@ -107,7 +108,7 @@ function readPageSize(): number {
  * user.delete). That is a courtesy: the server checks every one of them.
  */
 export const AgentsView: React.FC = () => {
-  const { user, organization, can, refreshSession } = useAuth();
+  const { user, organization, roles: myRoles, can, refreshSession } = useAuth();
   const orgId = organization?.id;
 
   const [search, setSearch] = useState('');
@@ -199,13 +200,21 @@ export const AgentsView: React.FC = () => {
       .catch(() => setOrgDefaults(null));
   }, [canReadOrg]);
 
-  // Roles feed the filter and the add/edit form. Without role.read the list
-  // still works; only the role picker is empty.
+  // Roles feed the filter and the add/edit form. Listing them needs role.read;
+  // someone who manages members without it (or when the list fails) is offered
+  // the roles they hold themselves: the server lets anyone but an Owner give
+  // out only access they have, so those are always theirs to give.
+  const canReadRoles = can('role.read');
+  const ownRoles = useMemo(() => ownRolesForMemberForm(myRoles), [myRoles]);
   useEffect(() => {
+    if (!canReadRoles) {
+      setRoles(ownRoles);
+      return;
+    }
     listRoles()
       .then(setRoles)
-      .catch(() => setRoles([]));
-  }, []);
+      .catch(() => setRoles(ownRoles));
+  }, [canReadRoles, ownRoles]);
 
   const changePageSize = (size: number): void => {
     setPageSize(size);
@@ -426,16 +435,6 @@ export const AgentsView: React.FC = () => {
             </div>
           </div>
         )}
-
-        {error && (
-          <div role="alert" className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
-            <div className="text-xs text-rose-200 leading-relaxed flex-1">{error}</div>
-            <button onClick={() => setError(null)} aria-label="Dismiss" className="text-rose-300 hover:text-rose-100 cursor-pointer">
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
       </div>
 
       {/* The list: the only part that scrolls */}
@@ -445,6 +444,9 @@ export const AgentsView: React.FC = () => {
             <EmptyState icon={<ShieldCheck className="w-6 h-6 text-slate-600" />}>
               Your role does not include viewing team members. Ask your organization owner if you need access.
             </EmptyState>
+          ) : error && result === null ? (
+            // In place of the list, never beside "No team members yet".
+            <LoadError title="Couldn't load your team" message={error} onRetry={() => void load()} retrying={loading} />
           ) : result === null && loading && view === 'grid' ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {Array.from({ length: 6 }, (_, i) => (

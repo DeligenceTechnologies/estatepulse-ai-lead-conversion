@@ -14,6 +14,7 @@ import {
   type LiveTransferStatus,
   type TransferStatus,
 } from '../../utils/liveTransferApi';
+import { formatDateTime } from '../../lib/datetime';
 
 const TRANSFER_LABEL: Record<TransferStatus, { text: string; tone: string }> = {
   dialing: { text: 'Ringing agents', tone: 'text-sky-300' },
@@ -244,7 +245,7 @@ export const LiveTransferCard: React.FC = () => {
                       <span className="text-white font-semibold">{t.leadName}</span>
                       <span className={TRANSFER_LABEL[t.status].tone}>{TRANSFER_LABEL[t.status].text}</span>
                       {t.fallback && <span className="text-slate-500">· offered a {t.fallback}</span>}
-                      <span className="ml-auto text-slate-500">{new Date(t.startedAt).toLocaleString()}</span>
+                      <span className="ml-auto text-slate-500">{formatDateTime(t.startedAt)}</span>
                     </div>
                     <div className="text-slate-400">
                       {t.attempts.length

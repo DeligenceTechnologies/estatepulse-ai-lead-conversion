@@ -16,7 +16,12 @@ import { Button } from '../common/Button';
  * call. Calendly picks the agent; the lead is assigned to them and the meeting
  * shows on their dashboard right away.
  */
-export const InCallBookingCard: React.FC = () => {
+export const InCallBookingCard: React.FC<{
+  /** Whether booking is on, each time it is read or changed: the AI Settings save needs it to rebuild the prompt. */
+  onStatus?: (enabled: boolean) => void;
+  /** After it is turned on, off or switched: the server has rewritten the prompt's booking section. */
+  onToggled?: () => void;
+}> = ({ onStatus, onToggled }) => {
   const [status, setStatus] = useState<InCallBookingStatus | null>(null);
   const [choice, setChoice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,6 +30,7 @@ export const InCallBookingCard: React.FC = () => {
   const apply = (s: InCallBookingStatus) => {
     setStatus(s);
     setChoice(s.eventType?.uri ?? s.eventTypes[0]?.uri ?? '');
+    onStatus?.(s.enabled);
   };
 
   useEffect(() => {
@@ -38,6 +44,7 @@ export const InCallBookingCard: React.FC = () => {
     try {
       const s = await fn();
       apply(s);
+      onToggled?.();
       toast.success(s.enabled ? 'In-call booking is on.' : 'In-call booking is off.');
     } catch (e) {
       toast.error(messageFor(e));
@@ -52,7 +59,7 @@ export const InCallBookingCard: React.FC = () => {
     : !status.calendly.connected
       ? 'Connect Calendly in Settings → Calendar first.'
       : !status.calendly.scopesOk
-        ? 'Calendly has not granted booking permission yet: add availability:read and scheduled_events:write to your Calendly OAuth app, set CALENDLY_BOOKING_SCOPES=1 in the backend .env, restart, then reconnect Calendly in Settings → Calendar.'
+        ? 'Calendly has not allowed booking for this office yet. Reconnect Calendly in Settings → Calendar; if this message stays, contact support.'
         : !status.telnyx.connected || !status.telnyx.hasAssistant
           ? 'Connect Telnyx and create your AI assistant first.'
           : status.eventTypes.length === 0

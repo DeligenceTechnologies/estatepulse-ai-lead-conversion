@@ -1,6 +1,7 @@
 import { ContactTopic } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsEmailAddress, IsPersonName, IsPhoneWithCountryCode, ToE164 } from '@/common/validation/decorators';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** An optional text field left blank is the same as one left out. */
@@ -18,12 +19,16 @@ export class CreateContactMessageDto {
   @Transform(trimmed)
   @IsString()
   @IsNotEmpty({ message: 'Enter your name' })
-  @MaxLength(120)
+  @MaxLength(100)
+  @IsPersonName('Name')
   name!: string;
 
+  /** We reply here, so not a placeholder domain or a throwaway inbox. */
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
-  @IsEmail({}, { message: 'Enter a valid email address' })
+  @IsString()
+  @IsNotEmpty({ message: 'Enter your email address' })
   @MaxLength(255)
+  @IsEmailAddress({ allowDisposable: false })
   email!: string;
 
   @Transform(trimmedOrNone)
@@ -32,10 +37,12 @@ export class CreateContactMessageDto {
   @MaxLength(160)
   company?: string;
 
-  @Transform(trimmedOrNone)
+  /** With its country code; stored as E.164. */
+  @ToE164({ empty: undefined })
   @IsOptional()
   @IsString()
-  @Matches(/^\+?[\d\s().-]{7,30}$/, { message: 'Enter a valid phone number' })
+  @MaxLength(50)
+  @IsPhoneWithCountryCode()
   phone?: string;
 
   @Transform(trimmed)

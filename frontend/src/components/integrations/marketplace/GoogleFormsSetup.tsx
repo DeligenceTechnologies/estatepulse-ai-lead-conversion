@@ -100,15 +100,24 @@ export const GoogleFormsSetup: React.FC<{
   }, [connection.id]);
 
   const taken = useMemo(() => new Map(Object.entries(fieldMap).map(([target, id]) => [id, target])), [fieldMap]);
-  const canSave = Boolean(form && questions?.length && (fieldMap.email || fieldMap.phone)) && !saving && !opening;
+  // The link in the box is not the form shown below (pasted and not opened yet): saving now would
+  // store the form shown, not the one pasted.
+  const parsedLink = formIdFrom(link);
+  const linkChanged = !('id' in parsedLink) || parsedLink.id !== form?.id;
+  const canSave = Boolean(form && questions?.length && (fieldMap.email || fieldMap.phone)) && !saving && !opening && !linkChanged;
   const detail = form?.detail as unknown as FormDetail | undefined;
 
   const save = async () => {
-    if (!form) return;
+    // From the box as it is now, and only when it is the form whose questions are shown.
+    const parsed = formIdFrom(link);
+    if (!form || !('id' in parsed) || parsed.id !== form.id) {
+      setError('Press Open form to load the link you pasted, then check the questions before saving.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const updated = await integrationsApi.updateSettings(connection.id, { formId: form.id, fieldMap });
+      const updated = await integrationsApi.updateSettings(connection.id, { formId: parsed.id, fieldMap });
       toast.success(updated.latestRun ? 'Saved. Importing responses from Google Forms now.' : 'Saved.');
       onSaved(updated);
     } catch (e) {
@@ -208,7 +217,10 @@ export const GoogleFormsSetup: React.FC<{
         </div>
       )}
 
-      <div className="flex items-center justify-end gap-2 pt-1">
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+        {form && linkChanged && link.trim() && !opening && (
+          <span className="text-2xs text-amber-200 mr-auto">Press Open form to load this link before saving.</span>
+        )}
         <Button variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>

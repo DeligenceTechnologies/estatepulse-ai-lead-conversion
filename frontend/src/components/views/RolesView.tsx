@@ -20,6 +20,7 @@ import {
 import { toast } from 'react-toastify';
 import { ApiError, messageFor } from '../../lib/api';
 import { confirmToast } from '../../lib/toast';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useAuth } from '../../context/AuthContext';
 import {
   createRole,
@@ -141,6 +142,8 @@ export const RolesView: React.FC = () => {
 
   const confirmDiscard = async (): Promise<boolean> =>
     !dirty || confirmToast('You have unsaved changes to this role. Discard them?', 'Discard');
+  // Switching roles asks above; leaving the page or closing the tab asks here.
+  useUnsavedChanges(dirty, 'You have unsaved changes to this role. Leave without saving them?');
 
   const select = async (role: Role): Promise<void> => {
     if (role.id === selectedId) {

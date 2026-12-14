@@ -6,7 +6,7 @@ import { ProfileMenu } from '../auth/ProfileMenu';
 import { DashboardSidebar, type NavGroup } from './DashboardSidebar';
 import { AppearanceButton } from './AppearanceButton';
 import { IconButton } from '../common/Button';
-import { AssistantDock } from '../assistant/AssistantDock';
+import { AssistantDock, DOCK_SPACE } from '../assistant/AssistantDock';
 import { useAssistant } from '../assistant/AssistantProvider';
 
 const COLLAPSED_KEY = 'ep_sidebar_collapsed';
@@ -109,8 +109,9 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
           </div>
         </header>
 
-        {/* Every view renders its own heading and actions below the navbar. */}
-        <main className="app-canvas flex-1 overflow-y-auto custom-scrollbar">
+        {/* Every view renders its own heading and actions below the navbar. With the assistant's
+            corner button showing, the bottom of the page keeps room for it, so nothing ends up under it. */}
+        <main className={`app-canvas flex-1 overflow-y-auto custom-scrollbar ${showAssistant ? DOCK_SPACE : ''}`}>
           {/* One broken page shows a message; the sidebar still works, and moving to another page tries again. */}
           <ErrorBoundary resetKey={activeId}>{children}</ErrorBoundary>
         </main>

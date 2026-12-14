@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Download, FileUp, Loader2, Upload } from 'lucide-react';
+import { CheckCircle2, Download, FileUp, Loader2, RefreshCw, Upload } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
   downloadTemplate,
@@ -20,15 +20,12 @@ import { OutreachPicker, initialLaunch, launchChoice, launchProblem, type Launch
 import { PreviewRowsTable, flagged } from './PreviewRowsTable';
 import { TimezoneNotice } from '../common/TimezoneNotice';
 import { Button, buttonClass } from '../common/Button';
+import { mappingKey, shouldAutoReread } from './mappingReread';
 
 const select =
   'w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-green-500/60';
 const primary = buttonClass();
 const secondary = buttonClass({ variant: 'secondary' });
-
-/** A mapping as a comparable string: the same pairs in any order are the same mapping. */
-const mappingKey = (columns: ColumnMapping[]): string =>
-  JSON.stringify([...columns].sort((a, b) => `${a.fieldKey}\u0000${a.target}`.localeCompare(`${b.fieldKey}\u0000${b.target}`)));
 
 const Stat: React.FC<{ label: string; value: number; tone?: 'ok' | 'warn' | 'bad' }> = ({ label, value, tone }) => (
   <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2">
@@ -99,6 +96,8 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const token = useRef<string>(crypto.randomUUID());
   // The mapping as the server last read the file under it. Changing a column re-reads.
   const previewed = useRef<string>('');
+  // A mapping whose re-read failed: not tried again on its own (that re-uploads the file each time), only by Retry.
+  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     getFileImportLimits()
@@ -120,6 +119,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
     setBusy('preview');
     setProgress({ phase: 'preview', fraction: 0 });
     setError(null);
+    setFailed(null);
     try {
       const p = await previewFile(f, columns, ws, (fraction) => setProgress({ phase: 'preview', fraction }));
       setPreview(p);
@@ -130,6 +130,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
       previewed.current = mappingKey(p.mapping.columns);
     } catch (e) {
       setError({ message: errorText(e), details: errorDetails(e) });
+      if (columns) setFailed(mappingKey(columns));
       // Nothing to show yet: back to choosing a file. (With a preview up, it stays, and the error says what went wrong.)
       if (!columns && !ws) {
         setPreview(null);
@@ -167,10 +168,10 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const columns = useMemo(() => columnsFromChoices(choices), [choices]);
   useEffect(() => {
     if (!file || !preview || busy) return;
-    if (mappingKey(columns) === previewed.current) return;
+    if (!shouldAutoReread(mappingKey(columns), previewed.current, failed)) return;
     const t = setTimeout(() => void read(file, columns, sheet), 400);
     return () => clearTimeout(t);
-  }, [columns, file, preview, busy, sheet, read]);
+  }, [columns, file, preview, busy, sheet, read, failed]);
 
   /**
    * 'all': import every importable row; the ticked ones are approved as they land, the rest wait for review.
@@ -211,11 +212,14 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
     setChoices({});
     setSelected(new Set());
     setError(null);
+    setFailed(null);
     setDone(null);
   };
 
   const canImport = Boolean(preview && preview.mapping.problems.length === 0 && preview.counts.importable > 0 && busy === null);
   const stale = preview !== null && mappingKey(columns) !== previewed.current;
+  // The re-read under the mapping on screen failed: the owner retries it, or changes the mapping.
+  const retryable = stale && failed === mappingKey(columns);
   const multiSheet = (preview?.file.sheets.length ?? 0) > 1;
 
   const cleanCount = useMemo(() => (preview?.rows ?? []).filter((r) => !flagged(r)).length, [preview]);
@@ -244,6 +248,14 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
       onClose={onClose}
     >
       {error && <SheetError message={error.message} details={error.details} />}
+      {error && retryable && file && busy === null && (
+        <div className="flex items-center justify-end gap-2 -mt-1">
+          <span className="text-2xs text-slate-400">Your column changes were not applied yet.</span>
+          <Button variant="danger-soft" size="sm" icon={<RefreshCw />} onClick={() => void read(file, columns, sheet)}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Step 3: done */}
       {done && (
@@ -450,7 +462,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                       Every row, read under this mapping. Clean rows are ticked: they are approved on import. Flagged rows wait in Import Review
                       unless you tick them.
                     </span>
-                    {(busy === 'preview' || stale) && <Loader2 className="w-3 h-3 animate-spin" />}
+                    {(busy === 'preview' || (stale && !retryable)) && <Loader2 className="w-3 h-3 animate-spin" />}
                   </>
                 }
               />

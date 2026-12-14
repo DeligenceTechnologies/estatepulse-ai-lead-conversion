@@ -149,6 +149,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return stored ?? piped;
   };
 
+  // A lead picked on a screen that could not show it (it was not loaded there) must not pop up on
+  // the next screen once that one loads it. Screens open leads they do not hold with useOpenLead.
+  useEffect(() => {
+    if (!selectedLeadId || findLead(selectedLeadId)) return;
+    const dangling = selectedLeadId;
+    setSelectedLeadId((id) => (id === dangling ? null : id));
+    // Only on a change of screen: a lead picked here may still be loading.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeView]);
+
   return (
     <AppContext.Provider
       value={{

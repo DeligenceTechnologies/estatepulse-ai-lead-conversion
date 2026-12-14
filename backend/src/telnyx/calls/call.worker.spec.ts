@@ -103,6 +103,19 @@ describe('CallWorker', () => {
     expect(slots.rename).toHaveBeenCalledWith(ORG, 'job-1', 'ccid-1');
   });
 
+  it('never fails the job once the call is placed, so the lead is not dialed twice', async () => {
+    const { worker, job, voice, slots, activity } = setup();
+    slots.rename.mockRejectedValueOnce(new Error('Redis connection lost'));
+    await expect(worker.process(job as any, 'tok')).resolves.toBeUndefined();
+    // The record that lets the AI join the call is made before the slot is touched.
+    expect(activity.startCall).toHaveBeenCalledWith(ORG, LEAD, 'ccid-1', {});
+    expect(voice.placeCall).toHaveBeenCalledTimes(1);
+
+    activity.startCall.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(worker.process(job as any, 'tok')).resolves.toBeUndefined();
+    expect(slots.rename).toHaveBeenCalledTimes(2);
+  });
+
   it('waits without dialing when the org is at its limit', async () => {
     const { worker, job, voice } = setup({ slot: false });
     await expect(worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);

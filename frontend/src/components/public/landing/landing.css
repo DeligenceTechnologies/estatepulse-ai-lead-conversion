@@ -183,10 +183,10 @@
 
 /* ---------- Sections ---------- */
 
-.lp-section { padding-block: 88px; }
-.lp-sec-head { display: grid; gap: 16px; max-width: 780px; margin-bottom: 44px; justify-items: start; }
+.lp-section { padding-block: 40px; }
+.lp-sec-head { display: grid; gap: 16px; max-width: 780px; margin-bottom: 36px; justify-items: start; }
 .lp-sec-head.center { margin-inline: auto; text-align: center; justify-items: center; }
-@media (max-width: 720px) { .lp-section { padding-block: 60px; } .lp-sec-head { margin-bottom: 32px; } }
+@media (max-width: 720px) { .lp-section { padding-block: 32px; } .lp-sec-head { margin-bottom: 28px; } }
 /* Sections reached by a link land below the sticky nav, not under it. */
 .lp main [id] { scroll-margin-top: 96px; }
 
@@ -337,8 +337,8 @@
 
 /* ---------- Works with (under the hero) ---------- */
 
-.lp-works { padding-block: 0 48px; }
-@media (max-width: 720px) { .lp-works { padding-bottom: 36px; } }
+.lp-works { padding-block: 0 24px; }
+@media (max-width: 720px) { .lp-works { padding-bottom: 24px; } }
 .lp-works-card { position: relative; border: 1px solid var(--line); border-radius: 28px; padding: 24px 28px 28px; background: color-mix(in srgb, var(--surface) 55%, transparent); transition: background-color 0.3s, border-color 0.3s; }
 .lp-works-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; margin-bottom: 22px; }
 .lp-works-top h2 { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
@@ -388,7 +388,7 @@
 .lp-stat p { margin: 0; font-size: 16px; line-height: 1.45; }
 .lp-stat a { margin-top: 6px; font-size: 12.5px; color: var(--faint); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .lp-stat a:hover { color: var(--muted); }
-.lp-why { margin-top: 56px; }
+.lp-why { margin-top: 44px; }
 .lp-why h3 { margin: 0 0 24px; text-align: center; font-size: 20px; font-weight: 800; letter-spacing: -0.015em; }
 .lp-why ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 28px 32px; }
 @media (min-width: 820px) { .lp-why ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -397,7 +397,7 @@
 .lp-why .ic svg { width: 19px; height: 19px; }
 .lp-why h4 { margin: 0 0 4px; font-size: 16.5px; font-weight: 800; }
 .lp-why p { margin: 0; font-size: 14.5px; color: var(--muted); }
-@media (max-width: 720px) { .lp-why { margin-top: 44px; } }
+@media (max-width: 720px) { .lp-why { margin-top: 36px; } }
 
 /* ---------- How it works: the three steps ---------- */
 
@@ -435,8 +435,8 @@
 
 /* ---------- Step 3: what happens when you ask ---------- */
 
-h3.lp-ask-steps-title { margin: 64px 0 36px; text-align: center; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
-@media (max-width: 720px) { h3.lp-ask-steps-title { margin: 48px 0 28px; } }
+h3.lp-ask-steps-title { margin: 48px 0 28px; text-align: center; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+@media (max-width: 720px) { h3.lp-ask-steps-title { margin: 36px 0 24px; } }
 .lp-steps-wrap { position: relative; }
 .lp-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 40px 32px; }
 @media (min-width: 640px) { .lp-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -462,7 +462,7 @@ h3.lp-ask-steps-title { margin: 64px 0 36px; text-align: center; font-size: 22px
 
 /* ---------- Product chapters ---------- */
 
-.lp-chapters { padding-top: 56px; }
+.lp-chapters { padding-top: 32px; }
 .lp-chap-bar { position: sticky; top: 86px; z-index: 30; display: flex; justify-content: center; margin-bottom: 16px; pointer-events: none; }
 .lp-chap-bar ol { pointer-events: auto; list-style: none; margin: 0; display: flex; gap: 2px; padding: 5px; max-width: 100%; overflow-x: auto; scrollbar-width: none; border-radius: 999px; background: color-mix(in srgb, var(--bg) 84%, transparent); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); border: 1px solid var(--line); box-shadow: 0 12px 30px -20px rgba(0, 0, 0, 0.5); }
 .lp-chap-bar ol::-webkit-scrollbar { display: none; }
@@ -474,10 +474,11 @@ h3.lp-ask-steps-title { margin: 64px 0 36px; text-align: center; font-size: 22px
 .lp-chap-pill { position: absolute; inset: 0; border-radius: 999px; background: var(--btn-bg); }
 @media (max-width: 640px) { .lp-chap-bar button { padding: 8px 12px; font-size: 13px; } .lp-chap-bar .n { display: none; } }
 
-.lp-chap { display: grid; gap: 40px; align-items: center; padding-block: 52px; border-top: 1px solid var(--line); }
+.lp-chap { display: grid; gap: 40px; align-items: center; padding-block: 36px; border-top: 1px solid var(--line); }
+.lp-chapters .lp-chap:last-child { padding-bottom: 0; }
 .lp-chap:first-child { border-top: 0; }
 .lp main .lp-chap { scroll-margin-top: 150px; }
-@media (min-width: 1000px) { .lp-chap { grid-template-columns: 0.85fr 1.15fr; gap: 72px; padding-block: 64px; } }
+@media (min-width: 1000px) { .lp-chap { grid-template-columns: 0.85fr 1.15fr; gap: 72px; padding-block: 44px; } }
 .lp-chap-copy { display: grid; gap: 16px; justify-items: start; }
 .lp-chap-num { font-family: var(--mono); font-size: 12.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
 .lp-chap-copy .lp-ticks { margin-top: 8px; }
@@ -745,7 +746,7 @@ h3.lp-ask-steps-title { margin: 64px 0 36px; text-align: center; font-size: 22px
 .lp-chats-foot svg { width: 15px; height: 15px; flex: none; color: var(--accent); }
 .lp-chats-foot span { flex: 1; min-width: 0; }
 .lp-chats-foot b { color: var(--accent); font-weight: 700; }
-.lp-mem-rules-lbl { margin: 40px 0 12px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.lp-mem-rules-lbl { margin: 32px 0 12px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .lp-mem-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
 .lp-mem-rules li { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 16px; border: 1px dashed var(--line-2); font-size: 14px; font-weight: 600; }
 .lp-mem-rules svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
@@ -794,7 +795,7 @@ h3.lp-ask-steps-title { margin: 64px 0 36px; text-align: center; font-size: 22px
 /* ---------- Integrations: a board of sockets ---------- */
 
 .lp-plugs { background: var(--bg-2); transition: background-color 0.3s; }
-.lp-plugs-head { display: grid; gap: 28px; align-items: end; margin-bottom: 40px; }
+.lp-plugs-head { display: grid; gap: 28px; align-items: end; margin-bottom: 36px; }
 .lp-plugs-head .lp-sec-head { margin-bottom: 0; }
 @media (min-width: 1000px) { .lp-plugs-head { grid-template-columns: 1fr auto; } }
 .lp-plug-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); width: fit-content; }
@@ -909,7 +910,7 @@ h3.lp-ask-steps-title { margin: 64px 0 36px; text-align: center; font-size: 22px
 
 /* ---------- Get started ---------- */
 
-.lp-final { padding-top: 40px; }
+.lp-final { padding-top: 24px; }
 /* Always the dark navy card, in both looks: the page ends on the brand colours. */
 .lp-final-card {
   --ink: #eaf1fa; --muted: #a9b9cf; --faint: #7d91ad; --line: rgba(255, 255, 255, 0.13); --line-2: rgba(255, 255, 255, 0.22);
@@ -1013,7 +1014,7 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 
 /* ---------- Footer ---------- */
 
-.lp-footer { border-top: 1px solid var(--line); padding-block: 64px 36px; overflow: hidden; }
+.lp-footer { border-top: 1px solid var(--line); padding-block: 48px 32px; overflow: hidden; }
 .lp-foot-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px; }
 @media (min-width: 960px) { .lp-foot-top { grid-template-columns: minmax(0, 1.25fr) minmax(0, 2fr); gap: 64px; } }
 .lp-foot-brand { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; justify-items: start; max-width: 400px; }

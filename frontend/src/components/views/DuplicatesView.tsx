@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Copy, GitMerge, Inbox, Loader2, MessageSquare, PhoneCall, RefreshCw, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
@@ -14,6 +14,8 @@ import {
 } from '../../utils/duplicatesApi';
 import { errorText } from '../common/SheetModal';
 import { Button } from '../common/Button';
+import { formatDate, formatDateTime } from '../../lib/datetime';
+import { appendPage } from '../../lib/paging';
 
 const card = 'bg-slate-900/90 border border-slate-800 rounded-2xl shadow-lg';
 const PAGE = 20;
@@ -71,7 +73,7 @@ const LeadSide: React.FC<{
         <button type="button" onClick={onOpen} className="text-left min-w-0 cursor-pointer group" title="Open this lead">
           <div className="text-sm font-semibold text-white truncate group-hover:underline">{lead.name}</div>
           <div className="text-2xs text-slate-500">
-            Added {new Date(lead.createdAt).toLocaleDateString()} · {lead.source?.name ?? 'Added by hand'}
+            Added {formatDate(lead.createdAt)} · {lead.source?.name ?? 'Added by hand'}
           </div>
         </button>
         {selectable && (
@@ -211,7 +213,7 @@ const PairCard: React.FC<{ pair: DuplicatePair; onDone: () => void }> = ({ pair,
       ) : (
         <p className="text-2xs text-slate-500 border-t border-slate-800 pt-3">
           {pair.status === 'merged' ? 'Merged' : 'Dismissed'}
-          {pair.resolvedAt ? ` on ${new Date(pair.resolvedAt).toLocaleString()}` : ''}
+          {pair.resolvedAt ? ` on ${formatDateTime(pair.resolvedAt)}` : ''}
         </p>
       )}
     </div>
@@ -230,21 +232,25 @@ export const DuplicatesView: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
+  // Only the newest load's answer is shown: after a quick tab switch the old tab's pairs must not land here.
+  const latest = useRef(0);
 
+  /** The first page from `offset` 0, or the next page from the number of pairs shown ("Show more"). */
   const load = useCallback(
-    async (more = false) => {
+    async (offset = 0) => {
+      const call = ++latest.current;
       setLoading(true);
       try {
-        const r = await listDuplicates(tab, PAGE, more ? items.length : 0);
-        setItems((prev) => (more ? [...prev, ...r.items] : r.items));
+        const r = await listDuplicates(tab, PAGE, offset);
+        if (call !== latest.current) return;
+        setItems((prev) => (offset > 0 ? appendPage(prev, r.items) : r.items));
         setTotal(r.total);
       } catch (e) {
-        toast.error(errorText(e));
+        if (call === latest.current) toast.error(errorText(e));
       } finally {
-        setLoading(false);
+        if (call === latest.current) setLoading(false);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tab],
   );
 
@@ -264,6 +270,14 @@ export const DuplicatesView: React.FC = () => {
     } finally {
       setScanning(false);
     }
+  };
+
+  // A new tab starts from its own first page, so "Show more" never counts the last tab's pairs.
+  const switchTab = (next: DuplicateStatus) => {
+    if (next === tab) return;
+    setTab(next);
+    setItems([]);
+    setTotal(0);
   };
 
   const remove = (id: string) => {
@@ -299,7 +313,7 @@ export const DuplicatesView: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={tab === id}
-            onClick={() => setTab(id)}
+            onClick={() => switchTab(id)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               tab === id ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
             }`}
@@ -331,7 +345,8 @@ export const DuplicatesView: React.FC = () => {
           ))}
           {items.length < total && (
             <div className="flex justify-center">
-              <Button variant="outline" size="sm" loading={loading} onClick={() => void load(true)}>
+              {/* From the pairs on screen now: resolved ones have left the list on the server too. */}
+              <Button variant="outline" size="sm" loading={loading} onClick={() => void load(items.length)}>
                 Show more ({total - items.length})
               </Button>
             </div>

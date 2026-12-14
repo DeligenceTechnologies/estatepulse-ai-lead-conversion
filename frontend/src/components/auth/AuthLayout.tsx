@@ -27,21 +27,26 @@ export const AuthLayout: React.FC<{
   subtitle: string;
   children: React.ReactNode;
   footer: React.ReactNode;
-}> = ({ title, subtitle, children, footer }) => (
-  <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 py-12 font-sans">
+  /**
+   * A wider card with less space around it, for a long form laid out in two columns (sign-up), so it
+   * fits a laptop screen without scrolling. Phones get the one narrow column either way.
+   */
+  wide?: boolean;
+}> = ({ title, subtitle, children, footer, wide = false }) => (
+  <div className={`min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 font-sans ${wide ? 'py-5 sm:py-6' : 'py-12'}`}>
     <ThemeToggle />
-    <div className="w-full max-w-md">
-      <div className="flex justify-center mb-8">
-        <BrandLogo variant="full" className="h-14 sm:h-16 w-auto" />
+    <div className={`w-full ${wide ? 'max-w-md sm:max-w-2xl' : 'max-w-md'}`}>
+      <div className={`flex justify-center ${wide ? 'mb-4' : 'mb-8'}`}>
+        <BrandLogo variant="full" className={wide ? 'h-11 sm:h-12 w-auto' : 'h-14 sm:h-16 w-auto'} />
       </div>
 
-      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-7">
+      <div className={`bg-slate-900/60 border border-slate-800 rounded-2xl ${wide ? 'p-5 sm:p-6' : 'p-7'}`}>
         <h1 className="text-xl font-bold tracking-tight">{title}</h1>
-        <p className="text-sm text-slate-400 mt-1 mb-6">{subtitle}</p>
+        <p className={`text-sm text-slate-400 mt-1 ${wide ? 'mb-5' : 'mb-6'}`}>{subtitle}</p>
         {children}
       </div>
 
-      <div className="text-center text-sm text-slate-400 mt-6">{footer}</div>
+      <div className={`text-center text-sm text-slate-400 ${wide ? 'mt-4' : 'mt-6'}`}>{footer}</div>
     </div>
   </div>
 );
@@ -56,6 +61,8 @@ interface FieldProps {
   value: string;
   autoComplete?: string;
   onChange: (value: string) => void;
+  /** Leaving the box: the form shows that field's problem from then on. */
+  onBlur?: () => void;
   disabled?: boolean;
   hint?: string;
   required?: boolean;
@@ -65,6 +72,8 @@ interface FieldProps {
   /** Shown under the input in place of the hint. */
   error?: string | null;
   autoFocus?: boolean;
+  /** Classes for the field's outer box, e.g. its column span in a grid. */
+  className?: string;
 }
 
 export const Field: React.FC<FieldProps> = ({
@@ -74,6 +83,7 @@ export const Field: React.FC<FieldProps> = ({
   value,
   autoComplete,
   onChange,
+  onBlur,
   disabled,
   hint,
   required,
@@ -81,8 +91,9 @@ export const Field: React.FC<FieldProps> = ({
   maxLength,
   placeholder,
   error,
+  className = '',
 }) => (
-  <label className="block">
+  <label className={`block ${className}`}>
     <span className="block text-xs font-medium text-slate-300 mb-1.5">{label}</span>
     <input
       name={name}
@@ -96,7 +107,8 @@ export const Field: React.FC<FieldProps> = ({
       placeholder={placeholder}
       aria-invalid={error ? true : undefined}
       onChange={(e) => onChange(e.target.value)}
-      className={`${inputClass} ${error ? 'border-red-800' : ''}`}
+      onBlur={onBlur}
+      className={`${inputClass} ${error ? '!border-red-700' : ''}`}
     />
     <FieldNote hint={hint} error={error} />
   </label>
@@ -109,17 +121,20 @@ export const PasswordField: React.FC<Omit<FieldProps, 'type'>> = ({
   value,
   autoComplete,
   onChange,
+  onBlur,
   disabled,
   hint,
   required,
   minLength,
   maxLength,
+  placeholder,
   error,
   autoFocus,
+  className = '',
 }) => {
   const [visible, setVisible] = useState(false);
   return (
-    <label className="block">
+    <label className={`block ${className}`}>
       <span className="block text-xs font-medium text-slate-300 mb-1.5">{label}</span>
       <div className="relative">
         <input
@@ -131,10 +146,12 @@ export const PasswordField: React.FC<Omit<FieldProps, 'type'>> = ({
           required={required}
           minLength={minLength}
           maxLength={maxLength}
+          placeholder={placeholder}
           autoFocus={autoFocus}
           aria-invalid={error ? true : undefined}
           onChange={(e) => onChange(e.target.value)}
-          className={`${inputClass} pr-10 ${error ? 'border-red-800' : ''}`}
+          onBlur={onBlur}
+          className={`${inputClass} pr-10 ${error ? '!border-red-700' : ''}`}
         />
         <button
           type="button"
@@ -151,7 +168,8 @@ export const PasswordField: React.FC<Omit<FieldProps, 'type'>> = ({
   );
 };
 
-const FieldNote: React.FC<{ hint?: string; error?: string | null }> = ({ hint, error }) =>
+/** The hint under a field, or its problem in red in place of the hint. */
+export const FieldNote: React.FC<{ hint?: string; error?: string | null }> = ({ hint, error }) =>
   error ? (
     <span className="block text-xs text-red-400 mt-1">{error}</span>
   ) : hint ? (

@@ -10,7 +10,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { ROOT_ROUTES } from './root-routes';
 import { AppError } from './common/errors/app-error';
-import { sha256Hex } from './common/utils/crypto';
+import { makeRateLimitKey } from './common/http/rate-limit-key';
 
 /** Provider deliveries (Telnyx, calendars, booking tools, Stripe) get their own generous per-IP bucket. */
 const INBOUND_PREFIXES = ['/webhooks/', '/tools/', '/calendar/webhooks/', '/billing/webhook'];
@@ -39,6 +39,7 @@ async function bootstrap() {
   const config = app.get(ConfigService);
   const port = config.get<number>('PORT', 4000);
   const testing = config.get<string>('NODE_ENV') === 'test';
+  const rateLimitKey = makeRateLimitKey(config.getOrThrow<string>('JWT_ACCESS_SECRET'));
 
   // X-Forwarded-For is a header anyone can write, so it is read only from hops we run:
   // TRUST_PROXY names them by address, subnet or keyword ('loopback' for a proxy on this
@@ -71,10 +72,7 @@ async function bootstrap() {
       limit: testing ? Number.MAX_SAFE_INTEGER : 240,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
-      keyGenerator: (req) => {
-        const auth = req.headers.authorization;
-        return auth?.startsWith('Bearer ') ? `s:${sha256Hex(auth.slice(7)).slice(0, 32)}` : `i:${ipKeyGenerator(req.ip ?? '')}`;
-      },
+      keyGenerator: (req) => rateLimitKey(req, 's'),
       skip: (req) => inbound(req.path) || req.path === `${API_PREFIX}/v1/events`,
       handler: limited('Too many requests, please try again later'),
     }),
@@ -116,10 +114,7 @@ async function bootstrap() {
       limit: testing ? Number.MAX_SAFE_INTEGER : 30,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
-      keyGenerator: (req) => {
-        const auth = req.headers.authorization;
-        return auth?.startsWith('Bearer ') ? `b:${sha256Hex(auth.slice(7)).slice(0, 32)}` : `bi:${ipKeyGenerator(req.ip ?? '')}`;
-      },
+      keyGenerator: (req) => rateLimitKey(req, 'b'),
       skip: (req) => req.method !== 'POST',
       handler: limited('Too many billing requests, please try again in a few minutes'),
     }),
@@ -134,10 +129,7 @@ async function bootstrap() {
       limit: testing ? Number.MAX_SAFE_INTEGER : 60,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
-      keyGenerator: (req) => {
-        const auth = req.headers.authorization;
-        return auth?.startsWith('Bearer ') ? `n:${sha256Hex(auth.slice(7)).slice(0, 32)}` : `ni:${ipKeyGenerator(req.ip ?? '')}`;
-      },
+      keyGenerator: (req) => rateLimitKey(req, 'n'),
       skip: (req) => req.method === 'GET',
       handler: limited('Too many integration requests, please try again in a few minutes'),
     }),

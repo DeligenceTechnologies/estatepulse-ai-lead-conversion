@@ -22,7 +22,7 @@ import { formatDate } from '../../lib/datetime';
 import { Button } from '../common/Button';
 
 const field =
-  'bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 ' +
+  'bg-slate-950 border border-slate-800 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs text-slate-100 ' +
   'focus:outline-none focus:border-emerald-500/60 disabled:opacity-40 cursor-pointer';
 
 /** "2 minutes ago" — good enough, and it never claims more precision than it has. */
@@ -68,7 +68,10 @@ export const AgentAvailability: React.FC = () => {
   const [days, setDays] = useState<AvailabilityDay[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
+  // A failed load shows the error and a Retry, never stand-in values: a made-up "Not connected"
+  // and empty hours read as the truth, and the hours could then be saved over the real ones.
   const load = useCallback(async () => {
     try {
       const [s, a] = await Promise.all([getMyCalendar(), getMyAvailability()]);
@@ -78,19 +81,17 @@ export const AgentAvailability: React.FC = () => {
       setError(null);
     } catch (e) {
       setError(e instanceof ApiError ? messageFor(e) : String(e));
-      setStatus(
-        (prev) =>
-          prev ?? {
-            organizationConnected: false,
-            provider: null,
-            syncEnabled: false,
-            schedulingUserId: null,
-            schedulingUrl: null,
-            lastSyncedAt: null,
-          },
-      );
     }
   }, []);
+
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      await load();
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -113,7 +114,10 @@ export const AgentAvailability: React.FC = () => {
 
   const saveHours = () =>
     run('hours', async () => {
-      await saveMyAvailability(days);
+      // What the server stored, so the form is right even if the reload after it fails.
+      const saved = await saveMyAvailability(days);
+      setAvailability(saved);
+      setDays(saved.days);
       toast.success('Availability saved.');
     });
 
@@ -124,16 +128,36 @@ export const AgentAvailability: React.FC = () => {
   // yet, and inventing one would be a guess the agent might act on.
   const providerLabel = status?.provider ? PROVIDER_LABEL[status.provider] : 'Scheduling';
 
+  const errorBanner = error && (
+    <div role="alert" className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5 text-xs text-rose-200">
+      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+      <span className="flex-1">{error}</span>
+      <Button variant="danger-soft" size="sm" onClick={() => void retry()} loading={retrying}>
+        Retry
+      </Button>
+    </div>
+  );
+
   if (!status) {
     return (
-      <div className="p-6 max-w-7xl mx-auto text-slate-100">
-        <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+      <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
+        {error ? (
+          <>
+            <div>
+              <h2 className="text-xl font-bold text-white tracking-tight">Availability</h2>
+              <p className="text-xs text-slate-400">Your calendar and working hours could not be loaded.</p>
+            </div>
+            {errorBanner}
+          </>
+        ) : (
+          <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+        )}
       </div>
     );
   }
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
       <div>
         <h2 className="text-xl font-bold text-white tracking-tight">Availability</h2>
         <p className="text-xs text-slate-400">
@@ -141,17 +165,12 @@ export const AgentAvailability: React.FC = () => {
         </p>
       </div>
 
-      {error && (
-        <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2 text-xs text-rose-200">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
-        </div>
-      )}
+      {errorBanner}
 
       {/* ---------------------------------------------------------------- */}
       {/* Scheduling — the office's account, not yours                      */}
       {/* ---------------------------------------------------------------- */}
-      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
+      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
@@ -244,7 +263,7 @@ export const AgentAvailability: React.FC = () => {
       {/* ---------------------------------------------------------------- */}
       {/* Working hours                                                     */}
       {/* ---------------------------------------------------------------- */}
-      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
+      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h3 className="text-sm font-bold text-white">Working hours</h3>
@@ -260,9 +279,11 @@ export const AgentAvailability: React.FC = () => {
 
         <div className="space-y-1.5">
           {days.map((d) => (
+            // Wraps on a phone: the day on one line, its two times on the next, instead of
+            // the end time running off the screen.
             <div
               key={d.dayOfWeek}
-              className="flex items-center gap-3 bg-slate-950 border border-slate-800/80 rounded-xl px-3 py-2"
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-slate-950 border border-slate-800/80 rounded-xl px-3 py-2"
             >
               <label className="flex items-center gap-2 w-32 shrink-0 cursor-pointer">
                 <input
@@ -278,21 +299,25 @@ export const AgentAvailability: React.FC = () => {
                 </span>
               </label>
 
-              <input
-                type="time"
-                value={d.startTime}
-                disabled={!d.isAvailable}
-                onChange={(e) => patchDay(d.dayOfWeek, { startTime: e.target.value })}
-                className={field}
-              />
-              <span className="text-slate-600 text-xs">to</span>
-              <input
-                type="time"
-                value={d.endTime}
-                disabled={!d.isAvailable}
-                onChange={(e) => patchDay(d.dayOfWeek, { endTime: e.target.value })}
-                className={field}
-              />
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <input
+                  type="time"
+                  value={d.startTime}
+                  disabled={!d.isAvailable}
+                  onChange={(e) => patchDay(d.dayOfWeek, { startTime: e.target.value })}
+                  aria-label={`${DAY_NAMES[d.dayOfWeek]} start`}
+                  className={field}
+                />
+                <span className="text-slate-600 text-xs">to</span>
+                <input
+                  type="time"
+                  value={d.endTime}
+                  disabled={!d.isAvailable}
+                  onChange={(e) => patchDay(d.dayOfWeek, { endTime: e.target.value })}
+                  aria-label={`${DAY_NAMES[d.dayOfWeek]} end`}
+                  className={field}
+                />
+              </div>
 
               {d.endTime <= d.startTime && (
                 <span className="text-xs text-rose-300">End must be after start</span>

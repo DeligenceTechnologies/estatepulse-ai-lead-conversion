@@ -14,6 +14,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { DEFAULT_ROLES, effectivePermissions } from '@/role/permissions';
+import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
 
 const OMIT_PASSWORD = { password: true } as const;
 
@@ -38,6 +39,8 @@ export class AuthService {
    */
   async register(dto: RegisterDto, meta: SessionMeta) {
     const { organizationName, password, timezone: chosenZone, ...owner } = dto;
+    // A typo'd or made-up domain (gmial.con, xyz.abc) would leave the account waiting on an email that never comes.
+    await assertEmailDomainAcceptsMail(owner.email);
     const verificationRequired = this.verification.required;
     const passwordHash = await hashPassword(password);
     // The office zone the form offered (America/New_York unless changed); the owner's own zone starts the same.
@@ -99,7 +102,7 @@ export class AuthService {
   }
 
   async login({ email, password, keepSignIn = false }: LoginDto, meta: SessionMeta) {
-    await this.throttle.assertNotLocked(email);
+    await this.throttle.assertNotLocked(email, meta.ipAddress);
     const user = await this.prisma.user.findUnique({
       where: { email },
       include: { organization: { select: { status: true } } },
@@ -107,7 +110,7 @@ export class AuthService {
 
     const isMatch = await verifyPassword(password, user?.password ?? (await dummyPasswordHash));
     if (!user || !isMatch) {
-      await this.throttle.recordFailure(email);
+      await this.throttle.recordFailure(email, meta.ipAddress);
       throw authError(HttpStatus.UNAUTHORIZED, 'Invalid credentials', AuthErrorCode.INVALID_CREDENTIALS);
     }
     await this.throttle.clear(email);

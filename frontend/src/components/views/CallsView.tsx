@@ -9,19 +9,25 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
+import { friendly } from '../../lib/api';
 import { useLiveQuery } from '../../lib/useLiveQuery';
 import { listMembers, type OrganizationMember } from '../../utils/agentsApi';
 import {
   getCall,
-  listCalls,
+  pageCalls,
   type CallDetail,
   type CallOutcome,
-  type CallRow,
+  type CallPage,
 } from '../../utils/historyApi';
 import { CallQualificationCard } from './CallQualificationCard';
 import { addDays, dayFromIsoDate, formatDateTime } from '../../lib/datetime';
 import { Button } from '../common/Button';
+import { ListPager } from '../common/ListPager';
+import { LoadError } from '../common/LoadError';
 import { Select } from '../common/Select';
+
+/** Calls per page of the list. */
+const PAGE_SIZE = 50;
 
 const dayStartIso = (date: string): string | undefined => {
   const day = date ? dayFromIsoDate(date) : null;
@@ -192,28 +198,50 @@ export const CallsView: React.FC = () => {
       .catch(() => setAgents([]));
   }, []);
 
+  const filterKey = `${search}|${outcome}|${temperature}|${agentId}|${from}|${to}`;
+  // A page belongs to the filters it was picked under: new filters start again
+  // from the first page, in the same render (no extra fetch of the old page).
+  const [paging, setPaging] = useState({ filterKey, page: 1 });
+  const page = paging.filterKey === filterKey ? paging.page : 1;
+  const setPage = (next: number) => setPaging({ filterKey, page: next });
+
+  // The server filters, counts and pages, so the figures cover every matching
+  // call, not just the page on screen.
   const fetchCalls = useCallback(
     () =>
-      listCalls({
-        q: search || undefined,
-        outcome: outcome || undefined,
-        temperature: temperature || undefined,
-        agentId: agentId || undefined,
-        // Dates arrive as yyyy-mm-dd: days in the user's timezone, sent as
-        // the UTC instants they start and end at (`to` takes its whole day).
-        from: dayStartIso(from),
-        to: dayEndIso(to),
-      }),
-    [search, outcome, temperature, agentId, from, to],
+      friendly(
+        pageCalls({
+          page,
+          limit: PAGE_SIZE,
+          q: search || undefined,
+          outcome: outcome || undefined,
+          temperature: temperature || undefined,
+          agentId: agentId || undefined,
+          // Dates arrive as yyyy-mm-dd: days in the user's timezone, sent as
+          // the UTC instants they start and end at (`to` takes its whole day).
+          from: dayStartIso(from),
+          to: dayEndIso(to),
+        }),
+      ),
+    [page, search, outcome, temperature, agentId, from, to],
   );
 
-  const callsQuery = useLiveQuery<CallRow[]>(fetchCalls, {
-    refreshKey: `${search}|${outcome}|${temperature}|${agentId}|${from}|${to}`,
+  const callsQuery = useLiveQuery<CallPage>(fetchCalls, {
+    refreshKey: `${page}|${filterKey}`,
   });
-  const calls = callsQuery.data ?? [];
+  const calls = callsQuery.data?.data ?? [];
+  const meta = callsQuery.data?.meta ?? null;
+  const summary = callsQuery.data?.summary ?? null;
+  // Failed with nothing to show: the error stands in for the list and the figures.
+  const failed = callsQuery.data === null && callsQuery.error !== null;
+
+  // A page past the end (the matches shrank while it was open) steps back to the last one.
+  useEffect(() => {
+    if (meta && meta.count === 0 && meta.page > 1 && meta.total > 0) setPage(Math.max(1, meta.totalPages));
+  }, [meta]);
 
   const fetchDetail = useCallback(
-    () => (selectedId ? getCall(selectedId) : Promise.resolve(null)),
+    () => (selectedId ? friendly(getCall(selectedId)) : Promise.resolve(null)),
     [selectedId],
   );
   const detailQuery = useLiveQuery<CallDetail | null>(fetchDetail, { refreshKey: selectedId });
@@ -240,12 +268,11 @@ export const CallsView: React.FC = () => {
 
   const filtered = outcome || temperature || agentId || from || to || search;
 
-  // Figures for the calls on screen (the current filters, newest 200).
-  const connected = calls.filter((c) => c.outcome !== 'NO_ANSWER' && c.outcome !== 'FAILED' && c.outcome !== 'IN_PROGRESS');
-  const timed = calls.filter((c) => c.durationSeconds != null && c.durationSeconds > 0);
-  const avgSeconds = timed.length ? Math.round(timed.reduce((t, c) => t + (c.durationSeconds ?? 0), 0) / timed.length) : null;
-  const booked = calls.filter((c) => c.outcome === 'APPOINTMENT_BOOKED').length;
-  const pct = (n: number) => (calls.length ? `${Math.round((n / calls.length) * 100)}% of calls` : undefined);
+  // Figures over every call the filters match. Until they arrive (or when the
+  // read failed) they show a dash: a zero would read as a real answer.
+  const count = (n: number | undefined) => (n === undefined ? '—' : n.toLocaleString());
+  const pct = (n: number | undefined) =>
+    summary && n !== undefined && summary.total ? `${Math.round((n / summary.total) * 100)}% of calls` : undefined;
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
@@ -257,10 +284,10 @@ export const CallsView: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Total calls" value={calls.length.toLocaleString()} hint={filtered ? 'Matching your filters' : undefined} />
-        <Stat label="Connected" value={connected.length.toLocaleString()} hint={pct(connected.length)} />
-        <Stat label="Avg. duration" value={duration(avgSeconds)} />
-        <Stat label="Appointments booked" value={booked.toLocaleString()} hint={pct(booked)} />
+        <Stat label="Total calls" value={count(summary?.total)} hint={filtered && summary ? 'Matching your filters' : undefined} />
+        <Stat label="Connected" value={count(summary?.connected)} hint={pct(summary?.connected)} />
+        <Stat label="Avg. duration" value={duration(summary?.avgSeconds ?? null)} />
+        <Stat label="Appointments booked" value={count(summary?.booked)} hint={pct(summary?.booked)} />
       </div>
 
       {callsQuery.stale && (
@@ -340,22 +367,28 @@ export const CallsView: React.FC = () => {
         <div className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl">
           <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-xs">
             <span className="font-semibold text-slate-200">
-              {calls.length} call{calls.length === 1 ? '' : 's'}
+              {meta ? `${meta.total.toLocaleString()} call${meta.total === 1 ? '' : 's'}` : 'Calls'}
             </span>
-            {calls.length === 200 && (
-              <span className="text-2xs text-slate-500">showing the newest 200</span>
-            )}
           </div>
 
           <div className="space-y-2.5 max-h-[580px] overflow-y-auto custom-scrollbar pr-1">
-            {calls.length === 0 && (
-              <div className="text-xs text-slate-500 py-8 text-center">
-                {callsQuery.data === null
-                  ? 'Loading…'
-                  : filtered
-                    ? 'No calls match these filters.'
-                    : 'No calls yet. They appear here as soon as the AI places one.'}
-              </div>
+            {failed ? (
+              <LoadError
+                title="Couldn't load your calls"
+                message={callsQuery.error ?? ''}
+                onRetry={callsQuery.refresh}
+                retrying={callsQuery.refreshing}
+              />
+            ) : (
+              calls.length === 0 && (
+                <div className="text-xs text-slate-500 py-8 text-center">
+                  {callsQuery.data === null
+                    ? 'Loading…'
+                    : filtered
+                      ? 'No calls match these filters.'
+                      : 'No calls yet. They appear here as soon as the AI places one.'}
+                </div>
+              )
             )}
 
             {calls.map((call) => (
@@ -424,6 +457,15 @@ export const CallsView: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {meta && (
+            <ListPager
+              meta={meta}
+              onPageChange={setPage}
+              disabled={callsQuery.data === null}
+              labels={{ previous: 'Newer calls', next: 'Older calls' }}
+            />
+          )}
         </div>
 
         {/* Detail */}
@@ -500,9 +542,18 @@ export const CallsView: React.FC = () => {
               </div>
             </div>
           </div>
+        ) : selectedId && detailQuery.error ? (
+          <div className="lg:col-span-7">
+            <LoadError
+              title="Couldn't load this call"
+              message={detailQuery.error}
+              onRetry={detailQuery.refresh}
+              retrying={detailQuery.refreshing}
+            />
+          </div>
         ) : (
           <div className="lg:col-span-7 flex items-center justify-center p-12 text-xs text-slate-500">
-            {selectedId ? 'Loading call…' : 'Select a call to inspect.'}
+            {selectedId ? 'Loading call…' : failed ? '' : 'Select a call to inspect.'}
           </div>
         )}
       </div>

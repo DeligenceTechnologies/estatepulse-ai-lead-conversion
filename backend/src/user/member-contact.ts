@@ -1,11 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
-import { normalizePhone } from '@/telnyx/phone';
+import { phoneE164 } from '@/common/validation/contact-rules';
 import { cleanServiceAreas } from '@/transfer/live-transfer';
 
-/** Every member has a phone that can be dialed: a country code and at least 8 digits. */
+/** Every member has a phone that can be dialed: its country code, and valid for that country. */
 export function assertMemberPhone(phone: string | null | undefined): void {
-  const raw = (phone ?? '').trim();
-  if (!raw.startsWith('+') || normalizePhone(raw).length < 8) {
+  if (!phoneE164(phone ?? '')) {
     throw new BadRequestException('Add a phone number with its country code (e.g. +1 512 555 0100).');
   }
 }

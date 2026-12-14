@@ -22,12 +22,15 @@ export const StrategyEditor: React.FC = () => {
   const [details, setDetails] = useState<BusinessDetailsView | null>(null);
   const setSteps = (next: (ss: StrategyStep[]) => StrategyStep[]) => setStepsRaw((ss) => fit(next(ss)));
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true);
+    setLoadFailed(false);
     getStrategy()
       .then((s: Strategy) => setStepsRaw(fit(s.steps || [])))
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
-  }, []);
+  };
+  useEffect(load, []);
 
   useEffect(() => {
     getBusinessDetails()
@@ -95,8 +98,12 @@ export const StrategyEditor: React.FC = () => {
   }
   if (loadFailed) {
     return (
-      <div className="flex items-center gap-1.5 text-xs text-amber-400 pt-1">
-        <AlertTriangle className="w-3.5 h-3.5" /> Strategy engine offline — start the backend
+      <div role="alert" className="flex items-center gap-2 text-xs text-amber-400 pt-1">
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <span className="flex-1">Couldn't load your outreach steps. Check your connection and try again.</span>
+        <Button variant="outline" size="sm" onClick={load}>
+          Retry
+        </Button>
       </div>
     );
   }

@@ -16,6 +16,7 @@ import { useLiveQuery } from '../../lib/useLiveQuery';
 import { listAppointments, type Appointment } from '../../utils/calendarApi';
 import { formatDate, formatTime } from '../../lib/datetime';
 import { Button } from '../common/Button';
+import { useOpenLead } from '../leads/useOpenLead';
 
 type Tab = 'upcoming' | 'past' | 'cancelled' | 'all';
 
@@ -56,7 +57,18 @@ function statusTone(status: string): string {
  *    say so.
  */
 export const AppointmentsView: React.FC = () => {
-  const { setSelectedLeadId, setActiveView } = useApp();
+  const { setActiveView } = useApp();
+  // Read fresh by id: the booked lead is often not among the leads loaded at startup.
+  const openLead = useOpenLead();
+  const [opening, setOpening] = useState<string | null>(null);
+  const viewLead = async (leadId: string) => {
+    setOpening(leadId);
+    try {
+      await openLead(leadId);
+    } finally {
+      setOpening(null);
+    }
+  };
   // Set when the owner also takes leads: their own bookings get a "Mine" entry.
   const { agentProfileId } = useAuth();
   const [tab, setTab] = useState<Tab>('upcoming');
@@ -262,7 +274,12 @@ export const AppointmentsView: React.FC = () => {
                 </div>
 
                 <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
-                  <Button variant="link" onClick={() => setSelectedLeadId(appt.leadId)}>
+                  <Button
+                    variant="link"
+                    loading={opening === appt.leadId}
+                    disabled={opening !== null}
+                    onClick={() => void viewLead(appt.leadId)}
+                  >
                     View Lead Profile →
                   </Button>
 

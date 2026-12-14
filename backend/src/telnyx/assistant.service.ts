@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { withBookingSection } from '@/calendar/booking/booking-prompt';
+import { withBookingSection, withoutBookingSection } from '@/calendar/booking/booking-prompt';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { knowledgeEntries, withKnowledgeSection } from './knowledge';
@@ -8,10 +8,26 @@ import { memoryVariables, qualificationSection, withQualificationSection } from 
 import { QualificationQuestionsService } from './qualification-questions.service';
 import { SmsConversationService } from './sms/sms-conversation.service';
 import { RECORDING_NOTICE } from './recording-notice';
-import { withSmsSection } from './sms/sms-prompt';
+import { withSmsSection, withoutSmsSection } from './sms/sms-prompt';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
 import { callToolsSettings, withCallToolsSection } from './tools/call-tools';
 import { DEFAULT_VOICE_ID } from './voices/voice-catalog';
+import { phoneE164 } from '@/common/validation/contact-rules';
+
+/**
+ * Where a call goes when the agent fails: a SIP address, or a number with its country code (kept
+ * as E.164). Blank turns it off. Anything else would only surface as a dropped live call.
+ */
+function fallbackDestination(raw: unknown): string | null {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  if (/^sip:[^\s@]+@[^\s@]+$/i.test(text)) return text;
+  const e164 = phoneE164(text);
+  if (!e164) {
+    throw new AppError('VALIDATION_ERROR', 'Enter the fallback number with its country code (e.g. +1 512 555 0147), a SIP address, or leave it blank.');
+  }
+  return e164;
+}
 
 const BASE = 'https://api.telnyx.com/v2/ai/assistants';
 
@@ -272,12 +288,19 @@ export class AssistantService {
     await this.syncKnowledge(orgId).catch(() => undefined);
   }
 
+  /**
+   * The booking section follows the In-call booking switch both ways. A form
+   * save sends back the prompt the page loaded, so with booking off since then
+   * it would otherwise put the removed section back. When the setting cannot
+   * be read, the prompt is left as sent rather than guessed at.
+   */
   private async keepBookingSection(orgId: string, instructions: string): Promise<string> {
     const settings = await this.prisma.organizationSetting
       .findUnique({ where: { orgId }, select: { inCallBooking: true } })
-      .catch(() => null);
+      .catch(() => undefined);
+    if (settings === undefined) return instructions;
     const cfg = (settings?.inCallBooking ?? null) as { eventTypeName?: string; durationMinutes?: number } | null;
-    if (!cfg?.eventTypeName || !cfg.durationMinutes) return instructions;
+    if (!cfg?.eventTypeName || !cfg.durationMinutes) return withoutBookingSection(String(instructions));
     return withBookingSection(String(instructions), cfg.eventTypeName, cfg.durationMinutes);
   }
 
@@ -308,7 +331,8 @@ export class AssistantService {
     if (patch.instructions != null) {
       const withKnowledge = await this.keepKnowledgeSection(orgId, String(patch.instructions), Boolean(retrievalTool(cur)));
       const withBooking = await this.keepBookingSection(orgId, withQualificationSection(withKnowledge));
-      const withTexting = texting ? withSmsSection(withBooking) : withBooking;
+      // Both ways, like booking: with texting off, a save must not bring back its section (and the internal URL in it).
+      const withTexting = texting ? withSmsSection(withBooking) : withoutSmsSection(withBooking);
       body.instructions = await this.keepCallToolsSection(orgId, withTexting);
     }
     if (patch.greeting != null) body.greeting = withoutRecordingNotice(patch.greeting);
@@ -406,7 +430,7 @@ export class AssistantService {
       if (patch.user_idle_reply_secs != null) ts.user_idle_reply_secs = Number(patch.user_idle_reply_secs);
       if (patch.disable_dtmf != null) ts.disable_dtmf = !!patch.disable_dtmf;
       if (patch.noise_suppression != null) ts.noise_suppression = patch.noise_suppression;
-      if (patch.fallback_destination != null) ts.fallback_destination = patch.fallback_destination || null;
+      if (patch.fallback_destination != null) ts.fallback_destination = fallbackDestination(patch.fallback_destination);
       if (patch.record_calls != null) ts.recording_settings = { ...(ts.recording_settings ?? {}), enabled: false };
       body.telephony_settings = ts;
     }
