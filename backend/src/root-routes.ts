@@ -24,6 +24,8 @@ export const ROOT_ROUTES = [
   // Registered in the Slack app settings (Event Subscriptions, Interactivity).
   'webhooks/slack/events',
   'webhooks/slack/interactions',
+  // The Redirect URL in the Slack app's settings for Sign in with Slack (linking a member's own account).
+  'slack/sign-in/callback',
   // The webhook target in the HubSpot app's config (webhooks-hsmeta.json).
   'webhooks/hubspot',
   // Pasted by owners into their own apps and forms (custom webhooks).

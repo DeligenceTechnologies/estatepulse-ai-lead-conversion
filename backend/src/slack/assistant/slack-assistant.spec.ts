@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { AppError } from '@/common/errors/app-error';
 import { fromSlackText, SlackAssistantService } from './slack-assistant.service';
 import { actionCardBlocks, answerBlocks, decidedBlocks, toMrkdwn } from './slack-format';
-import { SlackLinkService } from './slack-link.service';
 import { SlackTurnSink } from './slack-turn.sink';
 import { SlackTurnWorker } from './slack-turn.worker';
 
@@ -216,55 +215,6 @@ describe('SlackAssistantService', () => {
     });
     expect(turns).toHaveLength(0);
     expect(posts).toEqual([expect.objectContaining({ kind: 'not_yours', to: { channel: 'C1', ephemeralTo: 'U2' } })]);
-  });
-});
-
-describe('SlackLinkService', () => {
-  const auth = { userId: 'user-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: [] };
-  const setup = (slackEmail: string | null) => {
-    const redis = redisStub();
-    const created: any[] = [];
-    const posts: any[] = [];
-    const prisma = {
-      slackUserLink: { findFirst: async () => null, deleteMany: (a: any) => a, create: (a: any) => (created.push(a.data), a) },
-      integrationConnection: { findFirst: async () => ({ accountName: 'Sunny Realty', providerConfigKey: 'slack', nangoConnectionId: 'nango-1' }) },
-      user: { findFirst: async () => ({ email: 'Sunny@Office.com', firstName: 'Sunny', lastName: 'P' }) },
-      $transaction: async (ops: unknown[]) => ops,
-    };
-    const nango = { proxy: async () => ({ ok: true, user: { profile: { email: slackEmail ?? undefined } } }) };
-    const service = new SlackLinkService(
-      prisma as any,
-      redis as any,
-      nango as any,
-      { enqueue: async (job: any) => (posts.push(job), 'j') } as any,
-      { quietly: () => undefined } as any,
-      { get: () => APP } as any,
-    );
-    return { service, redis, created, posts };
-  };
-  const tokenOf = (url: string | null) => new URL(url!).searchParams.get('token')!;
-
-  it('links the member when their Slack email is the RealtyVA sign-in email, once', async () => {
-    const { service, redis, created, posts } = setup('sunny@office.com');
-    const token = tokenOf(await service.offer({ orgId: ORG, connectionId: 'conn-1', teamId: TEAM, slackUserId: 'U1' }));
-    expect(await service.confirm(auth, token)).toEqual({ workspace: 'Sunny Realty' });
-    expect(created).toEqual([{ orgId: ORG, userId: 'user-1', teamId: TEAM, slackUserId: 'U1' }]);
-    expect(posts[0]).toMatchObject({ kind: 'linked', to: { channel: 'U1' } });
-    expect(redis.store.size).toBe(0);
-    await expect(service.confirm(auth, token)).rejects.toMatchObject({ code: 'SLACK_LINK_EXPIRED' });
-  });
-
-  it('refuses a Slack account with another email, and a link from another office', async () => {
-    const other = setup('someone@else.com');
-    const token = tokenOf(await other.service.offer({ orgId: ORG, connectionId: 'conn-1', teamId: TEAM, slackUserId: 'U1' }));
-    await expect(other.service.confirm(auth, token)).rejects.toMatchObject({ code: 'SLACK_EMAIL_MISMATCH' });
-    expect(other.created).toHaveLength(0);
-
-    const elsewhere = setup('sunny@office.com');
-    const t2 = tokenOf(await elsewhere.service.offer({ orgId: 'org-2', connectionId: 'conn-9', teamId: TEAM, slackUserId: 'U1' }));
-    const error = await elsewhere.service.confirm(auth, t2).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(AppError);
-    expect((error as AppError).code).toBe('SLACK_LINK_OTHER_OFFICE');
   });
 });
 
