@@ -1,27 +1,28 @@
 import React from 'react';
-import { PhoneOff } from 'lucide-react';
+import { PhoneCall, PhoneOff } from 'lucide-react';
 import { DemoCallButton } from './DemoCallModal';
 import { Reveal } from './Reveal';
 import { usePauseOffscreen } from './useLandingLook';
 
 /**
  * "Try our AI agent": the demo call in a section of its own, right after How it works (the hero link,
- * the menu and the footer point here). The visitor plays a home buyer, and RealtyVA's AI agent phones
- * them the way it phones a new lead, on behalf of the company they enter (backend: demo-call).
+ * the menu and the footer point here). The visitor picks a real estate scenario and enters their
+ * details in the dialog (DemoCallModal.tsx), and RealtyVA's AI agent phones them the way it phones a
+ * new lead, on behalf of the company they enter (backend: demo-call).
  *
- * Everything said matches the demo: the default greeting with their first name and company, it says it
- * is an AI, it asks the built-in questions and hangs up after 10 minutes at most. The demo books nothing
- * and transfers nothing, so nothing here says it does.
+ * The call itself: the default greeting with their first name and company, it says it is an AI, it asks
+ * the built-in buyer questions and hangs up after 10 minutes at most. It books nothing and transfers
+ * nothing. It does not yet change with the scenario (demoScenarios.ts); the dialog tells the visitor so.
  */
 const STEPS = [
-  { title: 'Enter your details', body: 'Your first name, mobile number and company name.' },
   {
-    title: 'Answer your phone',
-    body: 'Our AI agent calls you within a minute. It greets you by name, says it’s an AI and speaks for your company.',
+    title: 'Choose your scenario',
+    body: 'Select what you want your AI assistant to handle, from buyer inquiries to seller follow-ups.',
   },
+  { title: 'Enter your details', body: 'Provide your name, phone number, and company information.' },
   {
-    title: 'Talk to it like a home buyer',
-    body: 'It asks about area, budget, timeline, bedrooms and financing. Answer as a buyer would, or ask it anything.',
+    title: 'Receive your demo call',
+    body: 'Our AI agent calls you and demonstrates the selected real estate scenario.',
   },
 ];
 
@@ -45,11 +46,11 @@ export const TryCallSection: React.FC = () => {
           <Reveal className="lp-tc-copy">
             <span className="lp-eyebrow">Try our AI agent</span>
             <h2 id="lp-tc-title" className="lp-h2">
-              Try our AI agent <em>on your own phone.</em>
+              Experience Your <em>AI Real Estate Assistant</em>
             </h2>
             <p className="lp-lede">
-              You play a home buyer who just asked about a home. Our AI agent calls you the way it would call a new lead
-              for your business, so you hear exactly what your leads would hear.
+              See how RealtyVA handles real estate conversations — from qualifying buyers and sellers to booking property
+              viewings and following up with leads.
             </p>
             <ol className="lp-tc-steps">
               {STEPS.map((s, i) => (
@@ -65,7 +66,9 @@ export const TryCallSection: React.FC = () => {
               ))}
             </ol>
             <div className="lp-tc-cta">
-              <DemoCallButton className="lp-btn lp-btn-primary lp-tc-btn" />
+              <DemoCallButton className="lp-btn lp-btn-primary lp-tc-btn">
+                <PhoneCall /> Experience AI Agent
+              </DemoCallButton>
               <span className="lp-dc-note">
                 A free product demo, not a sales call. US and Indian mobile numbers.
               </span>
