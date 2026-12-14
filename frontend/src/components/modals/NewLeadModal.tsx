@@ -11,8 +11,10 @@ import {
 } from '../../api/client';
 import { importReviewEnabled } from '../../utils/fileImportApi';
 import { TimezoneSelect } from '../common/TimezoneSelect';
+import { PhoneInput } from '../common/PhoneInput';
+import { emailError, nameError, phoneError, toE164 } from '../../lib/validation';
 import { Select } from '../common/Select';
-import { SheetError, SheetModal, errorDetails, errorText } from '../common/SheetModal';
+import { SheetError, SheetModal, errorDetails, errorText, useConfirmClose } from '../common/SheetModal';
 import { Button } from '../common/Button';
 
 interface CreateProps {
@@ -67,6 +69,11 @@ const EMPTY_FORM = {
   timezone: '',
 };
 type Form = typeof EMPTY_FORM;
+
+type ContactField = 'firstName' | 'lastName' | 'phone' | 'email';
+const FIELD_IDS: Record<ContactField, string> = { firstName: 'nl-first', lastName: 'nl-last', phone: 'nl-phone', email: 'nl-email' };
+/** A field the last check found wrong. */
+const BAD = '!border-rose-500/70';
 
 /** Empty input -> left out of the request; anything else -> trimmed text or a whole number. */
 const optionalText = (value: string): string | undefined => value.trim() || undefined;
@@ -141,6 +148,8 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
   const [startOutreach, setStartOutreach] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
+  // The contact field the last failed check was about, outlined in red until it is changed.
+  const [badField, setBadField] = useState<ContactField | null>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -163,17 +172,51 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
     if (focusPhone && loaded) phoneRef.current?.focus();
   }, [focusPhone, loaded]);
 
-  const set = (key: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+  const set = (key: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+    if (key === badField) setBadField(null);
     setForm((f) => ({ ...f, [key]: e.target.value }));
+  };
+  const setPhone = (phone: string) => {
+    if (badField === 'phone') setBadField(null);
+    setForm((f) => ({ ...f, phone }));
+  };
 
   const hasContact = Boolean(form.phone.trim() || form.email.trim());
   const patch = editing && loaded ? patchOf(loaded, form) : null;
   const unchanged = patch !== null && Object.keys(patch).length === 0;
+  // Anything typed, even what would not save (letters in a budget), counts: closing asks before it is lost.
+  const dirty = editing
+    ? loaded !== null && JSON.stringify(form) !== JSON.stringify(loaded)
+    : JSON.stringify(form) !== JSON.stringify(EMPTY_FORM) || consent;
+  const cancel = useConfirmClose(dirty, props.onClose);
+
+  /**
+   * The name, email and phone checks (lib/validation), the same as every form's. Editing checks only
+   * what it changes: a lead imported with a messy name or a number without its code can still have
+   * its notes corrected.
+   */
+  const contactProblem = (): { field: ContactField; message: string } | null => {
+    const checked = (field: ContactField) => !editing || (patch !== null && field in patch);
+    const checks: [ContactField, string | null][] = [
+      ['firstName', checked('firstName') ? nameError(form.firstName, { label: 'First name' }) : null],
+      ['lastName', checked('lastName') ? nameError(form.lastName, { label: 'Last name', required: false }) : null],
+      ['phone', checked('phone') ? phoneError(form.phone, { required: false }) : null],
+      ['email', checked('email') ? emailError(form.email, { required: false }) : null],
+    ];
+    const found = checks.find(([, message]) => message);
+    return found ? { field: found[0], message: found[1]! } : null;
+  };
 
   /** The checks both modes share; the server makes them again. */
   const invalid = (): string | null => {
     if (!form.firstName.trim()) return 'Enter a first name.';
     if (!hasContact) return 'Enter a phone number or an email address.';
+    const contact = contactProblem();
+    if (contact) {
+      setBadField(contact.field);
+      document.getElementById(FIELD_IDS[contact.field])?.focus();
+      return contact.message;
+    }
     if (notANumber(form.minBudget) || notANumber(form.maxBudget)) return 'Enter the budget as a number, e.g. 650000.';
     if (notANumber(form.bedrooms)) return 'Enter the bedrooms as a number.';
     const minBudget = optionalNumber(form.minBudget);
@@ -187,7 +230,7 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
     const body: NewLeadInput = {
       firstName: form.firstName.trim(),
       lastName: optionalText(form.lastName),
-      phone: optionalText(form.phone),
+      phone: form.phone.trim() ? toE164(form.phone) ?? form.phone.trim() : undefined,
       email: optionalText(form.email),
       location: optionalText(form.location),
       timeline: optionalText(form.timeline),
@@ -295,10 +338,12 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
       }
       icon={icon}
       wide
+      dirty={dirty}
       onClose={props.onClose}
     >
       <form onSubmit={submit} className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Two columns: the phone needs the width for its country picker. */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="nl-first" className={label}>
               First name <span className="text-rose-400">*</span>
@@ -309,34 +354,52 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
               maxLength={100}
               value={form.firstName}
               onChange={set('firstName')}
-              className={input}
+              aria-invalid={badField === 'firstName' ? true : undefined}
+              className={`${input} ${badField === 'firstName' ? BAD : ''}`}
               autoFocus={!focusPhone}
             />
           </div>
           <div>
             <label htmlFor="nl-last" className={label}>Last name</label>
-            <input id="nl-last" maxLength={100} value={form.lastName} onChange={set('lastName')} className={input} />
+            <input
+              id="nl-last"
+              maxLength={100}
+              value={form.lastName}
+              onChange={set('lastName')}
+              aria-invalid={badField === 'lastName' ? true : undefined}
+              className={`${input} ${badField === 'lastName' ? BAD : ''}`}
+            />
           </div>
           <div>
-            <label htmlFor="nl-phone" className={label}>Phone</label>
-            <input
+            <label htmlFor="nl-phone" id="nl-phone-label" className={label}>Phone</label>
+            <PhoneInput
               id="nl-phone"
-              ref={phoneRef}
-              type="tel"
-              maxLength={50}
-              placeholder="+1 512 555 0188"
+              labelledBy="nl-phone-label"
+              inputRef={phoneRef}
               value={form.phone}
-              onChange={set('phone')}
-              className={`${input} font-mono ${focusPhone ? 'border-amber-500/60' : ''}`}
+              onChange={setPhone}
+              invalid={badField === 'phone'}
+              inputClassName={`${input} font-mono ${focusPhone ? 'border-amber-500/60' : ''}`}
+              shape="py-2 rounded-lg"
+              size="sm"
             />
           </div>
           <div>
             <label htmlFor="nl-email" className={label}>Email</label>
-            <input id="nl-email" type="email" maxLength={255} value={form.email} onChange={set('email')} className={input} />
+            <input
+              id="nl-email"
+              type="email"
+              maxLength={254}
+              value={form.email}
+              onChange={set('email')}
+              placeholder="name@email.com"
+              aria-invalid={badField === 'email' ? true : undefined}
+              className={`${input} ${badField === 'email' ? BAD : ''}`}
+            />
           </div>
         </div>
         <p className="text-2xs text-slate-500 -mt-2">
-          Phone or email is required. Start the phone with the country code, e.g. +1 or +91.
+          Phone or email is required. Pick the phone's country, then type the number.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -461,7 +524,7 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
         {error && <SheetError message={error.message} details={error.details} />}
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
-          <Button variant="secondary" onClick={props.onClose}>
+          <Button variant="secondary" onClick={cancel}>
             Cancel
           </Button>
           <Button

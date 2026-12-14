@@ -33,7 +33,7 @@ export interface Question {
 
 export const DEFAULT_QUESTIONS: Question[] = [
   { key: 'timeline', label: 'Timeline', question: 'When are you hoping to buy?', type: 'text', enabled: true, builtin: true },
-  { key: 'location', label: 'Location', question: 'Which area or neighbourhood are you looking in?', type: 'text', enabled: true, builtin: true },
+  { key: 'location', label: 'Location', question: 'Which area or neighborhood are you looking in?', type: 'text', enabled: true, builtin: true },
   { key: 'budget', label: 'Budget', question: 'What price range are you working with?', type: 'text', enabled: true, builtin: true },
   { key: 'bedrooms', label: 'Bedrooms', question: 'How many bedrooms do you need?', type: 'number', enabled: true, builtin: true },
   { key: 'financing', label: 'Financing', question: 'Are you pre-approved for a mortgage, buying cash, or still sorting financing?', type: 'text', enabled: true, builtin: true },

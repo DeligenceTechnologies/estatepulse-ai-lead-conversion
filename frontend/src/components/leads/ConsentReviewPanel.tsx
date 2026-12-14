@@ -5,6 +5,7 @@ import { LEADS_CHANGED_EVENT } from '../../api/client';
 import { approveConsent, listConsentReview, rejectConsent, type ConsentReviewItem } from '../../utils/consentReviewApi';
 import { errorText } from '../common/SheetModal';
 import { Button, type ButtonVariant } from '../common/Button';
+import { formatDateTime } from '../../lib/datetime';
 
 const plural = (n: number) => `${n} lead${n === 1 ? '' : 's'}`;
 
@@ -160,7 +161,7 @@ export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({
                 <td className="px-2 py-2 text-slate-300">
                   <span className="block truncate" title={i.email ?? undefined}>{i.email ?? '—'}</span>
                 </td>
-                <td className="px-2 py-2 text-slate-400">{new Date(i.addedAt).toLocaleString()}</td>
+                <td className="px-2 py-2 text-slate-400">{formatDateTime(i.addedAt)}</td>
                 <td className="px-2 py-2 text-center">
                   <span title="Added by hand on the Leads screen" className="inline-flex items-center gap-1 text-slate-400">
                     <UserPen className="w-3.5 h-3.5" /> Manual

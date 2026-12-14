@@ -13,11 +13,11 @@ import {
 import { useSceneSteps } from './motion';
 
 /**
- * One example lead, start to finish, as it would appear on the lead's timeline:
+ * One made-up lead, start to finish, as it would appear on the lead's timeline:
  * arrives, gets a text, gets the AI call, is qualified, scored and booked. Each
  * step is the default behaviour today (text first, call a minute later; Calendly
- * booking makes the host the lead's agent; a hot score alerts Slack). Labelled
- * "Example lead" on the page. Screen readers get one sentence instead.
+ * booking makes the host the lead's agent; a hot score alerts Slack). Screen
+ * readers get one sentence instead.
  */
 
 interface Event {
@@ -86,7 +86,7 @@ export const LeadTimeline: React.FC = () => {
       ref={ref}
       className="lp-hscene"
       role="img"
-      aria-label="Example: a new lead from Google Forms is texted, called by the AI, qualified, scored hot and booked into a meeting with an agent, all within four minutes. Then someone on the team asks Ask RealtyVA how the call went and gets the answer."
+      aria-label="A new lead from Google Forms is texted, called by the AI, qualified, scored hot and booked into a meeting with an agent, all within four minutes. Then someone on the team asks Ask RealtyVA how the call went and gets the answer."
     >
       <div className="lp-win lp-hs-win">
         <div className="lp-win-bar" aria-hidden>
@@ -159,8 +159,6 @@ export const LeadTimeline: React.FC = () => {
         <span className="q">How did Ryan’s call go?</span>
         <span className="a">Pre-approved, $600–700K, North Austin. Meeting Tue 10:30 with Emily Carter, now his agent.</span>
       </div>
-
-      <span className="lp-example-tag">Example lead</span>
     </div>
   );
 };

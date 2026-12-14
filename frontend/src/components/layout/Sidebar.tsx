@@ -18,8 +18,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAssistant } from '../assistant/AssistantProvider';
-import { isLockedView, type AppView } from '../../context/AppContext';
+import type { AppView } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
+import { canOpenView } from '../../lib/access';
 import { LEADS_CHANGED_EVENT, leadsApi } from '../../api/client';
 import { consentReviewCount } from '../../utils/consentReviewApi';
 import { duplicateCount } from '../../utils/duplicatesApi';
@@ -34,16 +35,21 @@ type OwnerNavItem = NavItem & { id: AppView };
  * one-time setup last with Settings at the very bottom. Within a group the
  * most-used page leads. Short labels — the page itself carries the full
  * title. DashboardSidebar renders it.
+ *
+ * Each page is listed only for someone holding the permission its API needs
+ * (lib/access VIEW_PERMISSION), so a custom role sees the pages its
+ * permissions open and no page that would answer "no permission".
  */
 export function useOwnerNav(): NavGroup[] {
-  const { role, agentProfileId, can } = useAuth();
+  const { role, agentProfileId, can, permissions } = useAuth();
   const isOwner = role === 'owner';
+  const canImport = can('lead.import');
   const [consentOn, setConsentOn] = useState(false);
   const [importsOn, setImportsOn] = useState(false);
   // Import Review is open while file import is switched on (its "Consent needed" tab holds manual leads
   // awaiting consent). With imports off, Consent Review shows while a lead added by hand waits there.
   useEffect(() => {
-    if (!isOwner) return;
+    if (!isOwner || !canImport) return;
     const check = () =>
       void Promise.all([importReviewEnabled(), consentReviewCount()]).then(([imports, awaiting]) => {
         setImportsOn(imports);
@@ -52,12 +58,14 @@ export function useOwnerNav(): NavGroup[] {
     check();
     window.addEventListener(LEADS_CHANGED_EVENT, check);
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, check);
-  }, [isOwner]);
+  }, [isOwner, canImport]);
 
   // The All Leads badge counts only leads still at New, across every lead (not just the page loaded),
   // from the same stats the Leads tabs use. Kept current on every lead change and once a minute.
+  const canReadLeads = can('lead.read');
   const [newLeads, setNewLeads] = useState(0);
   useEffect(() => {
+    if (!canReadLeads) return;
     const load = () =>
       void leadsApi
         .stats()
@@ -72,7 +80,7 @@ export function useOwnerNav(): NavGroup[] {
       window.clearInterval(id);
       window.removeEventListener(LEADS_CHANGED_EVENT, load);
     };
-  }, []);
+  }, [canReadLeads]);
 
   // Duplicates to review, for the badge; only for someone who sees every lead (merging moves history between them).
   const canMerge = can('lead.read');
@@ -85,7 +93,6 @@ export function useOwnerNav(): NavGroup[] {
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, load);
   }, [canMerge]);
 
-  const canReadOrg = can('organization.read');
   const assistantReady = useAssistant().availability === 'ready';
 
   const groups: { label?: string; items: OwnerNavItem[] }[] = [
@@ -136,8 +143,8 @@ export function useOwnerNav(): NavGroup[] {
         // Every user in the organization (owners, agents, custom roles), not
         // only agents — hence "Team Members". The view id stays `agents` so
         // existing /agents links keep working.
-        ...(can('user.read') ? [{ id: 'agents' as const, label: 'Team Members', icon: UserCheck, hint: 'Owners, agents and their lead assignments' }] : []),
-        ...(can('role.read') ? [{ id: 'roles' as const, label: 'Roles & Permissions', icon: ShieldCheck, hint: 'Who can see and do what' }] : []),
+        { id: 'agents', label: 'Team Members', icon: UserCheck, hint: 'Owners, agents and their lead assignments' },
+        { id: 'roles', label: 'Roles & Permissions', icon: ShieldCheck, hint: 'Who can see and do what' },
       ],
     },
     {
@@ -150,16 +157,13 @@ export function useOwnerNav(): NavGroup[] {
         // "AI Call Agent" is the AI that calls and texts leads. The label changed so it is not mixed up with
         // Ask RealtyVA, the assistant for staff; the view id stays so /ai-settings links keep working.
         { id: 'ai_settings', label: 'AI Call Agent', icon: Bot, hint: 'Voice, script and rules for the AI that calls and texts leads' },
-        ...(can('billing.read') ? [{ id: 'pricing' as const, label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' }] : []),
-        ...(canReadOrg ? [{ id: 'settings' as const, label: 'Settings', icon: Settings, hint: 'Organization, calendar, phone numbers and appearance' }] : []),
+        { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' },
+        { id: 'settings', label: 'Settings', icon: Settings, hint: 'Organization, calendar, phone numbers and appearance' },
       ],
     },
   ];
 
   return groups
-    .filter((group) => group.items.length > 0)
-    .map((group) => ({
-      ...group,
-      items: group.items.map((item) => ({ ...item, soon: isLockedView(item.id) })),
-    }));
+    .map((group) => ({ ...group, items: group.items.filter((item) => canOpenView(item.id, permissions)) }))
+    .filter((group) => group.items.length > 0);
 }

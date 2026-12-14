@@ -123,7 +123,7 @@ export const AUTH_PRESETS: AuthPreset[] = [
   { id: 'header', label: 'A secret in a header (recommended)', hint: 'Zapier, Make, your own code: send the secret in a header on every request.' },
   { id: 'hmac', label: 'An HMAC signature of the body', hint: 'Your app signs each body with the secret. Choose the header, algorithm and encoding it uses.' },
   { id: 'basic', label: 'HTTP basic auth', hint: 'A username you choose and a password we generate.' },
-  { id: 'none', label: 'Nothing — the URL alone', hint: 'The unguessable URL is the only secret. Fine for a quick test.' },
+  { id: 'none', label: 'Nothing — the URL alone', hint: 'The unguessable URL is the only secret: anyone who sees it can send leads. Fine for a quick test.' },
 ];
 
 export const presetOf = (auth: CustomAuth): AuthPreset['id'] =>

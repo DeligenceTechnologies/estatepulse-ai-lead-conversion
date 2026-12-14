@@ -7,6 +7,7 @@ import type {
   SyncRun,
 } from '../../../utils/integrationsApi';
 import { isSyncActive } from '../../../utils/integrationsApi';
+import { formatDate } from '../../../lib/datetime';
 
 /**
  * The provider's logo from Nango's catalog. When there is none (catalog
@@ -174,7 +175,7 @@ export function relativeTime(iso: string | null): string {
   if (h < 24) return `${h} h ago`;
   const d = Math.round(h / 24);
   if (d < 30) return `${d} d ago`;
-  return new Date(iso).toLocaleDateString();
+  return formatDate(iso);
 }
 
 const DOT: Record<'success' | 'warning' | 'neutral' | 'brand' | 'info', string> = {

@@ -5,7 +5,6 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
-  IsEmail,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -18,6 +17,7 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { IsWeeklySchedule, type WorkingDayDto } from '@/common/utils/working-hours';
+import { IsEmailAddress, IsPersonName, IsPhoneWithCountryCode, ToE164 } from '@/common/validation/decorators';
 
 export class CreateUserDto {
   @IsOptional()
@@ -26,31 +26,37 @@ export class CreateUserDto {
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'First name is required.' })
   @MaxLength(100)
+  @IsPersonName('First name')
   firstName!: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Last name is required.' })
   @MaxLength(100)
+  @IsPersonName('Last name')
   lastName!: string;
 
+  /** The service also checks the domain can receive mail: the welcome email goes there. */
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
-  @IsEmail()
+  @IsString()
+  @IsNotEmpty({ message: 'Email is required.' })
   @MaxLength(255)
+  @IsEmailAddress({ allowDisposable: false })
   email!: string;
 
-  /** Required, with its country code; the service checks it can be dialed. */
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  /** Required, with its country code; stored as E.164. The service checks it again (assertMemberPhone). */
+  @ToE164({ empty: null })
   @IsString({ message: 'Add a phone number with its country code (e.g. +1 512 555 0100).' })
   @MaxLength(50)
+  @IsPhoneWithCountryCode()
   phone!: string;
 
-  /** IANA time zone, e.g. "Asia/Kolkata"; the database defaults to Asia/Kolkata. */
+  /** IANA time zone, e.g. "America/Chicago"; the database defaults to America/New_York. */
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsTimeZone({ message: 'timezone must be a valid IANA time zone, e.g. Asia/Kolkata' })
+  @IsTimeZone({ message: 'timezone must be a valid IANA time zone, e.g. America/Chicago' })
   @MaxLength(100)
   timezone?: string;
 

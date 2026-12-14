@@ -227,7 +227,7 @@ model AssistantFeedback {
   @@map("assistant_feedback")
 }
 
-/// Something one user asked the assistant to remember ("yaad rakhna"), or wrote on the Memory tab.
+/// Something one user asked the assistant to remember ("remember that…"), or wrote on the Memory tab.
 /// Private to that user: no route reads another user's memory, owners included. It reaches the model
 /// in the user turn (a <my_memory> block), never the system prompt.
 model AssistantMemory {

@@ -123,6 +123,14 @@ describe('SlackEventsService', () => {
     expect(on.proxied).toHaveLength(0);
   });
 
+  it('never answers in a channel shared with another company, even with the assistant in channels on', async () => {
+    const on = setup({ rows: [{ nangoConnectionId: 'nango-conn-1', providerConfigKey: 'slack', settings: { channelAssistant: { on: true } } }] });
+    await on.service.handleEvent({ ...envelope({ type: 'app_mention', user: 'U1', channel: 'C1', text: '<@UBOT> hot leads?', ts: '1.0' }), is_ext_shared_channel: true });
+    expect(on.assistant.mentions).toHaveLength(0);
+    expect(on.proxied).toHaveLength(1);
+    expect(on.proxied[0]).toMatchObject({ endpoint: '/chat.postEphemeral', data: { user: 'U1', text: expect.stringContaining('shared with another company') } });
+  });
+
   it('never answers a bot, an edited message, or a workspace with no office', async () => {
     const bot = setup();
     await bot.service.handleEvent(envelope({ type: 'app_mention', user: 'U1', channel: 'C1', bot_id: 'B1' }));

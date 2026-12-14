@@ -174,6 +174,8 @@ export class LeadsController {
     const page = await paginate(rest, {
       where: {
         orgId,
+        // A merged lead lives on in the lead it was merged into; listing it too showed the person twice.
+        mergedIntoId: null,
         ...OUTSIDE_CONSENT_REVIEW,
         ...(unassigned === 'true' ? { assignedToId: null } : {}),
       } as Prisma.LeadWhereInput,
@@ -214,7 +216,7 @@ export class LeadsController {
   @RequirePermissions(PERMISSIONS.LEAD_READ)
   async stats(@CurrentAuth() auth: AuthContext) {
     const orgId = auth.organizationId;
-    const where = { orgId, ...OUTSIDE_CONSENT_REVIEW } satisfies Prisma.LeadWhereInput;
+    const where = { orgId, mergedIntoId: null, ...OUTSIDE_CONSENT_REVIEW } satisfies Prisma.LeadWhereInput;
     const [byStatusRows, byTemperatureRows, sources, agents] = await Promise.all([
       this.prisma.lead.groupBy({ by: ['status'], where, _count: { _all: true } }),
       this.prisma.lead.groupBy({ by: ['temperature'], where, _count: { _all: true } }),

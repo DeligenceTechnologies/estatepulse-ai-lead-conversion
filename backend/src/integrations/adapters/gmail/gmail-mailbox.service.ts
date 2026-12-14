@@ -49,7 +49,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return out;
 }
 
-/** RFC 2047 for a non-ASCII header value (a subject with "₹" or Hindi). */
+/** RFC 2047 for a non-ASCII header value (a subject with "€" or "José"). */
 const encodeHeader = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
 
 /** Base64 in 76-character lines, as MIME asks. */

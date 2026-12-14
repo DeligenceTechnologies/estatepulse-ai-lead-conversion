@@ -39,6 +39,7 @@ export type ErrorCode =
   | 'VALIDATION_ERROR'
   | 'BAD_REQUEST'
   | 'INVALID_CREDENTIALS'
+  | 'LOGIN_LOCKED'
   | 'ACCOUNT_INACTIVE'
   | 'UNAUTHENTICATED'
   | 'TOKEN_EXPIRED'
@@ -181,6 +182,9 @@ export class ApiError extends Error {
   }
 }
 
+/** What a customer reads when a request never reached us (offline, a dropped connection). */
+export const NETWORK_MESSAGE = "We couldn't reach RealtyVA. Check your connection and try again.";
+
 /**
  * NETWORK is ours, not the server's — the backend being unreachable is a
  * different problem from it rejecting the request, and the login form says so.
@@ -189,6 +193,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   VALIDATION_ERROR: 'Please check the highlighted fields and try again.',
   BAD_REQUEST: 'That request could not be completed.',
   INVALID_CREDENTIALS: 'That email and password combination is not correct.',
+  LOGIN_LOCKED: 'Too many wrong passwords for this account. Try again in 15 minutes, or use Forgot password to set a new one.',
   ACCOUNT_INACTIVE: 'This account is inactive. Contact your administrator.',
   UNAUTHENTICATED: 'Please sign in to continue.',
   TOKEN_EXPIRED: 'Your session has expired. Please sign in again.',
@@ -210,7 +215,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   EMAIL_VERIFICATION_INVALID: 'This verification link is invalid or has expired. Request a new one.',
   SIGNUP_CLAIM_INVALID: 'This sign-up can no longer sign in by itself. Sign in instead.',
   INTERNAL: 'Something went wrong on our end. Please try again.',
-  NETWORK: 'Cannot reach the server. Check that the API is running.',
+  NETWORK: NETWORK_MESSAGE,
   PLAN_LIMIT_REACHED: 'Your plan’s limit is reached. Upgrade to add more.',
   PLAN_UPGRADE_REQUIRED: 'This needs a higher plan.',
   BILLING_NOT_CONFIGURED: 'Billing is not set up on this server yet.',
@@ -256,12 +261,38 @@ export function messageFor(err: unknown): string {
     if (err.code === 'VALIDATION_ERROR' && err.details?.length) {
       return err.details[0].message;
     }
+    // A check the server words for the person ("… is not a phone number we can dial"): say it, not a generic line.
+    if (err.code === 'VALIDATION_ERROR' && err.message && err.status < 500) return err.message;
     if (SERVER_WORDED.includes(err.code) && err.message) return err.message;
     // A code this client predates (a newer server's): its own message is the best there is.
     if (!(err.code in MESSAGES) && err.message && err.status < 500) return err.message;
     return MESSAGES[err.code] ?? MESSAGES.INTERNAL;
   }
   return MESSAGES.INTERNAL;
+}
+
+/**
+ * A failure that may well pass if tried again as it is: no connection, a server error or a rate
+ * limit. Anything else is the server saying the request itself cannot succeed (a used link, a
+ * missing permission), which retrying will not change.
+ */
+export function isTransient(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  return err.code === 'NETWORK' || err.code === 'RATE_LIMITED' || err.status >= 500;
+}
+
+/**
+ * The same request, its failure re-worded for the person (messageFor). For code that shows only an
+ * error's message, such as useLiveQuery's `error`; the code, status and details are kept.
+ */
+export async function friendly<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (err) {
+    throw err instanceof ApiError
+      ? new ApiError(err.code, messageFor(err), err.status, err.details)
+      : new ApiError('INTERNAL', messageFor(err), 0);
+  }
 }
 
 const capitalise = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -321,7 +352,7 @@ let accessTokenExpiresAt = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Why the last session ended, for the login page to explain. Read once. */
-export type SessionEndReason = 'expired' | 'security' | 'password_changed' | 'signed_out_everywhere';
+export type SessionEndReason = 'expired' | 'security' | 'password_changed' | 'password_set' | 'signed_out_everywhere';
 let endReason: SessionEndReason | null = null;
 
 export const consumeSessionEndReason = (): SessionEndReason | null => {
@@ -713,9 +744,13 @@ export const api = {
 export interface DemoCallInput {
   firstName: string;
   lastName?: string;
+  /** The visitor's company: the AI calls on its behalf. */
+  company?: string;
   /** With the country code. */
   phone: string;
   email?: string;
   /** Hidden field; people leave it empty. */
   website?: string;
+  /** Cloudflare Turnstile's token, when the site has a site key. */
+  captchaToken?: string;
 }

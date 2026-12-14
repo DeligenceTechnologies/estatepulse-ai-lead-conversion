@@ -1,6 +1,7 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { rethrowPrismaError } from '@/common/prisma/prisma-errors';
+import { verifyPassword } from '@/common/utils/password';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 
 @Injectable()
@@ -23,7 +24,19 @@ export class OrganizationService {
     }
   }
 
-  async remove(id: string) {
+  /**
+   * Everything in the organization goes with it, so "Edit organization settings" is not enough:
+   * the caller must hold the Owner role and type their password again.
+   */
+  async remove(id: string, userId: string, password: string) {
+    const owner = await this.prisma.user.findFirst({
+      where: { id: userId, orgId: id, roles: { some: { role: { isSystem: true } } } },
+      select: { password: true },
+    });
+    if (!owner) throw new ForbiddenException('Only an Owner can delete the organization.');
+    if (!(await verifyPassword(password, owner.password))) {
+      throw new ForbiddenException('That password is not right. The organization was not deleted.');
+    }
     // Deleting the organization would not stop Stripe charging it.
     const subscription = await this.prisma.subscription.findUnique({ where: { orgId: id }, select: { stripeSubscriptionId: true, status: true } });
     if (subscription?.stripeSubscriptionId && !['canceled', 'incomplete_expired'].includes(subscription.status)) {

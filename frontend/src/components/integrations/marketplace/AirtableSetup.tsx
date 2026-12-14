@@ -13,7 +13,7 @@ const LEAD_FIELDS: { key: string; label: string; hint: string }[] = [
   { key: 'firstName', label: 'First name', hint: 'Use instead of a full-name column' },
   { key: 'lastName', label: 'Last name', hint: 'Use instead of a full-name column' },
   { key: 'email', label: 'Email', hint: 'Email or phone is required' },
-  { key: 'phone', label: 'Phone', hint: 'Email or phone is required. Include the country code, e.g. +91' },
+  { key: 'phone', label: 'Phone', hint: 'Email or phone is required. Include the country code, e.g. +1' },
   { key: 'location', label: 'Location', hint: 'City, area or address' },
   { key: 'timeline', label: 'Timeline', hint: 'When they want to buy or move' },
   { key: 'minBudget', label: 'Budget (min)', hint: 'A number column works best' },

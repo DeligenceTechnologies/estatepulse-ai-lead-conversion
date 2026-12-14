@@ -144,10 +144,7 @@ export const LeadBookMeeting: React.FC<{
           </h4>
           <p className="text-xs text-slate-400">
             {booked.appointmentType ?? "Meeting"} with {booked.agentName} on{" "}
-            {new Date(booked.startTime).toLocaleString([], {
-              dateStyle: "medium",
-              timeStyle: "short",
-            })}
+            {formatDateTime(booked.startTime)}
             . Reschedule or cancel it from the Appointments tab.
           </p>
         </div>

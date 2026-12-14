@@ -3,6 +3,7 @@ import { DeliveryStatus } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { isSuppressed } from '@/lead/contact-suppression';
+import { NumberNotAllowedError, orgDestinationRefusal } from './destinations';
 import { normalizePhone } from './phone';
 import { isCanadian, withOutreachFooter } from './sms/sms-compliance';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
@@ -56,15 +57,19 @@ export class SmsService {
   ) {}
 
   /**
-   * Every text we send goes through here, so a number that opted out is
-   * refused here whoever sends it. Returns the text as it went out, which an
-   * outreach footer may have lengthened.
+   * Every text we send goes through here, so a number that opted out, or one
+   * the office may not text (destinations.ts), is refused here whoever sends
+   * it. Returns the text as it went out, which an outreach footer may have
+   * lengthened.
    */
   async sendSms(orgId: string, to: string, text: string, opts: SmsSendOptions = {}): Promise<{ id?: string; text: string }> {
     const phone = normalizePhone(to);
     if (!opts.evenIfOptedOut && (await isSuppressed(this.prisma, orgId, phone))) {
       throw new OptedOutError('This number asked not to be contacted');
     }
+    // Not a premium-rate number, nor one in a country the office does not contact: it would be texted on the office's account.
+    const refused = await orgDestinationRefusal(this.prisma, orgId, phone);
+    if (refused) throw new NumberNotAllowedError(refused);
     const c = await this.creds.getCreds(orgId);
     if (!c?.apiKey) throw new Error('No provider connected');
     if (!c.fromNumber) throw new Error('No from number configured');

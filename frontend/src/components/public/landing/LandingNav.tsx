@@ -16,8 +16,11 @@ import type { LandingLook } from './useLandingLook';
  */
 export const NAV_LINKS = [
   { to: '/#how-it-works', label: 'How it works' },
+  // The demo call's own section (TryCallSection): the visitor's phone gets the AI agent's call.
+  { to: '/#try-call', label: 'Try our AI agent' },
   { to: '/#integrations', label: 'Integrations' },
   { to: '/#faq', label: 'FAQ' },
+  { to: '/guide', label: 'Guide' },
   { to: '/contact', label: 'Contact us' },
 ];
 
@@ -36,7 +39,7 @@ interface Props {
 
 /**
  * Floating pill nav: transparent at the top, frosted once scrolled. Below
- * 960px the section links fold into a menu. The legal pages are open to
+ * 1060px the section links fold into a menu. The legal pages are open to
  * signed-in users too, who get a way back into the app instead of Sign in /
  * Get started; nothing shows while the session is being restored, so neither
  * set flashes at the wrong person.

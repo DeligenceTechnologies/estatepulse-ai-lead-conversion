@@ -5,6 +5,7 @@ import { importHistory, removeImport, type ImportBatch, type ImportKind } from '
 import { ISSUE_TEXT } from '../../utils/importMapping';
 import { SheetError, SheetModal, errorText } from '../common/SheetModal';
 import { Button, IconButton } from '../common/Button';
+import { formatDateTime } from '../../lib/datetime';
 
 /**
  * The badge a row wears for where it came from — the same on every screen.
@@ -31,8 +32,7 @@ export const SourceBadge: React.FC<{ kind: ImportKind; label?: boolean; title?: 
   );
 };
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const when = (iso: string) => formatDateTime(iso, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /** One review figure: a big number over a small label, in its colour. */
 const Figure: React.FC<{ value: number; label: string; tone: string }> = ({ value, label, tone }) => (

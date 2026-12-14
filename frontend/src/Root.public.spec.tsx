@@ -77,3 +77,15 @@ it('still sends / with a query string (the Calendly boot signal) to /dashboard, 
   auth.current = { status: 'authed', role: 'owner' };
   expect(render('/?calendly=connected')).toBe('<i data-navigate="/dashboard"></i>');
 });
+
+// /guide loads on demand. The first render starts the download; once it is in, it renders like the pages above.
+it('renders /guide for a signed-out visitor, not "Page not found" or the sign-in form', async () => {
+  auth.current = { status: 'anon', role: null };
+  render('/guide');
+  await import('./components/public/guide/GuidePage');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const html = render('/guide');
+  expect(html).toContain('How to use RealtyVA</h1>');
+  expect(html).not.toContain('data-navigate');
+  expect(html).not.toContain('data-shell');
+});

@@ -148,6 +148,6 @@ export function utcOffset(timeZone: string, now = new Date()): string {
 /** Every IANA zone the browser knows, with the common default guaranteed present. */
 export function allTimeZones(): string[] {
   const zones =
-    typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['Asia/Kolkata', 'UTC'];
-  return zones.includes('Asia/Kolkata') ? zones : ['Asia/Kolkata', ...zones];
+    typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['America/New_York', 'UTC'];
+  return zones.includes('America/New_York') ? zones : ['America/New_York', ...zones];
 }

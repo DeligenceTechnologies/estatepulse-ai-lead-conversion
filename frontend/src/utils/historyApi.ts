@@ -1,4 +1,5 @@
 import { apiFetch } from '../lib/api';
+import type { Paginated } from './usersApi';
 
 /**
  * Call and message history. Same shape as agentsApi and strategiesApi: a thin
@@ -110,6 +111,24 @@ const query = (params: Record<string, string | number | undefined>): string => {
 export const listCalls = (filters: CallFilters = {}): Promise<CallRow[]> =>
   apiFetch<CallRow[]>(`/v1/calls${query(filters)}`, { auth: true });
 
+/** Figures over every call the filters match, not just the page on screen. */
+export interface CallSummary {
+  total: number;
+  /** Someone spoke with the lead: every outcome but no answer, failed and in progress. */
+  connected: number;
+  booked: number;
+  /** Over calls that lasted at least a second; null when none did. */
+  avgSeconds: number | null;
+}
+
+export interface CallPage extends Paginated<CallRow> {
+  summary: CallSummary;
+}
+
+/** One page of calls (newest first; 50 unless `limit` says otherwise), with the totals over every match. */
+export const pageCalls = (filters: CallFilters & { page: number }): Promise<CallPage> =>
+  apiFetch<CallPage>(`/v1/calls${query(filters)}`, { auth: true });
+
 /**
  * Separate from the list because a transcript is a few kilobytes: fetching two
  * hundred of them to render a list nobody has expanded is the difference
@@ -120,6 +139,10 @@ export const getCall = (id: string): Promise<CallDetail> =>
 
 export const listConversations = (limit?: number, leadId?: string): Promise<ConversationRow[]> =>
   apiFetch<ConversationRow[]>(`/v1/conversations${query({ limit, leadId })}`, { auth: true });
+
+/** One page of SMS threads, newest first; `q` matches the lead's name or number on the server. */
+export const pageConversations = (params: { page: number; limit?: number; q?: string }): Promise<Paginated<ConversationRow>> =>
+  apiFetch<Paginated<ConversationRow>>(`/v1/conversations${query(params)}`, { auth: true });
 
 export const listMessages = (conversationId: string): Promise<MessageRow[]> =>
   apiFetch<MessageRow[]>(`/v1/conversations/${conversationId}/messages`, { auth: true });

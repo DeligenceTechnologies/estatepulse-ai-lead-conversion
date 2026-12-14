@@ -10,6 +10,7 @@ import { LeadStateService } from '@/lead/lead-state.service';
 import { AFTER_TEXT_BACK_MS, OUTCOME_STATUSES, TEXT_BACK_RECHECK_MS } from '@/lead/lead-status';
 import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
 import { ActivityService } from '@/telnyx/activity.service';
+import { orgDestinationRefusal } from '@/telnyx/destinations';
 import { OptOutService } from '@/telnyx/opt-out.service';
 import { OptedOutError, SMS_RETRY_DELAYS_MS, SmsService, isTransientSmsError } from '@/telnyx/sms.service';
 import { CallQueue } from '@/telnyx/calls/call.queue';
@@ -169,6 +170,13 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       if (journey.lastCall === CallDisposition.connected) {
         this.state.quietly({ ...event, type: 'sequence_stopped', reason: 'The lead talked on a call; the call scoring decides what comes next' });
         return void (await this.finish(row.id, EnrollmentStatus.stopped, 'lead_talked'));
+      }
+      // A premium-rate number, or one in a country the office does not contact, ends the sequence once.
+      const refused = lead.phone ? await orgDestinationRefusal(this.prisma, row.organization_id, lead.phone) : null;
+      if (refused && refused.kind !== 'invalid') {
+        this.state.quietly({ ...event, type: 'sequence_stopped', reason: refused.reason });
+        if (refused.kind !== 'country') await this.activity.markInvalid(row.lead_id, `Invalid number: ${refused.reason}`);
+        return void (await this.finish(row.id, EnrollmentStatus.stopped, 'number_not_allowed'));
       }
       const unmet = unmetCondition(step.onlyIf, journey);
       if (unmet) {

@@ -293,7 +293,7 @@ const LAYERS: Layer[] = [
     who: 'Only you',
     line: 'How you work and how you like answers.',
     points: [
-      'Say “remember…” (or “yaad rakhna”) and it’s saved at once.',
+      'Say “remember…” and it’s saved at once.',
       'Mention something lasting, like your days off, and it asks before saving it.',
       'Ask what it remembers, and change or forget anything by asking.',
       'Never phone numbers, passwords, or anything from a lead’s messages.',
@@ -401,7 +401,6 @@ export const MemoryLayers: React.FC = () => {
                 <active.Scene />
               </motion.div>
             </AnimatePresence>
-            <span className="lp-example-tag">Example</span>
           </Reveal>
         </div>
 

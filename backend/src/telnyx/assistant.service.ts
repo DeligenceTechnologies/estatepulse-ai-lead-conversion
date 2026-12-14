@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { withBookingSection } from '@/calendar/booking/booking-prompt';
+import { withBookingSection, withoutBookingSection } from '@/calendar/booking/booking-prompt';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { knowledgeEntries, withKnowledgeSection } from './knowledge';
@@ -8,10 +8,26 @@ import { memoryVariables, qualificationSection, withQualificationSection } from 
 import { QualificationQuestionsService } from './qualification-questions.service';
 import { SmsConversationService } from './sms/sms-conversation.service';
 import { RECORDING_NOTICE } from './recording-notice';
-import { withSmsSection } from './sms/sms-prompt';
+import { withSmsSection, withoutSmsSection } from './sms/sms-prompt';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
 import { callToolsSettings, withCallToolsSection } from './tools/call-tools';
 import { DEFAULT_VOICE_ID } from './voices/voice-catalog';
+import { phoneE164 } from '@/common/validation/contact-rules';
+
+/**
+ * Where a call goes when the agent fails: a SIP address, or a number with its country code (kept
+ * as E.164). Blank turns it off. Anything else would only surface as a dropped live call.
+ */
+function fallbackDestination(raw: unknown): string | null {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  if (/^sip:[^\s@]+@[^\s@]+$/i.test(text)) return text;
+  const e164 = phoneE164(text);
+  if (!e164) {
+    throw new AppError('VALIDATION_ERROR', 'Enter the fallback number with its country code (e.g. +1 512 555 0147), a SIP address, or leave it blank.');
+  }
+  return e164;
+}
 
 const BASE = 'https://api.telnyx.com/v2/ai/assistants';
 
@@ -199,11 +215,21 @@ export class AssistantService {
     return entry;
   }
 
+  /**
+   * A Telnyx refusal as a person should read it: what failed, and Telnyx's own one-line reason when it
+   * gave one (errors[0].detail), never the raw response. The raw response goes to the log.
+   */
+  private async refused(action: string, res: Response, body?: string): Promise<AppError> {
+    const text = body ?? (await res.text().catch(() => ''));
+    this.logger.warn(`Telnyx refused (${action}): ${res.status} ${text.slice(0, 2000)}`);
+    return new AppError('UPSTREAM_ERROR', `${action}. ${telnyxReason(text) ?? 'Please try again in a minute.'}`);
+  }
+
   private async fetchRaw(orgId: string): Promise<any> {
     const c = await this.requireCreds(orgId);
     if (!c.assistantId) throw new AppError('CONFLICT', 'No AI assistant yet — create one or paste an existing assistant id.');
     const res = await fetch(`${BASE}/${c.assistantId}`, { headers: authHeaders(c.apiKey) });
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `AI agent fetch failed ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await this.refused("Couldn't load your AI agent from Telnyx", res);
     const j = (await res.json()) as any;
     return j.data ?? j;
   }
@@ -262,12 +288,19 @@ export class AssistantService {
     await this.syncKnowledge(orgId).catch(() => undefined);
   }
 
+  /**
+   * The booking section follows the In-call booking switch both ways. A form
+   * save sends back the prompt the page loaded, so with booking off since then
+   * it would otherwise put the removed section back. When the setting cannot
+   * be read, the prompt is left as sent rather than guessed at.
+   */
   private async keepBookingSection(orgId: string, instructions: string): Promise<string> {
     const settings = await this.prisma.organizationSetting
       .findUnique({ where: { orgId }, select: { inCallBooking: true } })
-      .catch(() => null);
+      .catch(() => undefined);
+    if (settings === undefined) return instructions;
     const cfg = (settings?.inCallBooking ?? null) as { eventTypeName?: string; durationMinutes?: number } | null;
-    if (!cfg?.eventTypeName || !cfg.durationMinutes) return instructions;
+    if (!cfg?.eventTypeName || !cfg.durationMinutes) return withoutBookingSection(String(instructions));
     return withBookingSection(String(instructions), cfg.eventTypeName, cfg.durationMinutes);
   }
 
@@ -298,7 +331,8 @@ export class AssistantService {
     if (patch.instructions != null) {
       const withKnowledge = await this.keepKnowledgeSection(orgId, String(patch.instructions), Boolean(retrievalTool(cur)));
       const withBooking = await this.keepBookingSection(orgId, withQualificationSection(withKnowledge));
-      const withTexting = texting ? withSmsSection(withBooking) : withBooking;
+      // Both ways, like booking: with texting off, a save must not bring back its section (and the internal URL in it).
+      const withTexting = texting ? withSmsSection(withBooking) : withoutSmsSection(withBooking);
       body.instructions = await this.keepCallToolsSection(orgId, withTexting);
     }
     if (patch.greeting != null) body.greeting = withoutRecordingNotice(patch.greeting);
@@ -396,13 +430,13 @@ export class AssistantService {
       if (patch.user_idle_reply_secs != null) ts.user_idle_reply_secs = Number(patch.user_idle_reply_secs);
       if (patch.disable_dtmf != null) ts.disable_dtmf = !!patch.disable_dtmf;
       if (patch.noise_suppression != null) ts.noise_suppression = patch.noise_suppression;
-      if (patch.fallback_destination != null) ts.fallback_destination = patch.fallback_destination || null;
+      if (patch.fallback_destination != null) ts.fallback_destination = fallbackDestination(patch.fallback_destination);
       if (patch.record_calls != null) ts.recording_settings = { ...(ts.recording_settings ?? {}), enabled: false };
       body.telephony_settings = ts;
     }
 
     const res = await fetch(`${BASE}/${c.assistantId}`, { method: 'PATCH', headers: { ...authHeaders(c.apiKey), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `AI agent update failed ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await this.refused("Couldn't save your AI agent settings to Telnyx", res);
     const j = (await res.json()) as any;
     if (patch.record_calls != null) {
       await this.prisma.organizationSetting.updateMany({ where: { orgId }, data: { callRecordingEnabled: !!patch.record_calls } });
@@ -427,7 +461,7 @@ export class AssistantService {
       headers: { ...authHeaders(c.apiKey), 'Content-Type': 'application/json' },
       body: JSON.stringify({ tools }),
     });
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `Tool update failed ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await this.refused("Couldn't save the tool to your AI agent", res);
 
     for (const toolId of sharedIds) {
       await fetch(`${BASE}/${c.assistantId}/tools/${toolId}`, {
@@ -632,7 +666,7 @@ export class AssistantService {
       method: 'DELETE',
       headers: authHeaders(c.apiKey),
     });
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `Tool detach failed ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await this.refused("Couldn't remove the tool from your AI agent", res);
     return shape(await this.fetchRaw(orgId));
   }
 
@@ -647,7 +681,7 @@ export class AssistantService {
       }),
     });
     const text = await res.text();
-    if (!res.ok) throw new AppError('UPSTREAM_ERROR', `Tool test failed ${res.status}: ${text}`);
+    if (!res.ok) throw await this.refused("The tool test didn't run", res, text);
     return text ? JSON.parse(text) : {};
   }
 
@@ -676,7 +710,7 @@ export class AssistantService {
       const preferred = ASSISTANT_MODELS.filter((m) => avail.has(m));
       candidates = preferred.length ? preferred : ASSISTANT_MODELS;
     }
-    let lastErr = 'AI agent create failed';
+    let refusal: { res: Response; text: string } | null = null;
     const greeting = withoutRecordingNotice(overrides.greeting || DEFAULT_TEMPLATE.greeting);
     // Built once, not per model attempt: an org that already saved its facts
     // and is recreating its assistant gets them on the new one straight away.
@@ -703,10 +737,11 @@ export class AssistantService {
         return shape(a);
       }
       const text = await res.text();
-      lastErr = `AI agent create failed ${res.status}: ${text}`;
+      refusal = { res, text };
       if (!/not available for AI Assistants|10027/i.test(text)) break;
     }
-    throw new AppError('UPSTREAM_ERROR', lastErr);
+    if (refusal) throw await this.refused("Couldn't create your AI agent", refusal.res, refusal.text);
+    throw new AppError('UPSTREAM_ERROR', "Couldn't create your AI agent. Please try again in a minute.");
   }
 
   async setAssistantId(orgId: string, pasted: string) {
@@ -721,5 +756,17 @@ export class AssistantService {
     await this.creds.saveCreds(orgId, { assistantId });
     const j = (await res.json()) as any;
     return shape(j.data ?? j);
+  }
+}
+
+/** Telnyx's own short reason from an error response ({ errors: [{ detail, title }] }), or null. */
+export function telnyxReason(text: string): string | null {
+  try {
+    const first = (JSON.parse(text) as { errors?: { detail?: unknown; title?: unknown }[] }).errors?.[0];
+    const said = typeof first?.detail === 'string' ? first.detail : typeof first?.title === 'string' ? first.title : '';
+    const clean = said.replace(/\s+/g, ' ').trim();
+    return clean && clean.length <= 200 ? `Telnyx said: ${clean.replace(/\.?$/, '.')}` : null;
+  } catch {
+    return null;
   }
 }

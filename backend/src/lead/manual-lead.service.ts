@@ -49,7 +49,7 @@ export class ManualLeadService {
       if (!parsed?.isValid()) {
         throw new AppError(
           'VALIDATION_ERROR',
-          `"${input.phone}" is not a phone number we can dial. Start with the country code, e.g. +91 98765 43210.`,
+          `"${input.phone}" is not a phone number we can dial. Start with the country code, e.g. +1 512 555 0100.`,
         );
       }
       normalizedPhone = parsed.number;

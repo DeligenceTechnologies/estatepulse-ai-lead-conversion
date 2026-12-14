@@ -5,6 +5,7 @@ import { RequirePermissions } from '@/role/decorators/require-permissions.decora
 import { PERMISSIONS } from '@/role/permissions';
 import { OrganizationService } from './organization.service';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
+import { DeleteOrganizationDto } from './dto/delete-organization.dto';
 
 @Controller('organization')
 export class OrganizationController {
@@ -26,10 +27,11 @@ export class OrganizationController {
     return this.organizationService.update(this.ownOrgId(auth, id), updateOrganizationDto);
   }
 
+  /** Deletes the whole organization (every lead, call and member): an Owner only, with their password. */
   @Delete(':id')
   @RequirePermissions(PERMISSIONS.ORGANIZATION_UPDATE)
-  remove(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.organizationService.remove(this.ownOrgId(auth, id));
+  remove(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeleteOrganizationDto) {
+    return this.organizationService.remove(this.ownOrgId(auth, id), auth.userId, dto.password);
   }
 
   /** Another org's id gets a 404, so callers can't tell whether it exists. */

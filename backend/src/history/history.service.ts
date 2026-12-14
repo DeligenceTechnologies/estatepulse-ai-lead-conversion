@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type Call, type LeadStatus, type Message } from '@prisma/client';
+import { Prisma, type Call, type CallStatus, type LeadStatus, type Message } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
+import type { PaginationMeta } from '@/common/pagination/pagination.types';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { canReadAllLeads, fullName, visibleLeads } from '@/lead/lead-scope';
 import { ActivityService } from '@/telnyx/activity.service';
-import type { CallFiltersQuery } from './dto/history.query';
+import { HISTORY_PAGE_SIZE, type CallFiltersQuery, type ConversationsQuery } from './dto/history.query';
 
 export type CallOutcome =
   | 'ANSWERED'
@@ -39,30 +40,95 @@ type CallRow = Call & { lead: Prisma.LeadGetPayload<typeof CALL_LEAD> | null };
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
 
-function outcomeOf(call: Pick<Call, 'status' | 'handoffRequested' | 'dncDetected'>): CallOutcome {
-  if (call.dncDetected) return 'NOT_INTERESTED';
-  if (call.handoffRequested) return 'HUMAN_HANDOFF';
-  switch (call.status) {
-    case 'no_answer':
-      return 'NO_ANSWER';
-    case 'failed':
-      return 'FAILED';
-    case 'in_progress':
-    case 'ringing':
-    case 'queued':
-      return 'IN_PROGRESS';
-    default:
-      return 'ANSWERED';
-  }
+/**
+ * How a call's outcome is read from what we store. The first rule whose every condition holds wins;
+ * a rule with none always does. One table drives both the badge on each row (callOutcome) and the SQL
+ * that filters and counts calls by outcome (OUTCOME_SQL), so the two cannot drift apart.
+ */
+interface OutcomeRule {
+  outcome: CallOutcome;
+  dnc?: true;
+  handoff?: true;
+  /** The lead's newest call: the lead's own status speaks for it (the booking or qualification it led to). */
+  latest?: true;
+  leadStatus?: readonly LeadStatus[];
+  callStatus?: readonly CallStatus[];
 }
 
-/** The lead's own status speaks for its latest call: the booking or qualification it led to. */
-function withLeadOutcome(base: CallOutcome, leadStatus: LeadStatus | undefined, isLatest: boolean): CallOutcome {
-  if (!isLatest || base === 'NOT_INTERESTED' || base === 'HUMAN_HANDOFF') return base;
-  if (leadStatus === 'appointment_booked') return 'APPOINTMENT_BOOKED';
-  if (leadStatus === 'interested' || leadStatus === 'appointment_requested') return 'QUALIFIED';
-  if (leadStatus === 'not_interested') return 'NOT_INTERESTED';
-  return base;
+const OUTCOME_RULES: readonly OutcomeRule[] = [
+  { outcome: 'NOT_INTERESTED', dnc: true },
+  { outcome: 'HUMAN_HANDOFF', handoff: true },
+  { outcome: 'APPOINTMENT_BOOKED', latest: true, leadStatus: ['appointment_booked'] },
+  { outcome: 'QUALIFIED', latest: true, leadStatus: ['interested', 'appointment_requested'] },
+  { outcome: 'NOT_INTERESTED', latest: true, leadStatus: ['not_interested'] },
+  { outcome: 'NO_ANSWER', callStatus: ['no_answer'] },
+  { outcome: 'FAILED', callStatus: ['failed'] },
+  { outcome: 'IN_PROGRESS', callStatus: ['in_progress', 'ringing', 'queued'] },
+  { outcome: 'ANSWERED' },
+];
+
+/** Outcomes where nobody spoke with the lead; every other one counts as connected. */
+const NOT_CONNECTED: readonly CallOutcome[] = ['NO_ANSWER', 'FAILED', 'IN_PROGRESS'];
+
+export function callOutcome(
+  call: Pick<Call, 'status' | 'handoffRequested' | 'dncDetected'>,
+  leadStatus: LeadStatus | undefined,
+  isLatest: boolean,
+): CallOutcome {
+  const rule = OUTCOME_RULES.find(
+    (r) =>
+      (!r.dnc || call.dncDetected) &&
+      (!r.handoff || call.handoffRequested) &&
+      (!r.latest || isLatest) &&
+      (!r.leadStatus || (leadStatus !== undefined && r.leadStatus.includes(leadStatus))) &&
+      (!r.callStatus || r.callStatus.includes(call.status)),
+  );
+  return rule?.outcome ?? 'ANSWERED';
+}
+
+/** Our own constants as SQL literals (never user input). */
+const literals = (values: readonly string[]) => Prisma.raw(values.map((v) => `'${v}'`).join(', '));
+
+/**
+ * OUTCOME_RULES as a SQL CASE over a row `s` that has dnc_detected, handoff_requested, is_latest,
+ * lead_status and call_status (the last two as text).
+ */
+export const OUTCOME_SQL = Prisma.sql`CASE ${Prisma.join(
+  OUTCOME_RULES.map((r) => {
+    const conditions = [
+      ...(r.dnc ? [Prisma.sql`s.dnc_detected`] : []),
+      ...(r.handoff ? [Prisma.sql`s.handoff_requested`] : []),
+      ...(r.latest ? [Prisma.sql`s.is_latest`] : []),
+      ...(r.leadStatus ? [Prisma.sql`s.lead_status IN (${literals(r.leadStatus)})`] : []),
+      ...(r.callStatus ? [Prisma.sql`s.call_status IN (${literals(r.callStatus)})`] : []),
+    ];
+    return Prisma.sql`WHEN ${conditions.length ? Prisma.join(conditions, ' AND ') : Prisma.raw('TRUE')} THEN ${Prisma.raw(`'${r.outcome}'`)}`;
+  }),
+  ' ',
+)} END`;
+
+/** `%text%` for LIKE, with the user's own % and _ matched as themselves. */
+const containsPattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+/** A lead (aliased `l`) whose name or number contains `q`. */
+const leadMatches = (q: string) => {
+  const pattern = containsPattern(q);
+  return Prisma.sql`(concat_ws(' ', l.first_name, l.last_name) ILIKE ${pattern} OR l.phone LIKE ${pattern} OR l.normalized_phone LIKE ${pattern})`;
+};
+
+const pageMeta = (page: number, limit: number, count: number, total: number): PaginationMeta => {
+  const totalPages = Math.ceil(total / limit);
+  return { page, limit, count, total, totalPages, hasNextPage: page < totalPages, hasPrevPage: page > 1 };
+};
+
+/** Figures over every call the filters match, not just the page on screen. */
+export interface CallSummary {
+  total: number;
+  /** Someone spoke with the lead: every outcome but no answer, failed and in progress. */
+  connected: number;
+  booked: number;
+  /** Over calls that lasted at least a second; null when none did. */
+  avgSeconds: number | null;
 }
 
 export const toMessageRow = (m: Message) => ({
@@ -78,6 +144,26 @@ export const toMessageRow = (m: Message) => ({
   createdAt: m.createdAt.toISOString(),
 });
 
+type ConversationRawRow = {
+  lead_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  phone: string | null;
+  temperature: string | null;
+  dnc_status: boolean;
+  message_count: number;
+  has_inbound: boolean;
+  first_at: Date;
+  last_at: Date;
+  last_body: string;
+  last_direction: string;
+  taken_over_by_id: string | null;
+  taken_over_at: Date | null;
+  taken_over_by_first: string | null;
+  taken_over_by_last: string | null;
+  taken_over_by_email: string | null;
+};
+
 /** Calls and text threads. Anyone without lead.read sees only those of the leads assigned to them. */
 @Injectable()
 export class HistoryService {
@@ -86,41 +172,20 @@ export class HistoryService {
     private readonly activity: ActivityService,
   ) {}
 
+  /**
+   * The newest calls the filters match (100 unless `limit` says otherwise). The outcome filter runs
+   * in the database, before the limit, so an older booked call is found however many came after it.
+   */
   async listCalls(auth: AuthContext, f: CallFiltersQuery) {
-    const q = f.q?.trim();
-    const leadWhere: Prisma.LeadWhereInput = {
-      ...visibleLeads(auth),
-      ...(f.temperature ? { temperature: f.temperature } : {}),
-      ...(f.agentId ? { assignedToId: f.agentId } : {}),
-      ...(q
-        ? {
-            OR: [
-              { firstName: { contains: q, mode: 'insensitive' } },
-              { lastName: { contains: q, mode: 'insensitive' } },
-              { phone: { contains: q } },
-              { normalizedPhone: { contains: q } },
-            ],
-          }
-        : {}),
-    };
-    const rows: CallRow[] = await this.prisma.call.findMany({
-      where: {
-        orgId: auth.organizationId,
-        ...(f.leadId ? { leadId: f.leadId } : {}),
-        ...(f.from || f.to ? { createdAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } } : {}),
-        lead: leadWhere,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: f.limit ?? 100,
-      include: { lead: CALL_LEAD },
-    });
-    const seen = new Set<string>();
-    const mapped = rows.map((r) => {
-      const isLatest = !seen.has(r.leadId);
-      seen.add(r.leadId);
-      return this.toListRow(r, isLatest);
-    });
-    return f.outcome ? mapped.filter((c) => c.outcome === f.outcome) : mapped;
+    return this.callRows(auth, f, f.limit ?? 100, 0);
+  }
+
+  /** One page of listCalls, with how many calls match in all and the figures over all of them. */
+  async pageCalls(auth: AuthContext, f: CallFiltersQuery) {
+    const page = f.page ?? 1;
+    const limit = f.limit ?? HISTORY_PAGE_SIZE;
+    const [data, summary] = await Promise.all([this.callRows(auth, f, limit, (page - 1) * limit), this.callSummary(auth, f)]);
+    return { data, meta: pageMeta(page, limit, data.length, summary.total), summary };
   }
 
   async getCall(auth: AuthContext, id: string) {
@@ -129,9 +194,10 @@ export class HistoryService {
       include: { lead: CALL_LEAD },
     });
     if (!call) throw new AppError('NOT_FOUND', 'No such call');
+    // Same order as the list's is_latest, so a call shows one outcome in both.
     const latest = await this.prisma.call.findFirst({
       where: { orgId: auth.organizationId, leadId: call.leadId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true },
     });
     const row = this.toListRow(call, latest?.id === call.id);
@@ -149,30 +215,14 @@ export class HistoryService {
   }
 
   /** One thread per lead that has texted or been texted; the thread's id is the lead's. */
-  async listConversations(auth: AuthContext, limit = 100, leadId?: string, scope: ThreadScope = 'visible') {
-    const assignedOnly = scope === 'mine' || !canReadAllLeads(auth);
-    const scoped = assignedOnly ? Prisma.sql`AND l.assigned_to_id = ${auth.userId}::uuid` : Prisma.empty;
-    const rows = await this.prisma.$queryRaw<
-      {
-        lead_id: string;
-        first_name: string | null;
-        last_name: string | null;
-        phone: string | null;
-        temperature: string | null;
-        dnc_status: boolean;
-        message_count: number;
-        has_inbound: boolean;
-        first_at: Date;
-        last_at: Date;
-        last_body: string;
-        last_direction: string;
-        taken_over_by_id: string | null;
-        taken_over_at: Date | null;
-        taken_over_by_first: string | null;
-        taken_over_by_last: string | null;
-        taken_over_by_email: string | null;
-      }[]
-    >`
+  async listConversations(
+    auth: AuthContext,
+    limit = 100,
+    leadId?: string,
+    scope: ThreadScope = 'visible',
+    { q, offset = 0 }: { q?: string; offset?: number } = {},
+  ) {
+    const rows = await this.prisma.$queryRaw<ConversationRawRow[]>`
       SELECT m.lead_id, l.first_name, l.last_name, l.phone, l.temperature::text AS temperature, l.dnc_status,
              count(*)::int AS message_count,
              bool_or(m.direction = 'inbound') AS has_inbound,
@@ -185,12 +235,10 @@ export class HistoryService {
         FROM messages m
         JOIN leads l ON l.id = m.lead_id AND l.organization_id = m.organization_id
         LEFT JOIN users t ON t.id = l.taken_over_by_id
-       WHERE m.organization_id = ${auth.organizationId}::uuid AND m.channel = 'sms'
-             ${leadId ? Prisma.sql`AND m.lead_id = ${leadId}::uuid` : Prisma.empty}
-             ${scoped}
+       WHERE ${this.threadFilters(auth, scope, leadId, q)}
        GROUP BY m.lead_id, l.id, t.id
-       ORDER BY last_at DESC
-       LIMIT ${Math.min(Math.max(limit, 1), 200)}`;
+       ORDER BY last_at DESC, m.lead_id DESC
+       LIMIT ${Math.min(Math.max(limit, 1), 200)} OFFSET ${Math.max(offset, 0)}`;
     return rows.map((r) => ({
       id: r.lead_id,
       leadId: r.lead_id,
@@ -218,6 +266,22 @@ export class HistoryService {
     }));
   }
 
+  /** One page of listConversations, with how many threads match in all. */
+  async pageConversations(auth: AuthContext, query: ConversationsQuery, scope: ThreadScope = 'visible') {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? HISTORY_PAGE_SIZE;
+    const q = query.q?.trim() || undefined;
+    const [data, [count]] = await Promise.all([
+      this.listConversations(auth, limit, query.leadId, scope, { q, offset: (page - 1) * limit }),
+      this.prisma.$queryRaw<{ total: number }[]>`
+        SELECT count(DISTINCT m.lead_id)::int AS total
+          FROM messages m
+          JOIN leads l ON l.id = m.lead_id AND l.organization_id = m.organization_id
+         WHERE ${this.threadFilters(auth, scope, query.leadId, q)}`,
+    ]);
+    return { data, meta: pageMeta(page, limit, data.length, count?.total ?? 0) };
+  }
+
   async listMessages(auth: AuthContext, leadId: string, scope: ThreadScope = 'visible') {
     const where = scope === 'mine' ? { orgId: auth.organizationId, assignedToId: auth.userId } : visibleLeads(auth);
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...where }, select: { id: true } });
@@ -228,6 +292,86 @@ export class HistoryService {
       take: 500,
     });
     return rows.map(toMessageRow);
+  }
+
+  /** The SMS messages (aliased `m`, their lead `l`) a thread list counts. */
+  private threadFilters(auth: AuthContext, scope: ThreadScope, leadId?: string, q?: string): Prisma.Sql {
+    const assignedOnly = scope === 'mine' || !canReadAllLeads(auth);
+    return Prisma.join(
+      [
+        Prisma.sql`m.organization_id = ${auth.organizationId}::uuid AND m.channel = 'sms'`,
+        ...(leadId ? [Prisma.sql`m.lead_id = ${leadId}::uuid`] : []),
+        ...(assignedOnly ? [Prisma.sql`l.assigned_to_id = ${auth.userId}::uuid`] : []),
+        ...(q ? [leadMatches(q)] : []),
+      ],
+      ' AND ',
+    );
+  }
+
+  /**
+   * Every call the user may see that the filters match (the outcome aside), one row each with what
+   * its outcome is read from. The same lead visibility as visibleLeads(): the org, no merged-away
+   * leads, and only the user's own leads without lead.read. is_latest is the lead's newest call of
+   * all, not just of those matched, so a call keeps one outcome whatever the filters.
+   */
+  private scopedCalls(auth: AuthContext, f: CallFiltersQuery): Prisma.Sql {
+    const q = f.q?.trim();
+    const filters = [
+      Prisma.sql`c.organization_id = ${auth.organizationId}::uuid`,
+      Prisma.sql`l.organization_id = ${auth.organizationId}::uuid`,
+      Prisma.sql`l.merged_into_id IS NULL`,
+      ...(canReadAllLeads(auth) ? [] : [Prisma.sql`l.assigned_to_id = ${auth.userId}::uuid`]),
+      ...(f.leadId ? [Prisma.sql`c.lead_id = ${f.leadId}::uuid`] : []),
+      ...(f.agentId ? [Prisma.sql`l.assigned_to_id = ${f.agentId}::uuid`] : []),
+      ...(f.temperature ? [Prisma.sql`l.temperature::text = ${f.temperature}`] : []),
+      ...(f.from ? [Prisma.sql`c.created_at >= ${f.from}::timestamptz`] : []),
+      ...(f.to ? [Prisma.sql`c.created_at <= ${f.to}::timestamptz`] : []),
+      ...(q ? [leadMatches(q)] : []),
+    ];
+    return Prisma.sql`
+      SELECT c.id, c.created_at, c.duration_seconds, c.dnc_detected, c.handoff_requested,
+             c.status::text AS call_status, l.status::text AS lead_status,
+             NOT EXISTS (
+               SELECT 1 FROM calls n
+                WHERE n.lead_id = c.lead_id AND (n.created_at, n.id) > (c.created_at, c.id)
+             ) AS is_latest
+        FROM calls c
+        JOIN leads l ON l.id = c.lead_id
+       WHERE ${Prisma.join(filters, ' AND ')}`;
+  }
+
+  /** scopedCalls with each call's outcome, as `o`, narrowed to the outcome asked for. */
+  private matchedCalls(auth: AuthContext, f: CallFiltersQuery): Prisma.Sql {
+    return Prisma.sql`
+      SELECT o.* FROM (SELECT s.*, ${OUTCOME_SQL} AS outcome FROM (${this.scopedCalls(auth, f)}) s) o
+      ${f.outcome ? Prisma.sql`WHERE o.outcome = ${f.outcome}` : Prisma.empty}`;
+  }
+
+  private async callRows(auth: AuthContext, f: CallFiltersQuery, limit: number, offset: number) {
+    const picked = await this.prisma.$queryRaw<{ id: string; is_latest: boolean }[]>`
+      SELECT m.id, m.is_latest FROM (${this.matchedCalls(auth, f)}) m
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT ${limit} OFFSET ${offset}`;
+    if (picked.length === 0) return [];
+    const rows: CallRow[] = await this.prisma.call.findMany({
+      where: { id: { in: picked.map((p) => p.id) }, orgId: auth.organizationId },
+      include: { lead: CALL_LEAD },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return picked.flatMap((p) => {
+      const row = byId.get(p.id);
+      return row ? [this.toListRow(row, p.is_latest)] : [];
+    });
+  }
+
+  private async callSummary(auth: AuthContext, f: CallFiltersQuery): Promise<CallSummary> {
+    const [row] = await this.prisma.$queryRaw<{ total: number; connected: number; booked: number; avg_seconds: number | null }[]>`
+      SELECT count(*)::int AS total,
+             count(*) FILTER (WHERE m.outcome NOT IN (${Prisma.join(NOT_CONNECTED)}))::int AS connected,
+             count(*) FILTER (WHERE m.outcome = 'APPOINTMENT_BOOKED')::int AS booked,
+             round(avg(m.duration_seconds) FILTER (WHERE m.duration_seconds > 0))::int AS avg_seconds
+        FROM (${this.matchedCalls(auth, f)}) m`;
+    return { total: row?.total ?? 0, connected: row?.connected ?? 0, booked: row?.booked ?? 0, avgSeconds: row?.avg_seconds ?? null };
   }
 
   private toListRow(r: CallRow, isLatest: boolean) {
@@ -242,7 +386,7 @@ export class HistoryService {
       providerCallId: r.providerCallId,
       direction: r.direction,
       status: r.status,
-      outcome: withLeadOutcome(outcomeOf(r), r.lead?.status, isLatest),
+      outcome: callOutcome(r, r.lead?.status, isLatest),
       durationSeconds: r.durationSeconds,
       recordingUrl: r.recordingUrl,
       hasTranscript: Boolean(r.transcript),

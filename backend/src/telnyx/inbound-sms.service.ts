@@ -10,7 +10,7 @@ import { AssistantService } from './assistant.service';
 import { EngineService } from './engine.service';
 import { LeadMemoryService } from './lead-memory.service';
 import { OptOutService } from './opt-out.service';
-import { normalizePhone } from './phone';
+import { normalizePhone, phoneHint } from './phone';
 import { SmsService } from './sms.service';
 import { SmsConversationService } from './sms/sms-conversation.service';
 import { businessDetails } from './sms/sms-compliance';
@@ -181,7 +181,7 @@ export class InboundSmsService {
       return { lead, created: true };
     });
     if (!made) {
-      this.logger.warn(`org ${orgId}: ${STRANGER_LEADS_PER_HOUR} leads from unknown numbers in the last hour; a text from ${phone} is dropped`);
+      this.logger.warn(`org ${orgId}: ${STRANGER_LEADS_PER_HOUR} leads from unknown numbers in the last hour; a text from ${phoneHint(phone)} is dropped`);
       return null;
     }
     if (made.created) {

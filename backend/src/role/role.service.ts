@@ -8,6 +8,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { PERMISSION_GROUPS } from './permissions';
+import { assertCanEditRole, assertCanGrant, type Actor } from './privilege';
 
 const WITH_USER_COUNT = { _count: { select: { users: true } } } as const;
 
@@ -43,6 +44,7 @@ export class RoleService {
   }
 
   async create(dto: CreateRoleDto, auth: AuthContext) {
+    assertCanGrant(await this.actor(auth), [{ isSystem: false, permissions: dto.permissions }]);
     try {
       return await this.prisma.role.create({
         data: { ...dto, orgId: auth.organizationId, isSystem: false },
@@ -53,8 +55,11 @@ export class RoleService {
     }
   }
 
-  async update(id: string, dto: UpdateRoleDto) {
-    await this.findEditable(id);
+  async update(id: string, dto: UpdateRoleDto, auth: AuthContext) {
+    const role = await this.findEditable(id);
+    const actor = await this.actor(auth);
+    assertCanEditRole(actor, role);
+    if (dto.permissions) assertCanGrant(actor, [{ isSystem: false, permissions: dto.permissions }]);
     try {
       return await this.prisma.role.update({ where: { id }, data: dto, include: WITH_USER_COUNT });
     } catch (error) {
@@ -62,8 +67,9 @@ export class RoleService {
     }
   }
 
-  async remove(id: string) {
+  async remove(id: string, auth: AuthContext) {
     const role = await this.findEditable(id);
+    assertCanEditRole(await this.actor(auth), role);
     if (role._count.users > 0) {
       throw new ConflictException(
         `This role is assigned to ${role._count.users} user(s). Remove it from them first.`,
@@ -74,6 +80,12 @@ export class RoleService {
     } catch (error) {
       rethrowRoleError(error);
     }
+  }
+
+  /** The caller's permissions, and whether they hold the Owner role. */
+  private async actor(auth: AuthContext): Promise<Actor> {
+    const owner = await this.prisma.role.count({ where: { id: { in: auth.roleIds }, isSystem: true } });
+    return { permissions: auth.permissions, isOwner: owner > 0 };
   }
 
   private async findEditable(id: string) {

@@ -17,6 +17,13 @@ export const dockHint = (canSpeak: boolean): string => (canSpeak ? 'Tap to type 
 
 const isShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
 
+/**
+ * Room to leave under a page while the corner button shows, so the page's last row (a Save button,
+ * paging) can scroll clear of it: the button (3.5rem) on its 0.75rem margin, and from `sm` the hint
+ * under it (1.75rem with the gap). Set as --dock-space too, for anything pinned to the page bottom.
+ */
+export const DOCK_SPACE = '[--dock-space:5rem] sm:[--dock-space:6.25rem] pb-(--dock-space)';
+
 interface AssistantDockProps {
   /** The page the chat was opened on, e.g. "All Leads". It goes with each question. */
   screen?: string;
@@ -242,9 +249,10 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
         </section>
       )}
 
-      {/* Hidden while the panel is open: its header has Close, so no second X sits under it. */}
+      {/* Hidden while the panel is open: its header has Close, so no second X sits under it.
+          Only the button takes clicks: the hint under it is wider and must not block the page. */}
       {!open && (
-      <div className="fixed z-40 right-[max(1.25rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col items-end gap-1.5 select-none">
+      <div className="fixed z-40 right-[max(1.25rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col items-end gap-1.5 select-none pointer-events-none">
         <button
           type="button"
           onClick={onClick}
@@ -253,7 +261,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
           aria-label="Ask RealtyVA"
           aria-expanded={open}
           title={`Ask RealtyVA · ${dockHint(canSpeak)}`}
-          className={`cursor-pointer h-14 w-14 rounded-full bg-brand-600 text-on-accent shadow-lg shadow-black/40 hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 flex items-center justify-center transition-colors touch-none ${
+          className={`pointer-events-auto cursor-pointer h-14 w-14 rounded-full bg-brand-600 text-on-accent shadow-lg shadow-black/40 hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 flex items-center justify-center transition-colors touch-none ${
             holding ? 'ring-4 ring-emerald-400/40 animate-pulse' : ''
           }`}
         >

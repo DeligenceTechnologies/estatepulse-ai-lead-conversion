@@ -24,6 +24,7 @@ import { KIND_NAME, ReviewLeadDrawer } from '../imports/ReviewLeadDrawer';
 import { errorText } from '../common/SheetModal';
 import { Button, IconButton, type ButtonVariant } from '../common/Button';
 import { Select } from '../common/Select';
+import { formatDate } from '../../lib/datetime';
 
 /** The review reason every import starts with; shown as the screen itself, not as a badge. */
 const IMPORT_REASONS = ['Imported from a file — awaiting owner approval'];
@@ -47,6 +48,79 @@ function budget(min: number | null, max: number | null): string {
   const f = (n: number | null) => (n === null ? '…' : `$${Math.round(n / 1000)}k`);
   return min === max ? f(min) : `${f(min)}–${f(max)}`;
 }
+
+const leadName = (i: ReviewItem): string => [i.lead?.firstName, i.lead?.lastName].filter(Boolean).join(' ');
+
+/** Our checks on the row (a bad email, a possible duplicate) — not the file's own notes column. */
+const rowWarnings = (i: ReviewItem): string[] => (i.lead?.reviewReasons ?? []).filter((r) => !IMPORT_REASONS.includes(r));
+
+const BAD_PHONE = 'No country code, so this number cannot be dialed. Add the code in the file and upload it again.';
+
+/**
+ * One row as a card, for screens too narrow for the table: every value in full, and the checks
+ * written out, since there is no hover on a phone to read them from.
+ */
+const ReviewCard: React.FC<{
+  item: ReviewItem;
+  pending: boolean;
+  selected: boolean;
+  onToggle: () => void;
+  onView: () => void;
+}> = ({ item: i, pending, selected, onToggle, onView }) => {
+  const name = leadName(i);
+  const badPhone = !!i.lead?.phone && !i.lead.phoneValid;
+  const field = (label: string, value: React.ReactNode, tone = 'text-slate-200') => (
+    <>
+      <dt className="text-slate-500">{label}</dt>
+      <dd className={`min-w-0 wrap-anywhere ${tone}`}>{value || '—'}</dd>
+    </>
+  );
+  const warnings = rowWarnings(i);
+  const notes: Array<{ text: string; tone: string }> = pending
+    ? [
+        ...(i.lead?.dncStatus ? [{ text: 'Do not contact: this contact opted out before.', tone: 'text-rose-300' }] : []),
+        // The server's own warning usually says this already; only added when it does not.
+        ...(badPhone && !warnings.some((w) => w.includes('country code')) ? [{ text: BAD_PHONE, tone: 'text-amber-300' }] : []),
+        ...(i.lead && !i.lead.phone ? [{ text: 'No phone: approving keeps this lead paused, so it will not be called.', tone: 'text-slate-400' }] : []),
+        ...warnings.map((text) => ({ text, tone: 'text-amber-300' })),
+      ]
+    : [];
+  return (
+    <li
+      className={`rounded-xl border p-3 space-y-2 transition-colors ${
+        selected ? 'border-emerald-500/40 bg-emerald-500/[0.06]' : 'border-slate-800 bg-slate-950/40'
+      }`}
+    >
+      <div className="flex items-start gap-2.5">
+        {pending && (
+          <input type="checkbox" className="mt-1 shrink-0" checked={selected} onChange={onToggle} aria-label={`Select ${name || 'lead'}`} />
+        )}
+        <div className="min-w-0 flex-1 text-sm font-semibold text-slate-100 wrap-anywhere">{name || '—'}</div>
+        {i.lead && (
+          <IconButton variant="outline" size="sm" onClick={onView} title="See everything this row brought in" aria-label="View details" icon={<Eye />} />
+        )}
+      </div>
+      <dl className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
+        {field('Phone', i.lead?.phone, badPhone ? 'text-amber-300' : 'text-slate-200')}
+        {field('Email', i.lead?.email)}
+        {field('Location', i.lead?.location, 'text-slate-300')}
+        {field('Budget', budget(i.lead?.minBudget ?? null, i.lead?.maxBudget ?? null), 'text-slate-300')}
+        {field('Source', `${i.source?.name ?? KIND_NAME[i.source?.kind ?? 'file_upload']} · row ${i.rowNumber}`, 'text-slate-400')}
+        {!pending && field('Rejected', i.reviewedAt ? formatDate(i.reviewedAt) : null, 'text-slate-400')}
+      </dl>
+      {notes.length > 0 && (
+        <ul className="space-y-1 border-t border-slate-800 pt-2 text-2xs">
+          {notes.map((n) => (
+            <li key={n.text} className={`flex items-start gap-1.5 ${n.tone}`}>
+              <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" aria-hidden />
+              <span className="min-w-0 wrap-anywhere">{n.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+};
 
 /** Decide in batches the API accepts; one message for the whole selection. */
 async function inBatches<T>(ids: string[], fn: (batch: string[]) => Promise<T>): Promise<T[]> {
@@ -268,7 +342,7 @@ export const ImportReviewView: React.FC = () => {
               <option value="">All uploaded files</option>
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name} · {new Date(b.completedAt ?? b.createdAt).toLocaleDateString()}
+                  {b.name} · {formatDate(b.completedAt ?? b.createdAt)}
                 </option>
               ))}
             </Select>
@@ -379,154 +453,182 @@ export const ImportReviewView: React.FC = () => {
           </div>
         )}
         {(tab === 'pending' || tab === 'rejected') && items.length > 0 && (
-          <div>
-            {/* No horizontal scroll: short columns never wrap, long text truncates (full value on hover),
-                and the source is an icon whose hover names the file and the row. */}
-            {/* Fixed layout: the icon columns have a set width that fits their headings, Email gets
-                a larger share, and the other text columns split what is left equally. Long values
-                truncate, with the full text on hover. */}
-            <table className="w-full table-fixed text-xs">
-              <thead className="text-2xs font-semibold text-slate-400 text-left bg-slate-950/60">
-                <tr>
-                  {tab === 'pending' && (
-                    <th className="px-2.5 py-2.5 w-10">
-                      <input
-                        type="checkbox"
-                        checked={allSelected}
-                        onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))}
-                        aria-label="Select all shown"
-                      />
-                    </th>
-                  )}
-                  <th className="px-2.5 py-2.5">Name</th>
-                  <th className="px-2.5 py-2.5">Phone</th>
-                  <th className="px-2.5 py-2.5 w-[30%]">Email</th>
-                  <th className="px-2.5 py-2.5">Location</th>
-                  <th className="px-2.5 py-2.5">Budget</th>
-                  <th className="px-2.5 py-2.5 w-20 text-center">Source</th>
-                  <th className="px-2.5 py-2.5 w-24 text-center">{tab === 'pending' ? 'Checks' : 'Rejected'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {items.map((i) => {
-                  // Our checks on the row (a bad email, a possible duplicate) — not the file's own notes column.
-                  const warnings = (i.lead?.reviewReasons ?? []).filter((r) => !IMPORT_REASONS.includes(r));
-                  return (
-                    <tr key={i.rowId} className={`transition-colors ${selected.has(i.rowId) ? 'bg-emerald-500/[0.06]' : 'hover:bg-slate-800/30'}`}>
-                      {tab === 'pending' && (
-                        <td className="px-2.5 py-2.5">
-                          <input
-                            type="checkbox"
-                            checked={selected.has(i.rowId)}
-                            onChange={() => toggle(i.rowId)}
-                            aria-label="Select lead"
+          <div className="@container">
+            {/* Narrow (phones, tablets, small laptops): cards, so no row is approved with its name or
+                phone cut off. The switch follows the space the list has, not the screen, because the
+                sidebar takes part of it on laptops. */}
+            <div className="@4xl:hidden space-y-2">
+              {tab === 'pending' && (
+                <label className="flex items-center gap-2 px-1 text-xs text-slate-400 cursor-pointer w-fit">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))}
+                  />
+                  Select all shown
+                </label>
+              )}
+              <ul className="grid gap-2 @xl:grid-cols-2" aria-label={tab === 'pending' ? 'Leads waiting for review' : 'Rejected leads'}>
+                {items.map((i) => (
+                  <ReviewCard
+                    key={i.rowId}
+                    item={i}
+                    pending={tab === 'pending'}
+                    selected={selected.has(i.rowId)}
+                    onToggle={() => toggle(i.rowId)}
+                    onView={() => setViewing(i)}
+                  />
+                ))}
+              </ul>
+            </div>
+            {/* Wide: the table. Short columns never wrap, long text truncates (full value on hover),
+                and the source is an icon whose hover names the file and the row. Fixed layout: Phone
+                and Budget are sized to fit a whole value, the icon columns their headings, Email gets
+                a larger share, and Name and Location split what is left. The minimum width keeps every
+                column readable: below it the table scrolls sideways rather than squeezing. */}
+            <div className="hidden @4xl:block overflow-x-auto custom-scrollbar">
+              <table className="w-full min-w-[56rem] table-fixed text-xs">
+                <thead className="text-2xs font-semibold text-slate-400 text-left bg-slate-950/60">
+                  <tr>
+                    {tab === 'pending' && (
+                      <th className="px-2.5 py-2.5 w-10">
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))}
+                          aria-label="Select all shown"
+                        />
+                      </th>
+                    )}
+                    <th className="px-2.5 py-2.5">Name</th>
+                    <th className="px-2.5 py-2.5 w-36">Phone</th>
+                    <th className="px-2.5 py-2.5 w-[24%]">Email</th>
+                    <th className="px-2.5 py-2.5">Location</th>
+                    <th className="px-2.5 py-2.5 w-32">Budget</th>
+                    <th className="px-2.5 py-2.5 w-20 text-center">Source</th>
+                    <th className="px-2.5 py-2.5 w-24 text-center">{tab === 'pending' ? 'Checks' : 'Rejected'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {items.map((i) => {
+                    const warnings = rowWarnings(i);
+                    return (
+                      <tr key={i.rowId} className={`transition-colors ${selected.has(i.rowId) ? 'bg-emerald-500/[0.06]' : 'hover:bg-slate-800/30'}`}>
+                        {tab === 'pending' && (
+                          <td className="px-2.5 py-2.5">
+                            <input
+                              type="checkbox"
+                              checked={selected.has(i.rowId)}
+                              onChange={() => toggle(i.rowId)}
+                              aria-label="Select lead"
+                            />
+                          </td>
+                        )}
+                        <td className="px-2.5 py-2.5 text-slate-100">
+                          <span className="block truncate" title={leadName(i)}>
+                            {leadName(i) || '—'}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-slate-300">
+                          {/* A number that cannot be rung is the reason most rows wait here, so the cell
+                              itself says so rather than hiding it behind the warning icon. */}
+                          <span
+                            className={`block truncate ${i.lead?.phone && !i.lead.phoneValid ? 'text-amber-300' : ''}`}
+                            title={
+                              i.lead?.phone && !i.lead.phoneValid
+                                ? `${i.lead.phone}: ${BAD_PHONE}`
+                                : (i.lead?.phone ?? undefined)
+                            }
+                          >
+                            {i.lead?.phone ?? '—'}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-slate-300">
+                          <span className="block truncate" title={i.lead?.email ?? undefined}>
+                            {i.lead?.email ?? '—'}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-slate-400">
+                          <span className="block truncate" title={i.lead?.location ?? undefined}>
+                            {i.lead?.location ?? '—'}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-slate-400">
+                          <span className="block truncate">{budget(i.lead?.minBudget ?? null, i.lead?.maxBudget ?? null)}</span>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-center">
+                          <SourceBadge
+                            kind={i.source?.kind ?? 'file_upload'}
+                            label={false}
+                            title={`${KIND_NAME[i.source?.kind ?? 'file_upload']}: ${i.source?.name ?? '—'} · row ${i.rowNumber}`}
                           />
                         </td>
-                      )}
-                      <td className="px-2.5 py-2.5 text-slate-100">
-                        <span className="block truncate" title={[i.lead?.firstName, i.lead?.lastName].filter(Boolean).join(' ')}>
-                          {[i.lead?.firstName, i.lead?.lastName].filter(Boolean).join(' ') || '—'}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2.5 text-slate-300">
-                        {/* A number that cannot be rung is the reason most rows wait here, so the cell
-                            itself says so rather than hiding it behind the warning icon. */}
-                        <span
-                          className={`block truncate ${i.lead?.phone && !i.lead.phoneValid ? 'text-amber-300' : ''}`}
-                          title={
-                            i.lead?.phone && !i.lead.phoneValid
-                              ? `${i.lead.phone} — no country code, so this cannot be dialled. Add the code in the file and upload it again.`
-                              : (i.lead?.phone ?? undefined)
-                          }
-                        >
-                          {i.lead?.phone ?? '—'}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2.5 text-slate-300">
-                        <span className="block truncate" title={i.lead?.email ?? undefined}>
-                          {i.lead?.email ?? '—'}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2.5 text-slate-400">
-                        <span className="block truncate" title={i.lead?.location ?? undefined}>
-                          {i.lead?.location ?? '—'}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2.5 text-slate-400">
-                        <span className="block truncate">{budget(i.lead?.minBudget ?? null, i.lead?.maxBudget ?? null)}</span>
-                      </td>
-                      <td className="px-2.5 py-2.5 text-center">
-                        <SourceBadge
-                          kind={i.source?.kind ?? 'file_upload'}
-                          label={false}
-                          title={`${KIND_NAME[i.source?.kind ?? 'file_upload']}: ${i.source?.name ?? '—'} · row ${i.rowNumber}`}
-                        />
-                      </td>
-                      {tab === 'rejected' ? (
-                        <td className="px-2.5 py-2.5 text-slate-500 whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <span>{i.reviewedAt ? new Date(i.reviewedAt).toLocaleDateString() : '—'}</span>
-                            {i.lead && (
-                              <IconButton
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setViewing(i)}
-                                title="See everything this row brought in"
-                                aria-label="View details"
-                                icon={<Eye />}
-                              />
-                            )}
-                          </div>
-                        </td>
-                      ) : (
-                        <td className="px-2.5 py-2.5">
-                          {/* Icons only; what each means is on hover, like the source. */}
-                          <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
-                            {i.lead?.dncStatus && (
-                              <span
-                                className="p-1 rounded border bg-rose-500/15 text-rose-300 border-rose-500/30 inline-flex cursor-help"
-                                title="Do not contact — this contact opted out before"
-                                aria-label="Do not contact"
-                              >
-                                <Ban className="w-3 h-3" />
-                              </span>
-                            )}
-                            {i.lead && !i.lead.phone && (
-                              <span
-                                className="p-1 rounded border bg-slate-800 text-slate-400 border-slate-700 inline-flex cursor-help"
-                                title="No phone — approving keeps this lead paused, so it will not be called"
-                                aria-label="No phone"
-                              >
-                                <PhoneOff className="w-3 h-3" />
-                              </span>
-                            )}
-                            {warnings.length > 0 && (
-                              <span
-                                className="p-1 rounded border bg-amber-500/15 text-amber-300 border-amber-500/30 inline-flex cursor-help"
-                                title={warnings.join('\n')}
-                                aria-label={`${warnings.length} warning${warnings.length === 1 ? '' : 's'}`}
-                              >
-                                <AlertTriangle className="w-3 h-3" />
-                              </span>
-                            )}
-                            {i.lead && (
-                              <IconButton
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setViewing(i)}
-                                title="See everything this row brought in"
-                                aria-label="View details"
-                                icon={<Eye />}
-                              />
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        {tab === 'rejected' ? (
+                          <td className="px-2.5 py-2.5 text-slate-500 whitespace-nowrap">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <span>{i.reviewedAt ? formatDate(i.reviewedAt) : '—'}</span>
+                              {i.lead && (
+                                <IconButton
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setViewing(i)}
+                                  title="See everything this row brought in"
+                                  aria-label="View details"
+                                  icon={<Eye />}
+                                />
+                              )}
+                            </div>
+                          </td>
+                        ) : (
+                          <td className="px-2.5 py-2.5">
+                            {/* Icons only; what each means is on hover, like the source. */}
+                            <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+                              {i.lead?.dncStatus && (
+                                <span
+                                  className="p-1 rounded border bg-rose-500/15 text-rose-300 border-rose-500/30 inline-flex cursor-help"
+                                  title="Do not contact — this contact opted out before"
+                                  aria-label="Do not contact"
+                                >
+                                  <Ban className="w-3 h-3" />
+                                </span>
+                              )}
+                              {i.lead && !i.lead.phone && (
+                                <span
+                                  className="p-1 rounded border bg-slate-800 text-slate-400 border-slate-700 inline-flex cursor-help"
+                                  title="No phone — approving keeps this lead paused, so it will not be called"
+                                  aria-label="No phone"
+                                >
+                                  <PhoneOff className="w-3 h-3" />
+                                </span>
+                              )}
+                              {warnings.length > 0 && (
+                                <span
+                                  className="p-1 rounded border bg-amber-500/15 text-amber-300 border-amber-500/30 inline-flex cursor-help"
+                                  title={warnings.join('\n')}
+                                  aria-label={`${warnings.length} warning${warnings.length === 1 ? '' : 's'}`}
+                                >
+                                  <AlertTriangle className="w-3 h-3" />
+                                </span>
+                              )}
+                              {i.lead && (
+                                <IconButton
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setViewing(i)}
+                                  title="See everything this row brought in"
+                                  aria-label="View details"
+                                  icon={<Eye />}
+                                />
+                              )}
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             {cursor && (
               <Button
                 variant="outline"
@@ -558,7 +660,7 @@ export const ImportReviewView: React.FC = () => {
       {viewing && (
         <ReviewLeadDrawer
           item={viewing}
-          warnings={(viewing.lead?.reviewReasons ?? []).filter((r) => !IMPORT_REASONS.includes(r))}
+          warnings={rowWarnings(viewing)}
           onClose={() => setViewing(null)}
         />
       )}

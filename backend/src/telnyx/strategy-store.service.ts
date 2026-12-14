@@ -110,6 +110,11 @@ export class StrategyStoreService {
       if ('respectQuietHours' in set.guardrails && typeof set.guardrails.respectQuietHours !== 'boolean') {
         throw new AppError('VALIDATION_ERROR', 'respectQuietHours must be true or false.');
       }
+      // 0 or a blank stops every AI call without a word; the page offers 1 to 10.
+      const attempts = set.guardrails.maxVoiceAttempts;
+      if ('maxVoiceAttempts' in set.guardrails && !(Number.isInteger(attempts) && (attempts as number) >= 1 && (attempts as number) <= 10)) {
+        throw new AppError('VALIDATION_ERROR', 'Max AI call attempts must be a whole number from 1 to 10.');
+      }
       const g = { ...current.guardrails, ...set.guardrails };
       next.guardrails = { ...g, limits: limitsOf(g.limits), skipDays: skipDaysOf(g.skipDays) };
     }

@@ -3,7 +3,6 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
-  IsEmail,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -19,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { StepConditionsDto } from '@/followup/dto/sequence.dto';
+import { IsEmailAddress } from '@/common/validation/decorators';
 import { CALL_CONTEXT_MAX_CHARS, STEP_VOICEMAILS, type StepVoicemail } from '@/followup/journey';
 import { BODY_MAX_CHARS, MAX_ENTRIES, TITLE_MAX_CHARS } from '../knowledge';
 import { BUSINESS_DETAILS_MAX } from '../sms/sms-compliance';
@@ -329,8 +329,9 @@ export class UpdateBusinessDetailsDto {
   @IsOptional()
   @Transform(trim)
   @ValidateIf((o: UpdateBusinessDetailsDto) => Boolean(o.email))
-  @IsEmail({}, { message: 'Enter a valid email address, or leave it empty.' })
+  @IsString()
   @MaxLength(BUSINESS_DETAILS_MAX.email)
+  @IsEmailAddress()
   email?: string;
 
   @IsOptional()

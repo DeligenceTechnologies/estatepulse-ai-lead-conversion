@@ -82,10 +82,10 @@ export const envValidationSchema = Joi.object({
     NANGO_CALLBACK_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
     // Environment Settings → Webhooks → signing key (not the API key). Without it every webhook is refused.
     NANGO_WEBHOOK_SIGNING_KEY: Joi.string().empty('').optional(),
-    // Comma-separated emails of the platform operators allowed to add, edit and delete Nango
+    // Comma-separated user ids of the platform operators allowed to add, edit and delete Nango
     // integrations from the app (Integrations → Manage Nango). A Nango integration is shared by
     // every organization, so this is never granted by an organization role. Unset = nobody.
-    NANGO_ADMIN_EMAILS: Joi.string().empty('').optional(),
+    NANGO_ADMIN_USER_IDS: Joi.string().empty('').optional(),
     // Add missing Nango integrations from the OAuth apps in this .env at startup (<PROVIDER>_CLIENT_ID / _CLIENT_SECRET).
     NANGO_AUTO_SETUP: Joi.boolean().default(true),
     // Slack app → Basic Information → Signing Secret. Checks every request Slack sends to
@@ -206,7 +206,11 @@ export const envValidationSchema = Joi.object({
     DEMO_CALL_COUNTRIES: Joi.string().empty('').default('+1'),
     // Tries one visitor (IP) gets per hour, and calls one phone number gets per day. 0 turns that limit off (for testing).
     DEMO_CALL_PER_IP_PER_HOUR: Joi.number().integer().min(0).empty('').default(3),
-    DEMO_CALL_PER_NUMBER_PER_DAY: Joi.number().integer().min(0).empty('').default(1),
+    DEMO_CALL_PER_NUMBER_PER_DAY: Joi.number().integer().min(0).empty('').default(3),
     // Most demo calls placed in one UTC day, across all visitors.
     DEMO_CALL_DAILY_LIMIT: Joi.number().integer().min(1).empty('').default(50),
+    // Cloudflare Turnstile secret key: the "Call me now" form must pass its check before anything is
+    // dialed (the frontend holds the site key, VITE_TURNSTILE_SITE_KEY). Required in production:
+    // without it the demo answers "not available". Unset in development = no check.
+    TURNSTILE_SECRET_KEY: Joi.string().empty('').optional(),
 }).and('AWS_SES_ACCESS_KEY_ID', 'AWS_SES_SECRET_ACCESS_KEY');

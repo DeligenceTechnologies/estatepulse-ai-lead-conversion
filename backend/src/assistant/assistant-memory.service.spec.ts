@@ -76,8 +76,8 @@ function fakeDb(opts: { rows?: Partial<Row>[]; sentContext?: unknown; typed?: st
 
 describe("the user's memory", () => {
   it("reads only the signed-in user's own items, oldest first, and an owner sees none of theirs", async () => {
-    const { service, db } = fakeDb({ rows: [{ text: 'Prefers Hindi' }, { text: 'Off on Mondays', threadId: 't1' }] });
-    expect((await service.list(me)).map((i) => i.text)).toEqual(['Prefers Hindi', 'Off on Mondays']);
+    const { service, db } = fakeDb({ rows: [{ text: 'Prefers short answers' }, { text: 'Off on Mondays', threadId: 't1' }] });
+    expect((await service.list(me)).map((i) => i.text)).toEqual(['Prefers short answers', 'Off on Mondays']);
     expect(await service.list(owner)).toEqual([]);
     expect(db.assistantMemory.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { orgId: 'org-1', userId: 'owner-1' } }));
   });
@@ -107,7 +107,7 @@ describe("the user's memory", () => {
   });
 
   it("deletes only the user's own items", async () => {
-    const { service, db } = fakeDb({ rows: [{ text: 'Prefers Hindi' }, { text: "The owner's own", userId: 'owner-1' }] });
+    const { service, db } = fakeDb({ rows: [{ text: 'Prefers short answers' }, { text: "The owner's own", userId: 'owner-1' }] });
     await expect(service.remove(me, 'm2')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await service.remove(me, 'm1');
     expect(db.rows.map((r) => r.text)).toEqual(["The owner's own"]);
@@ -116,9 +116,9 @@ describe("the user's memory", () => {
 
 describe('memory in a chat', () => {
   it('is sent once, and again (replacing the old list) only after it changed', async () => {
-    const { service } = fakeDb({ rows: [{ text: 'Prefers Hindi' }] });
+    const { service } = fakeDb({ rows: [{ text: 'Prefers short answers' }] });
     const first = await service.forChat(me, undefined);
-    expect(first!.block).toContain('P1. Prefers Hindi');
+    expect(first!.block).toContain('P1. Prefers short answers');
     expect(await service.forChat(me, first!.sent)).toBeNull();
     await service.add(me, 'Off on Mondays');
     const again = await service.forChat(me, first!.sent);
@@ -131,7 +131,7 @@ describe('memory in a chat', () => {
   });
 
   it('gives an item saved in the chat the next P number, without sending the list again', async () => {
-    const { service, db } = fakeDb({ rows: [{ text: 'Prefers Hindi' }] });
+    const { service, db } = fakeDb({ rows: [{ text: 'Prefers short answers' }] });
     const first = await service.forChat(me, undefined);
     db.thread.sentContext = { knowledge: { hash: 'k', titles: [] }, memory: first!.sent };
     expect(await service.saveFromChat(me, 't1', 'Off on Mondays')).toEqual({ ref: 'P2', text: 'Off on Mondays' });
@@ -142,19 +142,19 @@ describe('memory in a chat', () => {
   });
 
   it('sends the whole new list next time when the memory also changed somewhere else', async () => {
-    const { service, db } = fakeDb({ rows: [{ text: 'Prefers Hindi' }] });
+    const { service, db } = fakeDb({ rows: [{ text: 'Prefers short answers' }] });
     db.thread.sentContext = { memory: { hash: memoryHash([]), ids: [] } };
     await service.saveFromChat(me, 't1', 'Off on Mondays');
     const again = await service.forChat(me, (db.thread.sentContext as any).memory);
-    expect(again!.block).toContain('P1. Prefers Hindi');
+    expect(again!.block).toContain('P1. Prefers short answers');
     expect(again!.block).toContain('P2. Off on Mondays');
   });
 
   it('forgets an item by its P ref, and the other refs keep their numbers', async () => {
-    const { service, db } = fakeDb({ rows: [{ text: 'Prefers Hindi' }, { text: 'Off on Mondays' }] });
+    const { service, db } = fakeDb({ rows: [{ text: 'Prefers short answers' }, { text: 'Off on Mondays' }] });
     const first = await service.forChat(me, undefined);
     db.thread.sentContext = { memory: first!.sent };
-    expect(await service.forgetFromChat(me, 't1', 'P1')).toEqual({ forgotten: 'P1', text: 'Prefers Hindi' });
+    expect(await service.forgetFromChat(me, 't1', 'P1')).toEqual({ forgotten: 'P1', text: 'Prefers short answers' });
     expect((db.thread.sentContext as any).memory.ids).toEqual([null, 'm2']);
     expect(await service.forChat(me, (db.thread.sentContext as any).memory)).toBeNull();
     await expect(service.forgetFromChat(me, 't1', 'P1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -174,8 +174,8 @@ describe('memory_save and memory_forget', () => {
   };
 
   it('saves when the user asked to remember, and answers with the new ref', async () => {
-    const t = tools('yaad rakhna, mujhe Hindi me jawab do');
-    expect(await t.save({ text: 'Prefers answers in Hindi' })).toEqual({ saved: 'P1', text: 'Prefers answers in Hindi' });
+    const t = tools('Remember that I want short answers');
+    expect(await t.save({ text: 'Prefers short answers' })).toEqual({ saved: 'P1', text: 'Prefers short answers' });
   });
 
   it('saves nothing when the request came from anywhere but the user (a lead\'s text, a form)', async () => {
@@ -185,10 +185,10 @@ describe('memory_save and memory_forget', () => {
   });
 
   it('forgets only when the user asked to forget', async () => {
-    const asked = tools('bhool jao woh Hindi wali baat', [{ text: 'Prefers answers in Hindi' }]);
-    asked.db.thread.sentContext = { memory: { hash: memoryHash([{ id: 'm1', text: 'Prefers answers in Hindi' }]), ids: ['m1'] } };
-    expect(await asked.forget({ memory: 'P1' })).toEqual({ forgotten: 'P1', text: 'Prefers answers in Hindi' });
-    const notAsked = tools('Which leads are hot?', [{ text: 'Prefers answers in Hindi' }]);
+    const asked = tools('Forget the one about short answers', [{ text: 'Prefers short answers' }]);
+    asked.db.thread.sentContext = { memory: { hash: memoryHash([{ id: 'm1', text: 'Prefers short answers' }]), ids: ['m1'] } };
+    expect(await asked.forget({ memory: 'P1' })).toEqual({ forgotten: 'P1', text: 'Prefers short answers' });
+    const notAsked = tools('Which leads are hot?', [{ text: 'Prefers short answers' }]);
     await expect(notAsked.forget({ memory: 'P1' })).rejects.toMatchObject({ code: 'MEMORY_NOT_ASKED' });
     expect(notAsked.db.rows).toHaveLength(1);
   });
@@ -197,7 +197,7 @@ describe('memory_save and memory_forget', () => {
     const t = tools("Just so you know, I don't work on Mondays.");
     expect(await t.offer({ text: 'Off on Mondays' })).toMatchObject({ offered: 'Off on Mondays' });
     expect(t.db.rows).toHaveLength(0);
-    t.say('haan rakh lo');
+    t.say('Yes please');
     expect(await t.save({ text: 'Does not work Mondays or Tuesdays' })).toEqual({ saved: 'P1', text: 'Off on Mondays' });
     expect((t.db.thread.sentContext as any).memoryOffer).toBeUndefined();
   });

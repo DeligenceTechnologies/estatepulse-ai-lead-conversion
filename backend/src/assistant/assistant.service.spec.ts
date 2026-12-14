@@ -193,7 +193,7 @@ describe('AssistantService.send', () => {
 
   it("sends the user's own memory once, after the office facts, and records it with them", async () => {
     const facts = [{ title: 'Do you handle rentals?', body: 'No.' }];
-    const s = setup({ knowledge: facts, memoryBlock: '<my_memory>\nP1. Prefers answers in Hindi\n</my_memory>' });
+    const s = setup({ knowledge: facts, memoryBlock: '<my_memory>\nP1. Prefers short answers\n</my_memory>' });
     await s.service.send(auth, { text: 'Rentals?', threadId: 'thread-1' } as any, s.stream as any);
     const content = (s.threads.append.mock.calls[0] as any[])[2].content;
     expect(content.map((b: { text: string }) => b.text.split('\n')[0])).toEqual([expect.stringContaining('<context>'), '<office_knowledge>', '<my_memory>', 'Rentals?']);

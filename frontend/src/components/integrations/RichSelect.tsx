@@ -8,6 +8,8 @@ export interface RichOption {
   sublabel?: string;
   /** A small pill on the right, e.g. "In use". */
   badge?: string;
+  /** What the closed field shows in place of the label, when it is narrow (e.g. "IN +91"). */
+  short?: string;
 }
 
 const TEXT = { md: 'text-sm', sm: 'text-xs', xs: 'text-2xs' } as const;
@@ -227,9 +229,9 @@ export const RichSelect: React.FC<{
           {selected ? (
             <span className="flex items-baseline gap-2 min-w-0">
               <span className={`${TEXT[size]} text-white truncate ${mono ? 'font-mono' : size === 'md' ? 'font-medium' : ''}`}>
-                {selected.label}
+                {selected.short ?? selected.label}
               </span>
-              {selected.sublabel && <span className="text-2xs text-slate-500 truncate">{selected.sublabel}</span>}
+              {selected.sublabel && !selected.short && <span className="text-2xs text-slate-500 truncate">{selected.sublabel}</span>}
             </span>
           ) : (
             <span className={`${TEXT[size]} text-slate-500 truncate block`}>{placeholder}</span>

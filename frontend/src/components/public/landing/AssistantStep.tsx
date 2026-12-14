@@ -74,7 +74,6 @@ export const AssistantStep: React.FC = () => {
 
         <Reveal className="lp-app-wrap">
           <AskApp />
-          <span className="lp-example-tag">Example</span>
         </Reveal>
 
         <h3 className="lp-ask-steps-title">What happens when you ask</h3>

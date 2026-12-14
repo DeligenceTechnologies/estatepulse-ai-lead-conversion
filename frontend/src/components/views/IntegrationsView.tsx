@@ -126,7 +126,7 @@ export const IntegrationsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detailRefresh, setDetailRefresh] = useState(0);
-  // Platform operators (NANGO_ADMIN_EMAILS) manage the Nango environment from here; everyone else never sees the button.
+  // Platform operators (NANGO_ADMIN_USER_IDS) manage the Nango environment from here; everyone else never sees the button.
   const [nangoAccess, setNangoAccess] = useState<NangoAccess | null>(null);
   const [managingNango, setManagingNango] = useState(false);
   const [setupProvider, setSetupProvider] = useState<string | null>(null);

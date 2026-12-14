@@ -64,7 +64,9 @@ const onEnter = (run: () => void) => (e: React.KeyboardEvent<HTMLInputElement>) 
 export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
+  // null until the saved answers have loaded. Saving sends the whole list, so a
+  // list that never loaded must never be saved: an empty one would wipe them all.
+  const [entries, setEntries] = useState<KnowledgeEntry[] | null>(null);
   const [limits, setLimits] = useState<KnowledgeLimits>(FALLBACK_LIMITS);
   const [docs, setDocs] = useState<KnowledgeSourcesStatus | null>(null);
   const [form, setForm] = useState<Form>(null);
@@ -76,7 +78,9 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
 
   const refreshDocs = useCallback(() => getKnowledgeSources().then(setDocs), []);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
+    setError(null);
     const answers = getKnowledge().then((r) => {
       setEntries(r.entries);
       setLimits(r.limits);
@@ -91,6 +95,7 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
       .catch((e) => setError(messageFor(e)))
       .finally(() => setLoading(false));
   }, [refreshDocs]);
+  useEffect(load, [load]);
 
   const reading = docs?.sources.some((s) => s.status === 'processing') ?? false;
   useEffect(() => {
@@ -106,7 +111,7 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
 
   const canAddDocs = Boolean(docs?.available && !docs.managedInTelnyx);
   const sources = docs?.sources ?? [];
-  const empty = entries.length === 0 && sources.length === 0;
+  const empty = (entries?.length ?? 0) === 0 && sources.length === 0;
   const maxMb = docs ? Math.floor(docs.limits.maxFileBytes / (1024 * 1024)) : 20;
   const accept = (docs?.limits.fileTypes ?? ['pdf', 'txt', 'md', 'html', 'htm', 'csv', 'json']).map((t) => `.${t}`).join(',');
 
@@ -159,6 +164,7 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
   };
 
   const submitAnswer = (f: Extract<Form, { kind: 'answer' }>) => {
+    if (!entries) return;
     const entry = { title: f.title.trim(), body: f.body.trim() };
     const next = f.index === null ? [...entries, entry] : entries.map((e, i) => (i === f.index ? entry : e));
     void saveAnswers(next, 'form', f.index === null ? 'Added. The AI uses it from the next call or chat.' : 'Saved.');
@@ -212,7 +218,7 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
     }
   };
 
-  const size = form?.kind === 'answer' ? knowledgeSize(entries.filter((_, i) => i !== form.index).concat({ title: form.title, body: form.body })) : 0;
+  const size = form?.kind === 'answer' ? knowledgeSize((entries ?? []).filter((_, i) => i !== form.index).concat({ title: form.title, body: form.body })) : 0;
   const overBudget = size > limits.totalMaxChars;
   const answerReady = form?.kind === 'answer' && Boolean(form.title.trim() && form.body.trim()) && !overBudget && busy === null;
 
@@ -229,12 +235,18 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
         </p>
       </div>
 
-      {error && <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-800/40 rounded-lg px-3 py-2">{error}</div>}
-
       {loading ? (
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
           Loading knowledge…
+        </div>
+      ) : entries === null ? (
+        // Nothing to edit until the saved answers are on screen; see `entries`.
+        <div className="flex flex-wrap items-center gap-3 text-xs text-rose-300 bg-rose-950/40 border border-rose-800/40 rounded-lg px-3 py-2">
+          <span className="flex-1 min-w-0">Your saved answers could not be loaded. {error}</span>
+          <Button variant="secondary" size="sm" onClick={load}>
+            Retry
+          </Button>
         </div>
       ) : (
         <>

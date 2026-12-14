@@ -33,7 +33,10 @@ import { SEQUENCE_PRESETS, fitSteps } from '../../utils/journey';
 import { AlwaysOnRules, StepRules } from '../journey/StepRules';
 import { SmsPreview } from '../journey/SmsPreview';
 import { getBusinessDetails, type BusinessDetailsView } from '../../utils/smsConversationApi';
+import { confirmToast } from '../../lib/toast';
+import { firstStepProblem, stepProblem } from '../../utils/sequenceSteps';
 import { IconButton, Button } from '../common/Button';
+import { useConfirmClose } from '../common/SheetModal';
 
 /**
  * Author a nurture sequence.
@@ -42,7 +45,8 @@ import { IconButton, Button } from '../common/Button';
  * are a PATCH and its steps are a PUT that replaces the whole list. They are
  * separate endpoints because renaming a sequence and rewriting what it sends
  * are different-sized decisions, and the steps call has to clamp live
- * enrolments afterwards.
+ * enrolments afterwards. The steps are checked here with the server's rules
+ * before either call, so a bad step never leaves the details saved without them.
  *
  * Laid out in two columns rather than one long scroll: what the sequence IS
  * (name, code, status) and what PUTS LEADS IN IT are separate decisions that
@@ -126,6 +130,8 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
   /** A step's condition depends on the step before it, so every change refits them all. */
   const setSteps = (next: (prev: StepDraft[]) => StepDraft[]) => setStepsRaw((prev) => fit(next(prev)));
   const [saving, setSaving] = useState(false);
+  // Problems show on each step once a save was tried, not on a blank step just added.
+  const [checked, setChecked] = useState(false);
 
   /**
    * Status is a toggle, but the column holds three values.
@@ -153,6 +159,7 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
     [],
   );
   const dirty = snapshot() !== initial;
+  const requestClose = useConfirmClose(dirty, onClose);
 
   const patchStep = (i: number, patch: Partial<StepDraft>) =>
     setSteps((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
@@ -187,6 +194,12 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
   const voiceCount = steps.length - smsCount;
 
   const save = async () => {
+    const problem = firstStepProblem(steps);
+    if (problem) {
+      setChecked(true);
+      toast.error(problem.index >= 0 ? `Step ${problem.index + 1}: ${problem.message}` : problem.message);
+      return;
+    }
     setSaving(true);
     try {
       const payloadSteps: StepDraft[] = steps.map((s, i) => ({
@@ -222,7 +235,14 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
           closeOutHours,
           closeOutUnresponsive,
         });
-        await replaceSteps(sequence.id, payloadSteps);
+        try {
+          await replaceSteps(sequence.id, payloadSteps);
+        } catch (e) {
+          // The details did save: say so, refresh the list, and keep the editor open for the steps.
+          onSaved();
+          toast.error(`The details were saved, but the steps were not. ${messageFor(e)}`);
+          return;
+        }
       }
       toast.success(isNew ? 'Sequence created.' : 'Sequence saved.');
       onSaved();
@@ -273,7 +293,7 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
               Steps run in order. Each delay is measured from the step before it.
             </p>
           </div>
-          <IconButton onClick={onClose} aria-label="Close" className="shrink-0" icon={<X />} />
+          <IconButton onClick={requestClose} aria-label="Close" className="shrink-0" icon={<X />} />
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-5 md:p-6 space-y-5">
@@ -298,6 +318,7 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
                   <input
                     className={input}
                     value={name}
+                    maxLength={100}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Open house follow-up"
                   />
@@ -333,6 +354,7 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
                   <label className={label}>Description</label>
                   <textarea
                     className={`${input} h-20 resize-none leading-relaxed`}
+                    maxLength={2000}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="When should somebody be put in this?"
@@ -603,11 +625,11 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
               </div>
               <select
                 value=""
-                onChange={(e) => {
+                onChange={async (e) => {
                   const preset = SEQUENCE_PRESETS.find((p) => p.key === e.target.value);
                   if (!preset) return;
-                  if (!window.confirm(`Replace the ${steps.length} step(s) with the "${preset.name}" template? Nothing changes until you save.`)) return;
-                  setSteps(() => preset.steps());
+                  const question = `Replace the ${steps.length} step${steps.length === 1 ? '' : 's'} with the "${preset.name}" template? Nothing changes until you save.`;
+                  if (await confirmToast(question, 'Replace')) setSteps(() => preset.steps());
                 }}
                 className="ml-auto mr-2 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-300 text-xs focus:outline-none focus:border-emerald-500"
                 aria-label="Start from a template"
@@ -627,10 +649,12 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
             <AlwaysOnRules className="mb-3" />
 
             <div className="space-y-2">
-              {steps.map((step, i) => (
+              {steps.map((step, i) => {
+                const problem = checked ? stepProblem(step) : null;
+                return (
                 <div
                   key={i}
-                  className="bg-slate-950/70 border border-slate-800/60 rounded-xl p-3 space-y-2"
+                  className={`bg-slate-950/70 border rounded-xl p-3 space-y-2 ${problem ? 'border-rose-500/60' : 'border-slate-800/60'}`}
                 >
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="w-5 h-5 rounded-full bg-slate-800 text-2xs font-bold font-mono text-emerald-400 flex items-center justify-center shrink-0">
@@ -712,8 +736,15 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
                       </p>
                     </div>
                   )}
+
+                  {problem && (
+                    <p role="alert" className="text-2xs text-rose-300">
+                      {problem}
+                    </p>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="mt-4 pt-4 border-t border-slate-800 space-y-2">
@@ -773,7 +804,7 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
             )}
           </p>
           <div className="flex items-center gap-2 shrink-0">
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" onClick={requestClose}>
               Cancel
             </Button>
             <Button onClick={() => void save()} disabled={!name.trim() || (isNew && !code.trim()) || !closeOutValid} loading={saving}>

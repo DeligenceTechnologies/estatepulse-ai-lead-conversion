@@ -20,9 +20,9 @@ import { EASE_OUT, useCountUp, useSceneSteps } from './motion';
 
 /**
  * Small looping product scenes for the chapters, built in code so they always
- * match the current product and both themes. Every scene is an example (the
- * chapter labels it), plays only while on screen, and shows its finished state
- * with reduced motion. The people and businesses in them are made up.
+ * match the current product and both themes. Every scene plays only while on
+ * screen and shows its finished state with reduced motion. The people and
+ * businesses in them are made up.
  */
 
 const pop = {

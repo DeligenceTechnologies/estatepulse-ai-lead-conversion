@@ -6,6 +6,7 @@ import { Strategy, StrategyStep, getStrategy, saveStrategy, emptyStep } from '..
 import { AlwaysOnRules, StepRules } from '../journey/StepRules';
 import { SmsPreview } from '../journey/SmsPreview';
 import { BUSINESS_DETAILS_SAVED, getBusinessDetails, type BusinessDetailsView } from '../../utils/smsConversationApi';
+import { confirmToast } from '../../lib/toast';
 import { Button, IconButton } from '../common/Button';
 
 /** A step's condition depends on the step before it, so every change refits them all. */
@@ -21,12 +22,15 @@ export const StrategyEditor: React.FC = () => {
   const [details, setDetails] = useState<BusinessDetailsView | null>(null);
   const setSteps = (next: (ss: StrategyStep[]) => StrategyStep[]) => setStepsRaw((ss) => fit(next(ss)));
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true);
+    setLoadFailed(false);
     getStrategy()
       .then((s: Strategy) => setStepsRaw(fit(s.steps || [])))
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
-  }, []);
+  };
+  useEffect(load, []);
 
   useEffect(() => {
     getBusinessDetails()
@@ -52,10 +56,11 @@ export const StrategyEditor: React.FC = () => {
     setSteps((ss) => [...ss, { ...emptyStep(), channel, action: channel === 'voice' ? 'ai_call' : 'send_sms' }]);
   };
   const removeStep = (i: number) => setSteps((ss) => ss.filter((_, k) => k !== i));
-  const applyPreset = (key: string) => {
+  const applyPreset = async (key: string) => {
     const preset = STRATEGY_PRESETS.find((p) => p.key === key);
     if (!preset) return;
-    if (steps.length > 0 && !window.confirm(`Replace your ${steps.length} step(s) with the "${preset.name}" template? Nothing changes until you save.`)) return;
+    const question = `Replace your ${steps.length} step${steps.length === 1 ? '' : 's'} with the "${preset.name}" template? Nothing changes until you save.`;
+    if (steps.length > 0 && !(await confirmToast(question, 'Replace'))) return;
     setError(null);
     setSteps(() => preset.steps());
   };
@@ -93,8 +98,12 @@ export const StrategyEditor: React.FC = () => {
   }
   if (loadFailed) {
     return (
-      <div className="flex items-center gap-1.5 text-xs text-amber-400 pt-1">
-        <AlertTriangle className="w-3.5 h-3.5" /> Strategy engine offline — start the backend
+      <div role="alert" className="flex items-center gap-2 text-xs text-amber-400 pt-1">
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <span className="flex-1">Couldn't load your outreach steps. Check your connection and try again.</span>
+        <Button variant="outline" size="sm" onClick={load}>
+          Retry
+        </Button>
       </div>
     );
   }
@@ -113,7 +122,7 @@ export const StrategyEditor: React.FC = () => {
         <LayoutTemplate className="w-3.5 h-3.5 text-slate-500" />
         <select
           value=""
-          onChange={(e) => applyPreset(e.target.value)}
+          onChange={(e) => void applyPreset(e.target.value)}
           className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-300 text-xs focus:outline-none focus:border-emerald-500"
         >
           <option value="">Start from a template…</option>

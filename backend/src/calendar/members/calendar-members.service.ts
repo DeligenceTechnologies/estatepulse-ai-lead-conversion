@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { AuthContext } from '@/auth/auth.types';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { DEFAULT_WORKING_HOURS, type WorkingDay, type WorkingDayDto } from '@/common/utils/working-hours';
 import { isTimeZone } from '@/common/utils/zoned-time';
@@ -68,7 +69,8 @@ export class CalendarMembersService {
    * be added. Their working hours and timezone come from their calendar when
    * it has them, else from the organization's defaults.
    */
-  async addAsAgent(orgId: string, externalId: string) {
+  async addAsAgent(actor: AuthContext, externalId: string) {
+    const orgId = actor.organizationId;
     const { provider, member, schedule } = await this.access.useActive(orgId, async (connection, secret) => {
       const members = await this.provider.members(connection, secret);
       const found = members.find((candidate) => candidate.externalId === externalId) ?? null;
@@ -125,6 +127,7 @@ export class CalendarMembersService {
         workingHours: ((calendarHours ?? orgHours) as WorkingDayDto[] | null) ?? undefined,
         roleIds: [agentRole.id],
       },
+      actor,
       provider,
     );
 

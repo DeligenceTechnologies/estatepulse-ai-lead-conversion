@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { PERMISSIONS } from '@/role/permissions';
 import { GmailMailboxService } from '../adapters/gmail/gmail-mailbox.service';
 import { ProviderClient } from '../adapters/provider-client';
 import { NangoService } from '../nango/nango.service';
@@ -20,9 +19,10 @@ interface MailboxRow {
  * The office's mailboxes for the assistant (connected Gmail accounts), and
  * the one place that decides who may use which.
  *
- * Who may use a mailbox: the person who connected it, and people who manage the
- * office's integrations (integration.update). Anyone else gets NOT_FOUND, the
- * same answer as for a mailbox that does not exist. assistant-ref.service.ts
+ * Who may use a mailbox: only the person who connected it. It is their own
+ * email, so not even an owner or someone who manages the office's
+ * integrations may read or send from it. Anyone else gets NOT_FOUND, the same
+ * answer as for a mailbox that does not exist. assistant-ref.service.ts
  * applies the same rule to email refs.
  */
 @Injectable()
@@ -33,15 +33,14 @@ export class MailboxService {
     private readonly gmail: GmailMailboxService,
   ) {}
 
-  /** The mailboxes this user may use, theirs first. */
+  /** The mailboxes this user may use: the ones they connected. */
   async mailboxes(auth: AuthContext): Promise<MailboxRow[]> {
-    const manager = auth.permissions.includes(PERMISSIONS.INTEGRATION_UPDATE);
     const rows = await this.prisma.integrationConnection.findMany({
       where: {
         orgId: auth.organizationId,
         provider: { in: [...MAILBOX_PROVIDERS] },
         status: { not: 'disconnected' },
-        ...(manager ? {} : { connectedById: auth.userId }),
+        connectedById: auth.userId,
       },
       orderBy: { createdAt: 'asc' },
       select: { id: true, provider: true, accountEmail: true, accountName: true, connectedById: true, status: true },

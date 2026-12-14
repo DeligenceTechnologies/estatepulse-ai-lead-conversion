@@ -16,10 +16,11 @@ import {
   type DraftRow,
   type TargetChoice,
 } from '../../../utils/customWebhookMapping';
-import { SheetError, SheetModal, errorDetails, errorText } from '../../common/SheetModal';
+import { SheetError, SheetModal, errorDetails, errorText, useConfirmClose } from '../../common/SheetModal';
 import { TimezoneNotice } from '../../common/TimezoneNotice';
 import { buttonClass } from '../../common/Button';
 import { CopyField } from './CopyField';
+import { formatDateTime } from '../../../lib/datetime';
 
 /**
  * Add a webhook: name and how the sender proves itself -> URL and secret
@@ -133,6 +134,8 @@ export const CustomWebhookWizard: React.FC<{
   const [secret, setSecret] = useState<string | null>(null);
   const [sample, setSample] = useState<CustomWebhookSample | null>(null);
   const [draft, setDraft] = useState<Draft>({});
+  // The mapping as last loaded or saved, to tell an edit the owner would lose on closing.
+  const [mappingBaseline, setMappingBaseline] = useState('[]');
   const [filter, setFilter] = useState('');
   const [preview, setPreview] = useState<LeadPreview | null>(null);
   const [previewFrom, setPreviewFrom] = useState<'draft' | 'saved'>('draft');
@@ -145,7 +148,11 @@ export const CustomWebhookWizard: React.FC<{
   const load = useCallback(async (target: string, seedDraft: boolean) => {
     const s = await customWebhookApi.sample(target);
     setSample(s);
-    if (seedDraft) setDraft(draftFromFields(s.mapping.fields.length ? s.mapping.fields : s.suggested));
+    if (seedDraft) {
+      const seeded = draftFromFields(s.mapping.fields.length ? s.mapping.fields : s.suggested);
+      setDraft(seeded);
+      setMappingBaseline(JSON.stringify(fieldsFromDraft(seeded)));
+    }
     setStep(s.delivery ? 'map' : 'waiting');
     return s;
   }, []);
@@ -243,6 +250,7 @@ export const CustomWebhookWizard: React.FC<{
     try {
       const updated = await customWebhookApi.saveMapping(id, fields);
       setSample((s) => (s ? { ...s, ...updated } : s));
+      setMappingBaseline(JSON.stringify(fields));
       onChanged();
       return true;
     } catch (e) {
@@ -300,6 +308,10 @@ export const CustomWebhookWizard: React.FC<{
   const activated = sample ? sample.status !== 'listening' : false;
   const savedFields = sample?.mapping.fields.length ?? 0;
   const title = step === 'setup' ? 'Add a webhook' : step === 'done' ? 'Switched on' : (sample?.name ?? 'Webhook');
+  // Escape, the backdrop, X and Cancel ask first when closing would lose what was typed or mapped.
+  const dirty =
+    step === 'setup' ? name.trim() !== '' || deliveryIdHeader.trim() !== '' : step === 'map' && JSON.stringify(fields) !== mappingBaseline;
+  const requestClose = useConfirmClose(dirty, onClose);
 
   return (
     <SheetModal
@@ -315,6 +327,7 @@ export const CustomWebhookWizard: React.FC<{
               : undefined
       }
       icon={<Webhook className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />}
+      dirty={dirty}
       onClose={onClose}
     >
       {error && <SheetError message={error.message} details={error.details} />}
@@ -387,7 +400,7 @@ export const CustomWebhookWizard: React.FC<{
             <p className="text-2xs text-slate-500">If your app sends a unique id per request, a retry of the same request never makes a second lead.</p>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className={secondary}>
+            <button type="button" onClick={requestClose} className={secondary}>
               Cancel
             </button>
             <button type="button" onClick={() => void create()} disabled={busy !== null || !name.trim() || !authValid || !deliveryIdValid} className={primary}>
@@ -466,7 +479,7 @@ export const CustomWebhookWizard: React.FC<{
                 <div className="rounded-xl border border-slate-800 overflow-hidden min-w-0">
                   <div className="px-3 py-2 bg-slate-950/60 flex items-center gap-2">
                     <div className="text-2xs font-bold uppercase text-slate-500 flex-1 min-w-0 truncate">
-                      {sample.delivery ? `Payload from ${new Date(sample.delivery.receivedAt).toLocaleString()}` : 'Payload'}
+                      {sample.delivery ? `Payload from ${formatDateTime(sample.delivery.receivedAt)}` : 'Payload'}
                       {sample.truncated && ' · first 500 fields'}
                     </div>
                     <input

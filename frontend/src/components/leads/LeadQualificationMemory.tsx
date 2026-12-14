@@ -3,6 +3,7 @@ import { Brain, Check, HelpCircle, Loader2, Pencil, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../lib/api';
 import { formatDateTime } from '../../lib/datetime';
+import { parseAmount } from '../../lib/numberInput';
 import { getLeadMemory, setLeadAnswer, type LeadMemory, type QuestionStatus } from '../../utils/qualificationApi';
 import { IconButton } from '../common/Button';
 
@@ -26,6 +27,8 @@ export const LeadQualificationMemory: React.FC<{ leadId: string }> = ({ leadId }
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  // A typed answer that cannot be saved as it is, said under the box; nothing is sent.
+  const [draftError, setDraftError] = useState<string | null>(null);
 
   useEffect(() => {
     setMemory(null);
@@ -35,18 +38,31 @@ export const LeadQualificationMemory: React.FC<{ leadId: string }> = ({ leadId }
       .catch((e) => setError(messageFor(e)));
   }, [leadId]);
 
+  const startEditing = (key: string, value: string) => {
+    setDraft(value);
+    setDraftError(null);
+    setEditing(key);
+  };
+
   const save = async (s: QuestionStatus, value: string | null) => {
+    const q = s.question;
+    const blank = value == null || value.trim() === '';
+    // "500k", "1.2m" and "$750,000" are numbers people type. One that still is not a number is
+    // refused here: sent as is it became empty and cleared the stored answer.
+    const number = q.type === 'number' && !blank ? parseAmount(value) : null;
+    if (q.type === 'number' && !blank && number === null) {
+      setDraftError('Enter a number, like 500000, 500k or 1.2m. Leave it empty to clear the answer.');
+      return;
+    }
     setSaving(true);
     try {
-      const q = s.question;
-      const typed =
-        value == null || value.trim() === ''
-          ? null
-          : q.type === 'number'
-            ? Number(value.replace(/[, ]/g, ''))
-            : q.type === 'boolean'
-              ? /^(y|yes|true)$/i.test(value.trim())
-              : value.trim();
+      const typed = blank
+        ? null
+        : q.type === 'number'
+          ? number
+          : q.type === 'boolean'
+            ? /^(y|yes|true)$/i.test(value.trim())
+            : value.trim();
       setMemory(await setLeadAnswer(leadId, q.key, typed));
       setEditing(null);
     } catch (e) {
@@ -92,8 +108,7 @@ export const LeadQualificationMemory: React.FC<{ leadId: string }> = ({ leadId }
                   className="ml-auto"
                   onClick={() => {
                     const v = s.answer?.value;
-                    setDraft(v == null ? '' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
-                    setEditing(q.key);
+                    startEditing(q.key, v == null ? '' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
                   }}
                   aria-label="Edit answer"
                   icon={<Pencil />}
@@ -101,6 +116,7 @@ export const LeadQualificationMemory: React.FC<{ leadId: string }> = ({ leadId }
               )}
             </div>
             {isEditing ? (
+              <>
               <div className="flex items-center gap-1">
                 {q.type === 'choice' || q.type === 'boolean' ? (
                   <select value={draft} onChange={(e) => setDraft(e.target.value)} className={inputClass}>
@@ -115,9 +131,13 @@ export const LeadQualificationMemory: React.FC<{ leadId: string }> = ({ leadId }
                   <input
                     autoFocus
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    inputMode={q.type === 'number' ? 'decimal' : undefined}
-                    className={inputClass}
+                    onChange={(e) => {
+                      setDraft(e.target.value);
+                      setDraftError(null);
+                    }}
+                    aria-invalid={draftError ? true : undefined}
+                    placeholder={q.type === 'number' ? 'e.g. 500k' : undefined}
+                    className={`${inputClass} ${draftError ? '!border-rose-500/70' : ''}`}
                   />
                 )}
                 <IconButton
@@ -129,6 +149,12 @@ export const LeadQualificationMemory: React.FC<{ leadId: string }> = ({ leadId }
                 />
                 <IconButton size="sm" onClick={() => setEditing(null)} aria-label="Cancel" icon={<X />} />
               </div>
+              {draftError && (
+                <p role="alert" className="mt-1 text-2xs text-rose-300">
+                  {draftError}
+                </p>
+              )}
+              </>
             ) : s.value != null ? (
               <div className="text-sm font-semibold text-slate-100 truncate" title={s.value}>
                 {s.value}

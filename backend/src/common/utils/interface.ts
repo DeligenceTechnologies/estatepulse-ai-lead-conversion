@@ -60,6 +60,8 @@ export interface DemoCallEnv {
   DEMO_CALL_DAILY_LIMIT: number;
   DEMO_CALL_PER_IP_PER_HOUR: number;
   DEMO_CALL_PER_NUMBER_PER_DAY: number;
+  TURNSTILE_SECRET_KEY?: string;
+  NODE_ENV?: string;
 }
 
 export interface QueueEnv {
@@ -86,7 +88,7 @@ export interface NangoEnv {
   NANGO_CONNECT_UI_URL?: string;
   NANGO_CALLBACK_URL?: string;
   NANGO_WEBHOOK_SIGNING_KEY?: string;
-  NANGO_ADMIN_EMAILS?: string;
+  NANGO_ADMIN_USER_IDS?: string;
   NANGO_AUTO_SETUP: boolean;
   SLACK_SIGNING_SECRET?: string;
   SLACK_WORKER_ENABLED: boolean;

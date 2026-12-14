@@ -39,13 +39,13 @@ export class RoleController {
 
   @Patch(':id')
   @RequirePermissions(PERMISSIONS.ROLE_UPDATE)
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRoleDto) {
-    return this.roleService.update(id, dto);
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRoleDto, @CurrentAuth() auth: AuthContext) {
+    return this.roleService.update(id, dto, auth);
   }
 
   @Delete(':id')
   @RequirePermissions(PERMISSIONS.ROLE_DELETE)
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.roleService.remove(id);
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() auth: AuthContext) {
+    return this.roleService.remove(id, auth);
   }
 }

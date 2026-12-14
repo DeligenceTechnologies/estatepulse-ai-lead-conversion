@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarOff,
   Clock,
   Gauge,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { DEFAULT_LIMITS, WEEKDAYS, type ContactLimits } from '../../utils/journey';
+import { messageFor } from '../../lib/api';
 import { getStrategy, saveStrategy, type Guardrails } from '../../utils/strategiesApi';
 import { Button } from '../common/Button';
 
@@ -32,6 +34,12 @@ import { Button } from '../common/Button';
  */
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** AI call attempts per lead. 0 would stop every AI call, so it is never a value this box saves. */
+const MAX_VOICE = { min: 1, max: 10 } as const;
+/** The box's text as a whole number of attempts, or null when it is blank, a fraction or out of range. */
+const voiceAttemptsOf = (text: string): number | null =>
+  /^\d+$/.test(text.trim()) && Number(text) >= MAX_VOICE.min && Number(text) <= MAX_VOICE.max ? Number(text) : null;
 
 const field =
   'bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-600 disabled:opacity-40';
@@ -61,21 +69,25 @@ const Tile: React.FC<{
 /** A number box with its unit after it ("3 calls"). */
 const NumberField: React.FC<{
   id?: string;
-  value: number;
+  value: number | string;
   min: number;
   max: number;
+  step?: number;
   unit: string;
+  invalid?: boolean;
   onChange: (value: string) => void;
-}> = ({ id, value, min, max, unit, onChange }) => (
+}> = ({ id, value, min, max, step, unit, invalid, onChange }) => (
   <label className="flex items-center gap-2 text-xs text-slate-300">
     <input
       id={id}
       type="number"
       min={min}
       max={max}
+      step={step}
       value={value}
+      aria-invalid={invalid || undefined}
       onChange={(e) => onChange(e.target.value)}
-      className={`${field} w-20 text-center`}
+      className={`${field} w-20 text-center ${invalid ? '!border-rose-500/70' : ''}`}
     />
     {unit}
   </label>
@@ -90,33 +102,45 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The saved settings could not be read: nothing is shown to edit, because the defaults in their
+  // place would look real and Save would write them over the office's own.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [respect, setRespect] = useState(true);
   const [start, setStart] = useState('21:00');
   const [end, setEnd] = useState('08:00');
-  const [maxVoice, setMaxVoice] = useState(3);
+  // Text, not a number: a cleared box stays empty (and invalid) instead of turning into 0.
+  const [maxVoice, setMaxVoice] = useState('3');
   const [limits, setLimits] = useState<ContactLimits>(DEFAULT_LIMITS);
   const [skipDays, setSkipDays] = useState<number[]>([]);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
     getStrategy()
       .then((s) => {
         const g: Guardrails = s.guardrails ?? {};
         setRespect(g.respectQuietHours !== false);
         if (g.quietHours?.start) setStart(g.quietHours.start);
         if (g.quietHours?.end) setEnd(g.quietHours.end);
-        if (typeof g.maxVoiceAttempts === 'number') setMaxVoice(g.maxVoiceAttempts);
+        if (typeof g.maxVoiceAttempts === 'number') setMaxVoice(String(g.maxVoiceAttempts));
         if (g.limits) setLimits({ ...DEFAULT_LIMITS, ...g.limits });
         if (Array.isArray(g.skipDays)) setSkipDays(g.skipDays);
       })
-      .catch((e) => setError(e?.message || 'Could not load your contact settings.'))
+      .catch((e) => setLoadError(`Could not load your contact settings. ${messageFor(e)}`))
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    load();
+  }, [load]);
+
   const whole = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n <= max;
+  const voiceAttempts = voiceAttemptsOf(maxVoice);
   const valid =
     HHMM.test(start) &&
     HHMM.test(end) &&
+    voiceAttempts !== null &&
     whole(limits.callsPerDay, 20) &&
     whole(limits.smsPerDay, 20) &&
     whole(limits.minGapMinutes, 1440) &&
@@ -127,9 +151,10 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
   const toggleDay = (d: number) => setSkipDays((days) => (days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort()));
 
   const save = async () => {
+    if (loadError) return;
     if (!valid) {
       setError(
-        'Check the values: limits are whole numbers (up to 20 a day, waits up to 1440 min) and at least one day must stay open.',
+        'Check the values: AI call attempts are 1 to 10, limits are whole numbers (up to 20 a day, waits up to 1440 min) and at least one day must stay open.',
       );
       return;
     }
@@ -145,7 +170,7 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
           ...(current.guardrails ?? {}),
           respectQuietHours: respect,
           quietHours: { start, end },
-          maxVoiceAttempts: maxVoice,
+          maxVoiceAttempts: voiceAttempts,
           limits,
           skipDays,
         },
@@ -178,6 +203,16 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
           Loading…
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
+          <div className="text-xs text-rose-200 flex-1">
+            {loadError} Your saved contact hours and limits are unchanged; they can be edited once they load.
+          </div>
+          <Button variant="danger-soft" size="sm" onClick={load}>
+            Retry
+          </Button>
         </div>
       ) : (
         <>
@@ -282,7 +317,20 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
             </Tile>
 
             <Tile className="lg:col-span-2" icon={<PhoneCall />} title="Max AI call attempts" hint="Per lead, in total.">
-              <NumberField value={maxVoice} min={1} max={10} unit="calls" onChange={(v) => setMaxVoice(Number(v))} />
+              <NumberField
+                value={maxVoice}
+                min={MAX_VOICE.min}
+                max={MAX_VOICE.max}
+                step={1}
+                unit="calls"
+                invalid={voiceAttempts === null}
+                onChange={setMaxVoice}
+              />
+              {voiceAttempts === null && (
+                <p className="text-2xs font-semibold text-rose-300">
+                  Enter a whole number from {MAX_VOICE.min} to {MAX_VOICE.max}.
+                </p>
+              )}
             </Tile>
 
             <Tile

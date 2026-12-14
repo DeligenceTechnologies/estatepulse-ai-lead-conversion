@@ -6,6 +6,7 @@ import { AuthService } from './auth.service';
 import { AuthTokenService } from './auth-token.service';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordResetService } from './password-reset.service';
+import { LoginThrottleService } from './login-throttle.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PermissionsGuard } from '@/role/guards/permissions.guard';
 
@@ -17,6 +18,7 @@ import { PermissionsGuard } from '@/role/guards/permissions.guard';
     AuthTokenService,
     PasswordResetService,
     EmailVerificationService,
+    LoginThrottleService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],

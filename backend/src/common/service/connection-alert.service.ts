@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { emailLogoUrl } from '@/common/mail/email-layout';
 import { connectionBrokenEmail } from '@/common/mail/templates/connection-broken-email';
+import { webhookPausedEmail } from '@/common/mail/templates/webhook-paused-email';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { MailService } from '@/common/service/mail.service';
 import type { AppEnv } from '@/common/utils/interface';
@@ -47,6 +48,48 @@ export class ConnectionAlertService {
     void this.send(event).catch((error) =>
       this.logger.error(`Could not queue the connection alert for ${event.connectionId}: ${(error as Error).message}`),
     );
+  }
+
+  /** A custom webhook paused itself after an unusual flood of deliveries. Once per pause; never fails the caller. */
+  webhookAutoPaused(event: { orgId: string; webhookId: string; webhookName: string; perHour: number; pausedAt: Date }): void {
+    if (!this.mail.enabled) return;
+    void this.sendWebhookPaused(event).catch((error) =>
+      this.logger.error(`Could not queue the webhook pause alert for ${event.webhookId}: ${(error as Error).message}`),
+    );
+  }
+
+  private async sendWebhookPaused(event: { orgId: string; webhookId: string; webhookName: string; perHour: number; pausedAt: Date }): Promise<void> {
+    const { org, owners } = await this.ownersOf(event.orgId);
+    if (!org || !owners.length) return;
+    for (const owner of owners) {
+      await this.emailQueue.enqueue(
+        {
+          kind: 'custom_webhook.auto_paused',
+          to: owner.email,
+          ...webhookPausedEmail({
+            logoUrl: emailLogoUrl(this.appUrl),
+            firstName: owner.firstName,
+            organizationName: org.name,
+            webhookName: event.webhookName,
+            perHour: event.perHour,
+            reviewUrl: this.appUrl ? `${this.appUrl}/integrations` : undefined,
+          }),
+        },
+        { dedupeKey: `custom_webhook.auto_paused:${event.webhookId}:${event.pausedAt.getTime()}:${owner.id}` },
+      );
+    }
+    this.logger.log(`Webhook pause alert queued for ${owners.length} owner(s) of organization ${event.orgId}`);
+  }
+
+  private async ownersOf(orgId: string) {
+    const [org, owners] = await Promise.all([
+      this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
+      this.prisma.user.findMany({
+        where: { orgId, status: 'active', roles: { some: { role: { isSystem: true } } } },
+        select: { id: true, email: true, firstName: true },
+      }),
+    ]);
+    return { org, owners };
   }
 
   private async send(event: ConnectionBrokenEvent): Promise<void> {

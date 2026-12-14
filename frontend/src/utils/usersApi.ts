@@ -39,7 +39,7 @@ export interface TeamMember {
   status: UserStatus;
   /** Set once at creation. */
   source: UserSource;
-  /** IANA time zone, e.g. "Asia/Kolkata" (the default). */
+  /** IANA time zone, e.g. "America/Chicago" (default America/New_York). */
   timezone: string;
   /** How many leads routing may hand them at once; 0 = none (server default 25). */
   maxActiveLeads: number;
@@ -133,7 +133,7 @@ export interface NewMemberInput {
   email: string;
   /** Required, with its country code. */
   phone: string;
-  /** IANA time zone; the server defaults to Asia/Kolkata when omitted. */
+  /** IANA time zone; the server defaults to America/New_York when omitted. */
   timezone?: string;
   /** 0-1000; the server defaults to 25 when omitted. */
   maxActiveLeads?: number;
@@ -147,7 +147,7 @@ export interface NewMemberInput {
   roleIds: string[];
 }
 
-/** Whether the welcome email with the sign-in details reached the new member. */
+/** Whether the welcome email (a link to choose their password) reached the new member. */
 export interface CredentialsEmail {
   sent: boolean;
   to: string;

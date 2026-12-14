@@ -9,9 +9,10 @@
       try {
         var d = document.documentElement.dataset;
         var a = JSON.parse(localStorage.getItem('ep_appearance') || 'null');
-        if (!a && (localStorage.getItem('ep_theme') === 'light' || localStorage.getItem('ep_landing_look') === 'beige')) a = { mode: 'light' };
+        // Light by default; dark only when chosen (also with the old toggles).
+        if (!a) a = { mode: localStorage.getItem('ep_theme') === 'dark' || localStorage.getItem('ep_landing_look') === 'midnight' ? 'dark' : 'light' };
         if (a) {
-          var light = a.mode === 'light' || (a.mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+          var light = a.mode !== 'dark' && (a.mode !== 'system' || matchMedia('(prefers-color-scheme: light)').matches);
           if (light) d.theme = 'light';
           if (a.accent && a.accent !== 'emerald') d.accent = a.accent;
           if (a.shape && a.shape !== 'rounded') d.shape = a.shape;
@@ -23,8 +24,15 @@
     <meta property="og:title" content="RealtyVA: every new lead, followed up in minutes" />
     <meta property="og:description" content="An AI assistant for real estate teams. It texts and calls each new lead inside their calling hours, qualifies them and books the meeting. Then ask it about any lead and approve what it suggests." />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:url" content="https://realtyva.ai/" />
+    <meta property="og:site_name" content="RealtyVA" />
+    <!-- Absolute: link previews (Slack, LinkedIn, iMessage) do not resolve a relative image path. -->
+    <meta property="og:image" content="https://realtyva.ai/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="RealtyVA: every new lead, followed up in minutes" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://realtyva.ai/og-image.png" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />

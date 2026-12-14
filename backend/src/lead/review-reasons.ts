@@ -17,8 +17,8 @@ export interface ReviewFacts {
  * row builder, the importer — so a lead can carry three sentences saying the same thing. They
  * collapse into one of these, said once and said short.
  */
-export const PHONE_NO_CODE_REASON = 'Phone has no country code (e.g. +91) — it cannot be dialled';
-export const PHONE_UNREADABLE_REASON = 'Phone number cannot be read — it cannot be dialled';
+export const PHONE_NO_CODE_REASON = 'Phone has no country code (e.g. +1) — it cannot be dialed';
+export const PHONE_UNREADABLE_REASON = 'Phone number cannot be read — it cannot be dialed';
 
 /**
  * Left on a lead held for review when an agent corrects its phone and that was the only reason

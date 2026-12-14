@@ -4,8 +4,8 @@ import { ArrowRight, Check, CircleCheck, Mail, Send } from 'lucide-react';
 import { ApiError, messageFor } from '../../../lib/api';
 import { LEGAL_ENTITY } from '../../../content/legal';
 import { sendContactMessage, type ContactTopic } from '../../../utils/contactApi';
+import { emailError, nameError, phoneError, toE164 } from '../../../lib/validation';
 import { BookDemoButton } from './BookDemo';
-import { DEMO_HOST } from './demo';
 import { Reveal } from './Reveal';
 
 /**
@@ -29,9 +29,6 @@ const DEMO_POINTS = [
   'What you connect: your forms, number and calendar',
 ];
 
-/** What happens after "Book a demo" (the Calendly event: 30 minutes, web conferencing). */
-const BOOKING_STEPS = ['Pick a time', 'Get an email invite', `Meet ${DEMO_HOST.split(' ')[0]} on video`];
-
 type Field = 'topic' | 'name' | 'email' | 'company' | 'phone' | 'message';
 export type ContactFormValues = Record<Field, string> & { website: string };
 type Values = ContactFormValues;
@@ -46,17 +43,19 @@ const EMPTY: Values = {
   message: '',
   website: '',
 };
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE = /^\+?[\d\s().-]{7,30}$/;
 const ORDER: Field[] = ['topic', 'name', 'email', 'company', 'phone', 'message'];
 
 /** The form's own checks, run before sending; the server checks the same things again. */
 export function checkContactForm(v: Values): Errors {
   const errors: Errors = {};
   if (!v.topic) errors.topic = 'Choose what we can help with.';
-  if (!v.name.trim()) errors.name = 'Enter your name.';
-  if (!EMAIL.test(v.email.trim())) errors.email = 'Enter a valid email address, like you@company.com.';
-  if (v.phone.trim() && !PHONE.test(v.phone.trim())) errors.phone = 'Enter a valid phone number, or leave it blank.';
+  const name = v.name.trim() ? nameError(v.name, { label: 'Name' }) : 'Enter your name.';
+  if (name) errors.name = name;
+  // We reply by email, so not a placeholder or a throwaway inbox.
+  const email = emailError(v.email, { allowDisposable: false });
+  if (email) errors.email = email;
+  const phone = phoneError(v.phone, { required: false });
+  if (phone) errors.phone = phone;
   if (!v.message.trim()) errors.message = 'Tell us a little about what you need.';
   return errors;
 }
@@ -104,7 +103,7 @@ const ContactForm: React.FC = () => {
         name: values.name.trim(),
         email: values.email.trim(),
         company: values.company.trim() || undefined,
-        phone: values.phone.trim() || undefined,
+        phone: values.phone.trim() ? toE164(values.phone) ?? values.phone.trim() : undefined,
         message: values.message.trim(),
         page: pathname,
         website: values.website || undefined,
@@ -178,7 +177,7 @@ const ContactForm: React.FC = () => {
       </div>
       <div className="lp-cf-row">
         <label htmlFor={fid('name')}>Full name</label>
-        <input {...field('name')} type="text" autoComplete="name" maxLength={120} required />
+        <input {...field('name')} type="text" autoComplete="name" maxLength={100} required />
         {err('name')}
       </div>
       <div className="lp-cf-row">
@@ -197,7 +196,7 @@ const ContactForm: React.FC = () => {
         <label htmlFor={fid('phone')}>
           Phone <span>(optional)</span>
         </label>
-        <input {...field('phone')} type="tel" autoComplete="tel" inputMode="tel" maxLength={30} />
+        <input {...field('phone')} type="tel" autoComplete="tel" inputMode="tel" maxLength={30} placeholder="+1 512 555 0142" />
         {err('phone')}
       </div>
       <div className="lp-cf-row full">
@@ -261,8 +260,8 @@ export const ContactSection: React.FC<{ page?: boolean }> = ({ page = false }) =
           See RealtyVA <em>before you sign up.</em>
         </h2>
         <p className="lp-lede">
-          Book a 30-minute video call with {DEMO_HOST}. You’ll see the whole flow on example leads and get your
-          questions about setup answered.
+          Book a 30-minute video call with our team. You’ll see the whole flow, from a new lead to a booked meeting,
+          and get your questions about setup answered.
         </p>
         <ul className="lp-ticks">
           {DEMO_POINTS.map((p) => (
@@ -280,14 +279,6 @@ export const ContactSection: React.FC<{ page?: boolean }> = ({ page = false }) =
             Create your organization
           </Link>
         </div>
-        <ol className="lp-contact-steps" aria-label="How booking works">
-          {BOOKING_STEPS.map((step, i) => (
-            <li key={step}>
-              <span aria-hidden>{i + 1}</span>
-              {step}
-            </li>
-          ))}
-        </ol>
         <p className="lp-contact-mail">
           <Mail /> Prefer email? Write to{' '}
           <a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>{LEGAL_ENTITY.contactEmail}</a>

@@ -12,10 +12,15 @@ import {
   unassignNumber,
 } from '../../utils/assistantApi';
 import { Button } from '../common/Button';
+import { confirmToast } from '../../lib/toast';
+import { NUMBER_COUNTRIES, startingNumberCountry, type NumberCountry } from './numberSearch';
+
+const errorText = (e: unknown, fallback: string): string => (e instanceof Error && e.message) || fallback;
 
 // Phone number provisioning: search & preview, buy, or assign an existing number.
 export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => void }> = ({ status, onChange }) => {
   const [tab, setTab] = useState<'search' | 'owned'>('search');
+  const [country, setCountry] = useState<NumberCountry>(() => startingNumberCountry(status.fromNumber));
   const [area, setArea] = useState('');
   const [wantVoice, setWantVoice] = useState(true);
   const [wantSms, setWantSms] = useState(true);
@@ -29,7 +34,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
   const search = async () => {
     setBusy('search'); setError(null);
     try {
-      setAvailable(await searchNumbers({ country: 'US', area: area || undefined, features, limit: 10 }));
+      setAvailable(await searchNumbers({ country, area: area || undefined, features, limit: 10 }));
     } catch (e: any) { setError(e.message); } finally { setBusy(null); }
   };
 
@@ -39,15 +44,29 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
   };
 
   const buyAndUse = async (n: AvailableNumber) => {
+    // Buying charges the office's Telnyx account, so it is never one click.
+    const price = cost(n);
+    const question = `Buy ${n.phone_number}${price === '—' ? '' : ` for ${price}`}? It is charged to your Telnyx account and becomes your agent's number.`;
+    if (!(await confirmToast(question, 'Buy number'))) return;
     setBusy(n.phone_number); setError(null);
     try {
       await buyNumber(n.phone_number);
-      toast.info(`Purchased ${n.phone_number} — assigning to your assistant…`);
+    } catch (e) {
+      toast.error(errorText(e, `Couldn't buy ${n.phone_number}. Please try again.`));
+      setBusy(null);
+      return;
+    }
+    // Bought: it is never offered again, so a second click cannot buy another one.
+    setAvailable((a) => (a ? a.filter((x) => x.phone_number !== n.phone_number) : a));
+    setOwned(null);
+    try {
+      toast.info(`Purchased ${n.phone_number}. Connecting it to your assistant…`);
       await assignNumber(n.phone_number);
       onChange();
       toast.success(`${n.phone_number} is now your active number.`);
-      setAvailable((a) => (a ? a.filter((x) => x.phone_number !== n.phone_number) : a));
-    } catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
+    } catch (e) {
+      toast.error(`${n.phone_number} is bought but could not be connected yet (${errorText(e, 'please try again')}). Connect it from My numbers; there is no need to buy it again.`);
+    } finally { setBusy(null); }
   };
 
   const useOwned = async (n: OwnedNumber) => {
@@ -57,14 +76,18 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
   };
 
   const disconnect = async (phone: string) => {
+    const question = `Disconnect ${phone}? Your agent stops calling and texting from it until you connect a number again. The number stays on your Telnyx account.`;
+    if (!(await confirmToast(question, 'Disconnect'))) return;
     setBusy(phone); setError(null);
     try { await unassignNumber(phone); onChange(); toast.success(`${phone} disconnected.`); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
   };
 
   const cost = (n: AvailableNumber) => {
-    const up = n.upfront_cost ? `$${n.upfront_cost}` : '';
-    const mo = n.monthly_cost ? `$${n.monthly_cost}/mo` : '';
+    // Telnyx bills in the account's currency; most are USD.
+    const money = (amount: string) => (n.currency && n.currency !== 'USD' ? `${amount} ${n.currency}` : `$${amount}`);
+    const up = n.upfront_cost ? money(n.upfront_cost) : '';
+    const mo = n.monthly_cost ? `${money(n.monthly_cost)}/mo` : '';
     return [up, mo].filter(Boolean).join(' + ') || '—';
   };
 
@@ -96,8 +119,26 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
         <div className="space-y-3">
           <div className="flex items-end gap-2 flex-wrap text-xs">
             <div>
-              <label className="block text-slate-400 mb-1">Area code</label>
-              <input value={area} onChange={(e) => setArea(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder="512" className="w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              <label htmlFor="number-country" className="block text-slate-400 mb-1">Country</label>
+              <select
+                id="number-country"
+                value={country}
+                onChange={(e) => { setCountry(e.target.value as NumberCountry); setAvailable(null); }}
+                className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500"
+              >
+                {NUMBER_COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="number-area" className="block text-slate-400 mb-1">Area code</label>
+              <input
+                id="number-area"
+                value={area}
+                onChange={(e) => setArea(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (busy === null) void search(); } }}
+                placeholder={NUMBER_COUNTRIES.find((c) => c.code === country)?.example}
+                className="w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white focus:outline-none focus:border-emerald-500"
+              />
             </div>
             <label className="flex items-center gap-1.5 text-slate-300"><input type="checkbox" checked={wantVoice} onChange={(e) => setWantVoice(e.target.checked)} /> Voice</label>
             <label className="flex items-center gap-1.5 text-slate-300"><input type="checkbox" checked={wantSms} onChange={(e) => setWantSms(e.target.checked)} /> SMS</label>
@@ -130,7 +171,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
               </div>
             ))}
           </div>
-          <p className="text-xs text-slate-500">Buying charges your Telnyx account. Numbers are previewed here — nothing is purchased until you click Buy.</p>
+          <p className="text-xs text-slate-500">Buying charges your Telnyx account. Numbers are previewed here: nothing is bought until you click Buy &amp; use and confirm the price.</p>
         </div>
       )}
 

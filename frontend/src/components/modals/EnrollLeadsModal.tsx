@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Ban, CheckCircle2, Search, UserPlus, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../lib/api';
+import { dayEndIso, dayStartIso } from '../../lib/dayBounds';
 import {
   enrollLeads,
   previewFilter,
@@ -24,6 +25,10 @@ import { IconButton, Button } from '../common/Button';
  * Opted-out leads never appear in the match at all. They are excluded server
  * side rather than listed and skipped, so the number shown is the number that
  * will actually be added.
+ *
+ * "Add all matches" sends the exact filter the shown count came from, and waits
+ * while a newer count is on its way: a filter cleared a moment before the click
+ * must not quietly widen the add to every lead.
  */
 
 interface Props {
@@ -50,9 +55,30 @@ const SKIP_REASONS: Record<string, string> = {
   consent_revoked: 'withdrew consent',
 };
 
+/**
+ * The filter as the server reads it. The date boxes hold days; the server compares instants, so
+ * "Created from" becomes the start of that day and "Created to" its end, in the zone the app shows
+ * dates in. Sent as bare dates they were UTC midnight, and "to" left out the day it named.
+ */
+const serverFilter = (filter: LeadFilter): LeadFilter => {
+  const out: LeadFilter = { ...filter };
+  if (filter.createdFrom) out.createdFrom = dayStartIso(filter.createdFrom) ?? undefined;
+  if (filter.createdTo) out.createdTo = dayEndIso(filter.createdTo) ?? undefined;
+  if (!out.createdFrom) delete out.createdFrom;
+  if (!out.createdTo) delete out.createdTo;
+  return out;
+};
+
+/** The same filter, whatever order its keys were set in. */
+const filterKey = (filter: LeadFilter): string =>
+  JSON.stringify(Object.keys(filter).sort().map((k) => [k, filter[k as keyof LeadFilter]]));
+
 export const EnrollLeadsModal: React.FC<Props> = ({ sequence, onClose, onEnrolled }) => {
   const [filter, setFilter] = useState<LeadFilter>({});
-  const [preview, setPreview] = useState<FilterPreview | null>(null);
+  // The count on screen and the filter (as sent) it was counted for: adding sends that filter, never a newer one.
+  const [counted, setCounted] = useState<{ key: string; sent: LeadFilter; preview: FilterPreview } | null>(null);
+  const preview = counted?.preview ?? null;
+  const latest = useRef(0);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<'filter' | 'picked'>('filter');
   const [busy, setBusy] = useState(false);
@@ -73,30 +99,36 @@ export const EnrollLeadsModal: React.FC<Props> = ({ sequence, onClose, onEnrolle
     setResult(null);
   };
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setPreview(await previewFilter(filter));
-    } catch (e) {
-      setError(messageFor(e));
-    }
+  // Debounced so typing in the search box does not fire a count per keystroke. Only the newest
+  // request may set the count: an older one answering late would pair a stale count with this filter.
+  useEffect(() => {
+    const key = filterKey(filter);
+    const sent = serverFilter(filter);
+    const t = setTimeout(() => {
+      const request = ++latest.current;
+      setError(null);
+      previewFilter(sent)
+        .then((p) => {
+          if (request === latest.current) setCounted({ key, sent, preview: p });
+        })
+        .catch((e) => {
+          if (request === latest.current) setError(messageFor(e));
+        });
+    }, 300);
+    return () => clearTimeout(t);
   }, [filter]);
 
-  // Debounced so typing in the search box does not fire a count per keystroke.
-  useEffect(() => {
-    const t = setTimeout(() => void load(), 300);
-    return () => clearTimeout(t);
-  }, [load]);
-
   const empty = Object.keys(filter).length === 0;
-  const count = mode === 'picked' ? picked.size : (preview?.total ?? 0);
+  // The filter on screen has not been counted yet (waiting, loading, or the count failed).
+  const counting = counted === null || counted.key !== filterKey(filter);
+  const count = mode === 'picked' ? picked.size : counting ? 0 : (preview?.total ?? 0);
 
   const commit = async () => {
+    if (mode === 'filter' && (counting || !counted)) return;
     setBusy(true);
     setError(null);
     try {
-      const body =
-        mode === 'picked' ? { leadIds: [...picked] } : { filter };
+      const body = mode === 'picked' ? { leadIds: [...picked] } : { filter: counted!.sent };
       setResult(await enrollLeads(sequence.id, body));
       onEnrolled();
     } catch (e) {
@@ -267,7 +299,7 @@ export const EnrollLeadsModal: React.FC<Props> = ({ sequence, onClose, onEnrolle
               <div className="pt-3 border-t border-slate-800 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-slate-300">
-                    <strong className="text-white">{preview?.total ?? '—'}</strong> lead
+                    <strong className={counting ? 'text-slate-500' : 'text-white'}>{preview?.total ?? '—'}</strong> lead
                     {preview?.total === 1 ? '' : 's'} match
                     {empty && <span className="text-amber-400"> — that is every lead you have</span>}
                   </span>
@@ -335,8 +367,19 @@ export const EnrollLeadsModal: React.FC<Props> = ({ sequence, onClose, onEnrolle
                 <Button variant="secondary" onClick={onClose}>
                   Cancel
                 </Button>
-                <Button onClick={() => void commit()} disabled={count === 0} loading={busy} icon={<UserPlus />}>
-                  {busy ? 'Adding…' : `Add ${count} lead${count === 1 ? '' : 's'}`}
+                <Button
+                  onClick={() => void commit()}
+                  disabled={count === 0 || (mode === 'filter' && counting)}
+                  loading={busy}
+                  icon={<UserPlus />}
+                >
+                  {busy
+                    ? 'Adding…'
+                    : mode === 'filter' && counting
+                      ? error
+                        ? 'Add leads'
+                        : 'Counting…'
+                      : `Add ${count} lead${count === 1 ? '' : 's'}`}
                 </Button>
               </div>
             </div>

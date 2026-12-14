@@ -1,0 +1,84 @@
+/* The product guide (/guide). Built on the landing page's variables, so it follows the light and dark looks. */
+
+.lp-guide { padding-block: 56px 110px; }
+.lp-guide-head { display: grid; gap: 18px; justify-items: start; max-width: 880px; }
+.lp-guide-head h1 { margin: 0; font-size: clamp(40px, 6vw, 68px); }
+.lp-guide-date { margin: 0; font-family: var(--mono); font-size: 12.5px; letter-spacing: 0.06em; color: var(--muted); }
+
+.lp-guide-grid { margin-top: 48px; display: grid; gap: 40px; }
+@media (min-width: 1024px) { .lp-guide-grid { grid-template-columns: 250px minmax(0, 1fr); gap: 56px; align-items: start; } }
+
+/* Contents: a sticky list beside the guide on wide screens, a fold-out box above it on narrow ones. */
+.lp-guide-toc { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 18px 16px; }
+@media (min-width: 1024px) { .lp-guide-toc { position: sticky; top: 100px; max-height: calc(100vh - 120px); overflow-y: auto; scrollbar-width: thin; } }
+.lp-guide-toc summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.lp-guide-toc summary::-webkit-details-marker { display: none; }
+.lp-guide-toc summary::after { content: '+'; font-size: 18px; color: var(--faint); }
+.lp-guide-toc[open] summary::after { content: '–'; }
+@media (min-width: 1024px) { .lp-guide-toc summary { cursor: default; pointer-events: none; } .lp-guide-toc summary::after, .lp-guide-toc[open] summary::after { content: none; } }
+.lp-guide-toc ol { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 2px; }
+.lp-guide-toc a { display: flex; gap: 10px; padding: 7px 10px; border-radius: 10px; text-decoration: none; font-size: 14px; line-height: 1.35; color: var(--muted); transition: color 0.2s, background-color 0.2s; }
+.lp-guide-toc a span { font-family: var(--mono); font-size: 11.5px; color: var(--faint); padding-top: 2px; flex: none; }
+.lp-guide-toc a:hover { color: var(--ink); background: var(--bg-2); }
+.lp-guide-toc a[aria-current='true'] { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 700; }
+.lp-guide-toc a[aria-current='true'] span { color: var(--accent); }
+
+/* Sections */
+.lp-guide-body { display: grid; gap: 72px; min-width: 0; }
+.lp-guide-sec { display: grid; gap: 16px; min-width: 0; }
+.lp-guide-sec > h2 { margin: 0; display: flex; align-items: baseline; gap: 16px; font-family: var(--display); font-weight: 800; font-size: clamp(24px, 2.8vw, 32px); line-height: 1.2; letter-spacing: -0.02em; }
+.lp-guide-sec > h2 .num { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--faint); flex: none; }
+.lp-guide-sec h3 { margin: 18px 0 0; font-family: var(--display); font-weight: 800; font-size: 19px; letter-spacing: -0.01em; }
+.lp-guide-sec p, .lp-guide-sec li, .lp-guide-sec td { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.75; }
+.lp-guide-sec strong { color: var(--ink); font-weight: 700; }
+.lp-guide-sec a { color: var(--accent); font-weight: 700; text-decoration: none; }
+.lp-guide-sec a:hover { text-decoration: underline; }
+.lp-guide-sec ul { margin: 0; padding-left: 22px; display: grid; gap: 6px; list-style: disc; }
+.lp-guide-sec ul li::marker { color: var(--accent); }
+.lp-guide-sec code { font-family: var(--mono); font-size: 0.92em; padding: 1px 6px; border-radius: 6px; background: var(--bg-2); color: var(--ink); }
+
+/* Numbered steps */
+.lp-guide-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: step; }
+.lp-guide-steps > li { counter-increment: step; position: relative; padding-left: 44px; }
+.lp-guide-steps > li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+
+/* Screenshots */
+.lp-guide-fig { margin: 8px 0; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--surface); box-shadow: 0 24px 50px -34px rgba(2, 30, 64, 0.45); }
+.lp-guide-fig a { display: block; }
+.lp-guide-fig img { display: block; width: 100%; height: auto; background: var(--bg-2); }
+.lp-guide-fig figcaption { padding: 12px 18px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.55; color: var(--muted); }
+.lp-guide-fig figcaption b { color: var(--ink); }
+
+/* Notes */
+.lp-guide-note { padding: 14px 18px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.lp-guide-note p, .lp-guide-note li { font-size: 15px; line-height: 1.65; }
+.lp-guide-note .lp-guide-note-title { display: block; margin-bottom: 4px; font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.lp-guide-note.is-warn { border-color: color-mix(in srgb, #d97706 35%, transparent); background: color-mix(in srgb, #d97706 7%, var(--surface)); }
+.lp-guide-note.is-warn .lp-guide-note-title { color: #b45309; }
+.lp[data-look='dark'] .lp-guide-note.is-warn .lp-guide-note-title { color: #fbbf24; }
+
+/* Tables */
+.lp-guide-table { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.lp-guide-table table { width: 100%; border-collapse: collapse; }
+.lp-guide-table th { text-align: left; padding: 12px 16px; font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid var(--line); }
+.lp-guide-table td { padding: 12px 16px; vertical-align: top; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.6; }
+.lp-guide-table tr:last-child td { border-bottom: 0; }
+.lp-guide-table td:first-child { color: var(--ink); font-weight: 700; }
+@media (min-width: 720px) { .lp-guide-table td:first-child { white-space: nowrap; } }
+@media (max-width: 719px) { .lp-guide-table th, .lp-guide-table td { padding: 10px 12px; } }
+
+/* Who does what */
+.lp-guide-split { display: grid; gap: 14px; }
+@media (min-width: 720px) { .lp-guide-split { grid-template-columns: 1fr 1fr; } }
+.lp-guide-split > div { padding: 18px 20px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 10px; align-content: start; }
+.lp-guide-split h4 { margin: 0; font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+
+/* Quick-start checklist */
+.lp-guide-check { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.lp-guide-check li { position: relative; padding: 12px 16px 12px 48px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.lp-guide-check li::before { content: ''; position: absolute; left: 16px; top: 15px; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+
+/* Still stuck? */
+.lp-guide-help { margin-top: 8px; padding: 28px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 14px; justify-items: start; }
+.lp-guide-help h2 { margin: 0; font-family: var(--display); font-weight: 800; font-size: 24px; letter-spacing: -0.02em; }
+.lp-guide-help p { margin: 0; color: var(--muted); }

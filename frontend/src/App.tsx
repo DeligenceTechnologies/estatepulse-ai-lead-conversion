@@ -5,19 +5,19 @@
 
 import React from 'react';
 import { Navigate } from 'react-router-dom';
-import { AppProvider, useApp, type AppView } from './context/AppContext';
+import { AppProvider, pathForView, useApp, type AppView } from './context/AppContext';
+import { useAuth } from './context/AuthContext';
+import { canOpenView, firstOpenView } from './lib/access';
 import { useOwnerNav } from './components/layout/Sidebar';
 import { AppShell } from './components/layout/AppShell';
 
-// Views. Only the sections under active development are imported; the rest
-// render ComingSoonView, so their prototype dummy data never reaches the UI.
+// Views.
 import { AssistantHome } from './components/assistant/AssistantHome';
 import { DashboardView } from './components/views/DashboardView';
 import { LeadsView } from './components/views/LeadsView';
 import { AgentsView } from './components/views/AgentsView';
 import { IntegrationsView } from './components/views/IntegrationsView';
 import { AISettingsView } from './components/views/AISettingsView';
-import { ComingSoonView } from './components/views/ComingSoonView';
 import { ConsentReviewView } from './components/views/ConsentReviewView';
 import { ImportReviewView } from './components/views/ImportReviewView';
 import { DuplicatesView } from './components/views/DuplicatesView';
@@ -32,12 +32,17 @@ import { AgentAvailability } from './components/agent/AgentAvailability';
 
 // Modals
 import { LeadDetailModal } from './components/modals/LeadDetailModal';
-import { AgentPreCallModal } from './components/modals/AgentPreCallModal';
-import { LiveCallSimulatorModal } from './components/modals/LiveCallSimulatorModal';
 
 const AppContent: React.FC = () => {
   const { activeView, setActiveView } = useApp();
+  const { permissions } = useAuth();
   const navGroups = useOwnerNav();
+
+  // A page whose API this person may not call (a bookmark, an old link, the default /dashboard for
+  // someone without lead.read) opens the first page they can use instead of a "no permission" error.
+  if (!canOpenView(activeView, permissions)) {
+    return <Navigate to={pathForView(firstOpenView(permissions))} replace />;
+  }
 
   return (
     <>
@@ -61,13 +66,10 @@ const AppContent: React.FC = () => {
         {activeView === 'ai_settings' && <AISettingsView />}
         {activeView === 'settings' && <SettingsView />}
         {activeView === 'pricing' && <PricingView />}
-        {activeView === 'analytics' && <ComingSoonView title="Analytics & ROI" />}
       </AppShell>
 
       {/* Global Modals */}
       <LeadDetailModal />
-      <AgentPreCallModal />
-      <LiveCallSimulatorModal />
     </>
   );
 };

@@ -92,6 +92,9 @@ export interface ManagedIntegrationDetail extends ManagedIntegration {
   oauthCallbackUrl: string;
 }
 
+/** A user id as the database makes them (uuid). */
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /** Google's OAuth client ids: "<project number>-<id>.apps.googleusercontent.com". */
 /**
  * Manages the integrations of OUR Nango environment from inside the app, so
@@ -99,15 +102,17 @@ export interface ManagedIntegrationDetail extends ManagedIntegration {
  * client secret or remove a provider.
  *
  * A Nango integration is shared by every organization on this server, so this
- * is a platform operator's tool: allowed only for the emails in
- * NANGO_ADMIN_EMAILS (and the caller must also hold "integration.update").
+ * is a platform operator's tool: allowed only for the user ids in
+ * NANGO_ADMIN_USER_IDS (and the caller must also hold "integration.update").
+ * Ids, not emails: an organization's admin can create a member with any email
+ * that is free and set its password, but never choose a user's id.
  * Client secrets and private keys are write-only: they are sent to Nango and
  * never returned to a browser.
  */
 @Injectable()
 export class NangoAdminService implements OnApplicationBootstrap {
   private readonly logger = new Logger(NangoAdminService.name);
-  private readonly adminEmails: ReadonlySet<string>;
+  private readonly adminIds: ReadonlySet<string>;
   private readonly autoSetup: boolean;
 
   constructor(
@@ -121,13 +126,16 @@ export class NangoAdminService implements OnApplicationBootstrap {
     private readonly envSync: NangoEnvCredentialsSync,
   ) {
     this.autoSetup = config.get('NANGO_AUTO_SETUP', { infer: true }) !== false;
-    const raw = config.get('NANGO_ADMIN_EMAILS', { infer: true }) ?? '';
-    this.adminEmails = new Set(
-      raw
-        .split(',')
-        .map((e) => e.trim().toLowerCase())
-        .filter(Boolean),
-    );
+    const raw = (config.get('NANGO_ADMIN_USER_IDS', { infer: true }) ?? '')
+      .split(',')
+      .map((id) => id.trim().toLowerCase())
+      .filter(Boolean);
+    const bad = raw.filter((id) => !USER_ID.test(id));
+    if (bad.length) this.logger.warn(`NANGO_ADMIN_USER_IDS: ignored ${bad.length} value(s) that are not user ids`);
+    this.adminIds = new Set(raw.filter((id) => USER_ID.test(id)));
+    if (process.env.NANGO_ADMIN_EMAILS?.trim()) {
+      this.logger.warn('NANGO_ADMIN_EMAILS is no longer read: list the operators\' user ids in NANGO_ADMIN_USER_IDS instead');
+    }
   }
 
   /**
@@ -190,9 +198,8 @@ export class NangoAdminService implements OnApplicationBootstrap {
 
   async access(auth: AuthContext): Promise<NangoAccess> {
     const base = { nangoConfigured: this.nango.configured, oauthCallbackUrl: this.nango.oauthCallbackUrl };
-    if (!this.adminEmails.size) return { ...base, allowed: false, reason: 'No platform operators are set up (NANGO_ADMIN_EMAILS is empty).' };
-    const email = await this.emailOf(auth);
-    if (!email || !this.adminEmails.has(email)) return { ...base, allowed: false, reason: 'Only platform operators can manage Nango integrations.' };
+    if (!this.adminIds.size) return { ...base, allowed: false, reason: 'No platform operators are set up (NANGO_ADMIN_USER_IDS is empty).' };
+    if (!this.adminIds.has(auth.userId.toLowerCase())) return { ...base, allowed: false, reason: 'Only platform operators can manage Nango integrations.' };
     if (!this.nango.configured) return { ...base, allowed: false, reason: 'Nango is not configured on this server (NANGO_SECRET_KEY is unset).' };
     return { ...base, allowed: true, reason: null };
   }
@@ -579,11 +586,6 @@ export class NangoAdminService implements OnApplicationBootstrap {
       _count: { _all: true },
     });
     return new Map(rows.map((r) => [r.providerConfigKey, r._count._all]));
-  }
-
-  private async emailOf(auth: AuthContext): Promise<string | null> {
-    const user = await this.prisma.user.findFirst({ where: { id: auth.userId, orgId: auth.organizationId }, select: { email: true } });
-    return user?.email?.trim().toLowerCase() || null;
   }
 
   private async assertOperator(auth: AuthContext): Promise<void> {

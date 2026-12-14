@@ -13,6 +13,7 @@ import { IN_STRATEGY_STATUSES, OUTCOME_STATUSES, textBackPending, textBackRechec
 import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
 import { CALL_QUEUE, CallJob } from '@/queue/queue.constants';
 import { ActivityService } from '../activity.service';
+import { NumberNotAllowedError } from '../destinations';
 import { VoiceService, WEBHOOK_UNREACHABLE } from '../voice.service';
 import { CallSlots } from './call-slots';
 import { DEFAULT_CALL_LIMIT, type CallIntent, type CallJobData } from './call.types';
@@ -171,15 +172,30 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
         await job.updateData({ ...job.data, dialRetried: true });
         return this.delay(job, Date.now() + DIAL_RETRY_MS, token);
       }
-      const invalid = isInvalidNumberError(message);
+      // Refused before dialing (destinations.ts): a junk number is the lead's, as is one Telnyx says does not exist.
+      const refused = error instanceof NumberNotAllowedError ? error : null;
+      const invalid = isInvalidNumberError(message) || Boolean(refused?.junk);
       await this.activity.recordCallFailed(orgId, leadId, message, invalid ? CallDisposition.invalid_number : CallDisposition.failed);
-      if (invalid) await this.activity.markInvalid(leadId, 'Invalid number (Telnyx D50: the number does not exist)');
+      if (invalid) await this.activity.markInvalid(leadId, refused ? `Invalid number: ${message}` : 'Invalid number (Telnyx D50: the number does not exist)');
       return;
     }
 
-    if (call.call_control_id) await this.slots.rename(orgId, slotId, call.call_control_id);
-    else await this.slots.release(orgId, slotId);
-    await this.activity.startCall(orgId, leadId, call.call_control_id, intent);
+    // The lead's phone is ringing from here on, so nothing below may fail the
+    // job: a retry would dial them a second time, and the first call, with no
+    // record, would never get the AI and play them silence. The record (which
+    // lets the AI join) comes first; the slot bookkeeping after it only logs.
+    try {
+      await this.activity.startCall(orgId, leadId, call.call_control_id, intent);
+    } catch (error) {
+      this.logger.error(`Call ${call.call_control_id ?? '(no id)'} to lead ${leadId} was placed but not fully recorded: ${(error as Error).message}`);
+    }
+    try {
+      if (call.call_control_id) await this.slots.rename(orgId, slotId, call.call_control_id);
+      else await this.slots.release(orgId, slotId);
+    } catch (error) {
+      // The slot then lapses on its own expiry: at worst it holds one place a little longer.
+      this.logger.warn(`Slot bookkeeping for the call to lead ${leadId} failed: ${(error as Error).message}`);
+    }
   }
 
   /** A strategy call needs the lead still in the strategy; a sequence call, its enrolment still active. A callback has its own check. */

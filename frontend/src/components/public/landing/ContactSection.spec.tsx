@@ -6,7 +6,7 @@ import { checkContactForm, ContactSection, type ContactFormValues } from './Cont
 const filled: ContactFormValues = {
   topic: 'demo',
   name: 'Jordan Lee',
-  email: 'jordan@example.com',
+  email: 'jordan@oaklinerealty.com',
   company: '',
   phone: '',
   message: 'We get about 200 leads a month.',
@@ -51,8 +51,15 @@ describe('Contact us form', () => {
     expect(Object.keys(errors).sort()).toEqual(['email', 'message', 'name', 'topic']);
   });
 
-  it('checks a phone number only when one is given', () => {
-    expect(checkContactForm({ ...filled, phone: '(512) 555-0142' })).toEqual({});
+  it('checks a phone number only when one is given, and wants its country code', () => {
+    expect(checkContactForm({ ...filled, phone: '+1 (512) 555-0142' })).toEqual({});
+    expect(checkContactForm({ ...filled, phone: '(512) 555-0142' }).phone).toMatch(/country code/);
     expect(checkContactForm({ ...filled, phone: 'after 6pm' })).toHaveProperty('phone');
+  });
+
+  it('refuses a name with digits, a placeholder domain and a throwaway inbox', () => {
+    expect(checkContactForm({ ...filled, name: 'Jordan 2' }).name).toBe('Name cannot contain numbers.');
+    expect(checkContactForm({ ...filled, email: 'abc@xyz.com' }).email).toMatch(/placeholder domain/);
+    expect(checkContactForm({ ...filled, email: 'jordan@mailinator.com' }).email).toMatch(/Temporary email/);
   });
 });

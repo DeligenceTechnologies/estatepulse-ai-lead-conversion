@@ -17,6 +17,7 @@ import { MemoryLayers } from './landing/MemoryLayers';
 import { Problem } from './landing/Problem';
 import { Reveal } from './landing/Reveal';
 import { Safety } from './landing/Safety';
+import { TryCallSection } from './landing/TryCallSection';
 
 /**
  * The public home page, shown at `/` to anyone who is not signed in.
@@ -27,6 +28,8 @@ import { Safety } from './landing/Safety';
  *   2. The problem: sourced numbers on slow replies, and the three reasons it
  *      keeps happening (Problem.tsx, PAINS).
  *   3. How it works: three steps, one per reason, each linking down.
+ *   3a. Try the AI agent (#try-call): the visitor plays a home buyer and the AI
+ *      agent calls their phone, the way it calls a new lead (TryCallSection).
  *   4. Step 1, catch every lead (#capture).
  *   5. Step 2, follow up in minutes (#follow-up): call, text, book, score.
  *   6. Step 3, run it all by asking (#assistant): the assistant, things to ask,
@@ -43,7 +46,7 @@ import { Safety } from './landing/Safety';
  * later steps follow the strategy the office sets, and a booking or an opt-out
  * ends them; Calendly round-robin booking (the host becomes the agent) and live
  * transfer; there is NO automatic assignment by area. Every product picture is
- * coded and labelled as an example. No invented metrics, testimonials, customer
+ * coded, with made-up people and businesses. No invented metrics, testimonials, customer
  * logos or pricing; the only numbers are third-party, each linked to its source.
  *
  * Styling lives in landing/landing.css, scoped to `.lp`, with a dark and a light
@@ -70,6 +73,7 @@ export const LandingPage: React.FC = () => {
         <WorksWith />
         <Problem />
         <HowItWorks />
+        <TryCallSection />
         <CaptureStep />
         <FollowUpStep />
         <AssistantStep />

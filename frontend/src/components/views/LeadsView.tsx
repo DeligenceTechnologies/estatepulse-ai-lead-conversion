@@ -8,7 +8,6 @@ import {
   Contact,
   FileSpreadsheet,
   FileUp,
-  Flame,
   Hourglass,
   Mail,
   Pause,
@@ -137,7 +136,7 @@ const attentionReasons = (l: LiveLead): string[] => [
   // Such a lead must never be auto-dialed. Only said here when the lead carries no warning of
   // its own about the number — otherwise this is the same news twice.
   ...(l.phone && !l.phoneValid && !(l.needsReview && l.reviewReasons.some((r) => r.startsWith('Phone')))
-    ? ['Phone cannot be dialled — fix it where this lead came from and sync again']
+    ? ['Phone cannot be dialed — fix it where this lead came from and sync again']
     : []),
   // Nothing to call or text: no number at all (an unparseable one is reported just above).
   ...(l.timezone && !l.timezone.hasPhone && !l.phone ? ['No phone number — this lead cannot be called or texted.'] : []),
@@ -163,7 +162,7 @@ const temperatureTone = (t: string | null) => {
 };
 
 /**
- * LiveLead -> Lead, for the modals and the call simulator only.
+ * LiveLead -> Lead, for the lead detail modal only.
  *
  * Every gap becomes the zero value the `Lead` type demands, which is why the
  * table never renders from this shape: `budgetMin: 0` cannot be told apart from
@@ -273,9 +272,10 @@ const TAB_FILTER: Record<Tab, Pick<ListLeadsParams, 'status' | 'temperature'>> =
 
 export const LeadsView: React.FC = () => {
   // Set when the reader takes leads: their own entry in the agent filter reads "Mine".
-  const { user, role } = useAuth();
-  const isOwner = role === 'owner';
-  // "Add Leads" (owner only): one lead typed in by hand, or a file import where the server has it switched on.
+  const { user, can } = useAuth();
+  // The permission the server checks on adding leads, not the Owner role: a custom role can reach this screen too.
+  const isOwner = can('lead.import');
+  // "Add Leads": one lead typed in by hand, or a file import where the server has it switched on.
   const [canImport, setCanImport] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -285,7 +285,6 @@ export const LeadsView: React.FC = () => {
   }, [isOwner]);
   const {
     setSelectedLeadId,
-    setPreCallLeadId,
     registerExternalLeads,
   } = useApp();
 
@@ -302,7 +301,15 @@ export const LeadsView: React.FC = () => {
   // Search, filters and paging all happen server-side; any change of filter starts over at the first page.
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(readPageSize);
-  useEffect(() => setPage(1), [debouncedSearch, selectedTab, sourceFilter, agentFilter, pageSize]);
+  // Reset during render, not in an effect: an effect runs after the new filter
+  // has already been fetched with the old page number, so page 2 of a one-page
+  // filter came back empty ("No leads match" beside "Hot (24)").
+  const filterKey = JSON.stringify([debouncedSearch, selectedTab, sourceFilter, agentFilter, pageSize]);
+  const [pageFilterKey, setPageFilterKey] = useState(filterKey);
+  if (pageFilterKey !== filterKey) {
+    setPageFilterKey(filterKey);
+    setPage(1);
+  }
 
   const params = useMemo<ListLeadsParams>(
     () => ({
@@ -510,10 +517,18 @@ export const LeadsView: React.FC = () => {
       ) : error ? (
         <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex items-start gap-3">
           <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
-          <div className="text-xs text-rose-200">
+          <div className="text-xs text-rose-200 flex-1">
             <div className="font-semibold text-rose-100">Live leads unavailable</div>
             {error}
           </div>
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={refreshing}
+            className="shrink-0 rounded-lg border border-rose-400/40 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 disabled:opacity-60"
+          >
+            {refreshing ? 'Retrying…' : 'Retry'}
+          </button>
         </div>
       ) : null}
 
@@ -605,7 +620,10 @@ export const LeadsView: React.FC = () => {
 
       {/* Leads Table (PRD Section 37) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
+        {/* `relative` makes this scroller the containing block of the sr-only
+            "Actions" label (position: absolute); without it the label sat
+            against the page and widened it sideways on phones and tablets. */}
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-slate-950/60 text-slate-500 uppercase font-semibold text-2xs tracking-wider border-b border-slate-800">
               <tr>
@@ -621,7 +639,15 @@ export const LeadsView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
-              {data === null ? (
+              {data === null && error ? (
+                // The first load failed: the banner above says why and offers Retry.
+                // A pulsing skeleton here would read as "still loading" forever.
+                <tr>
+                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                    Leads could not be loaded.
+                  </td>
+                </tr>
+              ) : data === null ? (
                 // Skeleton rows in the table's own shape while the first fetch runs.
                 Array.from({ length: 6 }, (_, i) => (
                   <tr key={i} aria-hidden="true" className="animate-pulse">
@@ -747,17 +773,6 @@ export const LeadsView: React.FC = () => {
                       {/* Actions */}
                       <td className="px-4 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                          {lead.temperature === 'hot' && (
-                            <IconButton
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setPreCallLeadId(lead.id)}
-                              aria-label="Agent Pre-Call Briefing"
-                              className="opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
-                              icon={<Flame className="text-rose-400" />}
-                            />
-                          )}
-
                           <IconButton
                             variant="secondary"
                             size="sm"

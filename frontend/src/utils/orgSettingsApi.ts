@@ -8,12 +8,14 @@ import type { WorkingDay } from './workingHours';
  */
 export interface OrgSettings {
   id: string;
-  /** IANA zone the business hours are read in (server default Asia/Kolkata). */
+  /** IANA zone the business hours are read in (server default America/New_York). */
   timezone: string;
   /** Seven days (server default Mon-Fri 09:00-18:00, weekend off). */
   workingHours: WorkingDay[];
   /** Of the concurrent call limit, kept free by outreach batches for new form leads and follow-ups (server default 1). */
   reservedCallSlots: number;
+  /** The countries (ISO codes, "US") whose numbers the AI calls and texts; any other number is refused (server default US and CA). */
+  contactCountries: string[];
   /** The owners' end-of-day summary email (server default on). */
   dailySummaryEnabled: boolean;
   /** HH:MM, 24-hour, in `timezone` (server default 23:55). Before noon it summarises the previous day. */
@@ -21,7 +23,7 @@ export interface OrgSettings {
   updatedAt: string;
 }
 
-export type OrgSettingsUpdate = Partial<Pick<OrgSettings, 'timezone' | 'workingHours' | 'reservedCallSlots' | 'dailySummaryEnabled' | 'dailySummaryTime'>>;
+export type OrgSettingsUpdate = Partial<Pick<OrgSettings, 'timezone' | 'workingHours' | 'reservedCallSlots' | 'contactCountries' | 'dailySummaryEnabled' | 'dailySummaryTime'>>;
 
 export const getOrgSettings = (): Promise<OrgSettings> => apiFetch<OrgSettings>('/org-settings', { auth: true });
 
