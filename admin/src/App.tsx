@@ -2,10 +2,12 @@ import {BrowserRouter, Navigate, Route, Routes} from 'react-router-dom';
 import {Shell} from './components/layout/Shell';
 import {ToastProvider} from './components/ui';
 import {AppProvider, useApp} from './lib/app';
+import {Activity} from './pages/Activity';
 import {AiUsage} from './pages/AiUsage';
 import {AuditLog} from './pages/AuditLog';
 import {Billing} from './pages/Billing';
 import {Dashboard} from './pages/Dashboard';
+import {DemoCalls} from './pages/DemoCalls';
 import {Integrations} from './pages/Integrations';
 import {Leads} from './pages/Leads';
 import {Login} from './pages/Login';
@@ -20,12 +22,14 @@ import {SystemStatus} from './pages/SystemStatus';
 import {Users} from './pages/Users';
 
 const Gate = () => {
-  const {signedIn} = useApp();
-  if (!signedIn) return <Login />;
+  const {status} = useApp();
+  if (status !== 'authed') return <Login />;
   return (
     <Routes>
       <Route element={<Shell />}>
         <Route index element={<Dashboard />} />
+        <Route path="activity" element={<Activity />} />
+        <Route path="demo-calls" element={<DemoCalls />} />
         <Route path="organizations" element={<Organizations />} />
         <Route path="organizations/:id" element={<OrganizationDetail />} />
         <Route path="users" element={<Users />} />

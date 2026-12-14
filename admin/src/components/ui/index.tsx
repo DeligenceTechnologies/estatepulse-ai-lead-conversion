@@ -120,7 +120,7 @@ export const Avatar = ({name, size = 32, square}: {name: string; size?: number; 
 /* ------------------------------------------------------- Inputs & toggles */
 
 export const Input = ({icon, className, ...rest}: React.InputHTMLAttributes<HTMLInputElement> & {icon?: ReactNode}) => (
-  <label className={cx('flex h-9 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-sm focus-within:border-brand-500', className)}>
+  <label className={cx('flex h-9 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-sm transition-colors focus-within:border-brand-500', className)}>
     {icon && <span className="text-fg-subtle">{icon}</span>}
     <input {...rest} className="h-full min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-fg-subtle" />
   </label>

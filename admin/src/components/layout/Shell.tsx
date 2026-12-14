@@ -1,12 +1,20 @@
-import {Bell, Building2, ChevronsLeft, CornerDownLeft, LogOut, Menu as MenuIcon, Moon, Search, Sun, User as UserIcon, UserSquare2, X} from 'lucide-react';
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {createPortal} from 'react-dom';
-import {NavLink, Outlet, useLocation, useNavigate} from 'react-router-dom';
-import {leads, notifications, organizations, users} from '@/data/seed';
+import {ChevronsLeft, LogOut, Menu as MenuIcon, Moon, Search, Sun, X} from 'lucide-react';
+import {useEffect, useState} from 'react';
+import {NavLink, Outlet, useLocation} from 'react-router-dom';
 import {useApp} from '@/lib/app';
-import {ago, cx} from '@/lib/format';
-import {Avatar, Badge, IconButton, Menu, Popover} from '../ui';
+import {cx} from '@/lib/format';
+import {Avatar, IconButton, Menu} from '../ui';
+import {CommandPalette} from './CommandPalette';
 import {ALL_NAV, NAV} from './nav';
+
+/** Where this console's API is: the backend's host in production, this host in dev (proxied). */
+const API_HOST = (() => {
+  try {
+    return new URL(import.meta.env.VITE_API_URL || window.location.origin).host;
+  } catch {
+    return window.location.host;
+  }
+})();
 
 const Logo = ({collapsed}: {collapsed?: boolean}) => (
   <div className="flex items-center gap-2.5">
@@ -55,6 +63,7 @@ const Sidebar = ({collapsed, onNavigate}: {collapsed: boolean; onNavigate?: () =
                       <it.icon size={18} strokeWidth={isActive ? 2.3 : 2} />
                       {!collapsed && <span className="flex-1">{it.label}</span>}
                       {!collapsed && it.badge ? <span className="rounded-full bg-bad px-1.5 text-[11px] font-semibold text-white tnum">{it.badge}</span> : null}
+                      {!collapsed && it.soon ? <span className="rounded-full border border-line px-1.5 text-[10px] font-medium text-fg-subtle">Soon</span> : null}
                       {collapsed && it.badge ? <span className="absolute top-1 right-1 size-2 rounded-full bg-bad" /> : null}
                     </>
                   )}
@@ -72,111 +81,15 @@ const Sidebar = ({collapsed, onNavigate}: {collapsed: boolean; onNavigate?: () =
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-good opacity-60" />
             <span className="relative inline-flex size-2 rounded-full bg-good" />
           </span>
-          Production · us-east-1
+          {import.meta.env.PROD ? 'Production' : 'Development'}
         </div>
-        <p className="mt-1 text-xs text-fg-subtle">v2.18.4 · deployed 2h ago</p>
+        <p className="mt-1 truncate text-xs text-fg-subtle" title={API_HOST}>
+          API · {API_HOST}
+        </p>
       </div>
     )}
   </nav>
 );
-
-/* ------------------------------------------------------- Command palette */
-
-type Hit = {id: string; label: string; sub: string; to: string; icon: React.ReactNode; group: string};
-
-const CommandPalette = ({open, onClose}: {open: boolean; onClose: () => void}) => {
-  const [q, setQ] = useState('');
-  const [i, setI] = useState(0);
-  const nav = useNavigate();
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (open) {
-      setQ('');
-      setI(0);
-      setTimeout(() => input.current?.focus(), 10);
-    }
-  }, [open]);
-
-  const hits = useMemo<Hit[]>(() => {
-    const t = q.trim().toLowerCase();
-    const pages = ALL_NAV.filter((n) => !t || `${n.label} ${n.keywords}`.toLowerCase().includes(t)).map((n) => ({id: n.to, label: n.label, sub: 'Page', to: n.to, icon: <n.icon size={16} />, group: 'Pages'}));
-    if (!t) return pages;
-    const orgs = organizations
-      .filter((o) => `${o.name} ${o.owner} ${o.domain}`.toLowerCase().includes(t))
-      .slice(0, 5)
-      .map((o) => ({id: o.id, label: o.name, sub: `${o.owner} · ${o.market}`, to: `/organizations/${o.id}`, icon: <Building2 size={16} />, group: 'Organizations'}));
-    const us = users
-      .filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(t))
-      .slice(0, 5)
-      .map((u) => ({id: u.id, label: u.name, sub: `${u.email} · ${u.orgName}`, to: `/users?q=${encodeURIComponent(u.email)}`, icon: <UserIcon size={16} />, group: 'Users'}));
-    const ls = leads
-      .filter((l) => `${l.name} ${l.phone} ${l.email}`.toLowerCase().includes(t))
-      .slice(0, 4)
-      .map((l) => ({id: l.id, label: l.name, sub: `${l.orgName} · ${l.source}`, to: `/leads?q=${encodeURIComponent(l.name)}`, icon: <UserSquare2 size={16} />, group: 'Leads'}));
-    return [...pages, ...orgs, ...us, ...ls];
-  }, [q]);
-
-  const go = (h: Hit | undefined) => {
-    if (!h) return;
-    nav(h.to);
-    onClose();
-  };
-
-  if (!open) return null;
-  let last = '';
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[14vh]">
-      <div className="anim-fade absolute inset-0 bg-overlay backdrop-blur-[2px]" onClick={onClose} />
-      <div role="dialog" aria-modal aria-label="Search" className="anim-pop relative w-full max-w-xl overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
-        <div className="flex items-center gap-3 border-b border-line px-4">
-          <Search size={18} className="text-fg-subtle" />
-          <input
-            ref={input}
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setI(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') (e.preventDefault(), setI((x) => Math.min(hits.length - 1, x + 1)));
-              if (e.key === 'ArrowUp') (e.preventDefault(), setI((x) => Math.max(0, x - 1)));
-              if (e.key === 'Enter') go(hits[i]);
-              if (e.key === 'Escape') onClose();
-            }}
-            placeholder="Search organizations, users, leads, pages…"
-            className="h-13 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-fg-subtle"
-          />
-          <kbd className="rounded border border-line px-1.5 py-0.5 text-[11px] text-fg-subtle">Esc</kbd>
-        </div>
-        <ul className="max-h-[52vh] overflow-y-auto p-2">
-          {hits.length === 0 && <li className="px-3 py-8 text-center text-sm text-fg-subtle">No results for “{q}”</li>}
-          {hits.map((h, k) => {
-            const head = h.group !== last ? ((last = h.group), <li key={`g-${h.group}`} className="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-fg-subtle uppercase">{h.group}</li>) : null;
-            return [
-              head,
-              <li key={h.group + h.id}>
-                <button
-                  onMouseEnter={() => setI(k)}
-                  onClick={() => go(h)}
-                  className={cx('flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left', k === i ? 'bg-brand-soft' : 'hover:bg-surface-2')}
-                >
-                  <span className={cx('flex size-8 items-center justify-center rounded-lg', k === i ? 'bg-brand-600 text-white' : 'bg-surface-3 text-fg-muted')}>{h.icon}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-fg">{h.label}</span>
-                    <span className="block truncate text-xs text-fg-subtle">{h.sub}</span>
-                  </span>
-                  {k === i && <CornerDownLeft size={14} className="text-fg-subtle" />}
-                </button>
-              </li>,
-            ];
-          })}
-        </ul>
-      </div>
-    </div>,
-    document.body,
-  );
-};
 
 /* ------------------------------------------------------------------ Shell */
 
@@ -185,9 +98,7 @@ export const Shell = () => {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('rva-admin-collapsed') === '1');
   const [mobile, setMobile] = useState(false);
   const [palette, setPalette] = useState(false);
-  const [unread, setUnread] = useState(notifications.length);
   const loc = useLocation();
-  const nav = useNavigate();
   const current = ALL_NAV.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)));
 
   useEffect(() => localStorage.setItem('rva-admin-collapsed', collapsed ? '1' : '0'), [collapsed]);
@@ -242,55 +153,27 @@ export const Shell = () => {
             className="flex h-9 w-full max-w-md items-center gap-2.5 rounded-lg border border-line bg-surface px-3 text-sm text-fg-subtle transition-colors hover:border-line-strong"
           >
             <Search size={16} />
-            <span className="flex-1 text-left">Search anything…</span>
+            <span className="flex-1 truncate text-left">Search brokerages, people, leads…</span>
             <kbd className="hidden rounded border border-line bg-surface-2 px-1.5 py-0.5 font-sans text-[11px] sm:inline">Ctrl K</kbd>
           </button>
 
           <div className="ml-auto flex items-center gap-1">
-            <Badge tone="warn" className="mr-2 hidden md:inline-flex">
-              Demo data
-            </Badge>
             <IconButton label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={toggleTheme}>
               {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </IconButton>
-            <Popover
-              trigger={(t) => (
-                <IconButton
-                  label="Notifications"
-                  onClick={() => {
-                    t();
-                    setUnread(0);
-                  }}
-                  className="relative"
-                >
-                  <Bell size={18} />
-                  {unread > 0 && <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-bad text-[10px] font-bold text-white">{unread}</span>}
-                </IconButton>
-              )}
-            >
-              <div className="w-80">
-                <div className="flex items-center justify-between px-1 pb-2">
-                  <span className="text-sm font-semibold text-fg">Notifications</span>
-                  <span className="text-xs text-fg-subtle">Last 24 hours</span>
-                </div>
-                <NotificationList />
-              </div>
-            </Popover>
             <Menu
               trigger={(t) => (
                 <button onClick={t} className="ml-1 flex items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 hover:bg-surface-3" aria-label="Account menu">
                   <Avatar name={admin.name} size={32} />
                   <span className="hidden text-left leading-tight md:block">
                     <span className="block text-[13px] font-semibold text-fg">{admin.name}</span>
-                    <span className="block text-[11px] text-fg-subtle">{admin.role}</span>
+                    <span className="block max-w-44 truncate text-[11px] text-fg-subtle" title={admin.email}>
+                      {admin.email}
+                    </span>
                   </span>
                 </button>
               )}
-              items={[
-                {label: 'Admin settings', icon: <UserIcon size={15} />, onClick: () => nav('/settings')},
-                'sep',
-                {label: 'Sign out', icon: <LogOut size={15} />, onClick: signOut, danger: true},
-              ]}
+              items={[{label: 'Sign out', icon: <LogOut size={15} />, onClick: signOut, danger: true}]}
             />
           </div>
         </header>
@@ -303,18 +186,3 @@ export const Shell = () => {
     </div>
   );
 };
-
-const NotificationList = () => (
-  <ul className="divide-y divide-line">
-    {notifications.map((n) => (
-      <li key={n.id} className="flex gap-3 px-1 py-3">
-        <span className={cx('mt-1.5 size-2 shrink-0 rounded-full', n.tone === 'bad' ? 'bg-bad' : n.tone === 'warn' ? 'bg-warn' : n.tone === 'good' ? 'bg-good' : 'bg-info')} />
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium text-fg">{n.title}</div>
-          <div className="truncate text-xs text-fg-subtle">{n.body}</div>
-        </div>
-        <span className="text-[11px] whitespace-nowrap text-fg-subtle">{ago(n.at)}</span>
-      </li>
-    ))}
-  </ul>
-);

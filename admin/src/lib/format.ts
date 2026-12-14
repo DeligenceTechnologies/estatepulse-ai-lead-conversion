@@ -52,3 +52,22 @@ export const downloadCsv = (filename: string, rows: Record<string, unknown>[]) =
   a.click();
   URL.revokeObjectURL(a.href);
 };
+
+/** "just now", "5m ago", "3h ago", "2d ago" from the real clock (for live data; `ago` is for the seed pages). */
+export const timeAgo = (iso: string | null | undefined) => {
+  if (!iso) return '—';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
+  return date(iso);
+};
+
+/** 42 → "42s", 95 → "1m 35s", 7300 → "2h 1m". */
+export const duration = (seconds: number) => {
+  const s = Math.round(seconds);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m${s % 60 ? ` ${s % 60}s` : ''}`;
+  return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)}m` : ''}`;
+};

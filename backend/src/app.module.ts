@@ -26,6 +26,8 @@ import { CustomWebhookModule } from './custom-webhook/custom-webhook.module';
 import { ContactModule } from './contact/contact.module';
 import { FileImportModule } from './file-import/file-import.module';
 import { DemoCallModule } from './demo-call/demo-call.module';
+import { AdminModule } from './admin/admin.module';
+import { SiteActivityModule } from './site-activity/site-activity.module';
 import { HealthController } from './health.controller';
 import {QueueModule} from "@/queue/queue.module";
 
@@ -59,6 +61,8 @@ import {QueueModule} from "@/queue/queue.module";
     AssistantModule,
     ContactModule,
     QueueModule,
+    AdminModule,
+    SiteActivityModule,
   ],
   controllers: [HealthController],
 })

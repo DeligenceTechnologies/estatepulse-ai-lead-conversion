@@ -8,6 +8,8 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import helmet from 'helmet';
 
 import { AppModule } from './app.module';
+import { securityMonitor } from './site-activity/security-monitor';
+import { SiteActivityRecorder } from './site-activity/site-activity.recorder';
 import { ROOT_ROUTES } from './root-routes';
 import { AppError } from './common/errors/app-error';
 import { makeRateLimitKey } from './common/http/rate-limit-key';
@@ -47,6 +49,8 @@ async function bootstrap() {
   // what rate limits are counted per, so a spoofed header cannot buy a fresh bucket.
   app.set('trust proxy', config.get<string>('TRUST_PROXY')?.trim() || false);
   app.disable('x-powered-by');
+  // First, so it also sees what the rate limits below turn away. It only reads each finished response.
+  app.use(securityMonitor(app.get(SiteActivityRecorder)));
   app.use(helmet());
   app.useBodyParser('json', { limit: '1mb' });
   app.enableShutdownHooks();
@@ -102,6 +106,21 @@ async function bootstrap() {
       keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
       skip: (req) => req.method !== 'POST',
       handler: limited('Too many messages from here. Please try again in a few minutes, or email us.'),
+    }),
+  );
+
+  // The website's page-view tracker: one per page a person opens. Far more than a person needs, far
+  // less than a script filling the table would want.
+  app.use(
+    `${API_PREFIX}/site`,
+    rateLimit({
+      windowMs: 60_000,
+      limit: testing ? Number.MAX_SAFE_INTEGER : 60,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+      skip: (req) => req.method !== 'POST',
+      handler: limited('Too many page views'),
     }),
   );
 

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ipKeyGenerator } from 'express-rate-limit';
 import areaRegions from '@/common/data/nanp-regions.json';
@@ -13,6 +13,7 @@ import { DEFAULT_QUESTIONS, memoryVariables, withQualificationSection } from '@/
 import { TELNYX_API, telnyx } from '@/telnyx/telnyx-api';
 import { DEFAULT_VOICE_ID } from '@/telnyx/voices/voice-catalog';
 import type { DemoCallDto } from './demo-call.dto';
+import { DemoCallLogService, type DemoRefusal, type DemoVisitor } from './demo-call-log.service';
 
 const DAY_SECS = 86_400;
 const UNAVAILABLE = 'The demo call is not available right now. Please try again later.';
@@ -41,7 +42,11 @@ const CONTEXT =
   'so treat them exactly like a home buyer who just sent an enquiry: greet them, say you are an AI, and work through your questions.';
 
 export interface DemoCallEvent {
-  data?: { event_type?: string; payload?: { call_control_id?: string; client_state?: string } };
+  data?: {
+    event_type?: string;
+    occurred_at?: string;
+    payload?: { call_control_id?: string; client_state?: string; hangup_cause?: string };
+  };
 }
 
 interface DemoState {
@@ -49,6 +54,22 @@ interface DemoState {
   firstName: string;
   /** The visitor's company, said as the brokerage; absent means RealtyVA. */
   company?: string;
+  /** Our demo_call_requests row, so the call's events update it. Absent when history is off or was not saved. */
+  rid?: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A limit or check that refused the request, with the reason kept in the demo's history. */
+class DemoRefused extends AppError {
+  constructor(
+    readonly reason: DemoRefusal,
+    code: 'RATE_LIMITED' | 'VALIDATION_ERROR' | 'UPSTREAM_ERROR',
+    message: string,
+    details?: { path: string; message: string }[],
+  ) {
+    super(code, message, details);
+  }
 }
 
 /**
@@ -65,6 +86,9 @@ interface DemoState {
  *  - Redis limits: tries per visitor an hour (IPv6 per /56) and calls per number a day (each off
  *    at 0), then a daily total for the site, counted last so a refused try never uses it up;
  *  - each call ends after MAX_CALL_SECS.
+ *
+ * Every request, refused or dialed, is also written to demo_call_requests (DemoCallLogService) for
+ * the admin console; that bookkeeping can never fail a request.
  */
 @Injectable()
 export class DemoCallService {
@@ -75,43 +99,59 @@ export class DemoCallService {
   constructor(
     private readonly redis: RedisService,
     private readonly config: ConfigService<DemoCallEnv, true>,
+    @Optional() private readonly history?: DemoCallLogService,
   ) {}
 
   async request(dto: DemoCallDto, ip: string | undefined): Promise<void> {
+    const visitor: DemoVisitor = { firstName: dto.firstName, lastName: dto.lastName, company: dto.company, email: dto.email, phone: dto.phone, ip };
+    try {
+      await this.dial(dto, ip, visitor);
+    } catch (error) {
+      if (error instanceof DemoRefused) await this.history?.refused(error.reason, visitor);
+      throw error;
+    }
+  }
+
+  private async dial(dto: DemoCallDto, ip: string | undefined, visitor: DemoVisitor): Promise<void> {
     // A bot filled the hidden field: it is told it worked and nothing is dialed.
-    if (dto.website) return;
+    if (dto.website) {
+      await this.history?.refused('bot', visitor);
+      return;
+    }
 
     const env = this.env();
-    if (!env) throw new AppError('UPSTREAM_ERROR', UNAVAILABLE);
+    if (!env) throw new DemoRefused('unavailable', 'UPSTREAM_ERROR', UNAVAILABLE);
 
     const firstName = demoName(dto.firstName);
-    if (!firstName) throw invalid('firstName', BAD_NAME);
+    if (!firstName) throw invalid('invalid_name', 'firstName', BAD_NAME);
     const company = dto.company ? demoCompany(dto.company) : '';
-    if (dto.company && !company) throw invalid('company', BAD_COMPANY);
+    if (dto.company && !company) throw invalid('invalid_company', 'company', BAD_COMPANY);
 
     const phone = normalizePhone(dto.phone);
     const digits = phone.length - 1;
-    if (digits < 8 || digits > 15) throw invalid('phone', 'That phone number does not look right. Include the country code.');
+    if (digits < 8 || digits > 15) throw invalid('invalid_phone', 'phone', 'That phone number does not look right. Include the country code.');
+    visitor.phone = phone;
     const countries = this.config
       .get('DEMO_CALL_COUNTRIES', { infer: true })
       .split(',')
       .map((c) => normalizePhone(c.trim()))
       .filter(Boolean);
     if (!countries.some((code) => phone.startsWith(code))) {
-      throw invalid('phone', `The demo can call numbers starting with ${countries.join(' or ')} for now.`);
+      throw invalid('country', 'phone', `The demo can call numbers starting with ${countries.join(' or ')} for now.`);
     }
-    if (phone.startsWith('+1') && !usOrCanada(phone)) throw invalid('phone', NOT_NANP);
+    if (phone.startsWith('+1') && !usOrCanada(phone)) throw invalid('country', 'phone', NOT_NANP);
 
     // Before any limit is counted, so a bot cannot use up real visitors' tries.
     await this.checkCaptcha(dto.captchaToken, ip, env.captchaSecret);
     const dayKey = await this.claimLimits(phone, ip);
 
+    const rid = (await this.history?.placing(visitor)) ?? null;
     try {
       // Ready before dialing, so the AI speaks the moment the call is answered.
       await this.assistantId(env.apiKey);
       const connectionId = await this.connection(env.apiKey, env.fromNumber);
-      const state: DemoState = { demo: 1, firstName, ...(company ? { company } : {}) };
-      await telnyx(env.apiKey, '/calls', {
+      const state: DemoState = { demo: 1, firstName, ...(company ? { company } : {}), ...(rid ? { rid } : {}) };
+      const placed = await telnyx<{ data?: { call_control_id?: string } }>(env.apiKey, '/calls', {
         method: 'POST',
         body: JSON.stringify({
           connection_id: connectionId,
@@ -124,10 +164,12 @@ export class DemoCallService {
         }),
       });
       this.logger.log(`Demo call placed to …${phone.slice(-4)}`);
+      await this.history?.dialed(rid, placed?.data?.call_control_id);
     } catch (error) {
       // Nothing was dialed: the number may try again, and the call does not count toward the day.
       await this.redis.client.decr(phoneKey(phone)).catch(() => undefined);
       await this.redis.client.decr(dayKey).catch(() => undefined);
+      await this.history?.failed(rid);
       this.logger.error(`Demo call failed: ${(error as Error).message}`);
       throw new AppError('UPSTREAM_ERROR', UNAVAILABLE);
     }
@@ -147,7 +189,14 @@ export class DemoCallService {
     const type = body.data?.event_type;
     const ccid = body.data?.payload?.call_control_id;
     const state = readState(body.data?.payload?.client_state);
+    const at = eventTime(body.data?.occurred_at);
+    if (type === 'call.hangup' && ccid && state) {
+      await this.history?.ended({ id: state.rid, callControlId: ccid }, body.data?.payload?.hangup_cause, at);
+      return;
+    }
     if (type !== 'call.answered' || !ccid || !state) return;
+    // Written alongside starting the AI, so the person never waits on our bookkeeping.
+    const recorded = this.history?.answered({ id: state.rid, callControlId: ccid }, at);
 
     const brokerage = state.company || BRAND;
     const assistant = await this.assistantId(env.apiKey).catch((error: Error) => {
@@ -163,6 +212,7 @@ export class DemoCallService {
       }));
     // Nobody would ever speak: the person is not left on a silent line.
     if (!started) await this.action(env.apiKey, ccid, 'hangup', {});
+    await recorded;
   }
 
   /** The demo's settings, or null (and a log line saying what is wrong) when the demo cannot work. */
@@ -197,7 +247,7 @@ export class DemoCallService {
   /** Cloudflare Turnstile: with a secret set, the form's token must check out. Fails closed when Cloudflare cannot be reached. */
   private async checkCaptcha(token: string | undefined, ip: string | undefined, secret: string | undefined): Promise<void> {
     if (!secret) return;
-    if (!token) throw invalid('captchaToken', CAPTCHA_FAILED);
+    if (!token) throw invalid('captcha', 'captchaToken', CAPTCHA_FAILED);
     let result: { success?: boolean; 'error-codes'?: string[] };
     try {
       const res = await fetch(TURNSTILE_VERIFY, {
@@ -209,11 +259,11 @@ export class DemoCallService {
       result = (await res.json()) as typeof result;
     } catch (error) {
       this.logger.error(`Turnstile check failed: ${(error as Error).message}`);
-      throw new AppError('UPSTREAM_ERROR', UNAVAILABLE);
+      throw new DemoRefused('captcha', 'UPSTREAM_ERROR', UNAVAILABLE);
     }
     if (!result.success) {
       this.logger.warn(`Turnstile refused a demo request: ${(result['error-codes'] ?? []).join(', ') || 'no reason given'}`);
-      throw invalid('captchaToken', CAPTCHA_FAILED);
+      throw invalid('captcha', 'captchaToken', CAPTCHA_FAILED);
     }
   }
 
@@ -230,7 +280,7 @@ export class DemoCallService {
       const key = `demo-call:ip:${ipKeyGenerator(ip)}`;
       const n = await r.incr(key);
       if (n === 1) await r.expire(key, 3600);
-      if (n > perIp) throw new AppError('RATE_LIMITED', 'You have tried a few times already. Please wait an hour and try again.');
+      if (n > perIp) throw new DemoRefused('ip_limit', 'RATE_LIMITED', 'You have tried a few times already. Please wait an hour and try again.');
     }
     const perNumber = this.config.get('DEMO_CALL_PER_NUMBER_PER_DAY', { infer: true });
     if (perNumber > 0) {
@@ -239,7 +289,7 @@ export class DemoCallService {
       if (n === 1) await r.expire(key, DAY_SECS);
       if (n > perNumber) {
         const said = perNumber === 1 ? 'We already called this number today.' : `This number already had its ${perNumber} demo calls today.`;
-        throw new AppError('RATE_LIMITED', `${said} Try again tomorrow.`);
+        throw new DemoRefused('number_limit', 'RATE_LIMITED', `${said} Try again tomorrow.`);
       }
     }
     const dayKey = `demo-call:day:${new Date().toISOString().slice(0, 10)}`;
@@ -248,7 +298,7 @@ export class DemoCallService {
     if (today > this.config.get('DEMO_CALL_DAILY_LIMIT', { infer: true })) {
       // This number was not called, so it may try again once the day's calls are back.
       if (perNumber > 0) await r.decr(phoneKey(phone)).catch(() => undefined);
-      throw new AppError('RATE_LIMITED', 'The demo has made all its calls for today. Please try again tomorrow.');
+      throw new DemoRefused('daily_limit', 'RATE_LIMITED', 'The demo has made all its calls for today. Please try again tomorrow.');
     }
     return dayKey;
   }
@@ -345,7 +395,8 @@ function readState(raw: string | undefined): DemoState | null {
     if (s.demo !== 1 || typeof s.firstName !== 'string') return null;
     // Checked again here: both are about to be said aloud.
     const company = demoCompany(s.company);
-    return { demo: 1, firstName: demoName(s.firstName) || 'there', ...(company ? { company } : {}) };
+    const rid = typeof s.rid === 'string' && UUID.test(s.rid) ? s.rid : undefined;
+    return { demo: 1, firstName: demoName(s.firstName) || 'there', ...(company ? { company } : {}), ...(rid ? { rid } : {}) };
   } catch {
     return null;
   }
@@ -386,6 +437,12 @@ function usOrCanada(phone: string): boolean {
 }
 
 /** A refusal the form shows as written (the client shows a VALIDATION_ERROR's first detail). */
-function invalid(path: string, message: string): AppError {
-  return new AppError('VALIDATION_ERROR', message, [{ path, message }]);
+function invalid(reason: DemoRefusal, path: string, message: string): DemoRefused {
+  return new DemoRefused(reason, 'VALIDATION_ERROR', message, [{ path, message }]);
+}
+
+/** When Telnyx says the event happened; now when it says nothing usable (or something far off). */
+function eventTime(raw: string | undefined): Date {
+  const t = raw ? Date.parse(raw) : NaN;
+  return Number.isFinite(t) && Math.abs(Date.now() - t) < 86_400_000 ? new Date(t) : new Date();
 }

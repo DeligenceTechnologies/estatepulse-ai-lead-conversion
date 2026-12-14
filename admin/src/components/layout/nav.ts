@@ -1,25 +1,33 @@
-import {Activity, BarChart3, Bot, Building2, CreditCard, LayoutDashboard, LifeBuoy, MessageSquare, PlugZap, ScrollText, Settings, Users, UserSquare2, type LucideIcon} from 'lucide-react';
-import {tickets} from '@/data/seed';
+import {Activity, BarChart3, Bot, Building2, CreditCard, LayoutDashboard, LifeBuoy, MessageSquare, PhoneIncoming, PlugZap, Radar, ScrollText, Settings, Users, UserSquare2, type LucideIcon} from 'lucide-react';
 
 export interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
   badge?: number;
+  /** Not built yet: shows a "Soon" tag. */
+  soon?: boolean;
   keywords?: string;
 }
 
 export const NAV: {section: string; items: NavItem[]}[] = [
-  {section: 'Overview', items: [{to: '/', label: 'Dashboard', icon: LayoutDashboard, keywords: 'home kpi overview'}]},
+  {
+    section: 'Overview',
+    items: [
+      {to: '/', label: 'Dashboard', icon: LayoutDashboard, keywords: 'home kpi overview'},
+      {to: '/activity', label: 'Site activity', icon: Radar, keywords: 'visitors traffic analytics homepage security attacks failed logins ip live'},
+    ],
+  },
   {
     section: 'Customers',
     items: [
       {to: '/organizations', label: 'Organizations', icon: Building2, keywords: 'brokerage tenant account team'},
       {to: '/users', label: 'Users', icon: Users, keywords: 'agents members people'},
       {to: '/leads', label: 'Leads', icon: UserSquare2, keywords: 'pipeline contacts'},
+      {to: '/demo-calls', label: 'Demo calls', icon: PhoneIncoming, keywords: 'homepage try call me now telnyx visitors'},
     ],
   },
-  {section: 'Revenue', items: [{to: '/billing', label: 'Billing', icon: CreditCard, keywords: 'mrr invoices subscriptions stripe payments'}]},
+  {section: 'Revenue', items: [{to: '/billing', label: 'Billing', icon: CreditCard, soon: true, keywords: 'mrr invoices subscriptions stripe payments'}]},
   {
     section: 'Platform',
     items: [
@@ -32,7 +40,7 @@ export const NAV: {section: string; items: NavItem[]}[] = [
   {
     section: 'Operations',
     items: [
-      {to: '/support', label: 'Support', icon: LifeBuoy, badge: tickets.filter((t) => t.status === 'open').length, keywords: 'tickets help inbox'},
+      {to: '/support', label: 'Support', icon: LifeBuoy, keywords: 'tickets help inbox'},
       {to: '/audit', label: 'Audit log', icon: ScrollText, keywords: 'events security history'},
       {to: '/reports', label: 'Reports', icon: BarChart3, keywords: 'cohort retention funnel'},
       {to: '/settings', label: 'Settings', icon: Settings, keywords: 'flags plans admins api'},

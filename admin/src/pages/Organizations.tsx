@@ -1,263 +1,194 @@
-import {Ban, Building2, Download, ExternalLink, Gift, LogIn, MoreHorizontal, Plus, Search} from 'lucide-react';
-import {useMemo, useState} from 'react';
-import {useNavigate} from 'react-router-dom';
-import {Avatar, Button, Card, IconButton, Input, Menu, Modal, PageHeader, Progress, Select, Tabs, useConfirm, useToast} from '@/components/ui';
-import {DataTable, type Column} from '@/components/ui/DataTable';
-import {organizations as SEED, PLAN_ORDER, PLANS, type Organization, type OrgStatus, type Plan} from '@/data/seed';
-import {ago, compact, downloadCsv, money, num} from '@/lib/format';
-import {FilterBar, OrgStatusPill, PlanBadge, Score} from './shared';
+import {AlertTriangle, Building2, Search, X} from 'lucide-react';
+import {useCallback, useEffect, useState} from 'react';
+import {useNavigate, useSearchParams} from 'react-router-dom';
+import {Avatar, Card, Empty, IconButton, Input, PageHeader, Select, StatusPill, Tabs} from '@/components/ui';
+import {compact, cx, date, num, timeAgo} from '@/lib/format';
+import {useApiGet, type OrgListPage, type OrgSort} from '@/lib/organizations';
+import {Pager} from './DemoCalls';
 
+type Status = 'all' | 'active' | 'inactive';
+
+const SORTS: {value: OrgSort; label: string}[] = [
+  {value: 'newest', label: 'Newest'},
+  {value: 'active', label: 'Recently active'},
+  {value: 'leads', label: 'Most leads'},
+  {value: 'leads_30d', label: 'Most leads (30d)'},
+  {value: 'members', label: 'Most members'},
+  {value: 'name', label: 'Name A–Z'},
+  {value: 'oldest', label: 'Oldest'},
+];
+const SIZES = ['10', '25', '50', '100'] as const;
+const STATUSES: Status[] = ['all', 'active', 'inactive'];
+
+const pick = <T extends string>(v: string | null, allowed: readonly T[], fallback: T): T => (v && (allowed as readonly string[]).includes(v) ? (v as T) : fallback);
+
+export const OrgStatus = ({status}: {status: string}) => (status === 'active' ? <StatusPill tone="good">Active</StatusPill> : <StatusPill tone="warn">Inactive</StatusPill>);
+
+/** Every customer organization, a page at a time. Filters live in the URL. */
 export const Organizations = () => {
   const nav = useNavigate();
-  const toast = useToast();
-  const {ask, node} = useConfirm();
-  const [orgs, setOrgs] = useState(SEED);
-  const [q, setQ] = useState('');
-  const [tab, setTab] = useState<'all' | OrgStatus>('all');
-  const [plan, setPlan] = useState<'all' | Plan>('all');
-  const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const status = pick(params.get('status'), STATUSES, 'all');
+  const sort = pick(params.get('sort'), SORTS.map((s) => s.value), 'newest');
+  const size = pick(params.get('size'), SIZES, '25');
+  const page = Math.max(1, Math.floor(Number(params.get('page')) || 1));
+  const q = params.get('q') ?? '';
+  const [text, setText] = useState(q);
 
-  const rows = useMemo(
-    () =>
-      orgs.filter(
-        (o) =>
-          (tab === 'all' || o.status === tab) &&
-          (plan === 'all' || o.plan === plan) &&
-          (!q || `${o.name} ${o.owner} ${o.ownerEmail} ${o.market}`.toLowerCase().includes(q.toLowerCase())),
-      ),
-    [orgs, q, tab, plan],
-  );
-
-  const setStatus = (ids: string[], status: OrgStatus) => setOrgs((os) => os.map((o) => (ids.includes(o.id) ? {...o, status, mrr: status === 'suspended' ? 0 : o.mrr} : o)));
-
-  const actions = (o: Organization) => (
-    <Menu
-      trigger={(t) => (
-        <IconButton label="Actions" onClick={(e) => (e.stopPropagation(), t())}>
-          <MoreHorizontal size={17} />
-        </IconButton>
-      )}
-      items={[
-        {label: 'Open details', icon: <ExternalLink size={15} />, onClick: () => nav(`/organizations/${o.id}`)},
-        {label: 'Sign in as owner', icon: <LogIn size={15} />, onClick: () => toast(`Impersonation session opened for ${o.owner} (logged)`, 'info')},
-        {label: 'Extend trial 7 days', icon: <Gift size={15} />, onClick: () => toast(`Trial extended for ${o.name}`)},
-        'sep',
-        {
-          label: o.status === 'suspended' ? 'Reactivate' : 'Suspend',
-          icon: <Ban size={15} />,
-          danger: o.status !== 'suspended',
-          onClick: () =>
-            o.status === 'suspended'
-              ? (setStatus([o.id], 'active'), toast(`${o.name} reactivated`))
-              : ask({
-                  title: `Suspend ${o.name}?`,
-                  body: 'All members are signed out, follow-ups and SMS stop, and lead imports pause. Billing is not cancelled. You can reactivate at any time.',
-                  cta: 'Suspend organization',
-                  danger: true,
-                  run: () => (setStatus([o.id], 'suspended'), toast(`${o.name} suspended`, 'bad')),
-                }),
+  const update = useCallback(
+    (next: Record<string, string | null>) =>
+      setParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          const defaults: Record<string, string> = {status: 'all', sort: 'newest', size: '25', page: '1'};
+          for (const [k, v] of Object.entries(next)) {
+            if (v === null || v === '' || defaults[k] === v) p.delete(k);
+            else p.set(k, v);
+          }
+          if (!('page' in next)) p.delete('page');
+          return p;
         },
-      ]}
-    />
+        {replace: true},
+      ),
+    [setParams],
   );
 
-  const columns: Column<Organization>[] = [
-    {
-      key: 'name',
-      header: 'Organization',
-      sort: (o) => o.name,
-      render: (o) => (
-        <div className="flex items-center gap-3">
-          <Avatar name={o.name} square size={34} />
-          <div className="min-w-0">
-            <div className="truncate font-medium text-fg">{o.name}</div>
-            <div className="truncate text-xs text-fg-subtle">
-              {o.owner} · {o.market}
-            </div>
-          </div>
-        </div>
-      ),
-    },
-    {key: 'plan', header: 'Plan', sort: (o) => PLAN_ORDER.indexOf(o.plan), render: (o) => <PlanBadge plan={o.plan} />},
-    {key: 'status', header: 'Status', sort: (o) => o.status, render: (o) => <OrgStatusPill status={o.status} />},
-    {key: 'mrr', header: 'MRR', align: 'right', sort: (o) => o.mrr, render: (o) => (o.mrr ? <span className="text-fg">{money(o.mrr)}</span> : <span className="text-fg-subtle">—</span>)},
-    {
-      key: 'seats',
-      header: 'Seats',
-      hideBelow: 'lg',
-      sort: (o) => o.seats / o.seatLimit,
-      render: (o) => (
-        <div className="w-20">
-          <div className="mb-1 text-xs text-fg tnum">
-            {o.seats}/{o.seatLimit}
-          </div>
-          <Progress value={o.seats} max={o.seatLimit} />
-        </div>
-      ),
-    },
-    {key: 'leads', header: 'Leads', align: 'right', hideBelow: 'md', sort: (o) => o.leads, render: (o) => <span title={`${num(o.leadsThisMonth)} this month`}>{compact(o.leads)}</span>},
-    {key: 'health', header: 'Health', hideBelow: 'xl', sort: (o) => o.health, render: (o) => <Score value={o.health} />},
-    {key: 'active', header: 'Last active', hideBelow: 'xl', sort: (o) => o.lastActiveAt, render: (o) => <span className="text-fg-muted">{ago(o.lastActiveAt)}</span>},
-    {key: 'x', header: '', render: actions, className: 'w-10'},
-  ];
+  useEffect(() => {
+    if (text.trim() === q) return;
+    const t = setTimeout(() => update({q: text.trim() || null}), 300);
+    return () => clearTimeout(t);
+  }, [text, q, update]);
 
-  const count = (s: OrgStatus) => orgs.filter((o) => o.status === s).length;
+  const qs = new URLSearchParams({page: String(page), pageSize: size, status, sort});
+  if (q) qs.set('q', q);
+  const {data, error, loading, reload} = useApiGet<OrgListPage>(`/admin/organizations?${qs}`, 'Could not load organizations.');
+
+  // Past the last page (an old link, or rows went away): go to the last one.
+  useEffect(() => {
+    if (data && data.total > 0 && page > data.pages) update({page: String(data.pages)});
+  }, [data, page, update]);
+
+  const from = data && data.total ? (data.page - 1) * data.pageSize + 1 : 0;
+  const to = data ? Math.min(data.total, data.page * data.pageSize) : 0;
 
   return (
     <>
-      {node}
-      <PageHeader
-        title="Organizations"
-        sub={`${orgs.length} brokerages · ${money(orgs.reduce((n, o) => n + o.mrr, 0))} MRR`}
-        actions={
-          <>
-            <Button icon={<Download size={15} />} onClick={() => downloadCsv('organizations.csv', rows as unknown as Record<string, unknown>[])}>
-              Export CSV
-            </Button>
-            <Button variant="primary" icon={<Plus size={15} />} onClick={() => setCreating(true)}>
-              New organization
-            </Button>
-          </>
-        }
-      />
+      <PageHeader title="Organizations" sub={data ? `${num(data.counts.all)} customer ${data.counts.all === 1 ? 'organization' : 'organizations'}` : 'Customer organizations'} />
+
       <Card pad={false}>
         <div className="px-3">
           <Tabs
-            value={tab}
-            onChange={setTab}
+            value={status}
+            onChange={(v) => update({status: v})}
             tabs={[
-              {value: 'all', label: 'All', count: orgs.length},
-              {value: 'active', label: 'Active', count: count('active')},
-              {value: 'trialing', label: 'Trial', count: count('trialing')},
-              {value: 'past_due', label: 'Past due', count: count('past_due')},
-              {value: 'suspended', label: 'Suspended', count: count('suspended')},
-              {value: 'canceled', label: 'Canceled', count: count('canceled')},
+              {value: 'all', label: 'All', count: data?.counts.all},
+              {value: 'active', label: 'Active', count: data?.counts.active},
+              {value: 'inactive', label: 'Inactive', count: data?.counts.inactive},
             ]}
           />
         </div>
-        <FilterBar>
-          <Input icon={<Search size={15} />} placeholder="Search name, owner, market…" value={q} onChange={(e) => setQ(e.target.value)} className="w-full sm:w-72" />
-          <Select label="Plan" value={plan} onChange={setPlan} options={[{value: 'all', label: 'All plans'}, ...PLAN_ORDER.map((p) => ({value: p, label: PLANS[p].name}))]} />
-        </FilterBar>
-        <DataTable
-          rows={rows}
-          columns={columns}
-          onRowClick={(o) => nav(`/organizations/${o.id}`)}
-          selectable
-          initialSort={{key: 'mrr', dir: 'desc'}}
-          bulkActions={(ids, clear) => (
-            <>
-              <Button size="sm" onClick={() => (downloadCsv('selected-organizations.csv', orgs.filter((o) => ids.includes(o.id)) as unknown as Record<string, unknown>[]), clear())}>
-                Export
-              </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() =>
-                  ask({
-                    title: `Suspend ${ids.length} organizations?`,
-                    body: 'Members are signed out and all outreach stops until you reactivate them.',
-                    cta: 'Suspend all',
-                    danger: true,
-                    run: () => (setStatus(ids, 'suspended'), clear(), toast(`${ids.length} organizations suspended`, 'bad')),
-                  })
-                }
-              >
-                Suspend
-              </Button>
-            </>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
+          <Input
+            icon={<Search size={15} />}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Name, member, email or ID"
+            maxLength={100}
+            className="w-full sm:w-80"
+            aria-label="Search organizations"
+          />
+          {text && (
+            <IconButton label="Clear search" onClick={() => setText('')}>
+              <X size={16} />
+            </IconButton>
           )}
-        />
+          <div className="ml-auto">
+            <Select label="Sort" value={sort} onChange={(v) => update({sort: v})} options={SORTS} className="w-48" />
+          </div>
+        </div>
+
+        {error && (
+          <p className="m-3 flex items-center gap-2 rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad-ink">
+            <AlertTriangle size={14} /> {error.message}
+            <button onClick={() => void reload()} className="ml-auto font-medium hover:underline">
+              Retry
+            </button>
+          </p>
+        )}
+
+        <div className={cx('overflow-x-auto transition-opacity', loading && data && 'opacity-60')}>
+          {!data ? (
+            error ? null : (
+              <div className="space-y-2 p-4">
+                {Array.from({length: 8}, (_, i) => (
+                  <div key={i} className="h-12 animate-pulse rounded-lg bg-surface-2" />
+                ))}
+              </div>
+            )
+          ) : data.items.length === 0 ? (
+            <Empty icon={<Building2 size={18} />} title={q || status !== 'all' ? 'Nothing matches' : 'No organizations yet'} body={q ? 'Try another name or email.' : undefined} />
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-surface-2/60 text-left text-xs text-fg-subtle">
+                  <th className="py-2.5 pl-4 font-medium">Organization</th>
+                  <th className="px-3 font-medium">Status</th>
+                  <th className="px-3 text-right font-medium">Members</th>
+                  <th className="px-3 text-right font-medium">Leads</th>
+                  <th className="hidden px-3 text-right font-medium md:table-cell">Leads 30d</th>
+                  <th className="hidden px-3 text-right font-medium lg:table-cell">AI calls 30d</th>
+                  <th className="hidden px-3 text-right font-medium lg:table-cell">Integrations</th>
+                  <th className="hidden px-3 font-medium xl:table-cell">Last active</th>
+                  <th className="hidden pr-4 text-right font-medium md:table-cell">Joined</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((o) => (
+                  <tr key={o.id} onClick={() => nav(`/organizations/${o.id}`)} className="cursor-pointer border-t border-line/70 transition-colors hover:bg-surface-2">
+                    <td className="max-w-72 py-2.5 pl-4">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={o.name} square size={34} />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-fg">{o.name}</div>
+                          <div className="truncate text-xs text-fg-subtle">{o.owner ? (o.owner.name ?? o.owner.email) : 'No owner'}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3">
+                      <OrgStatus status={o.status} />
+                    </td>
+                    <td className="px-3 text-right text-fg tnum">{num(o.members)}</td>
+                    <td className="px-3 text-right text-fg tnum">{compact(o.leads)}</td>
+                    <td className="hidden px-3 text-right text-fg-body tnum md:table-cell">{num(o.leads30d)}</td>
+                    <td className="hidden px-3 text-right text-fg-body tnum lg:table-cell">{num(o.calls30d)}</td>
+                    <td className="hidden px-3 text-right text-fg-body tnum lg:table-cell">{o.connections ? num(o.connections) : <span className="text-fg-subtle">—</span>}</td>
+                    <td className="hidden px-3 text-fg-muted xl:table-cell">{o.lastActiveAt ? timeAgo(o.lastActiveAt) : 'Never'}</td>
+                    <td className="hidden pr-4 text-right whitespace-nowrap text-fg-muted md:table-cell">{date(o.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {data && data.total > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[13px] text-fg-muted">
+            <div className="flex items-center gap-2">
+              <span className="tnum">
+                {num(from)}–{num(to)} of {num(data.total)}
+              </span>
+              <Select label="Rows per page" value={size} onChange={(v) => update({size: v})} options={SIZES.map((s) => ({value: s, label: `${s} / page`}))} className="h-8 w-28" />
+            </div>
+            <Pager page={data.page} pages={data.pages} go={(p) => update({page: String(p)})} />
+          </div>
+        )}
       </Card>
-      <NewOrgModal
-        open={creating}
-        onClose={() => setCreating(false)}
-        onCreate={(o) => {
-          setOrgs((os) => [o, ...os]);
-          toast(`${o.name} created — invite sent to ${o.ownerEmail}`);
-        }}
-      />
     </>
   );
 };
 
-const NewOrgModal = ({open, onClose, onCreate}: {open: boolean; onClose: () => void; onCreate: (o: Organization) => void}) => {
-  const [name, setName] = useState('');
-  const [owner, setOwner] = useState('');
-  const [email, setEmail] = useState('');
-  const [plan, setPlan] = useState<Plan>('STARTER');
-  const valid = name.trim().length > 1 && owner.trim().length > 1 && /\S+@\S+\.\S+/.test(email);
-  const submit = () => {
-    const now = new Date('2026-12-10T10:30:00Z').toISOString();
-    onCreate({
-      id: `org_new${Date.now().toString(36)}`,
-      name: name.trim(),
-      domain: email.split('@')[1],
-      market: '—',
-      owner: owner.trim(),
-      ownerEmail: email.trim(),
-      plan,
-      interval: 'MONTHLY',
-      status: 'trialing',
-      mrr: 0,
-      seats: 1,
-      seatLimit: PLANS[plan].seats,
-      leads: 0,
-      leadsThisMonth: 0,
-      conversion: 0,
-      aiCreditsUsed: 0,
-      aiCreditsLimit: PLANS[plan].aiCredits,
-      smsThisMonth: 0,
-      callsThisMonth: 0,
-      integrations: [],
-      health: 70,
-      createdAt: now,
-      lastActiveAt: now,
-      renewsAt: now,
-      trialEndsAt: new Date(Date.parse(now) + 14 * 86_400_000).toISOString(),
-    });
-    setName('');
-    setOwner('');
-    setEmail('');
-    onClose();
-  };
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="New organization"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" disabled={!valid} onClick={submit} icon={<Building2 size={15} />}>
-            Create and invite
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3.5">
-        <Field label="Brokerage name">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Harbor Point Realty" autoFocus />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Owner name">
-            <Input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Sarah Johnson" />
-          </Field>
-          <Field label="Plan">
-            <Select label="Plan" value={plan} onChange={setPlan} options={PLAN_ORDER.map((p) => ({value: p, label: PLANS[p].name}))} />
-          </Field>
-        </div>
-        <Field label="Owner email">
-          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="sarah@harborpoint.com" />
-        </Field>
-        <p className="text-xs text-fg-subtle">Starts a 14-day trial. The owner gets an email invite to set a password.</p>
-      </div>
-    </Modal>
-  );
-};
-
+/** A labelled form field (used by Settings). */
 export const Field = ({label, children}: {label: string; children: React.ReactNode}) => (
   <div>
     <div className="mb-1.5 text-[13px] font-medium text-fg-body">{label}</div>

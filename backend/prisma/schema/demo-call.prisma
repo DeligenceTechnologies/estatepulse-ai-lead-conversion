@@ -1,0 +1,49 @@
+/// What became of a "Call me now" request from the website's homepage.
+enum DemoCallOutcome {
+  /// Dialed on RealtyVA's own Telnyx account (the bill is ours). answered_at / ended_at follow the call.
+  placed
+  /// Passed every check, but Telnyx refused or could not be reached: nothing was dialed.
+  failed
+  /// Stopped before dialing; refusal_reason says why.
+  refused
+
+  @@map("demo_call_outcome")
+}
+
+/// One "Call me now" request from the homepage demo (demo-call module). Belongs to no organization:
+/// the visitor has no account. Read by the admin console: how many tried, how many calls went out,
+/// how long they talked, and who asked (sales follow-up).
+model DemoCallRequest {
+  id            String          @id @default(uuid(7)) @db.Uuid
+  outcome       DemoCallOutcome
+  /// When refused: bot | unavailable | invalid_name | invalid_company | invalid_phone | country |
+  /// captcha | ip_limit | number_limit | daily_limit. When failed: dial_failed.
+  refusalReason String?         @map("refusal_reason") @db.VarChar(32)
+
+  /// As the visitor typed them (trimmed and cut to length), so a refused try can still be read.
+  firstName String? @map("first_name") @db.VarChar(40)
+  lastName  String? @map("last_name") @db.VarChar(40)
+  company   String? @db.VarChar(40)
+  email     String? @db.VarChar(255)
+  /// E.164 when it could be read as a number.
+  phone     String? @db.VarChar(32)
+  /// SHA-256 of the visitor's address (IPv6 per /56) with a server secret: counts unique visitors
+  /// without keeping the address.
+  ipHash    String? @map("ip_hash") @db.VarChar(64)
+
+  /// Telnyx's id for the call, from dialing; call events are matched on it.
+  callControlId   String?   @unique @map("call_control_id") @db.VarChar(255)
+  answeredAt      DateTime? @map("answered_at") @db.Timestamptz(6)
+  endedAt         DateTime? @map("ended_at") @db.Timestamptz(6)
+  /// Talk time: from answer to hang-up. 0 when it rang out or was refused.
+  durationSeconds Int?      @map("duration_seconds")
+  /// Telnyx's hangup_cause, e.g. normal_clearing, timeout, busy, call_rejected.
+  hangupCause     String?   @map("hangup_cause") @db.VarChar(64)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@index([phone, createdAt])
+  @@map("demo_call_requests")
+}

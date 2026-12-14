@@ -1,6 +1,6 @@
 # RealtyVA Admin
 
-Internal admin console for RealtyVA staff. It is a standalone Vite + React app, separate from `frontend/`, and for now it runs only on **dummy data** (`src/data/seed.ts`). It is not connected to the backend yet.
+Internal admin console for RealtyVA staff. It is a standalone Vite + React app, separate from `frontend/`. Sign-in is real (see below); the pages still show **dummy data** (`src/data/seed.ts`).
 
 ## Run
 
@@ -11,7 +11,22 @@ npm run dev        # http://localhost:3100
 npm run build      # type-check + production build into dist/
 ```
 
-Sign in with the pre-filled email and password. On the second step, any 6 digits pass as the 2FA code.
+## Admins and sign-in
+
+No schema change: an admin is a user of an internal organization **"RealtyVA Staff"** holding the role **"Admin"**, whose only permission is `platform.admin` (`backend/src/admin/platform-admin.ts`). That permission is not in the customer permission list, so the Owner role never has it and no customer can add it to a role.
+
+1. Create the first admin (backend, any environment):
+   ```bash
+   cd backend
+   npm run admin:create -- --email you@realtyva.ai --first Your --last Name
+   # --password '...' or ADMIN_PASSWORD=...; otherwise a strong one is generated and printed once
+   ```
+   The organization and role are created the first time. An email that already has a customer account is refused.
+2. Sign in on the RealtyVA website (`frontend/`, `/login`). The website sees `platform.admin` and sends you to this console (`VITE_ADMIN_URL`, dev `http://localhost:3100`). Customers are not affected.
+3. The console has no sign-in form: it calls `/api/auth/refresh` with the website's httpOnly refresh cookie, then `GET /api/admin/me`. No session → the website's sign-in page; signed in but not an admin → "Staff only".
+4. More admins: `POST /api/admin/admins` (admins only), or the script again. `GET /api/admin/admins` lists them.
+
+Production: set `VITE_API_URL` and `VITE_APP_URL` here (see `.env.example`), `VITE_ADMIN_URL` in `frontend/`, and add the console's origin to the backend's `CORS_ORIGINS`.
 
 ## Pages
 
@@ -46,4 +61,4 @@ src/
   index.css             all colours (dark + light) as CSS variables
 ```
 
-To connect real data, replace the imports from `@/data/seed` in each page with API calls. Actions such as suspend, refund and invite currently change only local state and show a toast.
+To connect real data, replace the imports from `@/data/seed` in each page with calls through `src/lib/api.ts` (`apiFetch`). Actions such as suspend, refund and invite currently change only local state and show a toast.

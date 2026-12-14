@@ -165,10 +165,22 @@ body {
   scrollbar-color: var(--line-strong) transparent;
 }
 
-:focus-visible {
-  outline: 2px solid var(--brand-500);
-  outline-offset: 2px;
-  border-radius: 6px;
+/*
+ * Keyboard focus. In the base layer, so a utility such as `outline-none` still wins.
+ * Buttons, links and toggles get a ring; text fields never do: their own border turns
+ * brand-coloured instead, so no line is drawn outside a field (or clipped by its box).
+ */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
+  input:not([type='checkbox'], [type='radio'], [type='range']):focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  [contenteditable]:focus-visible {
+    outline: none;
+  }
 }
 
 .tnum {

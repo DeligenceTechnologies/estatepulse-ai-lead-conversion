@@ -22,6 +22,7 @@ import {
   type Role,
 } from '../lib/api';
 import { profilesFor } from '../lib/access';
+import { isPlatformAdmin, openAdminConsole } from '../lib/adminConsole';
 import { setDisplayTimeZone } from '../lib/datetime';
 import { offerVerifiedSession } from '../lib/verifyHandoff';
 
@@ -128,7 +129,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshAccessToken()
       .then(() => api.me())
       .then((data) => {
-        if (!cancelled) applySession(data);
+        if (cancelled) return;
+        // RealtyVA staff: the admin console, not this app. The spinner stays up while it opens.
+        if (isPlatformAdmin(data.permissions)) {
+          openAdminConsole();
+          return;
+        }
+        applySession(data);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -177,14 +184,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(session.accessToken, session.accessTokenExpiresAt);
     rememberSession(keepSignIn);
     setExplicitLogout(false);
+    let data: MeResponse;
     try {
-      const data = await api.me();
-      applySession(data);
-      return data;
+      data = await api.me();
     } catch (err) {
       clearToken();
       throw err;
     }
+    if (isPlatformAdmin(data.permissions)) {
+      // RealtyVA staff: the session (its refresh cookie) is kept for the admin console, which
+      // takes it from there. Never resolves, so the sign-in form stays busy until the page changes.
+      openAdminConsole();
+      return new Promise<never>(() => {});
+    }
+    applySession(data);
+    return data;
   };
 
   const login: AuthContextType['login'] = async (email, password, keepSignIn) => {
