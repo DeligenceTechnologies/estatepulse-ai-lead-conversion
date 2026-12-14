@@ -85,8 +85,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           <li>
             Open the <Link to="/signup">sign-up page</Link>.
           </li>
+          <li>Enter your first and last name, your business name and your email.</li>
           <li>
-            Enter your first and last name, your business name, your email and phone, and your office time zone.
+            For your phone, pick the country from the list, then type the number. The country is guessed from your
+            device, so check it.
+          </li>
+          <li>
+            The office time zone is filled in from your device. Change it if your office is somewhere else.
           </li>
           <li>Choose a password of at least 8 characters and type it again to confirm it.</li>
           <li>
@@ -99,7 +104,6 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         </Steps>
         <Fig
           name="01-signup"
-          height={1316}
           alt="The RealtyVA sign-up form"
           caption={
             <>
@@ -458,8 +462,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             Go to <strong>Team Members</strong> and click <strong>Add Member</strong>.
           </li>
           <li>
-            Enter their first and last name, the email they will sign in with, and their phone with the country
-            code.
+            Enter their first and last name, the email they will sign in with, and their phone: pick the country
+            from the list, then type the number.
           </li>
           <li>
             Set their time zone and <strong>lead capacity</strong>: the most leads they hold at once. The default is
@@ -692,7 +696,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             On <strong>All Leads</strong>, click <strong>Add Leads → Add a lead</strong>.
           </li>
           <li>
-            Enter a first name and a phone or email. Start the phone with the country code, for instance +1.
+            Enter a first name and a phone or email. For the phone, pick the country from the list, then type the
+            number.
           </li>
           <li>
             Tick <strong>Lead agreed to be contacted</strong> only if the lead said yes to calls and texts.
