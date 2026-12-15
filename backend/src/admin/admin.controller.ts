@@ -6,6 +6,7 @@ import { AdminSystemService, SYSTEM_RANGES, type SystemRange } from './admin-sys
 import { AdminDashboardService, DASHBOARD_RANGES, type DashboardRange } from './admin-dashboard.service';
 import { AdminReportsService, REPORT_RANGES, type ReportRange } from './admin-reports.service';
 import { AdminEmailService } from './admin-email.service';
+import { AdminTelnyxService } from './admin-telnyx.service';
 import { EmailContentDto, SendEmailDto, WriteEmailDto } from './dto/email.dto';
 import { CheckAiModelDto, CreateAiPriceDto, SetOrgAiBudgetDto, UpdateAiPriceDto, UpdateAiSettingsDto } from './dto/ai.dto';
 import { AdminActivityService, SECURITY_KINDS, SECURITY_PAGE_SIZES } from './admin-activity.service';
@@ -40,6 +41,7 @@ export class AdminController {
     private readonly dashboard: AdminDashboardService,
     private readonly searcher: AdminSearchService,
     private readonly demoCalls: AdminDemoCallsService,
+    private readonly telnyx: AdminTelnyxService,
     private readonly activity: AdminActivityService,
     private readonly organizations: AdminOrganizationsService,
     private readonly suspensions: AdminSuspensionService,
@@ -77,6 +79,12 @@ export class AdminController {
   @Get('demo-calls')
   demoCallsOverview(@Query('days') days?: string, @Query('tz') tz?: string) {
     return this.demoCalls.overview(parseRange(days), knownZone(tz));
+  }
+
+  /** RealtyVA's own Telnyx account (the homepage demo): which account, its numbers, balance and auto-recharge. Read only. */
+  @Get('telnyx')
+  telnyxAccount() {
+    return this.telnyx.account();
   }
 
   /** The console's search box: organizations and users (at most 5 of each). */

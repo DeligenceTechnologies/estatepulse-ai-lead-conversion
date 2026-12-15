@@ -14,6 +14,7 @@ import { AdminActivityService } from './admin-activity.service';
 import { AdminDashboardService } from './admin-dashboard.service';
 import { AdminReportsService } from './admin-reports.service';
 import { AdminEmailService } from './admin-email.service';
+import { AdminTelnyxService } from './admin-telnyx.service';
 import { AdminDemoCallsService } from './admin-demo-calls.service';
 import { AdminOrganizationsService } from './admin-organizations.service';
 import { AdminController } from './admin.controller';
@@ -28,6 +29,6 @@ import { PlatformAdminGuard } from './platform-admin.guard';
 @Module({
   imports: [AuthModule, IntegrationsModule, AiPlatformModule, SupportModule, SiteActivityModule],
   controllers: [AdminController, AdminNangoController, AdminSupportController, AdminAuditController],
-  providers: [AdminService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminMessagingService, AdminAiService, AdminSystemService, AdminReportsService, AdminEmailService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
+  providers: [AdminService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminMessagingService, AdminAiService, AdminSystemService, AdminReportsService, AdminEmailService, AdminTelnyxService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
 })
 export class AdminModule {}

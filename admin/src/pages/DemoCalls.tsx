@@ -6,6 +6,7 @@ import {ApiError, apiFetch} from '@/lib/api';
 import {TIME_ZONE} from '@/lib/dashboard';
 import {cx, dateTime, duration, num, timeAgo} from '@/lib/format';
 import {DemoResult, HANGUP, REASON} from './demoCallResult';
+import {TelnyxAccountCard} from './TelnyxAccountCard';
 
 type Status = 'all' | 'answered' | 'not_answered' | 'in_progress' | 'refused' | 'failed';
 type Range = 'all' | '1' | '7' | '30' | '90';
@@ -140,6 +141,8 @@ export const DemoCalls = () => {
         <ArrowLeft size={14} /> Dashboard
       </Link>
       <PageHeader title="Homepage demo" sub="Every “Call me now” request" />
+
+      <TelnyxAccountCard />
 
       <Card pad={false}>
         <div className="px-4">
