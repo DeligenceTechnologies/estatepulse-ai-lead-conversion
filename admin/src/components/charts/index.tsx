@@ -37,7 +37,7 @@ const niceScale = (v: number, count = 4) => {
 };
 
 /** Label every `every`th point, plus the last one when it is not crowding its neighbour. */
-const showX = (i: number, len: number, every: number) => i % every === 0 ? !(i !== len - 1 && len - 1 - i < every * 0.6) : i === len - 1;
+const showX = (i: number, len: number, every: number) => (i % every === 0 ? !(i !== len - 1 && len - 1 - i < every * 0.6) : i === len - 1);
 
 export const Legend = ({series, className}: {series: Series[]; className?: string}) => (
   <ul className={cx('flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-fg-muted', className)}>
@@ -69,7 +69,10 @@ const TipRow = ({color, label, value, strong}: {color?: string; label: string; v
   </div>
 );
 
-type Row = Record<string, number | string>;
+type Row = Record<string, number | string | null>;
+
+/** A point's value, or null when it has none (a gap: the line breaks there instead of dropping to 0). */
+const val = (v: number | string | null | undefined) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 /* ---------------------------------------------------------------- Line */
 
@@ -82,6 +85,8 @@ export const LineChart = ({
   xFmt = (v) => v,
   area,
   showTotal,
+  xTilt,
+  yMax,
 }: {
   data: Row[];
   x: string;
@@ -91,16 +96,21 @@ export const LineChart = ({
   xFmt?: (v: string) => string;
   area?: boolean;
   showTotal?: boolean;
+  /** Slants the x labels so many dates fit without running into each other. */
+  xTilt?: boolean;
+  /** The highest the scale may go (100 for a percentage). */
+  yMax?: number;
 }) => {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const pad = {t: 12, r: 12, b: 26, l: 48};
+  const pad = {t: 12, r: 12, b: xTilt ? 46 : 26, l: 48};
   const iw = w - pad.l - pad.r;
   const ih = height - pad.t - pad.b;
-  const {max, ticks} = niceScale(Math.max(...data.flatMap((d) => series.map((s) => Number(d[s.key])))) * 1.02);
+  const peak = Math.max(0, ...data.flatMap((d) => series.map((s) => val(d[s.key]) ?? 0)));
+  const {max, ticks} = yMax !== undefined && peak * 1.02 >= yMax * 0.6 ? niceScale(yMax) : niceScale(peak * 1.02);
   const X = (i: number) => pad.l + (data.length === 1 ? iw / 2 : (i / (data.length - 1)) * iw);
   const Y = (v: number) => pad.t + ih - (v / max) * ih;
-  const every = Math.ceil(data.length / Math.max(2, Math.floor(iw / 70)));
+  const every = Math.ceil(data.length / Math.max(2, Math.floor(iw / (xTilt ? 30 : 70))));
   const gid = useMemo(() => `g${Math.random().toString(36).slice(2, 8)}`, []);
 
   const onMove = (e: React.MouseEvent<SVGRectElement>) => {
@@ -131,26 +141,48 @@ export const LineChart = ({
         ))}
         {data.map((d, i) =>
           showX(i, data.length, every) ? (
-            <text key={i} x={X(i)} y={height - 6} textAnchor={i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle'} className="fill-fg-subtle text-[11px]">
-              {xFmt(String(d[x]))}
-            </text>
+            xTilt ? (
+              <text key={i} x={X(i)} y={pad.t + ih + 14} transform={`rotate(-40 ${X(i)} ${pad.t + ih + 14})`} textAnchor="end" className="fill-fg-subtle text-[11px]">
+                {xFmt(String(d[x]))}
+              </text>
+            ) : (
+              <text key={i} x={X(i)} y={height - 6} textAnchor={i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle'} className="fill-fg-subtle text-[11px]">
+                {xFmt(String(d[x]))}
+              </text>
+            )
           ) : null,
         )}
         {series.map((s) => {
-          const pts = data.map((d, i) => `${X(i)},${Y(Number(d[s.key]))}`);
+          // Runs of points with a value; a missing point ends a run.
+          const runs: number[][] = [];
+          data.forEach((d, i) => {
+            if (val(d[s.key]) === null) return;
+            const last = runs[runs.length - 1];
+            if (last && last[last.length - 1] === i - 1) last.push(i);
+            else runs.push([i]);
+          });
           return (
             <g key={s.key}>
-              {area && <path d={`M${pts.join('L')}L${X(data.length - 1)},${Y(0)}L${X(0)},${Y(0)}Z`} fill={`url(#${gid}-${s.key})`} />}
-              <path d={`M${pts.join('L')}`} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+              {runs.map((run) => {
+                const pts = run.map((i) => `${X(i)},${Y(val(data[i][s.key])!)}`);
+                return run.length === 1 ? (
+                  <circle key={run[0]} cx={X(run[0])} cy={Y(val(data[run[0]][s.key])!)} r={2} fill={s.color} />
+                ) : (
+                  <g key={run[0]}>
+                    {area && <path d={`M${pts.join('L')}L${X(run[run.length - 1])},${Y(0)}L${X(run[0])},${Y(0)}Z`} fill={`url(#${gid}-${s.key})`} />}
+                    <path d={`M${pts.join('L')}`} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                  </g>
+                );
+              })}
             </g>
           );
         })}
         {hover !== null && (
           <g>
             <line x1={X(hover)} x2={X(hover)} y1={pad.t} y2={pad.t + ih} stroke="var(--axis)" strokeDasharray="3 3" />
-            {series.map((s) => (
-              <circle key={s.key} cx={X(hover)} cy={Y(Number(data[hover][s.key]))} r={4.5} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
-            ))}
+            {series.map((s) =>
+              val(data[hover][s.key]) === null ? null : <circle key={s.key} cx={X(hover)} cy={Y(val(data[hover][s.key])!)} r={4.5} fill={s.color} stroke="var(--surface)" strokeWidth={2} />,
+            )}
           </g>
         )}
         <rect x={pad.l} y={pad.t} width={iw} height={ih} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
@@ -159,9 +191,9 @@ export const LineChart = ({
         <Tooltip x={X(hover)} y={pad.t} w={w}>
           <div className="mb-1 font-medium text-fg">{xFmt(String(data[hover][x]))}</div>
           {series.map((s) => (
-            <TipRow key={s.key} color={s.color} label={s.label} value={fmt(Number(data[hover][s.key]))} />
+            <TipRow key={s.key} color={s.color} label={s.label} value={val(data[hover][s.key]) === null ? '—' : fmt(val(data[hover][s.key])!)} />
           ))}
-          {showTotal && <TipRow label="Total" value={fmt(series.reduce((n, s) => n + Number(data[hover][s.key]), 0))} strong />}
+          {showTotal && <TipRow label="Total" value={fmt(series.reduce((n, s) => n + (val(data[hover][s.key]) ?? 0), 0))} strong />}
         </Tooltip>
       )}
     </div>
@@ -281,7 +313,15 @@ const barPathDown = (x: number, y: number, w: number, h: number, r: number) => {
 
 /* -------------------------------------------------- Horizontal bar list */
 
-export const BarList = ({items, fmt = (v) => v.toLocaleString(), color = 'var(--s1)'}: {items: {label: ReactNode; value: number; sub?: string; color?: string}[]; fmt?: (v: number) => string; color?: string}) => {
+export const BarList = ({
+  items,
+  fmt = (v) => v.toLocaleString(),
+  color = 'var(--s1)',
+}: {
+  items: {label: ReactNode; value: number; sub?: string; color?: string}[];
+  fmt?: (v: number) => string;
+  color?: string;
+}) => {
   const max = Math.max(...items.map((i) => i.value), 1);
   const [hover, setHover] = useState<number | null>(null);
   return (
@@ -327,7 +367,12 @@ export const SegmentBar = ({items, fmt = (v) => v.toLocaleString()}: {items: {la
       </div>
       <ul className="mt-4 space-y-2">
         {items.map((it, i) => (
-          <li key={it.label} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} className={cx('flex items-center justify-between rounded-md px-1 text-[13px]', hover === i && 'bg-surface-2')}>
+          <li
+            key={it.label}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+            className={cx('flex items-center justify-between rounded-md px-1 text-[13px]', hover === i && 'bg-surface-2')}
+          >
             <span className="flex items-center gap-2 text-fg-body">
               <span className="size-2.5 rounded-[3px]" style={{background: it.color}} />
               {it.label}

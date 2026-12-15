@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma, SecurityEventKind } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { SiteLiveService, type LiveVisitors } from '@/site-activity/site-live.service';
+import { trafficSource, type TrafficChannel } from '@/site-activity/traffic-source';
+import { readUserAgent } from '@/site-activity/user-agent';
 import { AdminDashboardService, type DashboardRange } from './admin-dashboard.service';
 
 const DAY_MS = 86_400_000;
@@ -10,6 +13,13 @@ const DEMO_ABUSE = ['bot', 'captcha', 'ip_limit', 'number_limit'];
 
 export const SECURITY_PAGE_SIZES = [10, 25, 50, 100] as const;
 export const SECURITY_KINDS = KINDS;
+
+/** "Chrome on Windows", or "Bot" for automation, from a user agent. */
+const describeClient = (ua: string): string => {
+  const c = readUserAgent(ua);
+  if (c.bot) return 'Bot or script';
+  return c.os && c.os !== 'Other' ? `${c.browser} on ${c.os}` : c.browser;
+};
 
 const pctChange = (cur: number, prev: number): number | null => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
 
@@ -23,6 +33,15 @@ interface TrafficRow {
   bot_views: number;
   signed_in_visitors: number;
 }
+interface PageRow { signed_in: boolean; path: string; visitors: number; views: number }
+interface AudienceRow { signed_in: boolean; visitors: number }
+interface SourceRow { utm_source: string | null; referrer_host: string | null; visitors: number }
+
+/** Channels in the order the console shows them. */
+const CHANNELS: TrafficChannel[] = ['direct', 'search', 'social', 'ai', 'email', 'campaign', 'referral'];
+/** Rows in the Top pages and Sources lists. */
+const LIST_SIZE = 8;
+
 interface DimRow { dim: string; label: string; visitors: number; views: number }
 interface KindRow { kind: SecurityEventKind; n: number; n_prev: number; n_hour: number; n_day: number }
 
@@ -46,6 +65,7 @@ export class AdminActivityService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly dashboard: AdminDashboardService,
+    private readonly siteLive: SiteLiveService,
   ) {}
 
   async overview(days: DashboardRange, tz: string) {
@@ -58,7 +78,7 @@ export class AdminActivityService {
     const dayAgo = new Date(now.getTime() - DAY_MS);
     const staff = await this.dashboard.staffOrgIds();
 
-    const [[traffic], [live], trend, pages, dims, [accounts], kinds, [demo], ips] = await Promise.all([
+    const [[traffic], [live], trend, pages, audiences, sourceRows, dims, [accounts], kinds, [demo], targets] = await Promise.all([
       // A visitor hash changes every UTC day, so distinct hashes are visitors per day, summed: the usual way to count without cookies.
       this.prisma.$queryRaw<TrafficRow[]>`
         SELECT count(DISTINCT visitor_hash) FILTER (WHERE created_at >= ${since} AND NOT is_bot)::int AS visitors,
@@ -72,12 +92,7 @@ export class AdminActivityService {
           FROM site_visits
          WHERE created_at >= ${prevSince}`,
 
-      this.prisma.$queryRaw<{ visitors: number; pages: { path: string; visitors: number }[] | null }[]>`
-        WITH r AS (
-          SELECT path, visitor_hash FROM site_visits WHERE created_at >= now() - interval '5 minutes' AND NOT is_bot
-        )
-        SELECT (SELECT count(DISTINCT visitor_hash) FROM r)::int AS visitors,
-               (SELECT json_agg(p) FROM (SELECT path, count(DISTINCT visitor_hash)::int AS visitors FROM r GROUP BY path ORDER BY 2 DESC LIMIT 5) p) AS pages`,
+      this.live().then((v) => [v]),
 
       this.prisma.$queryRaw<{ at: string; visitors: number; views: number; threats: number }[]>`
         WITH b AS (
@@ -99,22 +114,56 @@ export class AdminActivityService {
           FROM b LEFT JOIN v USING (t) LEFT JOIN s USING (t)
          ORDER BY b.t`,
 
-      this.prisma.$queryRaw<{ path: string; visitors: number; views: number }[]>`
-        SELECT path, count(DISTINCT visitor_hash)::int AS visitors, count(*)::int AS views
+      // Top pages, apart for the public website (not signed in) and the app (signed-in customers).
+      this.prisma.$queryRaw<PageRow[]>`
+        WITH g AS (
+          SELECT signed_in, path, count(DISTINCT visitor_hash)::int AS visitors, count(*)::int AS views,
+                 row_number() OVER (PARTITION BY signed_in ORDER BY count(DISTINCT visitor_hash) DESC, count(*) DESC, path) AS n
+            FROM site_visits
+           WHERE created_at >= ${since} AND NOT is_bot
+           GROUP BY signed_in, path
+        )
+        SELECT signed_in, path, visitors, views FROM g WHERE n <= ${LIST_SIZE} ORDER BY signed_in, n`,
+
+      // Each audience's visitors, the base of every share on its list.
+      this.prisma.$queryRaw<AudienceRow[]>`
+        SELECT signed_in, count(DISTINCT visitor_hash)::int AS visitors
           FROM site_visits
          WHERE created_at >= ${since} AND NOT is_bot
-         GROUP BY path
-         ORDER BY 2 DESC, 3 DESC
-         LIMIT 10`,
+         GROUP BY signed_in`,
+
+      // One source per website visitor: their first page view that carries a campaign tag or an outside
+      // referrer, or Direct when none does. (Only the landing page carries them; counting every view would
+      // put one visitor under both "Google" and "Direct".)
+      this.prisma.$queryRaw<SourceRow[]>`
+        WITH f AS (
+          SELECT DISTINCT ON (visitor_hash) utm_source, referrer_host
+            FROM site_visits
+           WHERE created_at >= ${since} AND NOT is_bot AND NOT signed_in
+           ORDER BY visitor_hash, (utm_source IS NULL AND referrer_host IS NULL), created_at
+        )
+        SELECT utm_source, referrer_host, count(*)::int AS visitors FROM f GROUP BY 1, 2`,
 
       this.prisma.$queryRaw<DimRow[]>`
         WITH r AS (SELECT * FROM site_visits WHERE created_at >= ${since} AND NOT is_bot),
         d AS (
-          SELECT 'source' AS dim, coalesce(utm_source, referrer_host, 'Direct') AS label, visitor_hash FROM r
-          UNION ALL SELECT 'device', device, visitor_hash FROM r
+          SELECT 'device' AS dim, device AS label, visitor_hash FROM r
           UNION ALL SELECT 'browser', browser, visitor_hash FROM r
           UNION ALL SELECT 'os', os, visitor_hash FROM r
-          UNION ALL SELECT 'place', coalesce(country, time_zone, 'Unknown'), visitor_hash FROM r
+          -- Old browsers report retired zone names; read them as today's, or one city shows as two places.
+          UNION ALL SELECT 'place', coalesce(country, CASE time_zone
+                                                         WHEN 'Asia/Calcutta' THEN 'Asia/Kolkata'
+                                                         WHEN 'Asia/Saigon' THEN 'Asia/Ho_Chi_Minh'
+                                                         WHEN 'Asia/Katmandu' THEN 'Asia/Kathmandu'
+                                                         WHEN 'Asia/Rangoon' THEN 'Asia/Yangon'
+                                                         WHEN 'Asia/Dacca' THEN 'Asia/Dhaka'
+                                                         WHEN 'Europe/Kiev' THEN 'Europe/Kyiv'
+                                                         WHEN 'America/Buenos_Aires' THEN 'America/Argentina/Buenos_Aires'
+                                                         WHEN 'US/Eastern' THEN 'America/New_York'
+                                                         WHEN 'US/Central' THEN 'America/Chicago'
+                                                         WHEN 'US/Mountain' THEN 'America/Denver'
+                                                         WHEN 'US/Pacific' THEN 'America/Los_Angeles'
+                                                         ELSE time_zone END, 'Unknown'), visitor_hash FROM r
         ),
         g AS (
           SELECT dim, label, count(DISTINCT visitor_hash)::int AS visitors, count(*)::int AS views,
@@ -150,15 +199,20 @@ export class AdminActivityService {
           FROM demo_call_requests
          WHERE created_at >= least(${since}::timestamptz, ${dayAgo}::timestamptz)`,
 
-      // The addresses behind the most suspicious requests (password-reset emails alone are not suspicious).
-      this.prisma.$queryRaw<{ ip: string; events: number; kinds: SecurityEventKind[]; emails: number; last_at: Date; user_agent: string | null }[]>`
-        SELECT ip, sum(count)::int AS events, array_agg(DISTINCT kind) AS kinds,
-               count(DISTINCT email)::int AS emails, max(last_at) AS last_at,
-               (array_agg(user_agent ORDER BY last_at DESC))[1] AS user_agent
-          FROM security_events
-         WHERE created_at >= ${since} AND ip IS NOT NULL AND kind <> 'password_reset'
-         GROUP BY ip
-         ORDER BY 2 DESC
+      // What the suspicious requests went after: an account (the email tried at sign-in) or a path.
+      // No addresses: none are kept. Password-reset emails alone are not suspicious.
+      this.prisma.$queryRaw<{ type: 'account' | 'path'; target: string; events: number; kinds: SecurityEventKind[]; last_at: Date }[]>`
+        WITH t AS (
+          SELECT CASE WHEN kind IN ('login_failed', 'login_blocked') AND email IS NOT NULL THEN 'account' ELSE 'path' END AS type,
+                 CASE WHEN kind IN ('login_failed', 'login_blocked') AND email IS NOT NULL THEN email ELSE path END AS target,
+                 kind, count, last_at
+            FROM security_events
+           WHERE created_at >= ${since} AND kind <> 'password_reset'
+        )
+        SELECT type, target, sum(count)::int AS events, array_agg(DISTINCT kind) AS kinds, max(last_at) AS last_at
+          FROM t
+         GROUP BY type, target
+         ORDER BY 3 DESC, 5 DESC
          LIMIT 10`,
     ]);
 
@@ -175,7 +229,7 @@ export class AdminActivityService {
     return {
       generatedAt: now.toISOString(),
       range: { days, since: since.toISOString(), bucket: unit, timeZone: tz },
-      live: { visitors: live?.visitors ?? 0, pages: live?.pages ?? [] },
+      live,
       traffic: {
         visitors: traffic.visitors,
         visitorsChangePct: pctChange(traffic.visitors, traffic.visitors_prev),
@@ -196,8 +250,17 @@ export class AdminActivityService {
         demoRequests: demo.requests,
       },
       trend,
-      topPages: pages,
-      sources: group('source'),
+      topPages: {
+        website: {
+          visitors: audiences.find((a) => !a.signed_in)?.visitors ?? 0,
+          pages: pages.filter((p) => !p.signed_in).map(({ path, visitors, views }) => ({ path, visitors, views })),
+        },
+        app: {
+          visitors: audiences.find((a) => a.signed_in)?.visitors ?? 0,
+          pages: pages.filter((p) => p.signed_in).map(({ path, visitors, views }) => ({ path, visitors, views })),
+        },
+      },
+      sources: this.sources(sourceRows),
       devices: group('device'),
       browsers: group('browser'),
       systems: group('os'),
@@ -208,13 +271,12 @@ export class AdminActivityService {
         threatsChangePct: pctChange(threats, threatsPrev),
         byKind,
         demoAbuse: demo.abuse,
-        topAddresses: ips.map((r) => ({
-          ip: r.ip,
+        topTargets: targets.map((r) => ({
+          type: r.type,
+          target: r.target,
           events: r.events,
           kinds: r.kinds,
-          emails: r.emails,
           lastAt: r.last_at.toISOString(),
-          userAgent: r.user_agent,
         })),
       },
     };
@@ -243,7 +305,52 @@ export class AdminActivityService {
     if (demoAbuseDay >= 10) reasons.push({ level: 'watch', text: `${demoAbuseDay} demo-call requests stopped as abuse today` });
 
     const level = reasons.some((r) => r.level === 'attack') ? 'attack' : reasons.length ? 'watch' : 'clear';
-    return { level, reasons: reasons.map((r) => r.text) };
+    // Attacks first.
+    return { level, reasons: [...reasons].sort((a, b) => (a.level === b.level ? 0 : a.level === 'attack' ? -1 : 1)) };
+  }
+
+  /** Website visitors by source and by channel; every visitor is in exactly one of each. */
+  private sources(rows: SourceRow[]) {
+    const bySource = new Map<string, { name: string; channel: TrafficChannel; visitors: number }>();
+    const byChannel = new Map<TrafficChannel, number>();
+    let total = 0;
+    for (const row of rows) {
+      const src = trafficSource(row.utm_source, row.referrer_host);
+      const key = `${src.channel}|${src.name}`;
+      const cur = bySource.get(key) ?? { ...src, visitors: 0 };
+      cur.visitors += row.visitors;
+      bySource.set(key, cur);
+      byChannel.set(src.channel, (byChannel.get(src.channel) ?? 0) + row.visitors);
+      total += row.visitors;
+    }
+    const list = [...bySource.values()].sort((a, b) => b.visitors - a.visitors || a.name.localeCompare(b.name));
+    const top = list.slice(0, LIST_SIZE);
+    const rest = list.slice(LIST_SIZE);
+    return {
+      visitors: total,
+      channels: CHANNELS.filter((c) => byChannel.has(c)).map((channel) => ({ channel, visitors: byChannel.get(channel)! })),
+      list: top,
+      /** Everyone after the top rows, so the list still adds up to `visitors`. */
+      other: rest.length ? { sources: rest.length, visitors: rest.reduce((sum, s) => sum + s.visitors, 0) } : null,
+    };
+  }
+
+  /**
+   * Who is on the website right now: open tabs that sent their heartbeat in the last 75 seconds
+   * (SiteLiveService). If Redis cannot answer, page views in the last 2 minutes stand in.
+   */
+  async live(): Promise<LiveVisitors & { generatedAt: string }> {
+    const generatedAt = new Date().toISOString();
+    const fromHeartbeat = await this.siteLive.current();
+    if (fromHeartbeat) return { ...fromHeartbeat, generatedAt };
+    const [row] = await this.prisma.$queryRaw<{ visitors: number; signed_in: number; pages: { path: string; visitors: number }[] | null }[]>`
+      WITH r AS (
+        SELECT path, visitor_hash, signed_in FROM site_visits WHERE created_at >= now() - interval '2 minutes' AND NOT is_bot
+      )
+      SELECT (SELECT count(DISTINCT visitor_hash) FROM r)::int AS visitors,
+             (SELECT count(DISTINCT visitor_hash) FROM r WHERE signed_in)::int AS signed_in,
+             (SELECT json_agg(p) FROM (SELECT path, count(DISTINCT visitor_hash)::int AS visitors FROM r GROUP BY path ORDER BY 2 DESC, 1 LIMIT 6) p) AS pages`;
+    return { visitors: row?.visitors ?? 0, signedIn: row?.signed_in ?? 0, pages: row?.pages ?? [], generatedAt };
   }
 
   /** The security log, newest first, a page at a time. */
@@ -256,7 +363,6 @@ export class AdminActivityService {
       ...(q
         ? {
             OR: [
-              { ip: { startsWith: q } },
               { email: { contains: q, mode: 'insensitive' } },
               { path: { contains: q, mode: 'insensitive' } },
             ],
@@ -276,12 +382,12 @@ export class AdminActivityService {
       items: rows.map((r) => ({
         id: r.id,
         kind: r.kind,
-        ip: r.ip,
         method: r.method,
         path: r.path,
         status: r.status,
         email: r.email,
         userAgent: r.userAgent,
+        client: r.userAgent ? describeClient(r.userAgent) : null,
         count: r.count,
         firstAt: r.createdAt.toISOString(),
         lastAt: r.lastAt.toISOString(),

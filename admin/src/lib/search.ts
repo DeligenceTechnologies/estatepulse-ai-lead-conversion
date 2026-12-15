@@ -1,14 +1,13 @@
 import {useEffect, useState} from 'react';
 import {ApiError, apiFetch} from './api';
 
-/** GET /api/admin/search: customer organizations, users and leads (RealtyVA Staff left out). */
+/** GET /api/admin/search: customer organizations and their members (RealtyVA Staff left out). */
 export interface SearchOrg {
   id: string;
   name: string;
   status: string;
   createdAt: string;
   members: number;
-  leads: number;
   ownerName: string | null;
   ownerEmail: string | null;
 }
@@ -24,25 +23,10 @@ export interface SearchUser {
   organizationName: string;
   roles: string[];
 }
-export interface SearchLead {
-  id: string;
-  name: string | null;
-  email: string | null;
-  /** Masked: last four digits only. */
-  phone: string | null;
-  status: string;
-  temperature: string | null;
-  createdAt: string;
-  lastContactAt: string | null;
-  organizationId: string;
-  organizationName: string;
-  source: string;
-}
 export interface SearchResult {
   query: string;
   organizations: SearchOrg[];
   users: SearchUser[];
-  leads: SearchLead[];
 }
 
 export const SEARCH_MIN = 2;

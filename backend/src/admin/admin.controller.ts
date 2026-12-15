@@ -4,24 +4,14 @@ import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { AdminAiService, AI_ORG_FILTERS, AI_ORG_SORTS, type AiOrgFilter, type AiOrgSort } from './admin-ai.service';
 import { AdminSystemService, SYSTEM_RANGES, type SystemRange } from './admin-system.service';
 import { AdminDashboardService, DASHBOARD_RANGES, type DashboardRange } from './admin-dashboard.service';
+import { AdminReportsService, REPORT_RANGES, type ReportRange } from './admin-reports.service';
+import { AdminEmailService } from './admin-email.service';
+import { EmailContentDto, SendEmailDto, WriteEmailDto } from './dto/email.dto';
 import { CheckAiModelDto, CreateAiPriceDto, SetOrgAiBudgetDto, UpdateAiPriceDto, UpdateAiSettingsDto } from './dto/ai.dto';
 import { AdminActivityService, SECURITY_KINDS, SECURITY_PAGE_SIZES } from './admin-activity.service';
 import { AdminDemoCallsService, DEMO_PAGE_SIZES, DEMO_STATUSES, type DemoStatus } from './admin-demo-calls.service';
 import { AdminOrganizationsService, ORG_PAGE_SIZES, ORG_SORTS, ORG_STATUSES, type OrgSort, type OrgStatusFilter } from './admin-organizations.service';
 import { AdminSearchService, SEARCH_MAX } from './admin-search.service';
-import {
-  AdminLeadsService,
-  LEAD_FLAGS,
-  LEAD_PAGE_SIZES,
-  LEAD_SORTS,
-  LEAD_SOURCE_RE,
-  LEAD_STAGES,
-  LEAD_TEMPS,
-  type LeadFlag,
-  type LeadSort,
-  type LeadStage,
-  type LeadTempFilter,
-} from './admin-leads.service';
 import {
   AdminMessagingService,
   CALL_STATUSES,
@@ -35,7 +25,7 @@ import {
   type MessagingOrgSort,
 } from './admin-messaging.service';
 import { AdminSuspensionService } from './admin-suspension.service';
-import { AdminUsersService, USER_PAGE_SIZES, USER_ROLES, USER_SORTS, USER_STATUSES, type UserRoleFilter, type UserSort, type UserStatusFilter } from './admin-users.service';
+import { AdminUsersService } from './admin-users.service';
 import { ReactivateAccountDto, SuspendAccountDto } from './dto/suspension.dto';
 import { AdminService } from './admin.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
@@ -54,10 +44,11 @@ export class AdminController {
     private readonly organizations: AdminOrganizationsService,
     private readonly suspensions: AdminSuspensionService,
     private readonly users: AdminUsersService,
-    private readonly leads: AdminLeadsService,
     private readonly messaging: AdminMessagingService,
     private readonly ai: AdminAiService,
     private readonly system: AdminSystemService,
+    private readonly reportsService: AdminReportsService,
+    private readonly email: AdminEmailService,
   ) {}
 
   @Get('me')
@@ -74,13 +65,21 @@ export class AdminController {
     return this.dashboard.overview(parseRange(days), knownZone(tz));
   }
 
+  /** Reports: growth, usage, signup cohorts, activation and every office's usage, by month. `months`: 3, 6 (default) or 12. `tz` as for the dashboard. */
+  @Get('reports')
+  reports(@Query('months') months?: string, @Query('tz') tz?: string) {
+    const range = months === undefined || months === '' ? 6 : Number(months);
+    if (!(REPORT_RANGES as readonly number[]).includes(range)) throw new BadRequestException(`months must be one of ${REPORT_RANGES.join(', ')}.`);
+    return this.reportsService.reports(range as ReportRange, knownZone(tz));
+  }
+
   /** The homepage "Call me now" demo: requests, calls on our Telnyx account, talk time, balance. Same `days` and `tz` as the dashboard. */
   @Get('demo-calls')
   demoCallsOverview(@Query('days') days?: string, @Query('tz') tz?: string) {
     return this.demoCalls.overview(parseRange(days), knownZone(tz));
   }
 
-  /** The console's search box: organizations, users and leads (at most 5 of each). */
+  /** The console's search box: organizations and users (at most 5 of each). */
   @Get('search')
   search(@Query('q') q?: string) {
     if (typeof q !== 'string') return this.searcher.search('');
@@ -125,9 +124,15 @@ export class AdminController {
     return this.activity.overview(parseRange(days), knownZone(tz));
   }
 
+  /** Who is on the website right now, for the live counter (polled every few seconds). */
+  @Get('activity/live')
+  activityLive() {
+    return this.activity.live();
+  }
+
   /**
    * The security log a page at a time. `kind`: one of the event kinds, or all (default). `q`: an
-   * address (from its start), email or path. `days`: 1, 7, 30, 90 or all (default).
+   * email or path. `days`: 1, 7, 30, 90 or all (default). No addresses are kept.
    */
   @Get('activity/security')
   securityEvents(
@@ -155,7 +160,7 @@ export class AdminController {
 
   /**
    * Customer organizations a page at a time. `status`: all (default) | active | inactive. `sort`:
-   * newest (default) | oldest | name | leads | leads_30d | members | active. `q`: organization name,
+   * newest (default) | oldest | name | members | active. `q`: organization name,
    * a member's name or email, or an organization id.
    */
   @Get('organizations')
@@ -197,45 +202,6 @@ export class AdminController {
   @HttpCode(HttpStatus.OK)
   reactivateOrganization(@Param('id') id: string, @Body() dto: ReactivateAccountDto, @CurrentAuth() auth: AuthContext) {
     return this.suspensions.reactivateOrganization(id, dto, auth);
-  }
-
-  /**
-   * Leads across customer organizations, a page at a time. Tabs (stage): all, new, working, booked,
-   * lost, review. Filters: temperature, flag, source (provider code or MANUAL), org, days. `q` matches
-   * a name, email, organization, phone digits or a lead id.
-   */
-  @Get('leads')
-  listLeads(
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
-    @Query('stage') stage?: string,
-    @Query('temperature') temperature?: string,
-    @Query('flag') flag?: string,
-    @Query('source') source?: string,
-    @Query('org') org?: string,
-    @Query('days') days?: string,
-    @Query('sort') sort?: string,
-    @Query('q') q?: string,
-  ) {
-    if (source !== undefined && source !== '' && !LEAD_SOURCE_RE.test(source)) throw new BadRequestException('source is a lead source code such as WEBHOOK, or MANUAL.');
-    return this.leads.list({
-      page: parsePage(page),
-      pageSize: parsePageSize(pageSize, LEAD_PAGE_SIZES),
-      stage: oneOf('stage', stage, LEAD_STAGES, 'all') as LeadStage,
-      temperature: oneOf('temperature', temperature, LEAD_TEMPS, 'all') as LeadTempFilter,
-      flag: oneOf('flag', flag, LEAD_FLAGS, 'all') as LeadFlag,
-      source: source || null,
-      orgId: parseOrgId(org),
-      days: days === undefined || days === '' || days === 'all' ? null : parseRange(days),
-      sort: oneOf('sort', sort, LEAD_SORTS, 'newest') as LeadSort,
-      q: parseQ(q),
-    });
-  }
-
-  /** The cards above the leads list: new leads, reached, speed to first contact, booked, for the last `days`. */
-  @Get('leads/summary')
-  leadsSummary(@Query('days') days?: string, @Query('org') org?: string) {
-    return this.leads.summary(parseRange(days), parseOrgId(org));
   }
 
   /**
@@ -402,37 +368,7 @@ export class AdminController {
     return this.ai.setOrgBudget(auth, orgId, body.monthlyBudgetUsd ?? null);
   }
 
-  /** One lead's full story: details, calls, texts, follow-ups, meetings and status changes. Phone masked. */
-  @Get('leads/:id')
-  leadDetail(@Param('id') id: string) {
-    return this.leads.detail(id);
-  }
-
-  /**
-   * Customer users, a page at a time. Tabs: all, active, suspended (their own account or their
-   * organization's), never_signed_in, unverified. `q` matches a name, email, organization name,
-   * or a user or organization id.
-   */
-  @Get('users')
-  listUsers(
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
-    @Query('status') status?: string,
-    @Query('role') role?: string,
-    @Query('sort') sort?: string,
-    @Query('q') q?: string,
-  ) {
-    return this.users.list({
-      page: parsePage(page),
-      pageSize: parsePageSize(pageSize, USER_PAGE_SIZES),
-      status: oneOf('status', status, USER_STATUSES, 'all') as UserStatusFilter,
-      role: oneOf('role', role, USER_ROLES, 'all') as UserRoleFilter,
-      sort: oneOf('sort', sort, USER_SORTS, 'newest') as UserSort,
-      q: parseQ(q),
-    });
-  }
-
-  /** One user: profile, organization, roles, workload, signed-in devices, activity and suspensions. */
+  /** One member: profile, organization, roles, signed-in devices, activity and suspensions. Opened from the organization's Members. */
   @Get('users/:id')
   userDetail(@Param('id') id: string) {
     return this.users.detail(id);
@@ -471,8 +407,47 @@ export class AdminController {
   }
 
   @Post('admins')
-  createAdmin(@Body() dto: CreateAdminDto) {
-    return this.admin.createAdmin(dto);
+  createAdmin(@Body() dto: CreateAdminDto, @CurrentAuth() auth: AuthContext) {
+    return this.admin.createAdmin(dto, auth);
+  }
+
+  /** Whether email can go out now: SES's sending state and today's quota. */
+  @Get('email/status')
+  emailStatus() {
+    return this.email.status();
+  }
+
+  /** The email as it will look, as HTML and plain text. */
+  @Post('email/preview')
+  @HttpCode(HttpStatus.OK)
+  emailPreview(@Body() dto: EmailContentDto) {
+    return this.email.preview(dto);
+  }
+
+  /** The Virtual Assistant writes (or improves) the email from instructions. Nothing is sent. */
+  @Post('email/write')
+  @HttpCode(HttpStatus.OK)
+  writeEmail(@Body() dto: WriteEmailDto) {
+    return this.email.write(dto);
+  }
+
+  /** Sends an email written by hand, through SES from MAIL_FROM. Recorded in the audit log. */
+  @Post('email/send')
+  @HttpCode(HttpStatus.OK)
+  sendEmail(@Body() dto: SendEmailDto, @CurrentAuth() auth: AuthContext) {
+    return this.email.send(dto, auth);
+  }
+
+  /** Emails sent from the console, newest first, 20 a page. `q` matches the subject or an exact address. */
+  @Get('email/sent')
+  sentEmails(@Query('page') page?: string, @Query('q') q?: string) {
+    return this.email.history(parsePage(page), parseQ(q));
+  }
+
+  /** What this server runs with: .env switches, services and sign-in policy. Read-only, never a secret. */
+  @Get('settings')
+  settings() {
+    return this.admin.settings();
   }
 }
 

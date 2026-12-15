@@ -43,7 +43,6 @@ export function securityMonitor(recorder: SiteActivityRecorder) {
         const withEmail = kind === 'login_failed' || kind === 'login_blocked' || kind === 'password_reset';
         recorder.security({
           kind,
-          ip: cut(req.ip, 64),
           method: req.method.slice(0, 8),
           path: (kind === 'probe' ? req.originalUrl : path).slice(0, 255),
           status: res.statusCode,

@@ -1,59 +1,69 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {ApiError, apiFetch} from './api';
 
-/** GET /api/admin/dashboard: every customer organization, RealtyVA Staff left out. */
+/**
+ * GET /api/admin/dashboard: the platform owner's view across every customer organization, RealtyVA
+ * Staff left out. Each number is defined as on the page it links to (backend admin-dashboard.service.ts).
+ */
 export interface DashboardData {
   generatedAt: string;
   range: {days: number; since: string; bucket: 'hour' | 'day'; timeZone: string};
-  organizations: {active: number; inactive: number; newInRange: number; newChangePct: number | null};
-  users: {active: number; signedInInRange: number; newInRange: number; newChangePct: number | null; unverified: number};
-  leads: {
-    total: number;
-    inRange: number;
-    changePct: number | null;
-    bookedInRange: number;
-    bookedRatePct: number | null;
-    byStatus: Record<string, number>;
-    openByTemperature: {hot: number; warm: number; cold: number};
-    bySource: {provider: string; count: number}[];
+  customers: {
+    active: number;
+    inactive: number;
+    newInRange: number;
+    newChangePct: number | null;
+    engaged: number;
+    engagedPct: number | null;
+    dormant: number;
+    newLive: number;
+    newLivePct: number | null;
+    notSetUp: number;
   };
-  speedToLead: {sample: number; medianSeconds: number | null; within60sPct: number | null};
-  calls: {inRange: number; changePct: number | null; connected: number; connectedPct: number | null; failed: number; minutes: number};
-  sms: {sentInRange: number; changePct: number | null; delivered: number; failed: number; deliveryRatePct: number | null; repliesInRange: number};
-  appointments: {bookedInRange: number; changePct: number | null; upcoming: number};
-  assistant: {
-    period: string;
-    requests: number;
-    requestsChangePct: number | null;
-    costUsd: number;
-    costChangePct: number | null;
-    inputTokens: number;
-    outputTokens: number;
-    activeOrganizations: number;
+  users: {active: number; signedInInRange: number; signedInChangePct: number | null; newInRange: number; newChangePct: number | null; unverified: number};
+  acquisition: {visitors: number; visitorsChangePct: number | null; demoRequests: number; demoChangePct: number | null; signups: number; live: number};
+  support: {
+    open: number;
+    waitingOnCustomer: number;
+    overdue: number;
+    urgent: number;
+    unassigned: number;
+    newInRange: number;
+    avgFirstResponseSeconds: number | null;
+    slaMetPct: number | null;
+    enquiries: number;
   };
-  integrations: {
-    connected: number;
-    reauthRequired: number;
-    error: number;
-    syncRunsSucceeded: number;
-    syncRunsFailed: number;
+  platform: {
+    databaseLatencyMs: number;
+    callsPlaced: number;
+    callMinutes: number;
+    callConnectPct: number | null;
+    textsSent: number;
+    textDeliveryPct: number | null;
+    assistantRequests: number;
+    assistantCustomers: number;
+    assistantPeriod: string;
+    integrationsConnected: number;
+    integrationsBroken: number;
     syncSuccessPct: number | null;
-    syncRunsInProgress: number;
-    broken: {id: string; organizationId: string; organizationName: string; provider: string; status: string; error: string | null; at: string | null}[];
-  };
-  attention: {
-    leadsNeedingReview: number;
-    leadsAwaitingImportReview: number;
-    newLeadsNotContacted: number;
-    hotLeadsUnassigned: number;
-    connectionsNeedingReconnect: number;
     syncRunsFailed: number;
-    unverifiedUsers: number;
   };
-  health: {databaseLatencyMs: number};
+  security: {probesLastHour: number; probesLastDay: number; failedLoginsLastDay: number; blockedLoginsLastDay: number};
+  attention: {
+    supportOverdue: number;
+    supportUnassigned: number;
+    enquiries: number;
+    customersWithBrokenIntegration: number;
+    syncRunsFailed: number;
+    customersNotSetUp: number;
+    customersDormant: number;
+    unverifiedUsers: number;
+    probesLastHour: number;
+    blockedLoginsLastDay: number;
+  };
   /** One row per hour (today) or per local day; `at` is local wall time, "2026-12-14T09:00". */
-  trend: {at: string; leads: number; calls: number; texts: number; signups: number}[];
-  newestOrganizations: {
+  trend: {at: string; signups: number; users: number; demos: number}[];
+  newestCustomers: {
     id: string;
     name: string;
     status: string;
@@ -61,10 +71,11 @@ export interface DashboardData {
     ownerName: string | null;
     ownerEmail: string | null;
     members: number;
-    leads: number;
+    /** A lead has reached them: the account is set up and working. */
+    live: boolean;
     lastActiveAt: string | null;
   }[];
-  topOrganizations: {id: string; name: string; leads: number; booked: number; calls: number}[];
+  mostActive: {id: string; name: string; members: number; calls: number; texts: number; lastActiveAt: string | null}[];
 }
 
 /** 1 = today (by the hour). */
