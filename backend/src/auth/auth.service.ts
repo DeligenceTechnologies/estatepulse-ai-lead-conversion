@@ -88,17 +88,19 @@ export class AuthService {
     return this.startSession(user, false, meta);
   }
 
-  /** Opening the emailed link verifies the address and signs the owner in. */
+  /**
+   * Opening the emailed link only verifies the address: no session starts in the tab the
+   * email opened. The owner signs in with their password, in the tab they signed up in.
+   */
   async verifyEmail(token: string, meta: SessionMeta) {
     const user = await this.verification.verify(token, meta);
-    return this.startSession(user, false, meta);
+    return { verified: true as const, email: user.email };
   }
 
-  /** The sign-up tab polling: no session until the emailed link was opened, then one, once. */
-  async claimSignup(claim: string, meta: SessionMeta) {
-    const user = await this.verification.claimSession(claim);
-    if (!user) return { verified: false as const };
-    return { verified: true as const, ...(await this.startSession(user, false, meta)) };
+  /** The sign-up tab polling: `verified` once the emailed link was opened anywhere, so it can ask to sign in. */
+  async claimSignup(claim: string) {
+    const confirmed = await this.verification.checkClaim(claim);
+    return confirmed ? { verified: true as const, email: confirmed.email } : { verified: false as const };
   }
 
   async login({ email, password, keepSignIn = false }: LoginDto, meta: SessionMeta) {
@@ -295,6 +297,11 @@ export class AuthService {
       sid: sessionId,
     });
 
+    // The first sign-in ever, claimed atomically so two racing sign-ins cannot both count as it.
+    const firstSignIn = user.lastLoginAt
+      ? false
+      : (await this.prisma.user.updateMany({ where: { id: user.id, lastLoginAt: null }, data: { lastLoginAt: new Date() } })).count === 1;
+
     await this.prisma.$transaction([
       this.prisma.userSession.create({
         data: {
@@ -316,8 +323,31 @@ export class AuthService {
       refreshTokenExpiresAt: expiresAt,
       keepSignedIn,
     };
+    if (firstSignIn) void this.welcomeWorkspaceOwner(user);
     const { password: _password, ...safeUser } = user;
     return { ...tokens, user: safeUser };
+  }
+
+  /**
+   * The welcome email, after the first sign-in of the owner who created the workspace (its
+   * first user). Members an administrator adds already got their own invite email. Never throws.
+   */
+  private async welcomeWorkspaceOwner(user: User): Promise<void> {
+    try {
+      const founder = await this.prisma.user.findFirst({
+        where: { orgId: user.orgId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+      if (founder?.id !== user.id) return;
+      await this.emails.sendOwnerWelcome({
+        userId: user.id,
+        email: user.email,
+        firstName: user.firstName,
+      });
+    } catch {
+      // Best effort: a welcome email never gets in the way of signing in.
+    }
   }
 
   private revokeSession(sessionId: string) {

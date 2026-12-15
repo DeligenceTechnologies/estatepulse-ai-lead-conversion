@@ -133,12 +133,18 @@ export interface AuthSessionResponse extends AuthTokens {
 export interface VerificationPendingResponse {
   verificationRequired: true;
   email: string;
-  /** Kept by the tab that signed up and traded for a session once the emailed link is opened (POST /auth/signup-claim). */
+  /** Kept by the tab that signed up, which asks with it whether the emailed link was opened (POST /auth/signup-claim). */
   claim?: string;
 }
 
-/** POST /auth/signup-claim: nothing until the address is confirmed, then a session, once. */
-export type SignupClaimResponse = { verified: false } | ({ verified: true } & AuthSessionResponse);
+/** POST /auth/signup-claim: `verified` once the address is confirmed. Never a session: the owner signs in. */
+export type SignupClaimResponse = { verified: false } | { verified: true; email: string };
+
+/** POST /auth/verify-email: the address is confirmed. No session starts: the owner signs in. */
+export interface VerifyEmailResponse {
+  verified: true;
+  email: string;
+}
 
 export interface RegisterInput {
   organizationName: string;
@@ -699,11 +705,11 @@ export const api = {
   register: (body: RegisterInput) =>
     apiFetch<AuthSessionResponse | VerificationPendingResponse>('/auth/register', { method: 'POST', body }),
 
-  /** Verifies the address and signs the owner in. */
+  /** Verifies the address only; the owner then signs in. */
   verifyEmail: (token: string) =>
-    apiFetch<AuthSessionResponse>('/auth/verify-email', { method: 'POST', body: { token } }),
+    apiFetch<VerifyEmailResponse>('/auth/verify-email', { method: 'POST', body: { token } }),
 
-  /** The sign-up tab asking whether its address is confirmed yet; signs it in once it is. */
+  /** The sign-up tab asking whether its address is confirmed yet. */
   signupClaim: (claim: string) =>
     apiFetch<SignupClaimResponse>('/auth/signup-claim', { method: 'POST', body: { claim } }),
 

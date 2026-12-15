@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Loader2, MailCheck } from 'lucide-react';
+import { MailCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api, messageFor } from '../../lib/api';
-import { awaitVerifiedSession, forgetSignupClaim, signupClaim } from '../../lib/verifyHandoff';
+import { awaitVerified, forgetSignupClaim, signupClaim } from '../../lib/verifyHandoff';
+import type { LoginLocationState } from './LoginPage';
 import { AuthLayout, Field, FormError, SubmitButton } from './AuthLayout';
 
 export interface CheckEmailState {
@@ -26,20 +27,19 @@ const RESEND_COOLDOWN_SECONDS = 60;
  * unconfirmed address, or reached directly to ask for a new link. The server
  * answers a resend the same for every address.
  *
- * The emailed link opens in a new tab (or on another device). This tab signs
- * itself in as soon as it is confirmed, and opens the app here, so the owner
- * carries on where they signed up:
- *  - same browser: the verify tab hands its session over at once (verifyHandoff);
+ * The emailed link opens in a new tab (or on another device), which only
+ * verifies the address. As soon as it is verified this tab turns into "Sign in"
+ * with the email filled in, so the owner comes back here and signs in where
+ * they signed up:
+ *  - same browser: the verify tab tells this one at once (verifyHandoff);
  *  - anywhere else: this tab holds the sign-up claim and asks the server every
- *    few seconds (POST /auth/signup-claim), which answers with a session once
- *    the address is confirmed.
+ *    few seconds (POST /auth/signup-claim) whether the address is verified.
  */
 export const CheckEmailPage: React.FC = () => {
   const state = (useLocation().state as CheckEmailState | null) ?? {};
   const navigate = useNavigate();
-  const { adoptVerifiedSession, claimSignup } = useAuth();
-  const [confirmed, setConfirmed] = useState(false);
-  /** Set once this tab is signed in (or signing in), so the handoff and the poll never both act. */
+  const { claimSignup } = useAuth();
+  /** Set once this tab knows the address is verified, so the handoff and the poll never both act. */
   const done = useRef(false);
 
   const [email, setEmail] = useState(state.email ?? '');
@@ -54,29 +54,16 @@ export const CheckEmailPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
-  const openApp = (): void => {
+  /** Verified: on to "Sign in", with the email filled in and a note saying so. */
+  const toSignIn = (verifiedEmail: string): void => {
+    if (done.current) return;
+    done.current = true;
     forgetSignupClaim();
-    navigate('/', { replace: true });
+    navigate('/login', { replace: true, state: { email: verifiedEmail, verified: true } satisfies LoginLocationState });
   };
 
-  // Same browser: the tab that opened the link hands its session over at once.
-  useEffect(
-    () =>
-      awaitVerifiedSession((token, expiresAt) => {
-        if (done.current) return;
-        done.current = true;
-        setConfirmed(true);
-        adoptVerifiedSession(token, expiresAt)
-          .then(openApp)
-          .catch((err) => {
-            done.current = false;
-            setConfirmed(false);
-            setError(messageFor(err));
-          });
-      }),
-    // Listens once, for as long as the page is open.
-    [],
-  );
+  // Same browser: the tab that opened the link says so at once.
+  useEffect(() => awaitVerified(toSignIn), []);
 
   // Any browser or device: ask the server until the link is opened, then sign in here.
   useEffect(() => {
@@ -92,15 +79,14 @@ export const CheckEmailPage: React.FC = () => {
       asking = true;
       clearTimeout(timer);
       try {
-        if (await claimSignup(claim)) {
-          done.current = true;
-          if (!stopped) setConfirmed(true);
-          openApp();
+        const verifiedEmail = await claimSignup(claim);
+        if (verifiedEmail) {
+          if (!stopped) toSignIn(verifiedEmail);
           return;
         }
       } catch (err) {
-        // Spent, expired or the account switched off: this tab cannot sign itself in any more.
-        // The owner signs in as usual once confirmed. Anything else (network, a busy server) waits for the next try.
+        // Used, expired or the account switched off: this tab cannot ask any more.
+        // The owner signs in as usual once verified. Anything else (network, a busy server) waits for the next try.
         if (err instanceof ApiError && err.status === 400) {
           forgetSignupClaim();
           return;
@@ -145,15 +131,6 @@ export const CheckEmailPage: React.FC = () => {
 
   const known = Boolean(state.email);
 
-  if (confirmed) {
-    return (
-      <AuthLayout title="Email confirmed" subtitle="Signing you in…" footer={null}>
-        <div className="flex justify-center py-6" aria-busy="true">
-          <Loader2 className="w-6 h-6 text-emerald-400 animate-spin" />
-        </div>
-      </AuthLayout>
-    );
-  }
   const title = state.from === 'login' ? 'Confirm your email first' : 'Check your email';
 
   return (
@@ -171,11 +148,11 @@ export const CheckEmailPage: React.FC = () => {
         <div className="space-y-2">
           {known ? (
             <p>
-              We sent a confirmation link to <span className="font-medium text-slate-100">{state.email}</span>. Open it
-              to activate your account and sign in.
+              We sent a verification link to <span className="font-medium text-slate-100">{state.email}</span>. Click
+              it to verify your email, then come back to this tab: it will be ready for you to sign in.
             </p>
           ) : (
-            <p>Enter the email you signed up with and we will send a new confirmation link.</p>
+            <p>Enter the email you signed up with and we will send a new verification link.</p>
           )}
           <p className="text-slate-400">The link expires in 24 hours. Not there? Check your spam folder.</p>
         </div>
@@ -197,7 +174,7 @@ export const CheckEmailPage: React.FC = () => {
           />
         )}
         <SubmitButton busy={busy} disabled={cooldown > 0 || !email.trim()}>
-          {cooldown > 0 ? `Resend link in ${cooldown}s` : 'Resend confirmation link'}
+          {cooldown > 0 ? `Resend link in ${cooldown}s` : 'Resend verification link'}
         </SubmitButton>
       </form>
     </AuthLayout>
