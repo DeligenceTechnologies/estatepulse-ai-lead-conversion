@@ -124,8 +124,21 @@ async function bootstrap() {
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
-      skip: (req) => req.method !== 'POST',
+      skip: (req) => req.method !== 'POST' || req.path === '/ping',
       handler: limited('Too many page views'),
+    }),
+  );
+  // Its heartbeat: two a minute per open tab. An office behind one address may have many tabs open.
+  app.use(
+    `${API_PREFIX}/site/ping`,
+    rateLimit({
+      windowMs: 60_000,
+      limit: testing ? Number.MAX_SAFE_INTEGER : 300,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+      skip: (req) => req.method !== 'POST',
+      handler: limited('Too many pings'),
     }),
   );
 

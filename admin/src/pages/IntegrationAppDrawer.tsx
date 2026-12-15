@@ -1,4 +1,4 @@
-import {ArrowLeft, Check, Copy, FileKey2, KeyRound, Pencil, PlugZap, RefreshCw, Trash2, Users} from 'lucide-react';
+import {ArrowLeft, Check} from 'lucide-react';
 import {useEffect, useState, type ReactNode} from 'react';
 import {Button, KV, StatusPill, useToast} from '@/components/ui';
 import {ApiError} from '@/lib/api';
@@ -136,30 +136,26 @@ export const AppDrawerBody = ({
         {row.error && health !== 'live' && <Notice tone="bad">{row.error}</Notice>}
         <div className="flex flex-wrap gap-2">
           {row.action === 'create' && (
-            <Button variant="primary" icon={<PlugZap size={15} />} loading={applying} onClick={onApply}>
-              {row.credentialKind === 'none' ? 'Add to Nango' : 'Add with .env keys'}
+            <Button variant="primary" loading={applying} onClick={onApply}>
+              {row.credentialKind === 'none' ? 'Add to Nango' : 'Add With .env Keys'}
             </Button>
           )}
           {row.action === 'update' && (
-            <Button variant="primary" icon={<FileKey2 size={15} />} loading={applying} onClick={onApply}>
-              Apply .env keys
+            <Button variant="primary" loading={applying} onClick={onApply}>
+              Apply .env Keys
             </Button>
           )}
           {needsSetup && (
-            <Button variant="primary" icon={<RefreshCw size={15} className={cx(rechecking && 'animate-spin')} />} disabled={rechecking} onClick={onRecheck}>
-              Check .env again
+            <Button variant="primary" loading={rechecking} onClick={onRecheck}>
+              Check .env Again
             </Button>
           )}
           {!integration && (needsSetup || health === 'manual') && (
-            <Button variant={health === 'manual' ? 'primary' : 'secondary'} icon={<KeyRound size={15} />} onClick={() => setView('add')}>
-              {health === 'manual' ? 'Set up' : 'Enter keys here instead'}
+            <Button variant={health === 'manual' ? 'primary' : 'secondary'} onClick={() => setView('add')}>
+              {health === 'manual' ? 'Set Up' : 'Enter Keys Here'}
             </Button>
           )}
-          {integration && (
-            <Button icon={<Pencil size={15} />} onClick={() => setView('edit')}>
-              Edit settings
-            </Button>
-          )}
+          {integration && <Button onClick={() => setView('edit')}>Edit Settings</Button>}
         </div>
       </div>
 
@@ -167,21 +163,16 @@ export const AppDrawerBody = ({
         <Section title="How to set it up">
           <ol className="relative before:absolute before:top-3 before:bottom-3 before:left-3 before:w-px before:bg-line">
             <Step n={1} title={`Create an OAuth app for ${row.displayName}`}>
-              {row.google ? (
-                <GoogleChecklist name={row.displayName} callbackUrl={callbackUrl} />
-              ) : (
-                <p>In {row.displayName}’s developer settings, create an OAuth app (sometimes called “public app” or “client”). Use this as its redirect URL:</p>
-              )}
+              {row.google ? <GoogleChecklist name={row.displayName} callbackUrl={callbackUrl} /> : <p>In {row.displayName}’s developer settings, create an OAuth app with this redirect URL:</p>}
               <CopyField title="Redirect URL" value={callbackUrl} />
             </Step>
             <Step n={2} title="Put its keys in the backend .env">
-              <p>Add these lines and paste the values from the provider:</p>
+              <p>Add these lines with the values from the provider:</p>
               <div className="relative">
                 <pre className="overflow-auto rounded-lg border border-line bg-surface-2 p-3 pr-20 font-mono text-xs leading-5 text-fg-body">{lines}</pre>
                 <Button
                   size="sm"
                   className="absolute top-2 right-2"
-                  icon={<Copy size={13} />}
                   onClick={() =>
                     void navigator.clipboard.writeText(lines).then(
                       () => toast('Copied'),
@@ -192,10 +183,10 @@ export const AppDrawerBody = ({
                   Copy
                 </Button>
               </div>
-              {row.google && <p className="text-xs text-fg-subtle">One Google OAuth client serves every Google app (Sheets, Forms, Gmail).</p>}
+              {row.google && <p className="text-xs text-fg-subtle">One Google client covers Sheets, Forms and Gmail.</p>}
             </Step>
-            <Step n={3} title="Save the file and press “Check .env again”">
-              <p>The server reads the .env again by itself. No restart. Then add it with one click.</p>
+            <Step n={3} title="Save, then press Check .env Again">
+              <p>No restart needed.</p>
             </Step>
           </ol>
         </Section>
@@ -218,12 +209,7 @@ export const AppDrawerBody = ({
               <span className="font-mono text-xs">{integration.uniqueKey}</span>
             </KV>
           )}
-          <KV k="Customer accounts">
-            <span className="inline-flex items-center gap-1.5">
-              <Users size={13} className="text-fg-subtle" />
-              {num(row.nango.liveConnections)} connected
-            </span>
-          </KV>
+          <KV k="Customer accounts">{num(row.nango.liveConnections)} connected</KV>
           {integration?.updatedAt && <KV k="Last changed in Nango">{timeAgo(integration.updatedAt)}</KV>}
         </div>
       </Section>
@@ -234,10 +220,10 @@ export const AppDrawerBody = ({
             <p className="max-w-sm text-[13px] text-fg-muted">
               {row.nango.liveConnections
                 ? `Disconnects ${num(row.nango.liveConnections)} customer account${row.nango.liveConnections === 1 ? '' : 's'}. Their imported leads stay.`
-                : 'Customers can no longer connect it until it is added again.'}
+                : 'Customers can’t connect it until it is added again.'}
             </p>
-            <Button variant="danger" size="sm" icon={<Trash2 size={14} />} onClick={() => onDelete(integration)}>
-              Remove from Nango
+            <Button variant="danger" size="sm" onClick={() => onDelete(integration)}>
+              Remove From Nango
             </Button>
           </div>
         </Section>

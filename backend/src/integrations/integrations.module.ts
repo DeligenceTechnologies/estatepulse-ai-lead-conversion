@@ -88,6 +88,6 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     MailboxService,
   ],
   // NangoAdminService: managed from the admin console (AdminNangoController).
-  exports: [NangoModule, ConnectionsService, ConnectedAppsService, MailboxService, NangoAdminService],
+  exports: [NangoModule, ConnectionsService, ConnectedAppsService, MailboxService, NangoAdminService, AdapterRegistry],
 })
 export class IntegrationsModule {}

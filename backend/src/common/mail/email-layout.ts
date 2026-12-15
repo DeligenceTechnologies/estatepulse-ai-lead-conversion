@@ -42,7 +42,7 @@ export interface EmailLayoutInput {
   subject: string;
   /** Inbox preview line; plain text, escaped here. */
   preheader: string;
-  /** Plain text; escaped here. */
+  /** Plain text; escaped here. Empty: no heading. */
   heading: string;
   /** Already-escaped HTML for the body, between the heading and the button. */
   bodyHtml: string;
@@ -91,7 +91,7 @@ export function renderEmailLayout(input: EmailLayoutInput): string {
           </tr>
           <tr>
             <td style="padding:28px;">
-              <h1 style="margin:0 0 12px;font-size:20px;line-height:28px;color:#0f172a;">${escapeHtml(input.heading)}</h1>
+              ${input.heading ? `<h1 style="margin:0 0 12px;font-size:20px;line-height:28px;color:#0f172a;">${escapeHtml(input.heading)}</h1>` : ''}
               ${input.bodyHtml}${button}${input.afterButtonHtml ?? ''}
             </td>
           </tr>

@@ -1,4 +1,4 @@
-import {AlertTriangle, Check, ChevronDown, Copy, ExternalLink, FileKey2, Info, Plus, Trash2} from 'lucide-react';
+import {AlertTriangle, Check, ChevronDown, ExternalLink, FileKey2, Info} from 'lucide-react';
 import {useEffect, useState, type ReactNode} from 'react';
 import {Badge, Button, useToast} from '@/components/ui';
 import {ApiError} from '@/lib/api';
@@ -62,7 +62,7 @@ export const CopyField = ({title, value, hint}: {title: string; value: string; h
       <div className={labelCls}>{title}</div>
       <div className="flex gap-2">
         <input readOnly value={value} className={cx(field, 'font-mono text-xs')} onFocus={(e) => e.target.select()} />
-        <Button size="sm" icon={copied ? <Check size={14} /> : <Copy size={14} />} onClick={copy}>
+        <Button size="sm" onClick={copy} className={copied ? 'text-good-ink' : undefined}>
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
@@ -317,7 +317,7 @@ export const AddForm = ({entry, callbackUrl, onDone, onBack, busy}: {entry: Cata
         <Button variant="ghost" onClick={onBack} disabled={saving}>
           Back
         </Button>
-        <Button variant="primary" icon={<Plus size={15} />} onClick={() => void save()} disabled={!canSave} loading={saving}>
+        <Button variant="primary" onClick={() => void save()} disabled={!canSave} loading={saving}>
           Add to Nango
         </Button>
       </div>
@@ -423,11 +423,10 @@ export const EditForm = ({uniqueKey, onDone, onCancel, busy}: {uniqueKey: string
             <Button
               size="sm"
               variant={detail.envDiffers || detail.credentialProblem ? 'primary' : 'secondary'}
-              icon={<FileKey2 size={14} />}
               onClick={() => void run({fromEnv: true}, 'Keys from .env saved in Nango')}
               loading={saving}
             >
-              Use .env keys
+              Use .env Keys
             </Button>
           </div>
         ) : (
@@ -459,7 +458,7 @@ export const EditForm = ({uniqueKey, onDone, onCancel, busy}: {uniqueKey: string
         <Button variant="ghost" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
-        <Button variant="primary" icon={<Check size={15} />} onClick={save} loading={saving}>
+        <Button variant="primary" onClick={save} loading={saving}>
           Save
         </Button>
       </div>
@@ -523,8 +522,8 @@ export const DeleteForm = ({integration, onDone, onCancel, busy}: {integration: 
         <Button variant="ghost" onClick={onCancel} disabled={deleting}>
           Cancel
         </Button>
-        <Button variant="danger" icon={<Trash2 size={15} />} onClick={() => void remove()} disabled={typed !== integration.uniqueKey} loading={deleting}>
-          {inUse ? 'Delete and disconnect' : 'Delete from Nango'}
+        <Button variant="danger" onClick={() => void remove()} disabled={typed !== integration.uniqueKey} loading={deleting}>
+          {inUse ? 'Delete and Disconnect' : 'Delete From Nango'}
         </Button>
       </div>
     </div>

@@ -2,7 +2,7 @@ import {AlertTriangle, Building2, Search, X} from 'lucide-react';
 import {useCallback, useEffect, useState} from 'react';
 import {useNavigate, useSearchParams} from 'react-router-dom';
 import {Avatar, Card, Empty, IconButton, Input, PageHeader, Select, StatusPill, Tabs} from '@/components/ui';
-import {compact, cx, date, num, timeAgo} from '@/lib/format';
+import {cx, date, num, timeAgo} from '@/lib/format';
 import {useApiGet, type OrgListPage, type OrgSort} from '@/lib/organizations';
 import {Pager} from './DemoCalls';
 
@@ -11,8 +11,6 @@ type Status = 'all' | 'active' | 'inactive';
 const SORTS: {value: OrgSort; label: string}[] = [
   {value: 'newest', label: 'Newest'},
   {value: 'active', label: 'Recently active'},
-  {value: 'leads', label: 'Most leads'},
-  {value: 'leads_30d', label: 'Most leads (30d)'},
   {value: 'members', label: 'Most members'},
   {value: 'name', label: 'Name A–Z'},
   {value: 'oldest', label: 'Oldest'},
@@ -136,9 +134,7 @@ export const Organizations = () => {
                   <th className="py-2.5 pl-4 font-medium">Organization</th>
                   <th className="px-3 font-medium">Status</th>
                   <th className="px-3 text-right font-medium">Members</th>
-                  <th className="px-3 text-right font-medium">Leads</th>
-                  <th className="hidden px-3 text-right font-medium md:table-cell">Leads 30d</th>
-                  <th className="hidden px-3 text-right font-medium lg:table-cell">AI calls 30d</th>
+                  <th className="hidden px-3 text-right font-medium md:table-cell">AI calls 30d</th>
                   <th className="hidden px-3 text-right font-medium lg:table-cell">Integrations</th>
                   <th className="hidden px-3 font-medium xl:table-cell">Last active</th>
                   <th className="hidden pr-4 text-right font-medium md:table-cell">Joined</th>
@@ -160,9 +156,7 @@ export const Organizations = () => {
                       <OrgStatus status={o.status} />
                     </td>
                     <td className="px-3 text-right text-fg tnum">{num(o.members)}</td>
-                    <td className="px-3 text-right text-fg tnum">{compact(o.leads)}</td>
-                    <td className="hidden px-3 text-right text-fg-body tnum md:table-cell">{num(o.leads30d)}</td>
-                    <td className="hidden px-3 text-right text-fg-body tnum lg:table-cell">{num(o.calls30d)}</td>
+                    <td className="hidden px-3 text-right text-fg-body tnum md:table-cell">{num(o.calls30d)}</td>
                     <td className="hidden px-3 text-right text-fg-body tnum lg:table-cell">{o.connections ? num(o.connections) : <span className="text-fg-subtle">—</span>}</td>
                     <td className="hidden px-3 text-fg-muted xl:table-cell">{o.lastActiveAt ? timeAgo(o.lastActiveAt) : 'Never'}</td>
                     <td className="hidden pr-4 text-right whitespace-nowrap text-fg-muted md:table-cell">{date(o.createdAt)}</td>

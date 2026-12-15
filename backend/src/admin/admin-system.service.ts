@@ -170,7 +170,9 @@ export class AdminSystemService implements OnApplicationBootstrap {
     const now = problems.filter((p) => !p.early);
     const overall: 'ok' | 'warn' | 'bad' | 'down' =
       database.error || redis.error ? 'down' : now.some((p) => p.severity === 'bad') ? 'bad' : problems.length ? 'warn' : 'ok';
-    const score = Math.max(0, 100 - now.filter((p) => p.severity === 'bad').length * 25 - now.filter((p) => p.severity === 'warn').length * 8 - problems.filter((p) => p.early).length * 4);
+    const raw = Math.max(0, 100 - now.filter((p) => p.severity === 'bad').length * 25 - now.filter((p) => p.severity === 'warn').length * 8 - problems.filter((p) => p.early).length * 4);
+    // With the database or Redis down nothing works, however few other problems there are.
+    const score = overall === 'down' ? Math.min(raw, 25) : raw;
     const since = Date.now() - hours * 3_600_000;
     return {
       checkedAt: new Date().toISOString(),
@@ -409,16 +411,17 @@ export class AdminSystemService implements OnApplicationBootstrap {
   // ------------------------------------------------------------------ background jobs
 
   private async jobStates() {
-    const beats = await readHeartbeats().catch(() => ({}) as Awaited<ReturnType<typeof readHeartbeats>>);
+    const beats = await readHeartbeats().catch(() => null);
     const now = Date.now();
     return JOBS.map((meta) => {
-      const beat = beats[meta.key];
+      const beat = beats?.[meta.key];
       const everyMs = beat?.everyMs || meta.everyMs;
       const enabled = meta.enabled(this.config);
       const age = beat ? now - beat.at : null;
-      let state: Health | 'waiting';
+      let state: Health | 'waiting' | 'unknown';
       if (age !== null && age <= lateAfter(everyMs)) state = 'ok';
       else if (!enabled) state = 'off';
+      else if (!beats) state = 'unknown'; // Redis unreadable: when it last ran cannot be told
       else if (age === null) state = 'waiting';
       else state = age > stoppedAfter(everyMs) ? 'bad' : 'warn';
       return {
@@ -486,49 +489,40 @@ export class AdminSystemService implements OnApplicationBootstrap {
 
   private async services() {
     const since = new Date(Date.now() - DAY);
-    const counts = await this.prisma.$queryRaw<
-      {
-        texts: bigint;
-        texts_failed: bigint;
-        calls: bigint;
-        calls_failed: bigint;
-        conn_ok: bigint;
-        conn_reauth: bigint;
-        conn_error: bigint;
-        runs_ok: bigint;
-        runs_failed: bigint;
-        cal_ok: bigint;
-        cal_error: bigint;
-        billing_failed: bigint;
-        billing_stuck: bigint;
-        billing_ok: bigint;
-        hooks: bigint;
-        hooks_failed: bigint;
-      }[]
-    >`
-      SELECT
-        (SELECT count(*) FROM messages WHERE direction = 'outbound' AND created_at >= ${since}) AS texts,
-        (SELECT count(*) FROM messages WHERE direction = 'outbound' AND created_at >= ${since} AND delivery_status = 'failed') AS texts_failed,
-        (SELECT count(*) FROM calls WHERE created_at >= ${since}) AS calls,
-        (SELECT count(*) FROM calls WHERE created_at >= ${since} AND status = 'failed') AS calls_failed,
-        (SELECT count(*) FROM integration_connections WHERE status = 'connected') AS conn_ok,
-        (SELECT count(*) FROM integration_connections WHERE status = 'reauth_required') AS conn_reauth,
-        (SELECT count(*) FROM integration_connections WHERE status = 'error') AS conn_error,
-        (SELECT count(*) FROM integration_sync_runs WHERE queued_at >= ${since} AND status = 'succeeded') AS runs_ok,
-        (SELECT count(*) FROM integration_sync_runs WHERE queued_at >= ${since} AND status = 'failed') AS runs_failed,
-        (SELECT count(*) FROM calendar_connections WHERE status = 'active') AS cal_ok,
-        (SELECT count(*) FROM calendar_connections WHERE status = 'error') AS cal_error,
-        (SELECT count(*) FROM billing_events WHERE processing_status = 'failed') AS billing_failed,
-        (SELECT count(*) FROM billing_events WHERE processing_status IN ('pending', 'processing') AND updated_at < now() - interval '15 minutes') AS billing_stuck,
-        (SELECT count(*) FROM billing_events WHERE processing_status = 'processed' AND created_at >= ${since}) AS billing_ok,
-        (SELECT count(*) FROM custom_webhook_deliveries WHERE received_at >= ${since}) AS hooks,
-        (SELECT count(*) FROM custom_webhook_deliveries WHERE received_at >= ${since} AND status = 'failed') AS hooks_failed`.catch((error) => {
-      this.logger.warn(`System status counts failed: ${short(error)}`);
-      return [];
-    });
-    const c = Object.fromEntries(Object.entries(counts[0] ?? {}).map(([k, v]) => [k, Number(v)])) as Record<string, number>;
+    // Each count on its own: a table that is missing or slow leaves only its own numbers unknown (null), never zeroes the rest.
+    const count = (name: string, query: Promise<{ n: bigint }[]>) =>
+      timed(query)
+        .then((rows) => Number(rows[0]?.n ?? 0))
+        .catch((error) => {
+          this.logger.warn(`System status count "${name}" failed: ${short(error)}`);
+          return null;
+        });
+    const entries = await Promise.all(
+      Object.entries({
+        texts: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM messages WHERE channel = 'sms' AND direction = 'outbound' AND created_at >= ${since}`,
+        texts_failed: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM messages WHERE channel = 'sms' AND direction = 'outbound' AND created_at >= ${since} AND delivery_status = 'failed'`,
+        calls: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM calls WHERE created_at >= ${since}`,
+        calls_failed: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM calls WHERE created_at >= ${since} AND status = 'failed'`,
+        conn_ok: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM integration_connections WHERE status = 'connected'`,
+        conn_reauth: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM integration_connections WHERE status = 'reauth_required'`,
+        conn_error: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM integration_connections WHERE status = 'error'`,
+        runs_ok: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM integration_sync_runs WHERE queued_at >= ${since} AND status = 'succeeded'`,
+        runs_failed: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM integration_sync_runs WHERE queued_at >= ${since} AND status = 'failed'`,
+        cal_ok: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM calendar_connections WHERE status = 'active'`,
+        cal_error: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM calendar_connections WHERE status = 'error'`,
+        billing_failed: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM billing_events WHERE processing_status = 'failed'`,
+        billing_stuck: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM billing_events WHERE processing_status IN ('pending', 'processing') AND updated_at < now() - interval '15 minutes'`,
+        billing_ok: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM billing_events WHERE processing_status = 'processed' AND created_at >= ${since}`,
+        hooks: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM custom_webhook_deliveries WHERE received_at >= ${since}`,
+        hooks_failed: this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM custom_webhook_deliveries WHERE received_at >= ${since} AND status = 'failed'`,
+      }).map(async ([k, q]) => [k, await count(k, q)] as const),
+    );
+    const raw = Object.fromEntries(entries) as Record<string, number | null>;
+    const unknown = (...keys: string[]) => keys.some((k) => raw[k] === null);
+    const c = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v ?? 0])) as Record<string, number>;
+    const n = (k: string) => (raw[k] === null ? '—' : String(raw[k]));
     const rate = (failed: number, total: number) => (total ? failed / total : 0);
-    const pct = (failed: number, total: number) => (total ? `${Math.round(rate(failed, total) * 1000) / 10}%` : '—');
+    const pct = (failed: number, total: number) => (total ? `${Math.round(rate(failed, total) * 1000) / 10}%` : '0%');
     const byFailures = (failed: number, total: number, min = 10): Health => (total >= min && rate(failed, total) > 0.25 ? 'bad' : total >= min && rate(failed, total) > 0.1 ? 'warn' : 'ok');
 
     const ai = await this.platform.runtime().catch(() => null);
@@ -541,7 +535,7 @@ export class AdminSystemService implements OnApplicationBootstrap {
         key: 'email',
         label: 'Email (AWS SES)',
         state: (sesOn ? 'ok' : 'off') as Health,
-        summary: sesOn ? `Sending through SES in ${this.config.get<string>('AWS_SES_REGION') ?? 'its region'}.` : 'MAIL_PROVIDER is not set: no email is sent (sign-up and password reset emails included).',
+        summary: sesOn ? `Sending from ${this.config.get<string>('AWS_SES_REGION') ?? 'SES'}.` : 'MAIL_PROVIDER is not set: no email is sent.',
         facts: [
           { label: 'From', value: this.config.get<string>('MAIL_FROM') ?? '—' },
           { label: 'Bounce tracking', value: set(this.config, 'AWS_SES_CONFIGURATION_SET') ? 'Configuration set on' : 'No configuration set' },
@@ -550,80 +544,88 @@ export class AdminSystemService implements OnApplicationBootstrap {
       {
         key: 'telnyx',
         label: 'Texts & calls (Telnyx)',
-        state: (byFailures(c.texts_failed ?? 0, c.texts ?? 0) === 'ok' ? byFailures(c.calls_failed ?? 0, c.calls ?? 0) : byFailures(c.texts_failed ?? 0, c.texts ?? 0)) as Health,
-        summary: c.texts || c.calls ? `${c.texts ?? 0} texts and ${c.calls ?? 0} calls in the last 24 hours.` : 'No texts or calls in the last 24 hours.',
+        state: (unknown('texts', 'texts_failed', 'calls', 'calls_failed')
+          ? 'warn'
+          : byFailures(c.texts_failed, c.texts) === 'ok'
+            ? byFailures(c.calls_failed, c.calls)
+            : byFailures(c.texts_failed, c.texts)) as Health,
+        summary: unknown('texts', 'calls')
+          ? 'Could not count texts and calls.'
+          : c.texts || c.calls
+            ? `${c.texts} ${c.texts === 1 ? 'text' : 'texts'} and ${c.calls} ${c.calls === 1 ? 'call' : 'calls'} in 24 hours.`
+            : 'No texts or calls in 24 hours.',
         facts: [
-          { label: 'Texts failed (24h)', value: `${c.texts_failed ?? 0} · ${pct(c.texts_failed ?? 0, c.texts ?? 0)}` },
-          { label: 'Calls failed (24h)', value: `${c.calls_failed ?? 0} · ${pct(c.calls_failed ?? 0, c.calls ?? 0)}` },
+          { label: 'Texts failed', value: unknown('texts', 'texts_failed') ? '—' : `${c.texts_failed} · ${pct(c.texts_failed, c.texts)}` },
+          { label: 'Calls failed', value: unknown('calls', 'calls_failed') ? '—' : `${c.calls_failed} · ${pct(c.calls_failed, c.calls)}` },
         ],
       },
       {
         key: 'nango',
         label: 'Connected apps (Nango)',
         state: (!nangoOn ? 'off' : byFailures(c.runs_failed ?? 0, (c.runs_ok ?? 0) + (c.runs_failed ?? 0), 5) === 'bad' ? 'bad' : (c.conn_error ?? 0) + (c.conn_reauth ?? 0) > 0 || byFailures(c.runs_failed ?? 0, (c.runs_ok ?? 0) + (c.runs_failed ?? 0), 5) === 'warn' ? 'warn' : 'ok') as Health,
-        summary: nangoOn ? `${c.conn_ok ?? 0} connections working.` : 'NANGO_SECRET_KEY is not set: offices cannot connect apps.',
+        summary: nangoOn ? `${n('conn_ok')} ${raw.conn_ok === 1 ? 'connection' : 'connections'} working.` : 'NANGO_SECRET_KEY is not set.',
         facts: [
-          { label: 'Need reconnecting', value: String(c.conn_reauth ?? 0) },
-          { label: 'In error', value: String(c.conn_error ?? 0) },
-          { label: 'Syncs failed (24h)', value: `${c.runs_failed ?? 0} of ${(c.runs_ok ?? 0) + (c.runs_failed ?? 0)}` },
+          { label: 'Need reconnecting', value: n('conn_reauth') },
+          { label: 'In error', value: n('conn_error') },
+          { label: 'Syncs failed (24h)', value: unknown('runs_ok', 'runs_failed') ? '—' : `${c.runs_failed} of ${c.runs_ok + c.runs_failed}` },
         ],
       },
       {
         key: 'calendar',
         label: 'Calendars (Calendly, Cal.com)',
         state: ((c.cal_error ?? 0) > 0 ? 'warn' : 'ok') as Health,
-        summary: `${c.cal_ok ?? 0} calendars connected.`,
-        facts: [{ label: 'Need reconnecting', value: String(c.cal_error ?? 0) }],
+        summary: `${n('cal_ok')} ${raw.cal_ok === 1 ? 'calendar' : 'calendars'} connected.`,
+        facts: [{ label: 'Need reconnecting', value: n('cal_error') }],
       },
       {
         key: 'stripe',
         label: `Billing (Stripe${stripeOn ? `, ${this.config.get<string>('STRIPE_MODE') ?? 'test'} mode` : ''})`,
         state: (!stripeOn ? 'off' : (c.billing_stuck ?? 0) > 0 || (c.billing_failed ?? 0) > 0 || !set(this.config, 'STRIPE_WEBHOOK_SECRET') ? 'warn' : 'ok') as Health,
         summary: !stripeOn
-          ? 'STRIPE_SECRET_KEY is not set: every office is on the free plan.'
+          ? 'Not set up yet (STRIPE_SECRET_KEY).'
           : !set(this.config, 'STRIPE_WEBHOOK_SECRET')
-            ? 'STRIPE_WEBHOOK_SECRET is not set: payments and plan changes are only seen by the reconcile job.'
-            : `${c.billing_ok ?? 0} Stripe events handled in the last 24 hours.`,
+            ? 'STRIPE_WEBHOOK_SECRET is not set.'
+            : `${n('billing_ok')} ${raw.billing_ok === 1 ? 'event' : 'events'} handled in 24 hours.`,
         facts: [
-          { label: 'Events failed', value: String(c.billing_failed ?? 0) },
-          { label: 'Events stuck > 15 min', value: String(c.billing_stuck ?? 0) },
+          { label: 'Events failed', value: n('billing_failed') },
+          { label: 'Events stuck > 15 min', value: n('billing_stuck') },
           { label: 'Plan limits enforced', value: on(this.config, 'BILLING_ENFORCEMENT_ENABLED') ? 'Yes' : 'No' },
         ],
       },
       {
         key: 'ai',
-        label: 'AI assistant',
+        label: 'Virtual Assistant',
         state: (!ai ? 'warn' : ai.enabled ? 'ok' : !ai.serverEnabled || !ai.adminEnabled ? 'off' : 'bad') as Health,
         summary: !ai
-          ? 'Could not read the assistant settings.'
+          ? 'Could not read its settings.'
           : ai.enabled
             ? `Answering with ${ai.model} (${ai.provider}).`
             : !ai.serverEnabled
               ? 'Off on this server (ASSISTANT_ENABLED).'
               : !ai.adminEnabled
-                ? 'Turned off in AI assistant settings.'
-                : `The ${ai.provider} API key is missing: offices cannot use the assistant.`,
+                ? 'Turned off in Virtual Assistant settings.'
+                : `The ${ai.provider} API key is missing.`,
         facts: ai ? [{ label: 'Effort', value: ai.effort }] : [],
       },
       {
         key: 'webhooks',
         label: 'Custom webhooks',
-        state: byFailures(c.hooks_failed ?? 0, c.hooks ?? 0),
-        summary: `${c.hooks ?? 0} deliveries in the last 24 hours.`,
-        facts: [{ label: 'Failed (24h)', value: `${c.hooks_failed ?? 0} · ${pct(c.hooks_failed ?? 0, c.hooks ?? 0)}` }],
+        state: unknown('hooks', 'hooks_failed') ? ('warn' as Health) : byFailures(c.hooks_failed, c.hooks),
+        summary: unknown('hooks') ? 'Could not count deliveries.' : `${c.hooks} ${c.hooks === 1 ? 'delivery' : 'deliveries'} in 24 hours.`,
+        facts: [{ label: 'Failed (24h)', value: unknown('hooks', 'hooks_failed') ? '—' : `${c.hooks_failed} · ${pct(c.hooks_failed, c.hooks)}` }],
       },
       {
         key: 'slack',
         label: 'Slack',
         state: (set(this.config, 'SLACK_SIGNING_SECRET') ? 'ok' : 'off') as Health,
-        summary: set(this.config, 'SLACK_SIGNING_SECRET') ? 'Slack requests are verified.' : 'SLACK_SIGNING_SECRET is not set: the Slack app cannot be used.',
+        summary: set(this.config, 'SLACK_SIGNING_SECRET') ? 'Slack requests are verified.' : 'Not set up (SLACK_SIGNING_SECRET).',
         facts: [],
       },
       {
         key: 'turnstile',
         label: 'Bot protection (Turnstile)',
         state: (set(this.config, 'TURNSTILE_SECRET_KEY') ? 'ok' : 'warn') as Health,
-        summary: set(this.config, 'TURNSTILE_SECRET_KEY') ? 'Public forms check for bots.' : 'TURNSTILE_SECRET_KEY is not set: the demo-call form has no bot check.',
+        summary: set(this.config, 'TURNSTILE_SECRET_KEY') ? 'Public forms check for bots.' : 'TURNSTILE_SECRET_KEY is not set: no bot check on public forms.',
         facts: [],
       },
     ];
@@ -654,18 +656,21 @@ export class AdminSystemService implements OnApplicationBootstrap {
       out.push({ severity: 'warn', area: 'core', title: 'Redis is nearly out of memory', detail: `${Math.round((redis.usedBytes / redis.maxBytes) * 100)}% of its memory is used.` });
 
     for (const q of s.queues) {
-      if (q.error) out.push({ severity: 'bad', area: 'queue', title: `Could not read the ${q.label} queue`, detail: q.error });
+      // With Redis down every queue fails to read: the one Redis problem says it.
+      if (q.error) {
+        if (!redis.error) out.push({ severity: 'bad', area: 'queue', title: `Could not read the ${q.label} queue`, detail: q.error });
+      }
       else if (q.workers === 0 && q.counts && q.counts.waiting > 0)
         out.push({ severity: 'bad', area: 'queue', title: `No worker is taking ${q.label} jobs`, detail: `${q.counts.waiting} waiting. Check that an instance runs with ${q.workerFlag}=true.` });
       else if (q.paused) out.push({ severity: 'warn', area: 'queue', title: `${q.label} queue is paused`, detail: 'Its jobs wait until it is resumed.' });
       else if (q.oldestWaitingAt && Date.now() - Date.parse(q.oldestWaitingAt) > BACKLOG_WARN_MS)
-        out.push({ severity: 'warn', area: 'queue', title: `${q.label} jobs are backing up`, detail: `The oldest has waited since ${q.oldestWaitingAt}.` });
+        out.push({ severity: 'warn', area: 'queue', title: `${q.label} jobs are backing up`, detail: `The oldest has waited ${ago(q.oldestWaitingAt)}.` });
       if (!q.error && q.recentFailures.some((f) => f.at && Date.now() - Date.parse(f.at) < DAY))
         out.push({ severity: 'warn', area: 'queue', title: `${q.label} jobs failed in the last 24 hours`, detail: q.recentFailures[0]?.reason ?? '' });
     }
     for (const j of s.jobs) {
-      if (j.state === 'bad') out.push({ severity: 'bad', area: 'job', title: `${j.label} has stopped`, detail: `Last ran ${j.lastAt}.` });
-      else if (j.state === 'warn') out.push({ severity: 'warn', area: 'job', title: `${j.label} is running late`, detail: `Last ran ${j.lastAt}.` });
+      if (j.state === 'bad') out.push({ severity: 'bad', area: 'job', title: `${j.label} has stopped`, detail: `Last ran ${ago(j.lastAt)} ago.` });
+      else if (j.state === 'warn') out.push({ severity: 'warn', area: 'job', title: `${j.label} is running late`, detail: `Last ran ${ago(j.lastAt)} ago.` });
     }
     if (s.http.available && s.http.lastHour.requests >= 50 && s.http.lastHour.errorRate > 0.01)
       out.push({
@@ -677,6 +682,16 @@ export class AdminSystemService implements OnApplicationBootstrap {
     for (const svc of s.services) if (svc.state === 'bad' || svc.state === 'warn') out.push({ severity: svc.state, area: 'service', title: svc.label, detail: svc.summary });
     return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'bad' ? -1 : 1));
   }
+}
+
+/** "4 min", "3 h", "2 days": how long since an ISO time. */
+function ago(iso: string | null): string {
+  if (!iso) return 'never';
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (s < 90) return `${Math.round(s)} s`;
+  if (s < 5400) return `${Math.round(s / 60)} min`;
+  if (s < 172_800) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86_400)} days`;
 }
 
 function timed<T>(p: Promise<T>): Promise<T> {

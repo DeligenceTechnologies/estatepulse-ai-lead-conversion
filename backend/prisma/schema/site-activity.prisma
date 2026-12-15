@@ -10,7 +10,7 @@ model SiteVisit {
   utmSource    String?  @map("utm_source") @db.VarChar(100)
   utmMedium    String?  @map("utm_medium") @db.VarChar(100)
   utmCampaign  String?  @map("utm_campaign") @db.VarChar(100)
-  /// HMAC of the address (IPv6 per /56) and browser with a key that changes every UTC day.
+  /// HMAC of the browser's random code for the day, with a key that changes every UTC day. Never the IP address.
   visitorHash  String   @map("visitor_hash") @db.VarChar(32)
   /// desktop | mobile | tablet
   device       String   @db.VarChar(16)
@@ -49,14 +49,12 @@ enum SecurityEventKind {
   @@map("security_event_kind")
 }
 
-/// Suspicious requests, for the admin console's security view. The same kind from the same address on
-/// the same path within a few seconds is one row with a count, so a flood cannot flood the table.
+/// Suspicious requests, for the admin console's security view. No IP address is kept. The same kind on the
+/// same path, email and browser within a few seconds is one row with a count, so a flood cannot flood the table.
 /// Pruned after SECURITY_EVENT_KEEP_DAYS.
 model SecurityEvent {
   id        String            @id @default(uuid(7)) @db.Uuid
   kind      SecurityEventKind
-  /// The client's address as the server sees it (TRUST_PROXY decides which hop that is).
-  ip        String?           @db.VarChar(64)
   method    String            @db.VarChar(8)
   path      String            @db.VarChar(255)
   status    Int
@@ -70,6 +68,5 @@ model SecurityEvent {
 
   @@index([createdAt])
   @@index([kind, createdAt])
-  @@index([ip, createdAt])
   @@map("security_events")
 }

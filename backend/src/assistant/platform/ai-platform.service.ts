@@ -170,6 +170,22 @@ export class AiPlatformService {
     return this.built.provider;
   }
 
+  /**
+   * For staff tools in the admin console (e.g. writing an email): every provider with a key, the
+   * chosen one first, each with its saved model. Unlike provider(), the on/off switches (which are
+   * about customers' assistant) do not apply.
+   */
+  async staffProviders(): Promise<{ provider: ModelProvider; label: string }[]> {
+    const rt = await this.runtime();
+    const order: AiProvider[] = rt.provider === 'openai' ? ['openai', 'claude'] : ['claude', 'openai'];
+    return order.flatMap((p) => {
+      const key = this.keys.get(p);
+      if (!key) return [];
+      const model = p === 'openai' ? rt.openaiModel : rt.claudeModel;
+      return [{ provider: p === 'openai' ? new OpenAIProvider(key, model) : new ClaudeProvider(key, model, undefined, rt.effort), label: `${p === 'openai' ? 'OpenAI' : 'Claude'} ${model}` }];
+    });
+  }
+
   async prices(): Promise<PriceRow[]> {
     return (await this.loadPrices()).rows;
   }

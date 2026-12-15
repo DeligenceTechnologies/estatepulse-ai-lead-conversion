@@ -1,23 +1,36 @@
 import {
   AlertTriangle,
   Bot,
-  Copy,
   Eye,
+  FileCode2,
+  Gauge,
+  KeyRound,
+  Lock,
+  MailQuestion,
+  PhoneOff,
+  ScanSearch,
+  ShieldX,
+  Webhook,
+  Globe,
   Home,
   LogIn,
+  Monitor,
   PhoneIncoming,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
+  Tablet,
   UserPlus,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
-import {BarList, Legend, LineChart, SegmentBar, type Series} from '@/components/charts';
-import {Badge, Button, Card, CardHeader, Empty, IconButton, Input, PageHeader, Segmented, Select, useToast} from '@/components/ui';
+import {Legend, LineChart, type Series} from '@/components/charts';
+import {Badge, Button, Card, CardHeader, Empty, IconButton, Input, PageHeader, Segmented, Select} from '@/components/ui';
 import {Stat} from '@/components/ui/Stat';
-import {SECURITY_KIND, useActivity, type ActivityData, type Dim, type SecurityKind, type SecurityPage} from '@/lib/activity';
+import {SECURITY_KIND, useActivity, useLiveVisitors, type ActivityData, type Dim, type LiveData, type PageList, type SecurityKind, type SecurityPage, type TrafficChannel} from '@/lib/activity';
 import {ApiError, apiFetch} from '@/lib/api';
 import {TIME_ZONE, type DashboardRange} from '@/lib/dashboard';
 import {cx, dateTime, num, timeAgo} from '@/lib/format';
@@ -54,13 +67,34 @@ export const Activity = () => {
   const [range, setRange] = useState<`${DashboardRange}`>('7');
   const days = Number(range) as DashboardRange;
   const {data, error, loading, reload} = useActivity(days);
+  const live = useLiveVisitors(data?.live);
+  const securityRef = useRef<HTMLDivElement>(null);
+  const level = data?.security.status.level;
 
   return (
     <>
       <PageHeader
         title="Site activity"
-        sub={data ? <LiveLine n={data.live.visitors} /> : 'Traffic and security'}
-        actions={<Segmented value={range} onChange={setRange} options={RANGES} />}
+        sub="Website traffic and security"
+        actions={
+          <>
+            {level && level !== 'clear' && (
+              <button
+                type="button"
+                onClick={() => securityRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'})}
+                className={cx(
+                  'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-opacity hover:opacity-80',
+                  level === 'attack' ? 'border-bad/40 bg-bad-soft text-bad-ink' : 'border-warn/40 bg-warn-soft text-warn-ink',
+                )}
+              >
+                <ShieldAlert size={14} />
+                {level === 'attack' ? 'Possible attack' : `${data!.security.status.reasons.length} to review`}
+              </button>
+            )}
+            {live && <LivePill n={live.visitors} />}
+            <Segmented value={range} onChange={setRange} options={RANGES} />
+          </>
+        }
       />
 
       {error && (
@@ -76,7 +110,7 @@ export const Activity = () => {
 
       {data ? (
         <div className={cx('transition-opacity duration-200', loading && 'opacity-60')}>
-          <Body d={data} days={days} />
+          <Body d={data} days={days} live={live ?? data.live} securityRef={securityRef} />
         </div>
       ) : error ? null : (
         <div aria-busy="true" className="space-y-4">
@@ -93,35 +127,38 @@ export const Activity = () => {
   );
 };
 
-const LiveLine = ({n}: {n: number}) => (
-  <span className="inline-flex items-center gap-2">
+/** People on the site right now, in green. */
+const LivePill = ({n}: {n: number}) => (
+  <span
+    className={cx('inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[13px] font-semibold tnum', n > 0 ? 'border-good/30 bg-good-soft text-good-ink' : 'border-line bg-surface-2 text-fg-muted')}
+    title="People on the site right now"
+  >
     <span className="relative flex size-2">
       {n > 0 && <span className="absolute inline-flex size-full animate-ping rounded-full bg-good opacity-60" />}
       <span className={cx('relative inline-flex size-2 rounded-full', n > 0 ? 'bg-good' : 'bg-fg-subtle')} />
     </span>
-    {n === 1 ? '1 person on the site now' : `${num(n)} people on the site now`}
+    {num(n)}
+    <span className="font-medium opacity-80">live</span>
   </span>
 );
 
 /* ----------------------------------------------------------------- body */
 
-const Body = ({d, days}: {d: ActivityData; days: DashboardRange}) => {
+const Body = ({d, days, live, securityRef}: {d: ActivityData; days: DashboardRange; live: LiveData; securityRef: React.RefObject<HTMLDivElement | null>}) => {
   const hourly = d.range.bucket === 'hour';
   const when = d.range.days === 1 ? 'today' : `${d.range.days}d`;
   const spark = (key: 'visitors' | 'views') => (d.trend.length > 1 ? d.trend.map((t) => t[key]) : undefined);
-  const [ipFilter, setIpFilter] = useState('');
+  const [logFilter, setLogFilter] = useState('');
   const logRef = useRef<HTMLDivElement>(null);
-  const showIp = (ip: string) => {
-    setIpFilter(ip);
+  const showInLog = (target: string) => {
+    setLogFilter(target);
     logRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
   };
 
   return (
     <>
-      <StatusBanner s={d.security} />
-
       {/* Traffic */}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Visitors" value={num(d.traffic.visitors)} delta={delta(d.traffic.visitorsChangePct)} hint={when} icon={<Users size={15} />} spark={spark('visitors')} />
         <Stat label="Homepage visitors" value={num(d.traffic.homeVisitors)} delta={delta(d.traffic.homeVisitorsChangePct)} hint={when} icon={<Home size={15} />} />
         <Stat
@@ -149,70 +186,55 @@ const Body = ({d, days}: {d: ActivityData; days: DashboardRange}) => {
           <CardHeader title="Traffic" sub={hourly ? 'Today, by hour' : undefined} right={<Legend series={TRAFFIC} />} />
           <LineChart data={d.trend} x="at" series={TRAFFIC} xFmt={(v) => bucketLabel(v, hourly)} height={250} area />
         </Card>
-        <Card>
-          <CardHeader title="Right now" sub="Last 5 minutes" />
-          <div className="text-[34px] leading-none font-bold tracking-tight text-fg tnum">{num(d.live.visitors)}</div>
-          <div className="mt-1 text-[13px] text-fg-subtle">{d.live.visitors === 1 ? 'visitor' : 'visitors'}</div>
-          <div className="mt-5">
-            {d.live.pages.length ? (
-              <BarList items={d.live.pages.map((p) => ({label: <PathLabel path={p.path} />, value: p.visitors}))} color="var(--good)" />
-            ) : (
-              <p className="text-[13px] text-fg-subtle">Nobody on the site.</p>
-            )}
-          </div>
-        </Card>
+        <RightNow live={live} />
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader title="Top pages" sub="By visitors" />
-          {d.topPages.length ? (
-            <BarList items={d.topPages.map((p) => ({label: <PathLabel path={p.path} />, value: p.visitors, sub: `${compactViews(p.views)}`}))} />
-          ) : (
-            <NoData />
-          )}
-        </Card>
-        <Card>
-          <CardHeader title="Sources" sub="Where visitors came from" />
-          {d.sources.length ? <BarList items={d.sources.map((s) => ({label: s.label, value: s.visitors}))} color="var(--s4)" /> : <NoData />}
-        </Card>
+        <TopPages pages={d.topPages} />
+        <Sources s={d.sources} />
       </div>
 
+      {/* Audience */}
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <Devices devices={d.devices} systems={d.systems} total={d.traffic.visitors} />
         <Card>
-          <CardHeader title="Devices" />
-          {d.devices.length ? (
-            <>
-              <SegmentBar items={d.devices.map((x) => ({label: cap(x.label), value: x.visitors, color: DEVICE_COLOR[x.label] ?? 'var(--s5)'}))} />
-              <div className="mt-6">
-                <DimList title="Systems" rows={d.systems} />
-              </div>
-            </>
-          ) : (
-            <NoData />
-          )}
+          <CardHeader title="Browsers" sub={`${num(d.traffic.visitors)} visitors`} />
+          <RankTable
+            head="Browser"
+            total={d.traffic.visitors}
+            rows={d.browsers.map((b) => ({key: b.label, label: <span className="font-medium text-fg">{b.label}</span>, visitors: b.visitors}))}
+          />
         </Card>
         <Card>
-          <CardHeader title="Browsers" />
-          {d.browsers.length ? <BarList items={d.browsers.map((b) => ({label: b.label, value: b.visitors}))} color="var(--s3)" /> : <NoData />}
-        </Card>
-        <Card>
-          <CardHeader title="Locations" sub="Country, or time zone" />
-          {d.places.length ? <BarList items={d.places.map((p) => ({label: placeLabel(p.label), value: p.visitors}))} color="var(--s2)" /> : <NoData />}
+          <CardHeader title="Locations" sub="Country, or time zone when unknown" />
+          <RankTable
+            head="Location"
+            total={d.traffic.visitors}
+            rows={d.places.map((p) => ({key: p.label, label: <PlaceLabel raw={p.label} />, visitors: p.visitors}))}
+          />
         </Card>
       </div>
 
       {/* Security */}
-      <h2 className="mt-8 mb-3 flex items-center gap-2 text-base font-semibold text-fg">
-        <ShieldAlert size={17} className="text-fg-muted" /> Security
-      </h2>
+      <div ref={securityRef} className="mt-8 mb-3 flex scroll-mt-4 flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-fg">
+          <ShieldAlert size={17} className="text-fg-muted" /> Security
+        </h2>
+        <SecurityStatus s={d.security.status} />
+      </div>
+      <SecurityReasons s={d.security.status} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {KIND_ORDER.map((k) => (
           <KindTile key={k} kind={k} v={d.security.byKind[k]} />
         ))}
         <div className="rounded-xl border border-line bg-surface p-4 shadow-card" title="Demo calls stopped as bot, captcha or limit abuse">
-          <div className="text-[13px] font-medium text-fg-muted">Demo abuse</div>
+          <span className="flex items-center gap-2">
+            <span className={cx('flex size-7 items-center justify-center rounded-lg', d.security.demoAbuse ? 'bg-warn-soft text-warn-ink' : 'bg-surface-3 text-fg-subtle')}>
+              <PhoneOff size={14} />
+            </span>
+            <span className="text-[13px] font-medium text-fg-muted">Demo abuse</span>
+          </span>
           <div className="mt-2 text-2xl leading-none font-bold text-fg tnum">{num(d.security.demoAbuse)}</div>
           <div className="mt-1.5 text-xs text-fg-subtle">Bots, captcha, limits</div>
         </div>
@@ -220,25 +242,241 @@ const Body = ({d, days}: {d: ActivityData; days: DashboardRange}) => {
 
       <div className="mt-4 grid gap-4 xl:grid-cols-5">
         <Card className="xl:col-span-2">
-          <CardHeader title="Suspicious requests" sub={hourly ? 'Today, by hour' : undefined} />
-          <LineChart data={d.trend} x="at" series={THREATS} xFmt={(v) => bucketLabel(v, hourly)} height={220} area />
+          <CardHeader title="Suspicious requests" sub={hourly ? 'Today, by hour' : 'By day'} />
+          <LineChart data={d.trend} x="at" series={THREATS} xFmt={(v) => bucketLabel(v, hourly)} height={240} area />
         </Card>
         <Card pad={false} className="xl:col-span-3">
           <div className="px-5 pt-4">
-            <CardHeader title="Top addresses" sub="Most suspicious requests" />
+            <CardHeader title="Most targeted" sub="Accounts and pages that suspicious requests went after" />
           </div>
-          <TopAddresses rows={d.security.topAddresses} onPick={showIp} />
+          <TopTargets rows={d.security.topTargets} onPick={showInLog} />
         </Card>
       </div>
 
       <div ref={logRef} className="scroll-mt-4">
-        <SecurityLog days={days} ip={ipFilter} onIpCleared={() => setIpFilter('')} />
+        <SecurityLog days={days} filter={logFilter} onFilterCleared={() => setLogFilter('')} />
       </div>
     </>
   );
 };
 
-const compactViews = (n: number) => `${num(n)} views`;
+const DEVICE_ICON: Record<string, ReactNode> = {desktop: <Monitor size={16} />, mobile: <Smartphone size={16} />, tablet: <Tablet size={16} />};
+
+/** "IN" → 🇮🇳, from the two regional-indicator letters. */
+const flag = (code: string) => String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+
+const PlaceLabel = ({raw}: {raw: string}) =>
+  /^[A-Z]{2}$/.test(raw) ? (
+    <span className="flex items-center gap-2">
+      <span className="text-base leading-none" aria-hidden>
+        {flag(raw)}
+      </span>
+      <span className="truncate font-medium text-fg">{placeLabel(raw)}</span>
+    </span>
+  ) : (
+    <span className="flex min-w-0 items-center gap-2">
+      <Globe size={14} className="shrink-0 text-fg-subtle" />
+      <span className="truncate font-medium text-fg">{raw === 'Unknown' ? 'Unknown' : placeLabel(raw)}</span>
+    </span>
+  );
+
+/** A ranked list as a table: rank, name, visitors and share of `total`. */
+const RankTable = ({head, rows, total}: {head: string; rows: {key: string; label: ReactNode; visitors: number}[]; total: number}) =>
+  rows.length ? (
+    <table className="w-full text-sm">
+      <ListHead cols={[head, 'Visitors', 'Share']} />
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={r.key} className="border-t border-line/70">
+            <td className="py-2.5 text-xs text-fg-subtle tnum">{i + 1}</td>
+            <td className="max-w-0 truncate py-2.5 pr-3">{r.label}</td>
+            <td className="py-2.5 text-right font-semibold text-fg tnum">{num(r.visitors)}</td>
+            <td className="w-16 py-2.5 text-right text-fg-muted tnum">{share(r.visitors, total)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : (
+    <NoData />
+  );
+
+/** Desktop, mobile and tablet as three tiles, then operating systems. */
+const Devices = ({devices, systems, total}: {devices: Dim[]; systems: Dim[]; total: number}) => (
+  <Card>
+    <CardHeader title="Devices" sub={`${num(total)} visitors`} />
+    {devices.length ? (
+      <>
+        <div className="grid grid-cols-3 gap-2">
+          {['desktop', 'mobile', 'tablet'].map((kind) => {
+            const n = devices.find((x) => x.label === kind)?.visitors ?? 0;
+            return (
+              <div key={kind} className="rounded-lg border border-line bg-surface-2 px-3 py-3">
+                <span className="flex size-7 items-center justify-center rounded-lg text-white" style={{background: DEVICE_COLOR[kind]}}>
+                  {DEVICE_ICON[kind]}
+                </span>
+                <div className="mt-2.5 text-xl leading-none font-bold text-fg tnum">{share(n, total)}</div>
+                <div className="mt-1 text-[11px] text-fg-subtle">
+                  {cap(kind)} · {num(n)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-5">
+          <RankTable head="Operating system" total={total} rows={systems.map((x) => ({key: x.label, label: <span className="font-medium text-fg">{x.label}</span>, visitors: x.visitors}))} />
+        </div>
+      </>
+    ) : (
+      <NoData />
+    )}
+  </Card>
+);
+
+/** Names for the pages people know by name; anything else shows as its path. */
+const PAGE_NAME: Record<string, string> = {
+  // Website
+  '/': 'Home',
+  '/login': 'Sign in',
+  '/signup': 'Sign up',
+  '/contact': 'Contact',
+  '/guide': 'Product guide',
+  '/privacy': 'Privacy policy',
+  '/terms': 'Terms of service',
+  '/forgot-password': 'Forgot password',
+  '/reset-password': 'Reset password',
+  '/check-email': 'Check your email',
+  '/verify-email': 'Verify email',
+  // App (frontend/src/context/appViews.ts: '/' + view)
+  '/assistant': 'Ask RealtyVA',
+  '/dashboard': 'Dashboard',
+  '/leads': 'Leads',
+  '/conversations': 'Conversations',
+  '/calls': 'Calls',
+  '/appointments': 'Appointments',
+  '/followups': 'Follow-ups',
+  '/agents': 'Agents',
+  '/roles': 'Roles',
+  '/my-availability': 'My availability',
+  '/integrations': 'Integrations',
+  '/import-review': 'Import review',
+  '/consent-review': 'Consent review',
+  '/duplicates': 'Duplicates',
+  '/ai-settings': 'AI settings',
+  '/settings': 'Settings',
+  '/pricing': 'Pricing',
+  '/support': 'Help & support',
+}
+
+const share = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '—');
+
+const ListHead = ({cols}: {cols: string[]}) => (
+  <thead>
+    <tr className="text-left text-xs text-fg-subtle">
+      <th className="w-8 pb-2 font-medium">#</th>
+      {cols.map((c, i) => (
+        <th key={c} className={cx('pb-2 font-medium', i > 0 && 'text-right')}>
+          {c}
+        </th>
+      ))}
+    </tr>
+  </thead>
+);
+
+/** The most visited pages, for the public website or the app, with each page's share of visitors. */
+const TopPages = ({pages}: {pages: ActivityData['topPages']}) => {
+  const [audience, setAudience] = useState<'website' | 'app'>('website');
+  const list: PageList = pages[audience];
+  return (
+    <Card>
+      <CardHeader
+        title="Top pages"
+        sub={audience === 'website' ? `${num(list.visitors)} visitors, not signed in` : `${num(list.visitors)} signed-in customers`}
+        right={
+          <Segmented
+            value={audience}
+            onChange={setAudience}
+            options={[
+              {value: 'website', label: 'Website'},
+              {value: 'app', label: 'App'},
+            ]}
+          />
+        }
+      />
+      {list.pages.length ? (
+        <table className="w-full text-sm">
+          <ListHead cols={['Page', 'Visitors', 'Views', 'Share']} />
+          <tbody>
+            {list.pages.map((p, i) => (
+              <tr key={p.path} className="border-t border-line/70">
+                <td className="py-2.5 text-xs text-fg-subtle tnum">{i + 1}</td>
+                <td className="max-w-0 py-2.5 pr-3">
+                  <div className="truncate font-medium text-fg">{PAGE_NAME[p.path] ?? p.path}</div>
+                  {PAGE_NAME[p.path] && <div className="truncate font-mono text-[11px] text-fg-subtle">{p.path}</div>}
+                </td>
+                <td className="py-2.5 text-right font-semibold text-fg tnum">{num(p.visitors)}</td>
+                <td className="py-2.5 text-right text-fg-muted tnum">{num(p.views)}</td>
+                <td className="w-16 py-2.5 text-right text-fg-muted tnum">{share(p.visitors, list.visitors)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <NoData />
+      )}
+      <p className="mt-3 text-[11px] text-fg-subtle">Share: visitors who opened the page. One visitor opens several pages, so shares add up to more than 100%.</p>
+    </Card>
+  );
+};
+
+const CHANNEL: Record<TrafficChannel, {label: string; color: string}> = {
+  direct: {label: 'Direct', color: 'var(--s7)'},
+  search: {label: 'Search', color: 'var(--s1)'},
+  social: {label: 'Social', color: 'var(--s5)'},
+  ai: {label: 'AI assistants', color: 'var(--s3)'},
+  email: {label: 'Email', color: 'var(--s4)'},
+  campaign: {label: 'Campaign', color: 'var(--s2)'},
+  referral: {label: 'Other websites', color: 'var(--s6)'},
+};
+
+/** Where website visitors came from: a summary by channel, then each source. Every visitor counts once. */
+const Sources = ({s}: {s: ActivityData['sources']}) => (
+  <Card>
+    <CardHeader title="Sources" sub={`How ${num(s.visitors)} website visitors arrived`} />
+    {s.visitors ? (
+      <>
+        <table className="w-full text-sm">
+          <ListHead cols={['Source', 'Visitors', 'Share']} />
+          <tbody>
+            {s.list.map((x, i) => (
+              <tr key={`${x.channel}|${x.name}`} className="border-t border-line/70">
+                <td className="py-2.5 text-xs text-fg-subtle tnum">{i + 1}</td>
+                <td className="max-w-0 py-2.5 pr-3">
+                  <div className="truncate font-medium text-fg">{x.name}</div>
+                  <div className="text-[11px] text-fg-subtle">{CHANNEL[x.channel].label}</div>
+                </td>
+                <td className="py-2.5 text-right font-semibold text-fg tnum">{num(x.visitors)}</td>
+                <td className="w-16 py-2.5 text-right text-fg-muted tnum">{share(x.visitors, s.visitors)}</td>
+              </tr>
+            ))}
+            {s.other && (
+              <tr className="border-t border-line/70">
+                <td />
+                <td className="py-2.5 text-fg-muted">
+                  {num(s.other.sources)} other {s.other.sources === 1 ? 'source' : 'sources'}
+                </td>
+                <td className="py-2.5 text-right font-semibold text-fg tnum">{num(s.other.visitors)}</td>
+                <td className="py-2.5 text-right text-fg-muted tnum">{share(s.other.visitors, s.visitors)}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+        <p className="mt-3 text-[11px] text-fg-subtle">Each visitor counts once, by how they first arrived. Direct: typed the address, a bookmark, or an app that hides the link.</p>
+      </>
+    ) : (
+      <NoData />
+    )}
+  </Card>
+);
 
 const NoData = () => <p className="text-[13px] text-fg-subtle">No visits in this range.</p>;
 
@@ -254,59 +492,81 @@ const Mini = ({icon, label, value}: {icon: ReactNode; label: string; value: stri
   </div>
 );
 
-const DimList = ({title, rows}: {title: string; rows: Dim[]}) => {
-  const total = rows.reduce((s, r) => s + r.visitors, 0) || 1;
-  return (
-    <div>
-      <div className="mb-2 text-xs font-medium text-fg-subtle">{title}</div>
-      <ul className="space-y-1.5 text-[13px]">
-        {rows.slice(0, 5).map((r) => (
-          <li key={r.label} className="flex justify-between gap-3">
-            <span className="text-fg-body">{r.label}</span>
-            <span className="text-fg-muted tnum">{Math.round((r.visitors / total) * 100)}%</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-};
 
 /* ------------------------------------------------------------- security */
 
-const StatusBanner = ({s}: {s: ActivityData['security']}) => {
-  const {level, reasons} = s.status;
+/** A small badge beside the Security heading: the state of the last 24 hours. */
+const SecurityStatus = ({s}: {s: ActivityData['security']['status']}) => {
   const look = {
-    clear: {box: 'border-good/30 bg-good-soft text-good-ink', icon: <ShieldCheck size={20} />, title: 'All clear', sub: 'Nothing unusual in the last 24 hours.'},
-    watch: {box: 'border-warn/30 bg-warn-soft text-warn-ink', icon: <ShieldAlert size={20} />, title: 'Worth a look', sub: null},
-    attack: {box: 'border-bad/40 bg-bad-soft text-bad-ink', icon: <ShieldAlert size={20} />, title: 'Possible attack', sub: null},
-  }[level];
-  return (
-    <div role={level === 'clear' ? undefined : 'alert'} className={cx('flex items-start gap-3 rounded-xl border px-4 py-3.5', look.box)}>
-      <span className="mt-0.5 shrink-0">{look.icon}</span>
-      <div className="min-w-0">
-        <div className="text-sm font-semibold">{look.title}</div>
-        {look.sub ? (
-          <div className="text-[13px] opacity-90">{look.sub}</div>
-        ) : (
-          <ul className="mt-0.5 space-y-0.5 text-[13px] opacity-90">
-            {reasons.map((r) => (
-              <li key={r}>· {r}</li>
-            ))}
-          </ul>
-        )}
-      </div>
+    clear: {cls: 'border-good/30 bg-good-soft text-good-ink', icon: <ShieldCheck size={14} />, text: 'No threats in 24h'},
+    watch: {cls: 'border-warn/30 bg-warn-soft text-warn-ink', icon: <ShieldAlert size={14} />, text: 'Worth a look'},
+    attack: {cls: 'border-bad/40 bg-bad-soft text-bad-ink', icon: <ShieldAlert size={14} />, text: 'Possible attack'},
+  }[s.level];
+  return <span className={cx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold', look.cls)}>{look.icon}{look.text}</span>;
+};
+
+/** What set the status off, one compact row each; nothing when all is clear. */
+const SecurityReasons = ({s}: {s: ActivityData['security']['status']}) =>
+  s.reasons.length ? (
+    <Card pad={false} className="mb-3">
+      <ul className="divide-y divide-line/70">
+        {s.reasons.map((r) => (
+          <li key={r.text} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+            <span className={cx('size-2 shrink-0 rounded-full', r.level === 'attack' ? 'bg-bad' : 'bg-warn')} />
+            <span className="min-w-0 flex-1 text-fg-body">{r.text}</span>
+            <span className={cx('text-xs font-medium', r.level === 'attack' ? 'text-bad-ink' : 'text-warn-ink')}>{r.level === 'attack' ? 'Last hour' : 'Today'}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  ) : null;
+
+/** Who is here now: the count in green and the pages they are on. */
+const RightNow = ({live}: {live: LiveData}) => (
+  <Card>
+    <CardHeader title="Right now" />
+    <div className={cx('text-[40px] leading-none font-bold tracking-tight tnum', live.visitors > 0 ? 'text-good-ink' : 'text-fg-muted')}>{num(live.visitors)}</div>
+    <div className="mt-1.5 text-[13px] text-fg-subtle">
+      {live.visitors ? `${num(live.visitors - live.signedIn)} visitors · ${num(live.signedIn)} signed in` : 'Nobody on the site'}
     </div>
-  );
+    {live.pages.length > 0 && (
+      <ul className="mt-5 divide-y divide-line/70 border-t border-line/70">
+        {live.pages.map((p) => (
+          <li key={p.path} className="flex items-center justify-between gap-3 py-2">
+            <PathLabel path={p.path} />
+            <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-fg tnum">
+              <span className="size-1.5 rounded-full bg-good" />
+              {num(p.visitors)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    )}
+  </Card>
+);
+
+const KIND_ICON: Record<SecurityKind, ReactNode> = {
+  login_failed: <KeyRound size={14} />,
+  login_blocked: <Lock size={14} />,
+  probe: <ScanSearch size={14} />,
+  rate_limited: <Gauge size={14} />,
+  admin_denied: <ShieldX size={14} />,
+  bad_signature: <Webhook size={14} />,
+  password_reset: <MailQuestion size={14} />,
 };
 
 const KindTile = ({kind, v}: {kind: SecurityKind; v: {count: number; prev: number; lastHour: number}}) => {
   const meta = SECURITY_KIND[kind];
   const hot = v.count > 0 && meta.tone !== 'neutral';
   const change = v.prev > 0 ? ((v.count - v.prev) / v.prev) * 100 : null;
+  const tone = meta.tone === 'bad' ? 'bg-bad-soft text-bad-ink' : meta.tone === 'warn' ? 'bg-warn-soft text-warn-ink' : 'bg-surface-3 text-fg-muted';
   return (
     <div className="rounded-xl border border-line bg-surface p-4 shadow-card" title={meta.hint}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-fg-muted">{meta.label}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className={cx('flex size-7 shrink-0 items-center justify-center rounded-lg', v.count > 0 ? tone : 'bg-surface-3 text-fg-subtle')}>{KIND_ICON[kind]}</span>
+          <span className="truncate text-[13px] font-medium text-fg-muted">{meta.label}</span>
+        </span>
         {v.lastHour > 0 && (
           <Badge tone={meta.tone === 'neutral' ? 'neutral' : meta.tone} dot>
             {num(v.lastHour)} / hr
@@ -333,44 +593,34 @@ const KindPill = ({kind}: {kind: SecurityKind}) => {
   return <Badge tone={meta.tone === 'neutral' ? 'neutral' : meta.tone}>{meta.label}</Badge>;
 };
 
-const useCopy = () => {
-  const toast = useToast();
-  return (label: string, value: string) =>
-    void navigator.clipboard.writeText(value).then(
-      () => toast(`${label} copied`),
-      () => toast('Could not copy', 'bad'),
-    );
-};
-
-const TopAddresses = ({rows, onPick}: {rows: ActivityData['security']['topAddresses']; onPick: (ip: string) => void}) => {
-  const copy = useCopy();
-  if (!rows.length) return <Empty icon={<ShieldCheck size={18} />} title="No suspicious addresses" />;
+/** What the suspicious requests went after; picking one shows its rows in the log. */
+const TopTargets = ({rows, onPick}: {rows: ActivityData['security']['topTargets']; onPick: (target: string) => void}) => {
+  if (!rows.length) return <Empty icon={<ShieldCheck size={18} />} title="Nothing targeted" body="No suspicious requests in this range." />;
   return (
-    <div className="mt-2 overflow-x-auto">
+    <div className="mt-1 overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-fg-subtle">
-            <th className="py-2 pl-5 font-medium">Address</th>
-            <th className="px-3 text-right font-medium">Requests</th>
+            <th className="py-2 pl-5 font-medium">Target</th>
             <th className="hidden px-3 font-medium md:table-cell">What</th>
+            <th className="px-3 text-right font-medium">Requests</th>
             <th className="pr-5 text-right font-medium">Last</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.ip} className="border-t border-line/70">
-              <td className="py-2.5 pl-5">
-                <div className="flex items-center gap-1">
-                  <button onClick={() => onPick(r.ip)} className="font-mono text-[13px] text-fg hover:text-brand-ink hover:underline" title="Show in the log">
-                    {r.ip}
-                  </button>
-                  <IconButton label="Copy address" onClick={() => copy('Address', r.ip)} className="size-6">
-                    <Copy size={12} />
-                  </IconButton>
-                </div>
-                {r.emails > 0 && <div className="text-xs text-fg-subtle">{r.emails === 1 ? '1 email tried' : `${num(r.emails)} emails tried`}</div>}
+            <tr key={`${r.type}|${r.target}`} className="border-t border-line/70">
+              <td className="max-w-0 py-2.5 pl-5">
+                <button onClick={() => onPick(r.target)} className="flex max-w-full items-center gap-2.5 text-left" title="Show in the log">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface-3 text-fg-muted">
+                    {r.type === 'account' ? <UserRound size={14} /> : <FileCode2 size={14} />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className={cx('block truncate text-fg hover:text-brand-ink hover:underline', r.type === 'path' && 'font-mono text-[12.5px]')}>{r.target}</span>
+                    <span className="block text-[11px] text-fg-subtle">{r.type === 'account' ? 'Account' : 'Page or file'}</span>
+                  </span>
+                </button>
               </td>
-              <td className="px-3 text-right font-semibold text-fg tnum">{num(r.events)}</td>
               <td className="hidden px-3 md:table-cell">
                 <div className="flex flex-wrap gap-1">
                   {r.kinds.map((k) => (
@@ -378,6 +628,7 @@ const TopAddresses = ({rows, onPick}: {rows: ActivityData['security']['topAddres
                   ))}
                 </div>
               </td>
+              <td className="px-3 text-right font-semibold text-fg tnum">{num(r.events)}</td>
               <td className="pr-5 text-right text-xs whitespace-nowrap text-fg-subtle" title={dateTime(r.lastAt)}>
                 {timeAgo(r.lastAt)}
               </td>
@@ -392,8 +643,7 @@ const TopAddresses = ({rows, onPick}: {rows: ActivityData['security']['topAddres
 const KIND_OPTIONS: {value: SecurityKind | 'all'; label: string}[] = [{value: 'all', label: 'All kinds'}, ...KIND_ORDER.map((k) => ({value: k, label: SECURITY_KIND[k].label}))];
 
 /** The security log, a page at a time, for the page's range. */
-const SecurityLog = ({days, ip, onIpCleared}: {days: DashboardRange; ip: string; onIpCleared: () => void}) => {
-  const copy = useCopy();
+const SecurityLog = ({days, filter, onFilterCleared}: {days: DashboardRange; filter: string; onFilterCleared: () => void}) => {
   const [kind, setKind] = useState<SecurityKind | 'all'>('all');
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
@@ -403,10 +653,10 @@ const SecurityLog = ({days, ip, onIpCleared}: {days: DashboardRange; ip: string;
   const [loading, setLoading] = useState(true);
   const seq = useRef(0);
 
-  // An address picked in Top addresses fills the search.
+  // A target picked in Most targeted fills the search.
   useEffect(() => {
-    if (ip) setText(ip);
-  }, [ip]);
+    if (filter) setText(filter);
+  }, [filter]);
 
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 300);
@@ -444,7 +694,7 @@ const SecurityLog = ({days, ip, onIpCleared}: {days: DashboardRange; ip: string;
 
   const clear = () => {
     setText('');
-    onIpCleared();
+    onFilterCleared();
   };
 
   return (
@@ -459,7 +709,7 @@ const SecurityLog = ({days, ip, onIpCleared}: {days: DashboardRange; ip: string;
             icon={<Search size={15} />}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Address, email or path"
+            placeholder="Email or path"
             maxLength={100}
             className="w-64"
             aria-label="Search the security log"
@@ -496,9 +746,9 @@ const SecurityLog = ({days, ip, onIpCleared}: {days: DashboardRange; ip: string;
             <thead>
               <tr className="bg-surface-2/60 text-left text-xs text-fg-subtle">
                 <th className="py-2.5 pl-5 font-medium">What</th>
-                <th className="px-3 font-medium">Address</th>
                 <th className="hidden px-3 font-medium lg:table-cell">Request</th>
-                <th className="hidden px-3 font-medium md:table-cell">Email</th>
+                <th className="px-3 font-medium">Email</th>
+                <th className="hidden px-3 font-medium md:table-cell">Browser</th>
                 <th className="px-3 text-right font-medium">Times</th>
                 <th className="pr-5 text-right font-medium">When</th>
               </tr>
@@ -509,21 +759,13 @@ const SecurityLog = ({days, ip, onIpCleared}: {days: DashboardRange; ip: string;
                   <td className="py-2.5 pl-5">
                     <KindPill kind={e.kind} />
                   </td>
-                  <td className="px-3">
-                    {e.ip ? (
-                      <button onClick={() => copy('Address', e.ip!)} className="font-mono text-[13px] text-fg-body hover:text-fg" title="Copy">
-                        {e.ip}
-                      </button>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
                   <td className="hidden max-w-80 px-3 lg:table-cell">
                     <div className="truncate font-mono text-[12.5px] text-fg-body" title={`${e.method} ${e.path} → ${e.status}`}>
                       <span className="text-fg-subtle">{e.method}</span> {e.path} <span className="text-fg-subtle">→ {e.status}</span>
                     </div>
                   </td>
-                  <td className="hidden max-w-56 truncate px-3 text-fg-body md:table-cell">{e.email ?? '—'}</td>
+                  <td className="max-w-56 truncate px-3 text-fg-body">{e.email ?? '—'}</td>
+                  <td className="hidden max-w-44 truncate px-3 text-fg-muted md:table-cell">{e.client ?? '—'}</td>
                   <td className="px-3 text-right font-semibold text-fg tnum">{e.count > 1 ? `×${num(e.count)}` : '1'}</td>
                   <td className="pr-5 text-right text-xs whitespace-nowrap text-fg-subtle" title={`${dateTime(e.firstAt)} – ${dateTime(e.lastAt)}`}>
                     {timeAgo(e.lastAt)}

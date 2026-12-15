@@ -304,7 +304,6 @@ export class AuthService {
           keepSignedIn,
           expiresAt,
           userAgent: meta.userAgent?.slice(0, 512),
-          ipAddress: meta.ipAddress?.slice(0, 64),
         },
       }),
       this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),

@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {ApiError, apiFetch} from './api';
 
 export type OrgStatus = 'active' | 'inactive';
-export type OrgSort = 'newest' | 'oldest' | 'name' | 'leads' | 'leads_30d' | 'members' | 'active';
+export type OrgSort = 'newest' | 'oldest' | 'name' | 'members' | 'active';
 
 /** GET /api/admin/organizations */
 export interface OrgListPage {
@@ -13,8 +13,6 @@ export interface OrgListPage {
     createdAt: string;
     owner: {id: string; name: string | null; email: string} | null;
     members: number;
-    leads: number;
-    leads30d: number;
     connections: number;
     calls30d: number;
     lastActiveAt: string | null;
@@ -72,18 +70,6 @@ export interface OrgDetail {
     liveTransfer: boolean;
     inCallBooking: boolean;
   };
-  leads: {
-    total: number;
-    last30d: number;
-    last7d: number;
-    hot: number;
-    warm: number;
-    unassignedOpen: number;
-    needsReview: number;
-    booked30d: number;
-    byStatus: {status: string; count: number}[];
-    speedToLead: {medianSeconds: number | null; within60Pct: number | null};
-  };
   last30d: {
     calls: number;
     connectedCalls: number;
@@ -91,11 +77,9 @@ export interface OrgDetail {
     textsSent: number;
     textsFailed: number;
     textsReceived: number;
-    appointmentsBooked: number;
-    appointmentsUpcoming: number;
   };
   assistant: {requests: number; costUsd: number; period: string};
-  trend: {at: string; leads: number; calls: number; texts: number}[];
+  trend: {at: string; calls: number; texts: number}[];
   members: {
     id: string;
     name: string | null;
@@ -104,7 +88,6 @@ export interface OrgDetail {
     verified: boolean;
     owner: boolean;
     roles: string[];
-    openLeads: number;
     liveTransfers: boolean;
     suspension: Suspension | null;
     lastLoginAt: string | null;
@@ -120,17 +103,7 @@ export interface OrgDetail {
     lastErrorAt: string | null;
     createdAt: string;
   }[];
-  sources: {id: string; name: string; provider: string; active: boolean; leads: number; leads30d: number}[];
-  recentLeads: {
-    id: string;
-    name: string | null;
-    status: string;
-    temperature: string | null;
-    source: string | null;
-    assignee: string | null;
-    contacted: boolean;
-    createdAt: string;
-  }[];
+  sources: {id: string; name: string; provider: string; active: boolean}[];
   activity: {id: string; action: string; entityType: string; actorType: string; actor: string | null; at: string}[];
 }
 

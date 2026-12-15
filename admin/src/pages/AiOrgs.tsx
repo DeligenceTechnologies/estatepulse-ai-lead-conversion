@@ -1,7 +1,7 @@
-import {AlertTriangle, Building2, Search, SlidersHorizontal, X} from 'lucide-react';
+import {AlertTriangle, Building2, Search, X} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {Badge, Button, Card, Empty, IconButton, Input, Modal, Progress, Select, Tabs, useToast} from '@/components/ui';
+import {Badge, Button, Card, Empty, IconButton, Input, Modal, Select, Tabs, useToast} from '@/components/ui';
 import {aiApi, BUDGET_SOURCE, usd, type AiOrgList, type AiOrgRow} from '@/lib/ai';
 import {ApiError} from '@/lib/api';
 import {cx, dateTime, num, pct, timeAgo} from '@/lib/format';
@@ -22,7 +22,7 @@ const PAGE_SIZE = 25;
 
 const tone = (o: AiOrgRow): 'good' | 'warn' | 'bad' => (o.budgetMicros === 0 || (o.share !== null && o.share >= 100) ? 'bad' : o.share !== null && o.share >= 80 ? 'warn' : 'good');
 
-/** Each office's assistant month against its allowance, and staff's own allowance for an office. */
+/** Each office's month against its limit, and staff's own limit for an office. */
 export const AiOrgsTab = ({params, update, refreshKey}: {params: URLSearchParams; update: Update; refreshKey: number}) => {
   const filter = pick(params.get('ofilter'), FILTERS, 'all');
   const sort = pick(
@@ -61,28 +61,26 @@ export const AiOrgsTab = ({params, update, refreshKey}: {params: URLSearchParams
           onChange={(v) => update({ofilter: v, opage: null})}
           tabs={[
             {value: 'all', label: 'All', count: data?.counts.all},
-            {value: 'active', label: 'Used it this month', count: data?.counts.active},
-            {value: 'near', label: 'Near the limit', count: data?.counts.near},
-            {value: 'over', label: 'Limit reached', count: data?.counts.over},
-            {value: 'custom', label: 'Own allowance', count: data?.counts.custom},
+            {value: 'active', label: 'Active', count: data?.counts.active},
+            {value: 'near', label: 'Near Limit', count: data?.counts.near},
+            {value: 'over', label: 'Limit Reached', count: data?.counts.over},
+            {value: 'custom', label: 'Custom', count: data?.counts.custom},
             {value: 'off', label: 'Off', count: data?.counts.off},
           ]}
         />
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-        <Input icon={<Search size={15} />} value={text} onChange={(e) => setText(e.target.value)} placeholder="Office name or id" className="w-full sm:w-72" aria-label="Search offices" />
+        <Input icon={<Search size={15} />} value={text} onChange={(e) => setText(e.target.value)} placeholder="Search offices" className="w-full sm:w-72" aria-label="Search offices" />
         {text && (
           <IconButton label="Clear search" onClick={() => setText('')}>
             <X size={16} />
           </IconButton>
         )}
-        <span className="text-xs text-fg-subtle">{month && `${month}, UTC`}</span>
+        <span className="text-xs text-fg-subtle">{month}</span>
         <Select value={sort} onChange={(v) => update({osort: v, opage: null})} options={[...SORTS]} label="Sort" className="ml-auto w-48" />
       </div>
 
-      {filter === 'off' && data && data.total > 0 && (
-        <div className="border-b border-line bg-surface-2/60 px-5 py-2.5 text-[13px] text-fg-muted">Offices whose owner turned the assistant off, or whose allowance is $0.</div>
-      )}
+      {filter === 'off' && data && data.total > 0 && <div className="border-b border-line bg-surface-2/60 px-5 py-2.5 text-[13px] text-fg-muted">Turned off by the owner, or limit set to $0.</div>}
 
       {error && !data ? (
         <Empty icon={<AlertTriangle size={18} />} title="Could not load the offices" body={error.message} />
@@ -103,8 +101,9 @@ export const AiOrgsTab = ({params, update, refreshKey}: {params: URLSearchParams
             <thead>
               <tr className="bg-surface-2/60 text-left text-xs text-fg-subtle">
                 <th className="py-2.5 pl-5 font-medium">Office</th>
-                <th className="px-3 font-medium">Spent this month</th>
-                <th className="px-3 font-medium">Allowance</th>
+                <th className="px-3 text-right font-medium">Spent</th>
+                <th className="px-3 text-right font-medium">Limit</th>
+                <th className="px-3 text-right font-medium">Used</th>
                 <th className="hidden px-3 text-right font-medium lg:table-cell">Requests</th>
                 <th className="hidden px-3 text-right font-medium lg:table-cell">People</th>
                 <th className="hidden px-3 font-medium xl:table-cell">Last used</th>
@@ -113,36 +112,25 @@ export const AiOrgsTab = ({params, update, refreshKey}: {params: URLSearchParams
             </thead>
             <tbody>
               {data.rows.map((o) => (
-                <tr key={o.id} className="border-t border-line/70 align-top transition-colors hover:bg-surface-2">
+                <tr key={o.id} className="border-t border-line/70 transition-colors hover:bg-surface-2">
                   <td className="py-3 pl-5">
                     <Link to={`/organizations/${o.id}`} className="font-medium text-fg hover:underline">
                       {o.name}
                     </Link>
                     <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-fg-subtle">
                       {o.plan}
-                      {!o.officeEnabled && (
-                        <Badge tone="neutral" title="The owner turned the assistant off in Settings > Ask RealtyVA">
-                          Off by owner
-                        </Badge>
-                      )}
+                      {!o.officeEnabled && <Badge tone="neutral">Off by owner</Badge>}
                     </div>
                   </td>
-                  <td className="w-64 px-3 py-3">
-                    <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                      <span className="font-medium text-fg tnum">{usd(o.usedMicros)}</span>
-                      <span className={cx('text-xs tnum', tone(o) === 'bad' ? 'text-bad-ink' : tone(o) === 'warn' ? 'text-warn-ink' : 'text-fg-subtle')}>
-                        {o.budgetMicros === 0 ? 'no allowance' : o.share === null ? '' : pct(Math.min(o.share, 999), 0)}
-                      </span>
-                    </div>
-                    <div className="mt-1.5">
-                      <Progress value={Math.min(o.usedMicros, o.budgetMicros || 1)} max={o.budgetMicros || 1} tone={tone(o)} />
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <div className="font-medium text-fg tnum">{usd(o.budgetMicros)}</div>
-                    <Badge tone={o.budgetSource === 'admin' ? 'brand' : o.budgetSource === 'office' ? 'info' : 'neutral'} title={BUDGET_SOURCE[o.budgetSource].explain}>
+                  <td className="px-3 py-3 text-right font-medium text-fg tnum">{usd(o.usedMicros)}</td>
+                  <td className="px-3 py-3 text-right">
+                    <div className="text-fg tnum">{usd(o.budgetMicros)}</div>
+                    <div className="text-[11px] text-fg-subtle" title={BUDGET_SOURCE[o.budgetSource].explain}>
                       {BUDGET_SOURCE[o.budgetSource].label}
-                    </Badge>
+                    </div>
+                  </td>
+                  <td className={cx('px-3 py-3 text-right font-medium tnum', tone(o) === 'bad' ? 'text-bad-ink' : tone(o) === 'warn' ? 'text-warn-ink' : 'text-good-ink')}>
+                    {o.budgetMicros === 0 ? 'No limit' : o.share === null ? '—' : pct(Math.min(o.share, 999), 0)}
                   </td>
                   <td className="hidden px-3 py-3 text-right text-fg-body tnum lg:table-cell">{num(o.requests)}</td>
                   <td className="hidden px-3 py-3 text-right text-fg-body tnum lg:table-cell">{num(o.users)}</td>
@@ -150,8 +138,8 @@ export const AiOrgsTab = ({params, update, refreshKey}: {params: URLSearchParams
                     {o.lastUsedAt ? timeAgo(o.lastUsedAt) : 'Never'}
                   </td>
                   <td className="py-3 pr-4 text-right">
-                    <Button size="sm" variant="ghost" icon={<SlidersHorizontal size={14} />} onClick={() => setEditing(o)}>
-                      Allowance
+                    <Button size="sm" variant="secondary" onClick={() => setEditing(o)}>
+                      Set Limit
                     </Button>
                   </td>
                 </tr>
@@ -182,7 +170,7 @@ export const AiOrgsTab = ({params, update, refreshKey}: {params: URLSearchParams
   );
 };
 
-/** Staff's own monthly allowance for one office, or back to its plan's. */
+/** Staff's own monthly limit for one office, or back to the default. */
 const BudgetModal = ({org, onClose, onSaved}: {org: AiOrgRow | null; onClose: () => void; onSaved: () => void}) => {
   const toast = useToast();
   const [text, setText] = useState('');
@@ -196,14 +184,14 @@ const BudgetModal = ({org, onClose, onSaved}: {org: AiOrgRow | null; onClose: ()
 
   const save = async (value: number | null) => {
     if (!org) return;
-    if (value !== null && (!Number.isFinite(value) || value < 0 || value > 100_000)) return setErr('Enter an amount from 0 to 100,000 dollars.');
+    if (value !== null && (!Number.isFinite(value) || value < 0 || value > 100_000)) return setErr('Enter $0 to $100,000.');
     setBusy(true);
     try {
       await aiApi.setOrgBudget(org.id, value);
-      toast(value === null ? `${org.name} is back on its plan’s allowance.` : `${org.name} now gets ${usd(value * 1_000_000)} a month.`);
+      toast(value === null ? `${org.name} is back on the default limit` : `${org.name}: ${usd(value * 1_000_000)} a month`);
       onSaved();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Could not save the allowance.');
+      setErr(e instanceof ApiError ? e.message : 'Could not save the limit.');
     } finally {
       setBusy(false);
     }
@@ -213,12 +201,12 @@ const BudgetModal = ({org, onClose, onSaved}: {org: AiOrgRow | null; onClose: ()
     <Modal
       open={org !== null}
       onClose={onClose}
-      title={org ? `Allowance of ${org.name}` : ''}
+      title={org ? `Monthly limit · ${org.name}` : ''}
       footer={
         <>
           {org?.adminBudgetMicros != null && (
             <Button variant="ghost" onClick={() => void save(null)} disabled={busy} className="mr-auto">
-              Remove it ({usd(org.planBudgetMicros)} again)
+              Reset to {usd(org.planBudgetMicros)}
             </Button>
           )}
           <Button variant="ghost" onClick={onClose}>
@@ -233,16 +221,23 @@ const BudgetModal = ({org, onClose, onSaved}: {org: AiOrgRow | null; onClose: ()
       {org && (
         <div className="space-y-3">
           {err && <Notice tone="bad">{err}</Notice>}
-          <p>
-            Spent {usd(org.usedMicros)} this month. Without an allowance of its own it gets {usd(org.planBudgetMicros)}: its plan’s ({org.plan}), or the default while billing is not enforced.
-          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg border border-line px-3 py-2">
+              <div className="text-xs text-fg-subtle">Spent this month</div>
+              <div className="font-semibold text-fg tnum">{usd(org.usedMicros)}</div>
+            </div>
+            <div className="rounded-lg border border-line px-3 py-2">
+              <div className="text-xs text-fg-subtle">Default limit</div>
+              <div className="font-semibold text-fg tnum">{usd(org.planBudgetMicros)}</div>
+            </div>
+          </div>
           <label className="block">
-            <span className="text-[13px] font-medium text-fg">Monthly allowance for this office</span>
+            <span className="text-[13px] font-medium text-fg">New monthly limit</span>
             <Input icon={<span className="text-xs">$</span>} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. 250" className="mt-1" autoFocus />
           </label>
           <p className="text-xs text-fg-subtle">
-            Replaces the plan’s allowance from now on, this month included. 0 stops the assistant for this office.
-            {org.officeLimitMicros !== null && ` The owner’s own limit of ${usd(org.officeLimitMicros)} still applies when it is lower.`}
+            Applies from this month. $0 turns it off for this office.
+            {org.officeLimitMicros !== null && ` The owner’s ${usd(org.officeLimitMicros)} limit applies if lower.`}
           </p>
         </div>
       )}

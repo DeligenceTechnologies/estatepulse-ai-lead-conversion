@@ -35,9 +35,7 @@ const When = ({at}: {at: string}) => (
 
 const Who = ({row}: {row: TextLogRow | CallLogRow}) => (
   <td className="px-3 py-3">
-    <Link to={`/leads/${row.lead.id}`} className="font-medium text-fg hover:underline">
-      {row.lead.name ?? 'Unnamed lead'}
-    </Link>
+    <div className="font-medium text-fg">{row.lead.name ?? 'Unnamed lead'}</div>
     <div className="text-[11px] text-fg-subtle">
       {row.lead.phone && <span className="font-mono">{row.lead.phone}</span>}
       {row.lead.phone && ' · '}

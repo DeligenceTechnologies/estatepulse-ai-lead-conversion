@@ -4,30 +4,15 @@ import {createPortal} from 'react-dom';
 import {useNavigate} from 'react-router-dom';
 import {Avatar} from '../ui';
 import {cx, num, timeAgo} from '@/lib/format';
-import {SEARCH_MIN, useSearch, type SearchLead, type SearchOrg, type SearchUser} from '@/lib/search';
+import {SEARCH_MIN, useSearch, type SearchOrg, type SearchUser} from '@/lib/search';
 import {ALL_NAV, type NavItem} from './nav';
 
 type Hit =
   | {kind: 'page'; key: string; page: NavItem}
   | {kind: 'org'; key: string; org: SearchOrg}
-  | {kind: 'user'; key: string; user: SearchUser}
-  | {kind: 'lead'; key: string; lead: SearchLead};
+  | {kind: 'user'; key: string; user: SearchUser};
 
-const GROUP: Record<Hit['kind'], string> = {page: 'Pages', org: 'Organizations', user: 'People', lead: 'Leads'};
-
-const LEAD_STATUS: Record<string, string> = {
-  new: 'New',
-  contacting: 'Contacting',
-  engaged: 'Engaged',
-  follow_up: 'Follow-up',
-  interested: 'Interested',
-  appointment_requested: 'Appt. requested',
-  appointment_booked: 'Appt. booked',
-  not_interested: 'Not interested',
-  unresponsive: 'Unresponsive',
-  closed: 'Closed',
-  invalid: 'Invalid',
-};
+const GROUP: Record<Hit['kind'], string> = {page: 'Pages', org: 'Organizations', user: 'People'};
 
 /** Highlights each typed word where it appears in `text`. */
 const Mark = ({text, words}: {text: string; words: string[]}) => {
@@ -50,7 +35,7 @@ const Mark = ({text, words}: {text: string; words: string[]}) => {
 
 /** Where Enter on a result goes. */
 const pathOf = (h: Hit): string =>
-  h.kind === 'page' ? h.page.to : h.kind === 'org' ? `/organizations/${h.org.id}` : h.kind === 'user' ? `/users/${h.user.id}` : `/leads/${h.lead.id}`;
+  h.kind === 'page' ? h.page.to : h.kind === 'org' ? `/organizations/${h.org.id}` : `/users/${h.user.id}`;
 
 export const CommandPalette = ({open, onClose}: {open: boolean; onClose: () => void}) => {
   const [q, setQ] = useState('');
@@ -80,7 +65,6 @@ export const CommandPalette = ({open, onClose}: {open: boolean; onClose: () => v
     return [
       ...result.organizations.map((org): Hit => ({kind: 'org', key: `o${org.id}`, org})),
       ...result.users.map((user): Hit => ({kind: 'user', key: `u${user.id}`, user})),
-      ...result.leads.map((lead): Hit => ({kind: 'lead', key: `l${lead.id}`, lead})),
       ...pages,
     ];
   }, [term, words, result]);
@@ -119,7 +103,7 @@ export const CommandPalette = ({open, onClose}: {open: boolean; onClose: () => v
               else if (e.key === 'Escape') onClose();
             }}
             maxLength={100}
-            placeholder="Search organizations, people, leads…"
+            placeholder="Search organizations and people…"
             aria-label="Search"
             role="combobox"
             aria-expanded
@@ -208,7 +192,7 @@ export const CommandPalette = ({open, onClose}: {open: boolean; onClose: () => v
           </span>
           {result && (
             <span className="ml-auto tnum">
-              {num(result.organizations.length + result.users.length + result.leads.length)} results
+              {num(result.organizations.length + result.users.length)} results
             </span>
           )}
         </div>
@@ -253,20 +237,14 @@ const Row = ({h, words, active}: {h: Hit; words: string[]; active: boolean}) => 
     const o = h.org;
     lead = <Avatar name={o.name} size={32} square />;
     title = o.name;
-    sub = [o.ownerEmail, `${num(o.members)} members`, `${num(o.leads)} leads`].filter(Boolean).join(' · ');
+    sub = [o.ownerEmail, `${num(o.members)} members`].filter(Boolean).join(' · ');
     tag = o.status === 'active' ? <Tag tone="good">Active</Tag> : <Tag>Suspended</Tag>;
-  } else if (h.kind === 'user') {
+  } else {
     const u = h.user;
     lead = <Avatar name={u.name || u.email} size={32} />;
     title = u.name || u.email;
     sub = `${u.email} · ${u.organizationName}`;
     tag = <Tag>{u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'Never signed in'}</Tag>;
-  } else {
-    const l = h.lead;
-    lead = <Avatar name={l.name ?? l.email ?? '?'} size={32} />;
-    title = l.name ?? l.email ?? 'Unnamed lead';
-    sub = [l.organizationName, l.phone, l.source].filter(Boolean).join(' · ');
-    tag = <Tag tone="brand">{LEAD_STATUS[l.status] ?? l.status}</Tag>;
   }
 
   return (

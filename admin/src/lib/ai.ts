@@ -161,16 +161,16 @@ export const aiApi = {
 export const PROVIDER_LABEL: Record<AiProvider, string> = {claude: 'Claude (Anthropic)', openai: 'OpenAI'};
 
 export const EFFORT: Record<AiEffort, {label: string; explain: string}> = {
-  low: {label: 'Low', explain: 'Fastest and cheapest. Fine for quick lookups; may miss steps on bigger jobs.'},
-  medium: {label: 'Medium', explain: 'The balance we recommend: careful enough for multi-step work at a sensible cost.'},
-  high: {label: 'High', explain: 'Thinks the most before answering. Slower and costs more per question.'},
+  low: {label: 'Low', explain: 'Fastest and cheapest'},
+  medium: {label: 'Medium', explain: 'Recommended balance of care and cost'},
+  high: {label: 'High', explain: 'Most careful, slower and costlier'},
 };
 
 export const BUDGET_SOURCE: Record<BudgetSource, {label: string; explain: string}> = {
-  plan: {label: 'Plan', explain: 'The allowance of the office’s plan.'},
-  default: {label: 'Default', explain: 'The default allowance every office gets while billing is not enforced.'},
-  admin: {label: 'Set by staff', explain: 'An allowance RealtyVA staff set for this office.'},
-  office: {label: 'Owner’s limit', explain: 'The office’s owner set a lower monthly limit in Settings > Ask RealtyVA.'},
+  plan: {label: 'Plan', explain: 'From the office’s plan'},
+  default: {label: 'Default', explain: 'The default limit for every office'},
+  admin: {label: 'Custom', explain: 'Set by RealtyVA staff for this office'},
+  office: {label: 'Owner’s limit', explain: 'The owner set a lower limit'},
 };
 
 /** Micro-dollars as money: cents for everyday amounts, more digits below a dollar so small costs are not "$0". */

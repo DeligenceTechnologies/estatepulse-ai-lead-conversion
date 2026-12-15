@@ -109,7 +109,7 @@ export interface JobState {
   enabledHere: boolean;
   lastAt: string | null;
   host: string | null;
-  state: Health | 'waiting';
+  state: Health | 'waiting' | 'unknown';
 }
 
 export interface ServiceState {
@@ -183,12 +183,13 @@ export const systemApi = {
   resume: (queue: string) => post<{paused: boolean}>(`${q(queue)}/resume`),
 };
 
-export const HEALTH: Record<Health | 'waiting', {label: string; tone: 'good' | 'warn' | 'bad' | 'neutral' | 'info'}> = {
+export const HEALTH: Record<Health | 'waiting' | 'unknown', {label: string; tone: 'good' | 'warn' | 'bad' | 'neutral' | 'info'}> = {
   ok: {label: 'Working', tone: 'good'},
-  warn: {label: 'Needs a look', tone: 'warn'},
+  warn: {label: 'Needs a Look', tone: 'warn'},
   bad: {label: 'Broken', tone: 'bad'},
   off: {label: 'Off', tone: 'neutral'},
-  waiting: {label: 'No run yet', tone: 'info'},
+  waiting: {label: 'No Run Yet', tone: 'info'},
+  unknown: {label: 'Unknown', tone: 'neutral'},
 };
 
 export const bytes = (n: number | null | undefined) => {

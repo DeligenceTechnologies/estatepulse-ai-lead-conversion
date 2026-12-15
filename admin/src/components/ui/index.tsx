@@ -1,4 +1,4 @@
-import {AlertTriangle, Check, CheckCircle2, ChevronDown, Info, Loader2, X, XCircle} from 'lucide-react';
+import {AlertTriangle, Check, CheckCircle2, ChevronDown, Copy, Info, Loader2, X, XCircle} from 'lucide-react';
 import {createContext, useCallback, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {cx, initials} from '@/lib/format';
@@ -205,6 +205,37 @@ export const Empty = ({icon, title, body}: {icon: ReactNode; title: string; body
     {body && <p className="mt-1 max-w-sm text-sm text-fg-subtle">{body}</p>}
   </div>
 );
+
+/** A small copy icon beside a value. It turns into a green tick for a moment once copied; no toast. */
+export const CopyButton = ({value, label, children}: {value: string; label: string; children?: ReactNode}) => {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        void navigator.clipboard.writeText(value).then(
+          () => setCopied(true),
+          () => undefined,
+        )
+      }
+      className={cx(
+        'inline-flex shrink-0 items-center gap-1.5 rounded-md transition-colors',
+        children ? 'font-mono text-xs text-fg-body hover:text-fg' : 'size-6 justify-center hover:bg-surface-3',
+        copied ? 'text-good-ink' : children ? '' : 'text-fg-subtle hover:text-fg',
+      )}
+      title={copied ? 'Copied' : `Copy ${label.toLowerCase()}`}
+      aria-label={copied ? 'Copied' : `Copy ${label.toLowerCase()}`}
+    >
+      {children}
+      {copied ? <Check size={13} className="text-good-ink" /> : <Copy size={12} />}
+    </button>
+  );
+};
 
 export const KV = ({k, children}: {k: string; children: ReactNode}) => (
   <div className="flex items-center justify-between gap-4 py-2 text-sm">
