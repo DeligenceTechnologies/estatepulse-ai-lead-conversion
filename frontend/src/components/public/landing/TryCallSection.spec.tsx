@@ -2,7 +2,7 @@ import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { demoCallBody } from './DemoCallModal';
-import { DEFAULT_SCENARIO, SCENARIOS, scenarioById } from './demoScenarios';
+import { scenarioBySlug, scenarioIcon } from './demoScenarios';
 import { TryCallSection } from './TryCallSection';
 
 describe('Experience AI Agent section', () => {
@@ -21,29 +21,27 @@ describe('Experience AI Agent section', () => {
 });
 
 describe('demo scenarios', () => {
-  it('lists the seven scenarios in order, each with its own description', () => {
-    expect(SCENARIOS.map((s) => s.label)).toEqual([
-      'Buyer Lead Qualification',
-      'Seller Lead Qualification',
-      'Lead Follow-up & Nurturing',
-      'Appointment Scheduling',
-      'Live Call Transfer to Agent',
-      'Property-Specific Inquiry',
-      'Real-Time Actions During Calls',
-    ]);
-    expect(new Set(SCENARIOS.map((s) => s.id)).size).toBe(7);
-    expect(new Set(SCENARIOS.map((s) => s.description)).size).toBe(7);
+  const list = [
+    { slug: 'buyer-qualification', label: 'Buyer Qualification', description: 'd1', example: 'e1', icon: 'house' },
+    { slug: 'live-agent-transfer', label: 'Live Agent Transfer', description: 'd2', example: 'e2', icon: 'phone-forwarded' },
+  ];
+
+  it('finds a scenario by slug, and picks none until the visitor chooses', () => {
+    expect(scenarioBySlug(list, 'live-agent-transfer')?.label).toBe('Live Agent Transfer');
+    expect(scenarioBySlug(list, '')).toBeUndefined();
+    expect(scenarioBySlug(list, 'gone')).toBeUndefined();
+    expect(scenarioBySlug([], 'x')).toBeUndefined();
   });
 
-  it('opens on buyer qualification', () => {
-    expect(DEFAULT_SCENARIO).toBe('buyer-qualification');
-    expect(scenarioById('call-transfer').label).toBe('Live Call Transfer to Agent');
+  it('draws a phone for an icon name it does not know', () => {
+    expect(scenarioIcon('made-up')).toBe(scenarioIcon('phone'));
+    expect(scenarioIcon('house')).not.toBe(scenarioIcon('phone'));
   });
 });
 
 describe('demo call request', () => {
   const form = {
-    scenario: 'seller-qualification' as const,
+    scenario: 'seller-valuation',
     firstName: '  Ryan ',
     lastName: '',
     country: 'US' as const,
@@ -53,19 +51,18 @@ describe('demo call request', () => {
     website: '',
   };
 
-  it('sends only the fields the API accepts: never the scenario', () => {
-    // The API refuses unknown fields (forbidNonWhitelisted), so a scenario in the body would fail every call.
+  it('sends the picked scenario with the details', () => {
     const body = demoCallBody(form, '+1 512 555 0142', 'token');
     expect(body).toEqual({
       firstName: 'Ryan',
       phone: '+1 512 555 0142',
       company: 'Oakline Realty',
+      scenario: 'seller-valuation',
       captchaToken: 'token',
     });
-    expect(body).not.toHaveProperty('scenario');
   });
 
   it('leaves out empty optional fields and a missing captcha', () => {
-    expect(demoCallBody({ ...form, company: '' }, '+1 512 555 0142', null)).toEqual({ firstName: 'Ryan', phone: '+1 512 555 0142' });
+    expect(demoCallBody({ ...form, company: '', scenario: '' }, '+1 512 555 0142', null)).toEqual({ firstName: 'Ryan', phone: '+1 512 555 0142' });
   });
 });

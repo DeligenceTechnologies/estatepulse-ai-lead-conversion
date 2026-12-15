@@ -40,6 +40,17 @@ export class DemoCallDto {
   @Matches(COMPANY, { message: 'Enter just your company’s name, in letters and numbers' })
   company?: string;
 
+  /**
+   * The scenario the visitor picked (a demo_scenarios slug, from GET /demo-call/scenarios). Empty
+   * means the form's default; one that is unknown or disabled is refused by the service.
+   */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() || undefined : value))
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  @Matches(/^[a-z0-9][a-z0-9-]*$/, { message: 'Pick a demo scenario' })
+  scenario?: string;
+
   /** With the country code: "+1 555 012 3456". */
   @Transform(trim)
   @IsString()

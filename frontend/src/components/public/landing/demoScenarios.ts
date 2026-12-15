@@ -1,77 +1,63 @@
-import { Building2, CalendarCheck, History, House, PhoneForwarded, Tag, Zap, type LucideIcon } from 'lucide-react';
+import {
+  Building2,
+  CalendarCheck,
+  History,
+  House,
+  KeyRound,
+  Phone,
+  PhoneForwarded,
+  Sparkles,
+  Tag,
+  Users,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
+import { api, type DemoScenarioOption } from '../../../lib/api';
 
 /**
  * The real estate scenarios a visitor can pick in the demo call form (DemoCallModal.tsx).
  *
- * The pick only lives in the form for now: the demo-call API refuses fields it does not know, so the
- * scenario is not sent until the backend supports it (see demoCallBody in DemoCallModal.tsx).
+ * They come from the server (GET /demo-call/scenarios, the demo_scenarios table), so a scenario is
+ * added, reworded or turned off there with no change here. All this file knows is how to draw a
+ * scenario's icon by name.
  */
-export type ScenarioId =
-  | 'buyer-qualification'
-  | 'seller-qualification'
-  | 'follow-up'
-  | 'appointment-scheduling'
-  | 'call-transfer'
-  | 'property-inquiry'
-  | 'live-actions';
+export type DemoScenario = DemoScenarioOption;
 
-export interface DemoScenario {
-  id: ScenarioId;
-  label: string;
-  description: string;
-  icon: LucideIcon;
+const ICONS: Record<string, LucideIcon> = {
+  house: House,
+  tag: Tag,
+  building: Building2,
+  key: KeyRound,
+  history: History,
+  'phone-forwarded': PhoneForwarded,
+  calendar: CalendarCheck,
+  users: Users,
+  zap: Zap,
+  sparkles: Sparkles,
+  phone: Phone,
+};
+
+/** A scenario's icon by its name; a phone for a name this page does not know. */
+export function scenarioIcon(name: string | undefined): LucideIcon {
+  return (name && ICONS[name]) || Phone;
 }
 
-export const SCENARIOS: readonly DemoScenario[] = [
-  {
-    id: 'buyer-qualification',
-    label: 'Buyer Lead Qualification',
-    description: 'AI understands the buyer’s budget, preferred location, property type, financing status, and purchasing timeline.',
-    icon: House,
-  },
-  {
-    id: 'seller-qualification',
-    label: 'Seller Lead Qualification',
-    description: 'AI understands property location, estimated value expectations, selling timeline, and seller motivation.',
-    icon: Tag,
-  },
-  {
-    id: 'follow-up',
-    label: 'Lead Follow-up & Nurturing',
-    description: 'AI reconnects with old or unresponsive leads, checks their interest, and identifies the next step.',
-    icon: History,
-  },
-  {
-    id: 'appointment-scheduling',
-    label: 'Appointment Scheduling',
-    description: 'AI checks availability, books property viewings or consultations, and sends confirmations.',
-    icon: CalendarCheck,
-  },
-  {
-    id: 'call-transfer',
-    label: 'Live Call Transfer to Agent',
-    description: 'AI understands when a caller needs a human agent and transfers the call with relevant context.',
-    icon: PhoneForwarded,
-  },
-  {
-    id: 'property-inquiry',
-    label: 'Property-Specific Inquiry',
-    description:
-      'AI answers questions about a specific listing using property information, pricing, amenities, and availability from its knowledge base.',
-    icon: Building2,
-  },
-  {
-    id: 'live-actions',
-    label: 'Real-Time Actions During Calls',
-    description:
-      'Experience how RealtyVA schedules meetings, transfers calls, sends SMS, updates CRM records, and handles do-not-contact requests during conversations.',
-    icon: Zap,
-  },
-];
+/** A scenario by slug, or the first (the form's default). */
+export function scenarioBySlug(scenarios: readonly DemoScenario[], slug: string): DemoScenario | undefined {
+  return scenarios.find((s) => s.slug === slug);
+}
 
-/** The form opens on buyer qualification. */
-export const DEFAULT_SCENARIO: ScenarioId = 'buyer-qualification';
+/** Loaded once per page: every "Experience AI Agent" button shares the same request. */
+let loading: Promise<DemoScenario[]> | null = null;
 
-export function scenarioById(id: ScenarioId): DemoScenario {
-  return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0];
+export function loadDemoScenarios(): Promise<DemoScenario[]> {
+  loading ??= api
+    .demoScenarios()
+    .then((r) => (Array.isArray(r?.scenarios) ? r.scenarios : []))
+    .catch((err: unknown) => {
+      // Asked again next time the dialog opens.
+      loading = null;
+      throw err;
+    });
+  return loading;
 }

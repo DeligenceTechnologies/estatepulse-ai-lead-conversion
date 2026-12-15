@@ -1,12 +1,23 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, type RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, type RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
 import { Public } from '@/auth/decorators/public.decorator';
 import { DemoCallDto } from './demo-call.dto';
 import { DemoCallService, type DemoCallEvent } from './demo-call.service';
+import { DemoToolsService } from './demo-tools.service';
 
 @Controller('demo-call')
 export class DemoCallController {
-  constructor(private readonly demo: DemoCallService) {}
+  constructor(
+    private readonly demo: DemoCallService,
+    private readonly tools: DemoToolsService,
+  ) {}
+
+  /** The scenarios the homepage form offers, in order (the first is its default). No prompts or config. */
+  @Public()
+  @Get('scenarios')
+  async scenarios() {
+    return { scenarios: await this.demo.listScenarios() };
+  }
 
   /** The homepage's "Call me now". Answers the same for a bot caught by the hidden field. */
   @Public()
@@ -28,5 +39,17 @@ export class DemoCallController {
       rawBody: req.rawBody,
     });
     return { received: true };
+  }
+
+  /**
+   * A demo call's AI tool (save_lead_details, book_appointment, transfer_to_agent…), called by
+   * Telnyx mid-call. The token in the path is the call's own (DemoToolsService.open); always 200 with
+   * { ok, say }, which the AI reads.
+   */
+  @Public()
+  @Post('tools/:token/:tool')
+  @HttpCode(HttpStatus.OK)
+  async tool(@Param('token') token: string, @Param('tool') tool: string, @Body() body: Record<string, unknown>) {
+    return this.tools.handle(token, tool, body && typeof body === 'object' ? body : {});
   }
 }

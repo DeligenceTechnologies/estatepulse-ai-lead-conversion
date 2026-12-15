@@ -10,9 +10,9 @@ import { usePauseOffscreen } from './useLandingLook';
  * details in the dialog (DemoCallModal.tsx), and RealtyVA's AI agent phones them the way it phones a
  * new lead, on behalf of the company they enter (backend: demo-call).
  *
- * The call itself: the default greeting with their first name and company, it says it is an AI, it asks
- * the built-in buyer questions and hangs up after 10 minutes at most. It books nothing and transfers
- * nothing. It does not yet change with the scenario (demoScenarios.ts): that needs backend support.
+ * The call itself plays the picked scenario (buyer, seller, rental, transfer…, from the server's
+ * demo_scenarios): its own greeting with their first name and company, its questions and its tools.
+ * It says it is an AI and hangs up after 10 minutes at most. Bookings and transfers are simulated.
  */
 const STEPS = [
   {

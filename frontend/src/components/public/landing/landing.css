@@ -1075,6 +1075,10 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 /* The picked scenario's description, in a quiet teal panel under the dropdown */
 .lp-dc-scenario { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 .lp-dc-scenario p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink); }
+.lp-dc-example { display: flex; align-items: flex-start; gap: 8px; color: var(--muted, var(--ink)); }
+.lp-dc-scenario .lp-dc-example, .lp-dc-sent .lp-dc-example { font-size: 13.5px; font-style: italic; }
+.lp-dc-example strong { font-style: normal; }
+.lp-dc-example svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--accent); }
 /* The footer: error, button and fine print stay in view while the details scroll */
 .lp-dc-foot { flex: none; display: grid; gap: 8px; padding: 14px 24px 16px; border-top: 1px solid var(--line); background: var(--surface); }
 .lp-dc-assure { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
@@ -1128,11 +1132,18 @@ p.lp-demo-cover { flex-direction: row; gap: 10px; }
 .lp-sp-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .lp-sp-icon svg { width: 20px; height: 20px; }
 .lp-sp-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-sp-value.is-placeholder { color: var(--muted); }
 .lp-sp-btn .chev { margin-left: 0; }
 .lp-cc-list.lp-sp-list { right: 0; min-width: 0; z-index: 6; }
 .lp-sp-list li { gap: 12px; padding: 11px 12px; font-size: 14.5px; }
 .lp-sp-list li[aria-selected='true'] { font-weight: 700; }
 .lp-sp-opt-icon { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.lp-sp-list li { align-items: flex-start; }
+.lp-sp-list .lp-sp-opt-icon { margin-top: 2px; }
+.lp-sp-opt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lp-sp-opt-text .name { flex: none; }
+.lp-sp-opt-sub { font-size: 12.5px; font-weight: 400; line-height: 1.35; color: var(--muted); }
+.lp-sp-list .tick { margin-top: 2px; }
 @media (max-width: 600px) {
   .lp-demo-card.lp-dc-card { width: 100%; height: 100%; max-height: none; }
   .lp-dc-row { grid-template-columns: 1fr; }

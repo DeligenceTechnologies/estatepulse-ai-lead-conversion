@@ -1,30 +1,31 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { PhoneCall, ShieldCheck, X } from 'lucide-react';
+import { MessageSquareQuote, PhoneCall, ShieldCheck, X } from 'lucide-react';
 import { api, ApiError, messageFor, type DemoCallInput } from '../../../lib/api';
 import { useTheme } from '../../../lib/theme';
 import { CountryPicker } from './CountryPicker';
-import { DEFAULT_SCENARIO, scenarioById, type ScenarioId } from './demoScenarios';
+import { loadDemoScenarios, scenarioBySlug, type DemoScenario } from './demoScenarios';
 import { CALLS_PER_NUMBER_PER_DAY, COUNTRIES, demoName, demoPhone, rememberCall, rememberUsedUp, usedUpToday, type CountryId } from './demoPhone';
 import { ScenarioPicker } from './ScenarioPicker';
 import { Turnstile, TURNSTILE_SITE_KEY } from './Turnstile';
 
 /** `field` marks the input the message is about, so it shows as invalid and gets the focus. */
-type BadField = 'firstName' | 'phone';
+type BadField = 'scenario' | 'firstName' | 'phone';
 type State =
   | { kind: 'form' }
   | { kind: 'sending' }
-  | { kind: 'sent'; name: string }
+  | { kind: 'sent'; name: string; scenario?: DemoScenario }
   | { kind: 'error'; message: string; field?: BadField };
 
 const USED_UP = `This number already had its ${CALLS_PER_NUMBER_PER_DAY} demo calls today. Try again tomorrow or use another number.`;
 const BAD_NAME = 'Enter just your first name, in letters.';
+const NO_SCENARIO = 'Choose the demo you’d like to experience first.';
 const NO_CAPTCHA = 'Please complete the check above the button, then try again.';
 
 interface FormFields {
-  /** Kept in the form only: see demoCallBody. */
-  scenario: ScenarioId;
+  /** The picked scenario's slug; empty until the visitor picks one. */
+  scenario: string;
   firstName: string;
   lastName: string;
   country: CountryId;
@@ -33,7 +34,7 @@ interface FormFields {
   email: string;
   website: string;
 }
-const EMPTY: FormFields = { scenario: DEFAULT_SCENARIO, firstName: '', lastName: '', country: 'US', phone: '', company: '', email: '', website: '' };
+const EMPTY: FormFields = { scenario: '', firstName: '', lastName: '', country: 'US', phone: '', company: '', email: '', website: '' };
 
 /** The server words its own refusals for the visitor ("We already called this number today"). */
 function errorText(err: unknown): string {
@@ -41,16 +42,12 @@ function errorText(err: unknown): string {
   return messageFor(err);
 }
 
-/**
- * The demo-call request. The scenario is not in it: DemoCallDto has no such field and the API refuses
- * fields it does not know (forbidNonWhitelisted), so sending it would fail every request. When the
- * backend supports scenarios, add `scenario` to DemoCallDto and DemoCallInput and send form.scenario
- * here.
- */
+/** The demo-call request. With no scenario picked (the list did not load) the server uses its default. */
 export function demoCallBody(form: FormFields, phone: string, captchaToken: string | null): DemoCallInput {
   return {
     firstName: form.firstName.trim(),
     phone,
+    ...(form.scenario ? { scenario: form.scenario } : {}),
     ...(form.lastName.trim() ? { lastName: form.lastName.trim() } : {}),
     ...(form.company.trim() ? { company: form.company.trim() } : {}),
     ...(form.email.trim() ? { email: form.email.trim() } : {}),
@@ -62,8 +59,9 @@ export function demoCallBody(form: FormFields, phone: string, captchaToken: stri
 /**
  * "Experience AI Agent": a button that opens the demo call in a dialog ("Customize your AI demo"). The
  * visitor picks a real estate scenario (01), enters their details (02), and RealtyVA's AI agent calls
- * them once, the way it calls a new lead, on behalf of the company they enter (RealtyVA when they leave
- * it empty; backend: demo-call). The scenario is not sent yet: see demoCallBody.
+ * them on behalf of the company they enter (RealtyVA when they leave it empty; backend: demo-call),
+ * playing that scenario: its own greeting, questions and tools. The scenarios come from the server
+ * (demo_scenarios), loaded when the dialog first opens.
  *
  * The details scroll; the button and its fine print stay at the bottom of the card.
  * Built like BookDemoButton: a native <dialog> rendered at the page's root (.lp), so it keeps the
@@ -87,6 +85,8 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<FormFields>(EMPTY);
   const [state, setState] = useState<State>({ kind: 'form' });
+  const [scenarios, setScenarios] = useState<DemoScenario[]>([]);
+  const [scenariosFailed, setScenariosFailed] = useState(false);
   // Cloudflare's bot check: a token works once, so each submit asks for a fresh one.
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
@@ -94,6 +94,19 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   const titleId = useId();
 
   useEffect(() => setHost(button.current?.closest<HTMLElement>('.lp') ?? document.body), []);
+
+  // The scenarios, the first time the dialog opens (and again after a failed try).
+  useEffect(() => {
+    if (!open || scenarios.length) return;
+    let live = true;
+    setScenariosFailed(false);
+    loadDemoScenarios()
+      .then((list) => live && setScenarios(list))
+      .catch(() => live && setScenariosFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [open, scenarios.length]);
 
   // The page behind stays put while the dialog is open.
   useEffect(() => {
@@ -122,27 +135,30 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
   const set = (k: Exclude<keyof FormFields, 'scenario' | 'country'>) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   const country = COUNTRIES.find((c) => c.id === form.country) ?? COUNTRIES[0];
-  const scenario = scenarioById(form.scenario);
+  // The one the visitor picked; none until they choose.
+  const scenario = scenarioBySlug(scenarios, form.scenario);
 
   const fail = (message: string, field?: BadField) => {
     setState({ kind: 'error', message, field });
-    if (field) (field === 'firstName' ? first : phoneInput).current?.focus();
+    if (field) (field === 'scenario' ? scenarioButton : field === 'firstName' ? first : phoneInput).current?.focus();
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (state.kind === 'sending') return;
+    // With the list loaded a demo must be chosen; if it failed to load, the server plays its default.
+    if (scenarios.length && !scenario) return fail(NO_SCENARIO, 'scenario');
     if (!demoName(form.firstName)) return fail(BAD_NAME, 'firstName');
     const phone = demoPhone(form.phone, country);
     if (!phone) return fail(`Enter a valid mobile number for ${country.label}, e.g. ${country.code} ${country.example}.`, 'phone');
     if (usedUpToday(phone)) return fail(USED_UP, 'phone');
     if (TURNSTILE_SITE_KEY && !captcha) return fail(NO_CAPTCHA);
     setState({ kind: 'sending' });
-    const body = demoCallBody(form, phone, captcha);
+    const body = demoCallBody({ ...form, scenario: scenario?.slug ?? '' }, phone, captcha);
     try {
       await api.demoCall(body);
       rememberCall(phone);
-      setState({ kind: 'sent', name: body.firstName });
+      setState({ kind: 'sent', name: body.firstName, scenario });
     } catch (err) {
       const already = err instanceof ApiError && err.code === 'RATE_LIMITED' && /this number/i.test(err.message);
       if (already) rememberUsedUp(phone);
@@ -197,9 +213,24 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                     </span>
                     <h3>Calling you now{state.name ? `, ${state.name}` : ''}.</h3>
                     <p>
-                      Your phone should ring within a minute. You’re the home buyer: tell the AI what you’re looking for, or
-                      ask it anything.
+                      Your phone should ring within a minute
+                      {state.scenario ? (
+                        <>
+                          {' '}
+                          with the <strong>{state.scenario.label}</strong> demo. Play along, or ask it anything.
+                        </>
+                      ) : (
+                        '. Play along with the AI, or ask it anything.'
+                      )}
                     </p>
+                    {state.scenario?.example && (
+                      <p className="lp-dc-example">
+                        <MessageSquareQuote aria-hidden />
+                        <span>
+                          <strong>Example:</strong> {state.scenario.example}
+                        </span>
+                      </p>
+                    )}
                     <button type="button" className="lp-btn lp-btn-primary" onClick={close}>
                       Done
                     </button>
@@ -216,14 +247,35 @@ export const DemoCallButton: React.FC<{ className?: string; children?: React.Rea
                         Choose your demo scenario
                       </h3>
                       <ScenarioPicker
-                        value={form.scenario}
+                        scenarios={scenarios}
+                        value={scenario?.slug ?? ''}
                         onChange={(id) => setForm((f) => ({ ...f, scenario: id }))}
                         labelledBy={`${titleId}-s1`}
                         disabled={busy}
                         buttonRef={scenarioButton}
                       />
                       <div className="lp-dc-scenario" aria-live="polite">
-                        <p>{scenario.description}</p>
+                        {scenario ? (
+                          <>
+                            <p>{scenario.description}</p>
+                            {scenario.example && (
+                              <p className="lp-dc-example">
+                                <MessageSquareQuote aria-hidden />
+                                <span>
+                                  <strong>Example:</strong> {scenario.example}
+                                </span>
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <p>
+                            {scenariosFailed
+                              ? 'The scenarios didn’t load. You can still request the standard demo call below.'
+                              : scenarios.length
+                                ? `Pick one of ${scenarios.length} demos above. Each call plays out differently, so you hear exactly the feature you choose.`
+                                : 'Loading the scenarios…'}
+                          </p>
+                        )}
                       </div>
                     </section>
 

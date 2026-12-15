@@ -1,32 +1,34 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
-import { SCENARIOS, scenarioById, type ScenarioId } from './demoScenarios';
+import { scenarioBySlug, scenarioIcon, type DemoScenario } from './demoScenarios';
 
 /**
  * The demo form's scenario dropdown. Built like CountryPicker (same listbox look, menu always below
  * the field), as a select-only combobox: focus stays on the field and the highlighted option is its
  * aria-activedescendant. Keyboard: arrows, Home and End move, Enter or Space picks, Escape and Tab
- * close; a letter jumps to the next scenario starting with it.
+ * close; a letter jumps to the next scenario starting with it. The scenarios come from the server
+ * (loadDemoScenarios).
  */
 export const ScenarioPicker: React.FC<{
-  value: ScenarioId;
-  onChange: (id: ScenarioId) => void;
+  scenarios: readonly DemoScenario[];
+  value: string;
+  onChange: (slug: string) => void;
   /** The id of the visible heading that names the field. */
   labelledBy: string;
   disabled?: boolean;
   /** Lets the dialog put the focus here when it opens. */
   buttonRef?: React.RefObject<HTMLButtonElement | null>;
-}> = ({ value, onChange, labelledBy, disabled, buttonRef }) => {
+}> = ({ scenarios: SCENARIOS, value, onChange, labelledBy, disabled, buttonRef }) => {
   const [open, setOpen] = useState(false);
-  const indexOf = (id: ScenarioId) => Math.max(0, SCENARIOS.findIndex((s) => s.id === id));
+  const indexOf = (slug: string) => Math.max(0, SCENARIOS.findIndex((s) => s.slug === slug));
   const [active, setActive] = useState(() => indexOf(value));
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const ownButton = useRef<HTMLButtonElement>(null);
   const button = buttonRef ?? ownButton;
   const listId = useId();
-  const current = scenarioById(value);
-  const Icon = current.icon;
+  const current = scenarioBySlug(SCENARIOS, value);
+  const Icon = scenarioIcon(current?.icon ?? 'sparkles');
 
   useEffect(() => {
     if (!open) return;
@@ -52,13 +54,13 @@ export const ScenarioPicker: React.FC<{
 
   const pick = (i: number) => {
     const s = SCENARIOS[i];
-    if (s) onChange(s.id);
+    if (s) onChange(s.slug);
     setOpen(false);
     button.current?.focus();
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (disabled) return;
+    if (disabled || !SCENARIOS.length) return;
     const last = SCENARIOS.length - 1;
     if (e.key === 'Escape' && open) {
       // Closes the menu, not the whole dialog.
@@ -95,7 +97,7 @@ export const ScenarioPicker: React.FC<{
         const i = (from + n) % SCENARIOS.length;
         if (SCENARIOS[i].label.toLowerCase().startsWith(letter)) {
           if (open) setActive(i);
-          else onChange(SCENARIOS[i].id);
+          else onChange(SCENARIOS[i].slug);
           break;
         }
       }
@@ -114,33 +116,38 @@ export const ScenarioPicker: React.FC<{
         aria-expanded={open}
         aria-controls={listId}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
-        disabled={disabled}
+        disabled={disabled || !SCENARIOS.length}
         onClick={() => (open ? setOpen(false) : openAt(indexOf(value)))}
       >
         <span className="lp-sp-icon" aria-hidden>
           <Icon />
         </span>
-        <span className="lp-sp-value">{current.label}</span>
+        <span className={`lp-sp-value ${current ? '' : 'is-placeholder'}`}>
+          {current?.label ?? (SCENARIOS.length ? 'Select a demo to experience' : 'Loading demos…')}
+        </span>
         <ChevronDown className="chev" aria-hidden />
       </button>
       {open && (
         <ul ref={list} className="lp-cc-list lp-sp-list" id={listId} role="listbox" aria-labelledby={labelledBy} tabIndex={-1}>
           {SCENARIOS.map((s, i) => {
-            const OptionIcon = s.icon;
+            const OptionIcon = scenarioIcon(s.icon);
             return (
               <li
-                key={s.id}
+                key={s.slug}
                 id={`${listId}-${i}`}
                 role="option"
-                aria-selected={s.id === value}
+                aria-selected={s.slug === value}
                 className={i === active ? 'is-active' : ''}
                 onMouseEnter={() => setActive(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(i)}
               >
                 <OptionIcon className="lp-sp-opt-icon" aria-hidden />
-                <span className="name">{s.label}</span>
-                {s.id === value && <Check className="tick" aria-hidden />}
+                <span className="lp-sp-opt-text">
+                  <span className="name">{s.label}</span>
+                  {s.summary && <span className="lp-sp-opt-sub">{s.summary}</span>}
+                </span>
+                {s.slug === value && <Check className="tick" aria-hidden />}
               </li>
             );
           })}
