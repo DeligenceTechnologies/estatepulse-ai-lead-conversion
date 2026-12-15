@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build",
+    "build": "vite build && npm run build:admin",
+    "build:admin": "cd ../admin && npm ci --include=dev && npx tsc --noEmit && npx vite build --outDir ../frontend/dist/admin --emptyOutDir",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",

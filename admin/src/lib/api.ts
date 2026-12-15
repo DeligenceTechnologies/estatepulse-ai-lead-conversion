@@ -7,8 +7,8 @@
  *
  *  - Dev: vite.config.ts proxies /api to the backend, like the website does, and cookies are not
  *    per port. The website's dev server also serves this app at localhost:3000/admin (one origin).
- *  - Production: set VITE_API_URL to the API origin and add this app's origin to the backend's
- *    CORS_ORIGINS.
+ *  - Production: served at realtyva.ai/admin/, the website's own origin, so CORS_ORIGINS needs
+ *    nothing new. VITE_API_URL is the API origin (.env.production).
  *
  * The backend rotates the refresh token on every use and treats a replayed old one as theft, so
  * refreshes never overlap: one in-flight promise per tab, and a Web Lock across this app's tabs.
@@ -18,7 +18,9 @@ const BASE: string = import.meta.env.VITE_API_URL ?? '';
 
 /** The RealtyVA website, where staff sign in. */
 export const WEBSITE_URL: string = (
-  import.meta.env.VITE_APP_URL || (import.meta.env.DEV ? 'http://localhost:3000' : 'https://realtyva.ai')
+  import.meta.env.VITE_APP_URL ||
+  // Same origin as the website (realtyva.ai/admin/); only `npm run dev` here on its own port is not.
+  (import.meta.env.DEV && window.location.port === '3100' ? 'http://localhost:3000' : window.location.origin)
 ).replace(/\/+$/, '');
 
 export const WEBSITE_LOGIN_URL = `${WEBSITE_URL}/login`;

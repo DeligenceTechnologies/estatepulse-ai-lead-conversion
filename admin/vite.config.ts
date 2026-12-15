@@ -4,6 +4,8 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig({
+  // Served at realtyva.ai/admin/ (the website's build puts it in its dist/admin), never its own domain.
+  base: '/admin/',
   plugins: [react(), tailwindcss()],
   resolve: {alias: {'@': path.resolve(__dirname, 'src')}},
   server: {

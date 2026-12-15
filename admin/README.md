@@ -1,6 +1,6 @@
 # RealtyVA Admin
 
-Internal admin console for RealtyVA staff. It is a standalone Vite + React app, separate from `frontend/`, on the live API (Reports and Settings still show dummy data from `src/data/seed.ts`).
+Internal admin console for RealtyVA staff, served at `realtyva.ai/admin/` (same domain as the website, like the office and agent routes). It is its own Vite + React app, separate from `frontend/`, on the live API (Reports and Settings still show dummy data from `src/data/seed.ts`).
 
 ## Run
 
@@ -17,8 +17,8 @@ On its own, if you prefer:
 
 ```bash
 cd admin
-npm run dev        # http://localhost:3100
-npm run build      # type-check + production build into dist/ (deployed on its own)
+npm run dev        # http://localhost:3100/admin/
+npm run build      # type-check + production build into dist/
 ```
 
 ## Admins and sign-in
@@ -32,11 +32,11 @@ No schema change: an admin is a user of an internal organization **"RealtyVA Sta
    # --password '...' or ADMIN_PASSWORD=...; otherwise a strong one is generated and printed once
    ```
    The organization and role are created the first time. An email that already has a customer account is refused.
-2. Sign in on the RealtyVA website (`frontend/`, `/login`). The website sees `platform.admin` and sends you to this console (`VITE_ADMIN_URL`, dev `/admin/` on the website's dev server). Customers are not affected.
+2. Sign in on the RealtyVA website (`frontend/`, `/login`). The website sees `platform.admin` and sends you to this console (`/admin/` on the same domain; `VITE_ADMIN_URL` overrides it). Customers are not affected.
 3. The console has no sign-in form: it calls `/api/auth/refresh` with the website's httpOnly refresh cookie, then `GET /api/admin/me`. No session → the website's sign-in page; signed in but not an admin → "Staff only".
 4. More admins: `POST /api/admin/admins` (admins only), or the script again. `GET /api/admin/admins` lists them.
 
-Production: set `VITE_API_URL` and `VITE_APP_URL` here (see `.env.example`), `VITE_ADMIN_URL` in `frontend/`, and add the console's origin to the backend's `CORS_ORIGINS`.
+Production: the website's `npm run build` (in `frontend/`) also builds this console into `frontend/dist/admin`, so one deploy ships both. The host needs one rewrite before the website's catch-all: `/admin/*` → `/admin/index.html`. Same origin as the website, so `CORS_ORIGINS` needs nothing new; `VITE_API_URL` comes from the build environment or `.env.production`.
 
 ## Pages
 

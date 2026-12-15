@@ -5,5 +5,7 @@ Allow: /
 Disallow: /reset-password
 Disallow: /verify-email
 Disallow: /check-email
+# The staff console.
+Disallow: /admin
 
 Sitemap: https://realtyva.ai/sitemap.xml

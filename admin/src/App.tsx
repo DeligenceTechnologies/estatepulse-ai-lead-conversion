@@ -57,7 +57,7 @@ const Gate = () => {
 export const App = () => (
   <AppProvider>
     <ToastProvider>
-      {/* Served at /admin/ on the website's dev server, at / on its own (BASE_URL). */}
+      {/* Served at /admin/ on the website's domain (BASE_URL, vite.config.ts). */}
       <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/+$/, '') || undefined}>
         <Gate />
       </BrowserRouter>
