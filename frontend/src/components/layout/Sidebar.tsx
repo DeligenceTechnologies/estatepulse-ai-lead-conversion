@@ -14,7 +14,7 @@ import {
   Settings,
   ClipboardCheck,
   Copy,
-  CreditCard,
+  // CreditCard, (used by Plans & Billing, hidden for now)
   Sparkles,
   LifeBuoy,
 } from 'lucide-react';
@@ -160,7 +160,8 @@ export function useOwnerNav(): NavGroup[] {
         // "AI Call Agent" is the AI that calls and texts leads. The label changed so it is not mixed up with
         // Ask RealtyVA, the assistant for staff; the view id stays so /ai-settings links keep working.
         { id: 'ai_settings', label: 'AI Call Agent', icon: Bot, hint: 'Voice, script and rules for the AI that calls and texts leads' },
-        { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' },
+        // Plans & Billing is hidden for now; it comes back later. Uncomment to show it again.
+        // { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' },
         { id: 'settings', label: 'Settings', icon: Settings, hint: 'Organization, calendar, phone numbers and appearance' },
       ],
     },
