@@ -13,7 +13,7 @@ import { INACTIVE_STATUSES, IN_STRATEGY_STATUSES, OUTCOME_STATUSES, callbackPend
 import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
 import { ActivityService } from './activity.service';
 import { OptOutService } from './opt-out.service';
-import { orgDestinationRefusal } from './destinations';
+import { isJunkRefusal, orgDestinationRefusal } from './destinations';
 import { OptedOutError, SMS_RETRY_DELAYS_MS, SmsService, isTransientSmsError } from './sms.service';
 import { StrategyStoreService, offsetMs, stepOffsets, type StrategyStep } from './strategy-store.service';
 import { CallQueue } from './calls/call.queue';
@@ -352,7 +352,7 @@ export class EngineService implements OnModuleDestroy {
     leadId: string,
     temperature: LeadTemperature,
     summary?: string,
-    opts: { callbackRequested?: boolean; actor?: Actor } = {},
+    opts: { callbackRequested?: boolean; actor?: Actor; callId?: string; callStartedAt?: Date } = {},
   ): Promise<void> {
     const isHot = temperature === 'hot';
     const current = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, followUpReason: true } });
@@ -380,6 +380,18 @@ export class EngineService implements OnModuleDestroy {
     if (isHot && !manual) this.slack.leadHot(orgId, leadId);
 
     try {
+      // Scored from a call: the sequence the lead was in ends now, not at its next step, or it would
+      // block the sequence for what they said (a lead is in one at a time).
+      if (opts.callStartedAt && (await this.followup.stopForConversation(orgId, leadId, opts.callStartedAt))) {
+        this.state.quietly({
+          orgId,
+          leadId,
+          type: 'sequence_stopped',
+          source: 'scoring',
+          callId: opts.callId ?? null,
+          reason: 'The lead talked on a call; the call scoring decides what comes next',
+        });
+      }
       const code =
         (!isHot ? await this.followup.sequenceForTrigger(orgId, `follow_up_${reason}` as SequenceTrigger) : undefined) ??
         (await this.followup.sequenceForTrigger(orgId, `qualified_${temperature}` as SequenceTrigger));
@@ -506,10 +518,10 @@ export class EngineService implements OnModuleDestroy {
     }
     // A premium-rate number, or one in a country the office does not contact, ends the strategy once rather
     // than failing at every step. A number nobody can dial goes the usual way (the time-zone hold).
-    const refused = lead.phone ? await orgDestinationRefusal(this.prisma, e.orgId, lead.phone) : null;
+    const refused = lead.phone ? await orgDestinationRefusal(this.prisma, e.orgId, lead.phone, step.channel) : null;
     if (refused && refused.kind !== 'invalid') {
       this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: refused.reason });
-      if (refused.kind !== 'country') await this.activity.markInvalid(e.leadId, `Invalid number: ${refused.reason}`);
+      if (isJunkRefusal(refused)) await this.activity.markInvalid(e.leadId, `Invalid number: ${refused.reason}`);
       return this.stop(e);
     }
     if (callbackPending(lead)) {

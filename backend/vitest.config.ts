@@ -25,5 +25,9 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
   test: {
     include: ['src/**/*.spec.ts'],
+    // Some modules load backend/.env on import. A developer's live-test switch there
+    // (CONTACT_ONLY_NUMBERS, see telnyx/destinations.ts) must not leak into the unit tests;
+    // set first, dotenv does not overwrite it.
+    env: { CONTACT_ONLY_NUMBERS: '' },
   },
 });

@@ -71,7 +71,7 @@ export class SmsService {
       throw new OptedOutError('This number asked not to be contacted');
     }
     // Not a premium-rate number, nor one in a country the office does not contact: it would be texted on the office's account.
-    const refused = await orgDestinationRefusal(this.prisma, orgId, phone);
+    const refused = await orgDestinationRefusal(this.prisma, orgId, phone, 'sms');
     if (refused) throw new NumberNotAllowedError(refused);
     const c = await this.creds.getCreds(orgId);
     if (!c?.apiKey) throw new Error('No provider connected');

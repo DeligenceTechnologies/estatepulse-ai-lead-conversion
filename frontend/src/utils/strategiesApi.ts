@@ -40,6 +40,9 @@ export interface Strategy {
   steps: StrategyStep[];
 }
 
+/** Sent on window when the contact rules are saved, with the new limits, so the step editors on screen re-check against them. */
+export const CONTACT_RULES_SAVED = 'contact-rules-saved';
+
 export const getStrategy = () =>
   apiFetch<{ strategy: Strategy }>('/strategy', { auth: true }).then((d) => d.strategy);
 

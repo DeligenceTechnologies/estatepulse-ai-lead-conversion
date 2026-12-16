@@ -23,6 +23,8 @@ import { TEXT_BACK_BLOCKED, type TextBackJobData } from './text-back.service';
 const MEMORY_RECHECK_MS = 15_000;
 /** The longest it waits for them after the call ends: a call whose insights never come does not hold the text forever. */
 const MEMORY_WAIT_MAX_MS = 3 * 60_000;
+/** Sent this long after it was due counts as late: the lead's time to answer then runs from the send. */
+const LATE_AFTER_MS = 15_000;
 
 /**
  * Sends the text a lead asked for, at their time: the organization's message,
@@ -126,9 +128,14 @@ export class TextBackWorker extends WorkerHost implements OnApplicationBootstrap
       await this.activity.recordSms(orgId, leadId, text, false, message);
       return drop(`The text could not be sent: ${message}`);
     }
-    // It went out: nothing below may throw, or the queue would send it twice. textBackAt stays as when it
-    // was due, so a sequence step after it still gives the lead time to answer.
+    // It went out: nothing below may throw, or the queue would send it twice. textBackAt stays set, so a
+    // step after it still gives the lead time to answer. Sent late (it waited for the call's answers, or
+    // for the lead's hours), that time runs from now, not from when it was due: live test 2026-12-15, a
+    // text-back held a minute for the call analysis was followed 62 s later by the sequence's next text.
     try {
+      if (Date.now() - due > LATE_AFTER_MS) {
+        await this.prisma.lead.updateMany({ where: { id: leadId, textBackAt: new Date(at) }, data: { textBackAt: new Date() } });
+      }
       await this.activity.recordSms(orgId, leadId, text, true, sent.id);
       await this.conversations.appendOurMessage(orgId, lead.phone, text).catch(() => undefined);
       this.state.quietly({ orgId, leadId, type: 'text_back_sent', source: 'text_back', channel: 'sms', payload: { at } });

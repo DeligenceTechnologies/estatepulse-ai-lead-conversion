@@ -1,32 +1,70 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, AlertTriangle, MessageSquare, Phone, Save, Trash2, ArrowUp, ArrowDown, LayoutTemplate } from 'lucide-react';
+import { Loader2, AlertTriangle, LayoutTemplate, Plus, Save } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { CALL_CONTEXT_MAX_CHARS, STRATEGY_PRESETS, fitSteps } from '../../utils/journey';
-import { Strategy, StrategyStep, getStrategy, saveStrategy, emptyStep } from '../../utils/strategiesApi';
-import { AlwaysOnRules, StepRules } from '../journey/StepRules';
+import { CALL_CONTEXT_MAX_CHARS, DEFAULT_LIMITS, STRATEGY_PRESETS, dailyLimitClash, fitSteps, type ContactLimits, type StepChannel } from '../../utils/journey';
+import { CONTACT_RULES_SAVED, Strategy, StrategyStep, getStrategy, saveStrategy, emptyStep } from '../../utils/strategiesApi';
+import { landsAt, runningTotals, toMinutes, type DurationUnit } from '../../utils/duration';
+import { StepCard } from '../journey/StepCard';
 import { SmsPreview } from '../journey/SmsPreview';
 import { BUSINESS_DETAILS_SAVED, getBusinessDetails, type BusinessDetailsView } from '../../utils/smsConversationApi';
 import { confirmToast } from '../../lib/toast';
-import { Button, IconButton } from '../common/Button';
+import { messageFor } from '../../lib/api';
+import { Select } from '../common/Select';
+import { Button } from '../common/Button';
 
 /** A step's condition depends on the step before it, so every change refits them all. */
 const fit = (steps: StrategyStep[]) => fitSteps(steps, (s) => s.channel);
 
-// Single editable strategy: the voice + SMS sequence for new leads.
+/** The most AI calls the outreach may place to one lead; the server takes 1 to 10. */
+const MAX_CALLS = { min: 1, max: 10, default: 3 } as const;
+
+/**
+ * A wait as the step card shows it. A step saved in seconds (the old editor
+ * offered them) is shown in whole minutes, rounded up; saving keeps that.
+ */
+function waitOf(step: StrategyStep): { value: number; unit: DurationUnit } {
+  if (step.after.unit === 'seconds') return { value: Math.ceil((step.after.value || 0) / 60), unit: 'minutes' };
+  return { value: step.after.value, unit: step.after.unit };
+}
+
+/** What is wrong with one step; null when it is fine. */
+function problemOf(step: StrategyStep): string | null {
+  const { value } = waitOf(step);
+  if (!Number.isInteger(value) || value < 0) return 'Set how long to wait before this step, as a whole number.';
+  if (value > 100_000) return 'That wait is too long. Use a smaller number, or a bigger unit.';
+  if (step.channel === 'sms' && !(step.message || '').trim()) return 'Write the text this step sends.';
+  return null;
+}
+
+/**
+ * The new-lead outreach: the texts and AI calls every new lead gets in its
+ * first minutes and days. Built from the same step card as a follow-up
+ * sequence, so the two read the same way.
+ */
 export const StrategyEditor: React.FC = () => {
   const [steps, setStepsRaw] = useState<StrategyStep[]>([]);
+  const [maxCalls, setMaxCalls] = useState<number>(MAX_CALLS.default);
+  // The daily limits from Contact rules, to warn when the steps plan more on one day.
+  const [limits, setLimits] = useState<ContactLimits>(DEFAULT_LIMITS);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [details, setDetails] = useState<BusinessDetailsView | null>(null);
   const setSteps = (next: (ss: StrategyStep[]) => StrategyStep[]) => setStepsRaw((ss) => fit(next(ss)));
+
+  const apply = (s: Strategy) => {
+    setStepsRaw(fit(s.steps || []));
+    const attempts = s.guardrails?.maxVoiceAttempts;
+    setMaxCalls(typeof attempts === 'number' ? attempts : MAX_CALLS.default);
+    setLimits({ ...DEFAULT_LIMITS, ...(s.guardrails?.limits ?? {}) });
+  };
 
   const load = () => {
     setLoading(true);
     setLoadFailed(false);
     getStrategy()
-      .then((s: Strategy) => setStepsRaw(fit(s.steps || [])))
+      .then(apply)
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   };
@@ -41,8 +79,13 @@ export const StrategyEditor: React.FC = () => {
     return () => window.removeEventListener(BUSINESS_DETAILS_SAVED, saved);
   }, []);
 
-  const setStep = (i: number, patch: Partial<StrategyStep>) =>
-    setSteps((ss) => ss.map((s, k) => (k === i ? { ...s, ...patch } : s)));
+  useEffect(() => {
+    const saved = (e: Event) => setLimits((e as CustomEvent<ContactLimits>).detail);
+    window.addEventListener(CONTACT_RULES_SAVED, saved);
+    return () => window.removeEventListener(CONTACT_RULES_SAVED, saved);
+  }, []);
+
+  const setStep = (i: number, patch: Partial<StrategyStep>) => setSteps((ss) => ss.map((s, k) => (k === i ? { ...s, ...patch } : s)));
   const move = (i: number, dir: number) =>
     setSteps((ss) => {
       const j = i + dir;
@@ -51,39 +94,44 @@ export const StrategyEditor: React.FC = () => {
       [copy[i], copy[j]] = [copy[j], copy[i]];
       return copy;
     });
-  const addStep = (channel: 'sms' | 'voice') => {
-    setError(null);
-    setSteps((ss) => [...ss, { ...emptyStep(), channel, action: channel === 'voice' ? 'ai_call' : 'send_sms' }]);
-  };
+  const addStep = (channel: StepChannel) =>
+    setSteps((ss) => [...ss, { ...emptyStep(), channel, action: channel === 'voice' ? 'ai_call' : 'send_sms', after: { value: ss.length ? 5 : 0, unit: 'minutes' } }]);
   const removeStep = (i: number) => setSteps((ss) => ss.filter((_, k) => k !== i));
   const applyPreset = async (key: string) => {
     const preset = STRATEGY_PRESETS.find((p) => p.key === key);
     if (!preset) return;
     const question = `Replace your ${steps.length} step${steps.length === 1 ? '' : 's'} with the "${preset.name}" template? Nothing changes until you save.`;
     if (steps.length > 0 && !(await confirmToast(question, 'Replace'))) return;
-    setError(null);
     setSteps(() => preset.steps());
   };
 
+  const callSteps = steps.filter((s) => s.channel === 'voice').length;
+  const maxCallsValid = Number.isInteger(maxCalls) && maxCalls >= MAX_CALLS.min && maxCalls <= MAX_CALLS.max;
+
   const save = async () => {
-    // Require at least one step.
     if (steps.length === 0) {
-      setError('At least one call or SMS is required.');
+      toast.error('Add at least one text or AI call.');
       return;
     }
-    // Every SMS step needs a message.
-    if (steps.some((s) => s.channel === 'sms' && !(s.message || '').trim())) {
-      setError('Every SMS step needs a message.');
+    const bad = steps.findIndex((s) => problemOf(s));
+    if (bad >= 0) {
+      setChecked(true);
+      toast.error(`Step ${bad + 1}: ${problemOf(steps[bad])}`);
+      return;
+    }
+    if (!maxCallsValid) {
+      toast.error(`Most AI calls must be a whole number from ${MAX_CALLS.min} to ${MAX_CALLS.max}.`);
       return;
     }
     setSaving(true);
-    setError(null);
     try {
-      const s = await saveStrategy({ steps });
-      setStepsRaw(fit(s.steps || []));
-      toast.success('Strategy saved.');
-    } catch (e: any) {
-      toast.error(e.message);
+      // Seconds are shown and saved as whole minutes; the server only merges the guardrail key sent.
+      const clean = steps.map((s) => (s.after.unit === 'seconds' ? { ...s, after: waitOf(s) } : s));
+      apply(await saveStrategy({ steps: clean, guardrails: { maxVoiceAttempts: maxCalls } }));
+      setChecked(false);
+      toast.success('New-lead outreach saved.');
+    } catch (e) {
+      toast.error(messageFor(e));
     } finally {
       setSaving(false);
     }
@@ -92,7 +140,7 @@ export const StrategyEditor: React.FC = () => {
   if (loading) {
     return (
       <div className="flex items-center gap-1.5 text-xs text-slate-400 pt-1">
-        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading strategy…
+        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading your outreach steps…
       </div>
     );
   }
@@ -108,31 +156,30 @@ export const StrategyEditor: React.FC = () => {
     );
   }
 
-  // The strategy's first text is normally the first text a new lead gets.
+  // The outreach's first text is normally the first text a new lead gets.
   const firstSms = steps.findIndex((s) => s.channel === 'sms');
+  const totals = runningTotals(steps.map((s) => toMinutes(waitOf(s))));
+  const clash = dailyLimitClash(steps.map((s, i) => ({ channel: s.channel, at: totals[i] ?? 0 })), limits);
 
   return (
-    <div className="space-y-2 pt-1">
-      {error && (
-        <div className="flex items-center gap-1.5 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/40 rounded-lg px-3 py-1.5">
-          <AlertTriangle className="w-3.5 h-3.5" /> {error}
-        </div>
-      )}
-      <div className="flex items-center gap-2 text-xs">
+    <div className="space-y-3 pt-1">
+      <div className="flex items-center gap-2 text-xs flex-wrap">
         <LayoutTemplate className="w-3.5 h-3.5 text-slate-500" />
-        <select
+        <Select
           value=""
           onChange={(e) => void applyPreset(e.target.value)}
-          className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-300 text-xs focus:outline-none focus:border-emerald-500"
+          aria-label="Start from a template"
+          // Fixed width: the options carry long descriptions, and a native select grows to the widest one.
+          className="w-64 max-w-full bg-slate-950 border border-slate-800 rounded-lg pl-2.5 pr-7 py-1.5 text-slate-300 text-xs focus:outline-none focus:border-emerald-500"
         >
           <option value="">Start from a template…</option>
           {STRATEGY_PRESETS.map((p) => (
             <option key={p.key} value={p.key} title={p.description}>
-              {p.name}
+              {p.name}: {p.description}
             </option>
           ))}
-        </select>
-        <span className="text-2xs text-slate-500 truncate">Templates fill the steps below; edit anything before saving.</span>
+        </Select>
+        <span className="text-2xs text-slate-500">A template fills in the steps below; change anything before saving.</span>
       </div>
 
       {details && !details.complete && steps.some((s) => s.channel === 'sms') && (
@@ -140,103 +187,98 @@ export const StrategyEditor: React.FC = () => {
           <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />
           <span>
             Your mailing address is missing. Canada's anti-spam law wants texts to say who sends them; add it under{' '}
-            <a href="#business-details" className="underline hover:text-amber-100">Business details for texts</a>. Texts still go out.
+            <a href="#business-details" className="underline hover:text-amber-100">
+              Business details for texts
+            </a>
+            . Texts still go out.
           </span>
         </div>
       )}
 
-      {steps.length === 0 && <p className="text-xs text-slate-500">No steps yet — add at least one call or SMS below.</p>}
+      {steps.length === 0 && <p className="text-xs text-slate-500">No steps yet. Pick a template above, or add a text or an AI call below.</p>}
 
-      {steps.map((step, i) => (
-        <div key={step.id} className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-slate-500 font-mono text-2xs w-5">{i + 1}</span>
-
-            <select
-              value={step.channel}
-              onChange={(e) => setStep(i, { channel: e.target.value as 'sms' | 'voice', action: e.target.value === 'voice' ? 'ai_call' : 'send_sms' })}
-              className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-emerald-500"
-            >
-              <option value="sms">💬 SMS</option>
-              <option value="voice">📞 AI Voice Call</option>
-            </select>
-
-            <span className="text-slate-400 text-xs">wait</span>
-            <input
-              type="number" min={0}
-              value={step.after.value}
-              onChange={(e) => setStep(i, { after: { ...step.after, value: Number(e.target.value) } })}
-              className="w-16 bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-emerald-500"
+      <ol className="space-y-2.5">
+        {steps.map((step, i) => (
+          <li key={step.id}>
+            <StepCard
+              index={i}
+              total={steps.length}
+              channel={step.channel}
+              onChannel={(channel) => setStep(i, { channel, action: channel === 'voice' ? 'ai_call' : 'send_sms' })}
+              wait={waitOf(step)}
+              waitInvalid={!Number.isInteger(waitOf(step).value) || waitOf(step).value < 0}
+              onWait={(value, unit) => setStep(i, { after: { value, unit } })}
+              startLabel="the lead comes in"
+              lands={landsAt(totals[i] ?? 0)}
+              previous={steps[i - 1]?.channel}
+              onlyIf={step.onlyIf}
+              onOnlyIf={(onlyIf) => setStep(i, { onlyIf })}
+              voicemail={step.voicemail}
+              onVoicemail={(voicemail) => setStep(i, { voicemail })}
+              text={step.message || ''}
+              onText={(message) => setStep(i, { message })}
+              preview={<SmsPreview template={step.message || ''} first={i === firstSms} details={details} />}
+              callReason={step.context || ''}
+              onCallReason={(context) => setStep(i, { context: context.slice(0, CALL_CONTEXT_MAX_CHARS) })}
+              callReasonMax={CALL_CONTEXT_MAX_CHARS}
+              onMove={(by) => move(i, by)}
+              onRemove={() => removeStep(i)}
+              problem={checked ? problemOf(step) : null}
             />
-            <select
-              value={step.after.unit}
-              onChange={(e) => setStep(i, { after: { ...step.after, unit: e.target.value as any } })}
-              className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-emerald-500"
-            >
-              <option value="seconds">sec</option>
-              <option value="minutes">min</option>
-              <option value="hours">hr</option>
-              <option value="days">days</option>
-            </select>
-            <span className="text-slate-500 text-xs">{i === 0 ? 'after the lead comes in' : 'after the step before'}</span>
+          </li>
+        ))}
+      </ol>
 
-            <div className="ml-auto flex items-center gap-1">
-              <IconButton size="sm" onClick={() => move(i, -1)} aria-label="Move up" icon={<ArrowUp />} />
-              <IconButton size="sm" onClick={() => move(i, 1)} aria-label="Move down" icon={<ArrowDown />} />
-              <IconButton size="sm" className="hover:text-rose-300!" onClick={() => removeStep(i)} aria-label="Remove step" icon={<Trash2 />} />
-            </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <Button variant="outline" size="sm" onClick={() => addStep('sms')} icon={<Plus />}>
+          Add a text
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => addStep('voice')} icon={<Plus />}>
+          Add an AI call
+        </Button>
+      </div>
+
+      {clash && (
+        <p className="flex items-start gap-2 text-2xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg px-3 py-2">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+          <span>{clash} Spread the steps out, or change the limit in Contact rules below.</span>
+        </p>
+      )}
+
+      {callSteps > 0 && (
+        <div className="bg-slate-950/40 border border-slate-800 rounded-xl px-3.5 py-2.5 space-y-1">
+          <div className="flex items-center gap-2 flex-wrap text-xs text-slate-300">
+            <span className="font-semibold text-slate-200">Safety limit:</span>
+            <span>stop after</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={MAX_CALLS.min}
+              max={MAX_CALLS.max}
+              step={1}
+              value={Number.isFinite(maxCalls) ? maxCalls : ''}
+              onChange={(e) => setMaxCalls(e.target.value === '' ? NaN : Number(e.target.value))}
+              aria-label="Most AI calls to one new lead"
+              aria-invalid={!maxCallsValid || undefined}
+              className={`bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white w-16 text-center focus:outline-none focus:border-emerald-600 ${maxCallsValid ? '' : '!border-rose-500/70'}`}
+            />
+            <span>AI calls to the same new lead</span>
           </div>
-
-          <StepRules
-            channel={step.channel}
-            onlyIf={step.onlyIf}
-            voicemail={step.voicemail}
-            previous={steps[i - 1]?.channel}
-            onChange={(patch) => setStep(i, patch)}
-          />
-
-          {step.channel === 'sms' ? (
-            <div className="space-y-2">
-              <textarea
-                value={step.message || ''}
-                onChange={(e) => setStep(i, { message: e.target.value })}
-                rows={2}
-                placeholder="Message text… use {{firstName}}, {{brokerage}}, {{location}}"
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500 resize-y"
-              />
-              <SmsPreview template={step.message || ''} first={i === firstSms} details={details} />
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <textarea
-                value={step.context || ''}
-                onChange={(e) => setStep(i, { context: e.target.value.slice(0, CALL_CONTEXT_MAX_CHARS) })}
-                rows={1}
-                placeholder="Optional: why the AI is calling this time (e.g. second try, ask about financing)"
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500 resize-y"
-              />
-              <p className="text-2xs text-slate-500 flex items-center gap-1.5">
-                <Phone className="w-3 h-3" /> The AI calls and qualifies the lead, with this as its reason for calling. The next step waits until the call has ended.
-              </p>
-            </div>
-          )}
+          <p className={`text-2xs ${maxCallsValid ? 'text-slate-500' : 'text-rose-300 font-semibold'}`}>
+            {!maxCallsValid
+              ? `Use a whole number from ${MAX_CALLS.min} to ${MAX_CALLS.max}.`
+              : callSteps > maxCalls
+                ? `Your steps have ${callSteps} calls, so the last ${callSteps - maxCalls} will be skipped. Raise this or remove a call.`
+                : 'Call steps past this number are skipped. Follow-up sequences don’t count toward it.'}
+          </p>
         </div>
-      ))}
+      )}
 
-      <AlwaysOnRules />
 
-      <div className="flex items-center gap-2 pt-1">
-        <Button variant="outline" size="sm" onClick={() => addStep('sms')} icon={<MessageSquare />}>
-          Add SMS
+      <div className="flex items-center justify-end pt-1">
+        <Button size="sm" onClick={() => void save()} loading={saving} icon={<Save />}>
+          {saving ? 'Saving…' : 'Save outreach'}
         </Button>
-        <Button variant="outline" size="sm" onClick={() => addStep('voice')} icon={<Phone />}>
-          Add Call
-        </Button>
-        <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" onClick={save} loading={saving} icon={<Save />}>
-            {saving ? 'Saving…' : 'Save Strategy'}
-          </Button>
-        </div>
       </div>
     </div>
   );

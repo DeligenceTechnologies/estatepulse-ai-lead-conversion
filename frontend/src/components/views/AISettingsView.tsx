@@ -99,7 +99,7 @@ type TabId = AgentTab;
 
 const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }>; title: string; blurb: string }> = [
   { id: 'agent', label: 'Agent & prompt', icon: Bot, title: 'Who your agent is', blurb: 'The number it uses, its name, tone, greeting and the instructions it follows.' },
-  { id: 'outreach', label: 'Outreach', icon: Megaphone, title: 'How it reaches new leads', blurb: 'The call and text sequence, contact hours, and how many calls run at once.' },
+  { id: 'outreach', label: 'Outreach', icon: Megaphone, title: 'How it reaches new leads', blurb: 'The texts and calls every new lead gets, your contact rules, and how many calls run at once.' },
   { id: 'voice', label: 'Voice & calls', icon: Mic, title: 'How it sounds on a call', blurb: 'Voice, pace, recording, call quality, voicemail and fine-tuning.' },
   { id: 'qualify', label: 'Qualification', icon: Target, title: 'What it asks and how it scores', blurb: 'Questions, lead scoring, in-call booking, callbacks and outcomes.' },
   { id: 'data', label: 'Tools & data', icon: Database, title: 'What it can do and know', blurb: 'Texting, tools it can run during a call, fixed variables and agent takeover.' },
@@ -937,11 +937,16 @@ export const AISettingsView: React.FC = () => {
           <TabIntro tab="outreach" />
         {/* Outbound Communication Strategy — its own block */}
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
-          <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-emerald-400" />
-            Outbound Communication Strategy
-            <span className="text-xs text-slate-500 font-normal">— the voice &amp; SMS sequence run for every new lead</span>
-          </h3>
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-emerald-400" />
+              New-lead outreach
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              The texts and AI calls every new lead gets in its first minutes and days. When it ends without a conversation, the lead
+              moves to Follow-up and can join a follow-up sequence.
+            </p>
+          </div>
           <StrategyEditor />
         </div>
 
@@ -950,7 +955,7 @@ export const AISettingsView: React.FC = () => {
             the contact hours changed nothing the engine ever saw. */}
         {/* The ids are link targets (OutreachPicker's "Change" links): /ai-settings#<id>. */}
         <div id="contact-window" className="scroll-mt-24 rounded-2xl transition-shadow">
-          <ContactWindowCard blurb="When and how often the AI may contact a lead. Follow-up sequences use the same rules." />
+          <ContactWindowCard blurb="Every text and AI call in new-lead outreach and follow-up sequences keeps to these rules. A step’s wait says when it is due; a step that falls outside these rules waits, it is never skipped." />
         </div>
 
         <div id="contact-countries" className="scroll-mt-24 rounded-2xl transition-shadow">
@@ -1553,7 +1558,7 @@ export const AISettingsView: React.FC = () => {
         <div className="sticky bottom-[calc(var(--dock-space,0px)_*_-1)] z-20 -mx-6 pl-6 pr-[calc(1.5rem_+_var(--dock-space,0px)_*_2)] py-3 bg-slate-950/90 backdrop-blur border-t border-slate-800/80 flex flex-wrap items-center gap-3">
           <p className="text-2xs text-slate-400 flex-1 min-w-[200px] leading-relaxed">
             Saves the persona, prompt, voice, call and data settings to your live agent. Cards with their own Save button
-            (strategy, contact hours, questions…) save on their own.
+            (new-lead outreach, contact rules, questions…) save on their own.
           </p>
           {dirty && !deploying && (
             <span className="text-2xs font-semibold text-amber-300 flex items-center gap-1.5">

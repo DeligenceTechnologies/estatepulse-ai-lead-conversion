@@ -227,6 +227,8 @@ export class LeadScoringService {
     } else {
       await this.engine.qualified(orgId, call.leadId, result.temperature, leadReason(qualification), {
         callbackRequested: Boolean(extraction.callback_requested),
+        callId: call.id,
+        callStartedAt: call.createdAt,
       });
     }
     this.logger.log(`lead ${call.leadId} scored ${result.score} → ${result.temperature} (${source}, by ${qualification.scoredBy})`);

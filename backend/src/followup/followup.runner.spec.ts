@@ -34,7 +34,9 @@ function setup(steps: unknown[], currentStep: number) {
     guardrailsFor: vi.fn(async () => ({ timeZone: 'UTC', quiet: undefined, skipDays: [] as number[], limits: { ...DEFAULT_LIMITS } })),
     holdOnce: vi.fn(async () => undefined),
     dueAt: vi.fn(async () => NOW),
-    contactSlot: vi.fn(async () => ({ at: new Date(Date.now()), reason: null as string | null })),
+    // As the real one: free to go is "now", read from its own clock unless it is handed one. Its own clock
+    // is a little later than the run's (the time its queries took), here 1 ms with the test clock frozen.
+    contactSlot: vi.fn(async (_org: string, _lead: string, _channel: string, now?: Date) => ({ at: now ?? new Date(Date.now() + 1), reason: null as string | null })),
   };
   const sms = { sendSms: vi.fn(async (_org: string, _to: string, text: string) => ({ id: 'msg-1', text })) };
   const calls = { enqueue: vi.fn(async () => 'job-1') };
@@ -328,6 +330,15 @@ describe('FollowupRunner journey rules', () => {
     expect(s.sms.sendSms).not.toHaveBeenCalled();
     expect(deferredTo(s)).toEqual([tomorrow]);
     expect(loggedEvent(s, 'step_held')).toBe(true);
+  });
+
+  it('a step free to go is sent, not held: the contact limits are read on the same clock as the run', async () => {
+    // Live test 2026-12-15: with no limit in the way, every run logged an empty "step held" and sent nothing.
+    const s = setup([smsStep('one'), smsStep('two')], 2);
+    await s.execute();
+    expect(s.followup.contactSlot).toHaveBeenCalledWith('org-1', 'lead-1', 'sms', expect.any(Date));
+    expect(s.sms.sendSms).toHaveBeenCalledTimes(1);
+    expect(loggedEvent(s, 'step_held')).toBe(false);
   });
 
   it('a call step carries its voicemail choice and its prompt as the call context', async () => {

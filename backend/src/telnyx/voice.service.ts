@@ -39,7 +39,7 @@ export class VoiceService {
   async placeCall(orgId: string, to: string, clientState: Record<string, unknown>): Promise<{ call_control_id?: string }> {
     await assertOrgNotSuspended(this.prisma, orgId);
     // Not a premium-rate number, nor one in a country the office does not call: the call would be on the office's account.
-    const refused = await orgDestinationRefusal(this.prisma, orgId, to);
+    const refused = await orgDestinationRefusal(this.prisma, orgId, to, 'voice');
     if (refused) throw new NumberNotAllowedError(refused);
     const c = await this.creds.getCreds(orgId);
     if (!c?.apiKey) throw new Error('No provider connected');
