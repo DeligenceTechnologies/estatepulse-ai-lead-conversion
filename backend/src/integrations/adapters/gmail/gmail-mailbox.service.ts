@@ -60,8 +60,9 @@ const wrap76 = (b64: string) => b64.replace(/.{1,76}/g, '$&\r\n').trimEnd();
  * go through Nango's proxy; this process never sees a token. Which mailboxes a
  * user may use is decided by MailboxService, which hands a GmailBox here.
  *
- * Needs the gmail.modify scope (read, send; never a permanent delete). A
- * mailbox connected with read-only access is asked to reconnect before sending.
+ * Needs gmail.readonly (search, read) and gmail.send (send, reply). Nothing
+ * here changes a message, a label or a draft. A mailbox connected without
+ * send access is asked to reconnect before sending.
  */
 @Injectable()
 export class GmailMailboxService {

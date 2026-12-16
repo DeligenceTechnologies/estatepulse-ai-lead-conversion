@@ -27,7 +27,7 @@ import { decodeMessage, parseLead, toImportedRecord, usableLabels, type GmailLab
  * (Zillow, Realtor.com, contact forms…): their "Name: / Email: / Phone:" lines
  * are read, and otherwise the sender is the lead. See gmail.mapping.ts.
  *
- * Endpoints (Gmail API v1, scope gmail.modify, shared with the assistant: GmailMailboxService):
+ * Endpoints (Gmail API v1, scope gmail.readonly; sending is GmailMailboxService's, scope gmail.send):
  *  - GET /gmail/v1/users/me/profile                       who the mailbox is
  *  - GET /gmail/v1/users/me/labels                        labels for the setup screen
  *  - GET /gmail/v1/users/me/messages?labelIds=&q=&pageToken=  message ids, newest first
@@ -42,7 +42,10 @@ import { decodeMessage, parseLead, toImportedRecord, usableLabels, type GmailLab
  * Quota: messages.get costs 5 of the 250 units/second Gmail gives each user;
  * at most GET_CONCURRENCY requests run at once, and Nango retries 429s.
  *
- * gmail.modify is a RESTRICTED Google scope: outside your own Workspace,
+ * Scopes: gmail.readonly (search, read, labels, profile) and gmail.send (the
+ * assistant's approved sends). Nothing changes a message, a label or a draft,
+ * so gmail.modify is not requested; mailboxes granted it before still work.
+ * gmail.readonly is a RESTRICTED Google scope: outside your own Workspace,
  * Google requires app verification and a security assessment before customers
  * can connect. The import itself only reads; sending is the assistant's, after approval.
  */
@@ -153,8 +156,10 @@ export class GmailAdapter implements IntegrationAdapter {
   ] as const;
   readonly capabilities = ['lead_import'] as const;
   readonly fallbackCategories = ['communication', 'productivity'] as const;
-  /** Read and send; never a permanent delete. */
-  readonly requiredScopes = ['https://www.googleapis.com/auth/gmail.modify'] as const;
+  /** Read and send only: nothing labels, archives, trashes, deletes or drafts. */
+  readonly requiredScopes = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send'] as const;
+  /** Asked for before: broader than anything RealtyVA does with a mailbox. */
+  readonly retiredScopes = ['https://www.googleapis.com/auth/gmail.modify'] as const;
   readonly leadSourceProvider = LeadSourceProvider.GMAIL;
 
   /** Labels per connection, so the setup screen and its save read them once. */

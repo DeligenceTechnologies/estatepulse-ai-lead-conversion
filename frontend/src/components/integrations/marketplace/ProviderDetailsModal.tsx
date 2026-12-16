@@ -7,6 +7,7 @@ import { SheetModal } from '../../common/SheetModal';
 import { Notice } from '../../calendar/shared/ui';
 import { ConnectionRow } from './ConnectionRow';
 import { GoogleVerificationNote, isGoogleProvider } from './GoogleVerificationNote';
+import { GoogleDataDisclosure, hasGoogleDataDisclosure } from './GoogleDataDisclosure';
 import { ProviderLogo, ProviderStatusBadge } from './parts';
 
 const POLL_MS = 3_000;
@@ -148,6 +149,7 @@ export const ProviderDetailsModal: React.FC<{
                 )}
               </div>
 
+              {hasGoogleDataDisclosure(providerId) && <GoogleDataDisclosure providerId={providerId} />}
               {canConnect && isGoogleProvider(providerId) && <GoogleVerificationNote />}
 
               {connected.length === 0 ? (

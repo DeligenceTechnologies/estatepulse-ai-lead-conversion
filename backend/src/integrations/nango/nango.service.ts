@@ -83,6 +83,8 @@ const MISCONFIGURED_CODES = new Set([
   'integration_not_allowed',
 ]);
 const REAUTH_CODES = new Set(['unknown_connection', 'not_found', 'invalid_credentials', 'failed_to_refresh']);
+const GOOGLE_REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
+const REVOKE_TIMEOUT_MS = 10_000;
 
 const CATALOG_TTL_MS = 10 * 60_000;
 const INTEGRATIONS_TTL_MS = 60_000;
@@ -425,6 +427,47 @@ export class NangoService implements OnModuleInit {
   ownerOf(connection: Pick<ApiPublicConnectionFull, 'tags'>): { organizationId: string | null; userId: string | null } {
     const tags = connection.tags ?? {};
     return { organizationId: tags[NANGO_TAG.organizationId] ?? null, userId: tags[NANGO_TAG.userId] ?? null };
+  }
+
+  /**
+   * Revokes a Google OAuth grant at Google (https://oauth2.googleapis.com/revoke), so the
+   * account no longer lists RealtyVA under "Third-party apps with account access". Google
+   * revokes the whole grant of the Google account for our OAuth client, which every Google
+   * integration shares: the caller must only do this when no other live connection uses
+   * the same Google account. Best effort: returns false when it could not be revoked (the
+   * grant may already be gone); the token is only held here, never logged or returned.
+   */
+  async revokeGoogleGrant(providerConfigKey: string, nangoConnectionId: string): Promise<boolean> {
+    let token: string | null = null;
+    try {
+      const connection = await this.getConnection(providerConfigKey, nangoConnectionId);
+      const c = connection.credentials as { type?: string; refresh_token?: unknown; access_token?: unknown };
+      if (c.type === 'OAUTH2') {
+        // The refresh token revokes the grant itself, and with it every access token.
+        token = typeof c.refresh_token === 'string' && c.refresh_token ? c.refresh_token : typeof c.access_token === 'string' && c.access_token ? c.access_token : null;
+      }
+    } catch (error) {
+      this.logger.warn(`Could not read ${providerConfigKey} connection ${nangoConnectionId} to revoke it: ${(error as Error).message}`);
+      return false;
+    }
+    if (!token) return false;
+    try {
+      const res = await fetch(GOOGLE_REVOKE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token }).toString(),
+        signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+      });
+      // 400 invalid_token: already revoked or expired, which is the outcome we want.
+      if (res.ok || res.status === 400) return true;
+      this.logger.warn(`Google did not revoke ${providerConfigKey} connection ${nangoConnectionId} (HTTP ${res.status})`);
+      return false;
+    } catch (error) {
+      this.logger.warn(`Could not reach Google to revoke ${providerConfigKey} connection ${nangoConnectionId}: ${(error as Error).name}`);
+      return false;
+    } finally {
+      token = null;
+    }
   }
 
   /** Removes the connection and its stored credentials from Nango. Already gone counts as done. */

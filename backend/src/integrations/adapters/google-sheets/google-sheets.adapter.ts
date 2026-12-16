@@ -119,6 +119,8 @@ export class GoogleSheetsAdapter implements IntegrationAdapter {
   readonly capabilities = ['lead_import', 'tables'] as const;
   readonly fallbackCategories = ['productivity'] as const;
   readonly requiredScopes = ['https://www.googleapis.com/auth/spreadsheets.readonly', 'openid', 'email'] as const;
+  /** Read and write. Nothing writes to a sheet, so a Nango integration set up with it asks for read-only again. */
+  readonly retiredScopes = ['https://www.googleapis.com/auth/spreadsheets'] as const;
   readonly leadSourceProvider = LeadSourceProvider.GOOGLE_SHEETS;
 
   async identify(ctx: AdapterContext): Promise<AccountIdentity> {

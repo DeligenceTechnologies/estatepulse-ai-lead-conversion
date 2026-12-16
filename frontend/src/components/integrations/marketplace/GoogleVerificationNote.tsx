@@ -56,12 +56,11 @@ export const GoogleVerificationNote: React.FC = () => (
       <ShieldBadge />
       <div className="min-w-0 space-y-2">
         <ReviewPill />
-        <div className="text-sm font-bold text-emerald-200">Google may show a warning. It is safe to continue.</div>
+        <div className="text-sm font-bold text-emerald-200">Google may show a warning while it reviews RealtyVA.</div>
         <p className="text-xs leading-relaxed text-slate-200">
-          We have submitted RealtyVA to Google for app verification. Google is reviewing it now, and{' '}
-          <strong className="font-semibold text-emerald-200">it will be verified shortly</strong>. Until then, Google’s
-          sign-in page says “Google hasn’t verified this app”. RealtyVA is completely safe to use, and it only uses this
-          access for this integration.
+          We have submitted RealtyVA to Google for app verification, and Google is reviewing it. Until it is approved,
+          Google’s sign-in page says “Google hasn’t verified this app”. RealtyVA uses this access only for the features
+          described above. If you prefer, you can wait until the review is finished before connecting.
         </p>
         <HowToContinue />
       </div>
@@ -101,13 +100,12 @@ export const GoogleVerificationBanner: React.FC = () => {
           <ShieldBadge />
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <span className="text-sm font-bold text-white">Seeing “Google hasn’t verified this app”? It is safe to continue.</span>
+              <span className="text-sm font-bold text-white">Seeing “Google hasn’t verified this app”?</span>
               <ReviewPill />
             </div>
             <p className="text-xs leading-relaxed text-slate-200">
-              We have submitted RealtyVA to Google for verification, and{' '}
-              <strong className="font-semibold text-emerald-200">it will be verified shortly</strong>. RealtyVA is
-              completely safe to use.
+              We have submitted RealtyVA to Google for verification, and Google is reviewing it. Until it is approved,
+              Google shows this warning. RealtyVA uses this access only for the integration you are connecting.
             </p>
             <HowToContinue />
           </div>

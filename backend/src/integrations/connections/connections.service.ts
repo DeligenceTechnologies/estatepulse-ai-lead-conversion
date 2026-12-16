@@ -309,6 +309,7 @@ export class ConnectionsService {
    * Removes the account: Nango deletes the grant (and revokes it where the
    * provider supports that), the row is kept as `disconnected` for history,
    * queued syncs are cancelled and the lead source archived. Leads stay.
+   * A Google account is also revoked at Google when nothing else here uses it.
    */
   async disconnect(auth: AuthContext, id: string): Promise<ConnectionView> {
     const connection = await this.owned(auth.organizationId, id);
@@ -316,6 +317,9 @@ export class ConnectionsService {
     await this.lifecycle(connection, 'beforeDisconnect');
     this.disconnecting.add(connection.nangoConnectionId);
     try {
+      if (await this.googleGrantUnshared(connection).catch(() => false)) {
+        await this.nango.revokeGoogleGrant(connection.providerConfigKey, connection.nangoConnectionId);
+      }
       await this.nango.deleteConnection(connection.providerConfigKey, connection.nangoConnectionId);
     } catch (error) {
       this.disconnecting.delete(connection.nangoConnectionId);
@@ -328,6 +332,27 @@ export class ConnectionsService {
       this.disconnecting.delete(connection.nangoConnectionId);
     }
     return this.get(auth.organizationId, id);
+  }
+
+  /**
+   * A Google connection whose Google account no other live connection uses, in any
+   * organization. Google revokes per account and OAuth client, and Sheets, Forms and
+   * Gmail share one client: revoking a shared account would cut off the others.
+   * Unknown account = shared, so nothing is revoked by mistake.
+   */
+  private async googleGrantUnshared(connection: IntegrationConnection): Promise<boolean> {
+    if (!connection.provider.startsWith('google')) return false;
+    const email = connection.accountEmail?.trim();
+    if (!email) return false;
+    const others = await this.prisma.integrationConnection.count({
+      where: {
+        id: { not: connection.id },
+        provider: { startsWith: 'google' },
+        status: { not: 'disconnected' },
+        accountEmail: { equals: email, mode: 'insensitive' },
+      },
+    });
+    return others === 0;
   }
 
   /** The row's side of a disconnect, once Nango has deleted the grant. */

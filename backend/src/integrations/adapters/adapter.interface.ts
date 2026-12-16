@@ -151,6 +151,12 @@ export interface IntegrationAdapter {
   readonly fallbackCategories: readonly string[];
   /** OAuth scopes the Nango integration must request for this adapter to work. Documentation and readiness hints. */
   readonly requiredScopes: readonly string[];
+  /**
+   * Scopes this adapter once asked for and must no longer request (e.g. a broad scope replaced by
+   * narrower ones). The Nango sync removes them from the integration, so a connect never asks for
+   * more than `requiredScopes`. Accounts granted before the change keep working.
+   */
+  readonly retiredScopes?: readonly string[];
   /** Lead source provider for attribution of imported leads. */
   readonly leadSourceProvider: LeadSourceProvider | null;
 

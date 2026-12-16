@@ -193,12 +193,17 @@ export class NangoEnvCredentialsSync {
   }
 
   /**
-   * `scopes` plus the adapter's required scopes it lacks. A broader Google
+   * `requested` without the adapter's retired scopes, plus the required scopes it lacks. A broader Google
    * scope covers its read-only form ("spreadsheets" covers "spreadsheets.readonly").
    * An empty list stays empty: Nango then asks for the provider's own defaults.
    */
-  private withRequired(provider: string, scopes: string[], quiet = false): string[] {
-    if (!scopes.length) return scopes;
+  private withRequired(provider: string, requested: string[], quiet = false): string[] {
+    if (!requested.length) return requested;
+    const retired = new Set(this.adapters.get(provider)?.retiredScopes ?? []);
+    const scopes = requested.filter((s) => !retired.has(s));
+    if (scopes.length < requested.length && !quiet) {
+      this.logger.log(`Removing scopes ${provider} no longer needs from its Nango integration: ${requested.filter((s) => retired.has(s)).join(', ')}`);
+    }
     const have = new Set(scopes);
     const missing = (this.adapters.get(provider)?.requiredScopes ?? []).filter(
       (s) => !have.has(s) && !(s.endsWith('.readonly') && have.has(s.slice(0, -'.readonly'.length))),
