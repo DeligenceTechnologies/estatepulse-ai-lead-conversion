@@ -12,6 +12,7 @@ import { CallSlots } from '@/telnyx/calls/call-slots';
 import { DEFAULT_CALL_LIMIT } from '@/telnyx/calls/call.types';
 import { StrategyStoreService, type Strategy } from '@/telnyx/strategy-store.service';
 import { awaitingWindowMs, releaseCapacity } from './schedule';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 const BATCHES_PER_TICK = 50;
 /** One release is ~9 round trips; Prisma's 5 s default is tight against a remote database. A timed-out batch is retried next tick. */
@@ -65,6 +66,7 @@ export class OutreachRunner implements OnModuleInit, OnModuleDestroy {
 
   /** One pass over every due batch. `now` is injectable for tests. */
   async tick(now = new Date()): Promise<void> {
+    heartbeat('outreach', this.config.get('OUTREACH_POLL_MS', { infer: true }));
     if (this.running) return;
     this.running = true;
     try {

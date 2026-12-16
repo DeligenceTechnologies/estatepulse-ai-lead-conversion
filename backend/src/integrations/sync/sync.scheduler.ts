@@ -5,6 +5,7 @@ import type { NangoEnv } from '@/common/utils/interface';
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { NangoService } from '../nango/nango.service';
 import { LOST_AFTER_MS, SyncService } from './sync.service';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 /** A sync that failed is not retried by the timer sooner than this, so a broken setup is not hammered. */
 const AFTER_FAILURE_MS = 5 * 60_000;
@@ -58,6 +59,7 @@ export class SyncScheduler implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async tick(intervalMs: number): Promise<number> {
+    heartbeat('integration-sync', intervalMs);
     if (this.ticking) return 0;
     this.ticking = true;
     let queued = 0;

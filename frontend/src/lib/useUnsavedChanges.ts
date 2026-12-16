@@ -1,13 +1,14 @@
 import { useCallback, useContext, useEffect } from 'react';
 import { UNSAFE_NavigationContext } from 'react-router-dom';
 import { confirmToast } from './toast';
-import { guardNavigator, targetPath, type GuardableNavigator } from './navigationGuard';
+import { guardNavigator, isSignOutState, targetPath, type GuardableNavigator } from './navigationGuard';
 
 const LEAVE = 'You have unsaved changes. Leave this page without saving them?';
 const DISCARD = 'You have unsaved changes. Discard them?';
 
 /** Pages a person is sent to when their session ends: never held up by a question. */
-const isSignOut = (to: unknown): boolean => targetPath(to)?.startsWith('/login') ?? false;
+const isSignOut = (to: unknown, state?: unknown): boolean =>
+  isSignOutState(state) || (targetPath(to)?.startsWith('/login') ?? false);
 
 /**
  * While `dirty`, warns before the edits are lost: closing or reloading the tab

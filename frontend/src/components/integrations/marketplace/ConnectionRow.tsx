@@ -11,6 +11,7 @@ import { GoogleFormsSetup } from './GoogleFormsSetup';
 import { GoogleSheetsSetup } from './GoogleSheetsSetup';
 import { HubSpotSetup } from './HubSpotSetup';
 import { SlackChannelAssistantPanel } from './SlackChannelAssistantPanel';
+import { SlackMembersPanel } from './SlackMembersPanel';
 import { SlackSetup } from './SlackSetup';
 import { JotformSetup, TallySetup, TypeformSetup } from './TallySetup';
 import { Badge, ConnectionStatusBadge, describeRun, relativeTime } from './parts';
@@ -205,6 +206,8 @@ export const ConnectionRow: React.FC<{
       {runLine && <p className={`text-2xs ${runLine.tone}`}>{runLine.text}</p>}
 
       {c.status === 'connected' && messaging && <SlackChannelAssistantPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
+      {/* The workspace is the office's (this card); the people in it each link their own Slack account. */}
+      {messaging && c.status !== 'disconnected' && <SlackMembersPanel canEdit={canEdit} />}
 
       {Setup && settingUp && canEdit && c.status === 'connected' && (
         <Setup

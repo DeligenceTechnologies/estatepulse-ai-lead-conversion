@@ -118,6 +118,12 @@ model Message {
   sentAt            DateTime?        @map("sent_at") @db.Timestamptz(6)
   deliveredAt       DateTime?        @map("delivered_at") @db.Timestamptz(6)
   failedAt          DateTime?        @map("failed_at") @db.Timestamptz(6)
+  /// Why a text failed: Telnyx's error code (e.g. "40008"), or "send_error" when it never left. Null otherwise.
+  failureCode       String?          @map("failure_code") @db.VarChar(30)
+  /// The failure in a sentence: Telnyx's error title or the send error.
+  failureReason     String?          @map("failure_reason") @db.VarChar(255)
+  /// The recipient's carrier, from Telnyx's delivery receipt.
+  carrier           String?          @db.VarChar(100)
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -245,6 +251,9 @@ model AuditLog {
 
   @@index([orgId, createdAt(sort: Desc)])
   @@index([entityType, entityId])
+  /// The admin console's audit log: newest first across every office, and one person's actions.
+  @@index([createdAt(sort: Desc)])
+  @@index([actorId, createdAt(sort: Desc)])
   @@map("audit_logs")
 }
 

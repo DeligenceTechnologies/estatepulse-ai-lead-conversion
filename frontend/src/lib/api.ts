@@ -133,12 +133,18 @@ export interface AuthSessionResponse extends AuthTokens {
 export interface VerificationPendingResponse {
   verificationRequired: true;
   email: string;
-  /** Kept by the tab that signed up and traded for a session once the emailed link is opened (POST /auth/signup-claim). */
+  /** Kept by the tab that signed up, which asks with it whether the emailed link was opened (POST /auth/signup-claim). */
   claim?: string;
 }
 
-/** POST /auth/signup-claim: nothing until the address is confirmed, then a session, once. */
-export type SignupClaimResponse = { verified: false } | ({ verified: true } & AuthSessionResponse);
+/** POST /auth/signup-claim: `verified` once the address is confirmed. Never a session: the owner signs in. */
+export type SignupClaimResponse = { verified: false } | { verified: true; email: string };
+
+/** POST /auth/verify-email: the address is confirmed. No session starts: the owner signs in. */
+export interface VerifyEmailResponse {
+  verified: true;
+  email: string;
+}
 
 export interface RegisterInput {
   organizationName: string;
@@ -194,7 +200,8 @@ const MESSAGES: Record<ErrorCode, string> = {
   BAD_REQUEST: 'That request could not be completed.',
   INVALID_CREDENTIALS: 'That email and password combination is not correct.',
   LOGIN_LOCKED: 'Too many wrong passwords for this account. Try again in 15 minutes, or use Forgot password to set a new one.',
-  ACCOUNT_INACTIVE: 'This account is inactive. Contact your administrator.',
+  // Only RealtyVA staff switch an account off (a suspension), and the people affected are emailed why.
+  ACCOUNT_INACTIVE: 'This account has been suspended. Check your email for details, or contact RealtyVA.',
   UNAUTHENTICATED: 'Please sign in to continue.',
   TOKEN_EXPIRED: 'Your session has expired. Please sign in again.',
   SESSION_EXPIRED: 'Your session has expired. Please sign in again.',
@@ -352,7 +359,7 @@ let accessTokenExpiresAt = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Why the last session ended, for the login page to explain. Read once. */
-export type SessionEndReason = 'expired' | 'security' | 'password_changed' | 'password_set' | 'signed_out_everywhere';
+export type SessionEndReason = 'expired' | 'security' | 'password_changed' | 'password_set' | 'signed_out_everywhere' | 'suspended';
 let endReason: SessionEndReason | null = null;
 
 export const consumeSessionEndReason = (): SessionEndReason | null => {
@@ -507,7 +514,7 @@ const reasonFor = (code?: string): SessionEndReason =>
  */
 export function endSessionIfUnauthenticated(status: number, code?: string): boolean {
   if (status === 403 && code === 'ACCOUNT_INACTIVE') {
-    clearToken('expired');
+    clearToken('suspended');
     return true;
   }
   if (status !== 401) return false;
@@ -698,11 +705,11 @@ export const api = {
   register: (body: RegisterInput) =>
     apiFetch<AuthSessionResponse | VerificationPendingResponse>('/auth/register', { method: 'POST', body }),
 
-  /** Verifies the address and signs the owner in. */
+  /** Verifies the address only; the owner then signs in. */
   verifyEmail: (token: string) =>
-    apiFetch<AuthSessionResponse>('/auth/verify-email', { method: 'POST', body: { token } }),
+    apiFetch<VerifyEmailResponse>('/auth/verify-email', { method: 'POST', body: { token } }),
 
-  /** The sign-up tab asking whether its address is confirmed yet; signs it in once it is. */
+  /** The sign-up tab asking whether its address is confirmed yet. */
   signupClaim: (claim: string) =>
     apiFetch<SignupClaimResponse>('/auth/signup-claim', { method: 'POST', body: { claim } }),
 

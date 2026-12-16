@@ -12,6 +12,8 @@ export interface MailEnv {
 export interface AppEnv {
   /** The frontend's address, for links in emails. */
   APP_URL?: string;
+  /** The support inbox (comma-separated); the first address also takes replies to the welcome email. */
+  SUPPORT_NOTIFY_EMAIL?: string;
 }
 
 export interface AuthEnv {
@@ -88,8 +90,6 @@ export interface NangoEnv {
   NANGO_CONNECT_UI_URL?: string;
   NANGO_CALLBACK_URL?: string;
   NANGO_WEBHOOK_SIGNING_KEY?: string;
-  NANGO_ADMIN_USER_IDS?: string;
-  NANGO_AUTO_SETUP: boolean;
   SLACK_SIGNING_SECRET?: string;
   SLACK_WORKER_ENABLED: boolean;
   INTEGRATION_WORKER_ENABLED: boolean;

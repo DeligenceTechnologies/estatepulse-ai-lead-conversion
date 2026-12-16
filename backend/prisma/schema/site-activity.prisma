@@ -1,0 +1,72 @@
+/// One page view on the website or app, sent by the browser (POST /api/site/visit). No cookie and no
+/// stored address: a visitor is a code that changes every day, so a person can be counted but not followed.
+/// Pruned after SITE_VISIT_KEEP_DAYS (site-activity module).
+model SiteVisit {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  /// The page, without query or hash; ids in the path are replaced with :id.
+  path         String   @db.VarChar(255)
+  /// The site the visitor came from (host only); null when direct or from our own pages.
+  referrerHost String?  @map("referrer_host") @db.VarChar(255)
+  utmSource    String?  @map("utm_source") @db.VarChar(100)
+  utmMedium    String?  @map("utm_medium") @db.VarChar(100)
+  utmCampaign  String?  @map("utm_campaign") @db.VarChar(100)
+  /// HMAC of the browser's random code for the day, with a key that changes every UTC day. Never the IP address.
+  visitorHash  String   @map("visitor_hash") @db.VarChar(32)
+  /// desktop | mobile | tablet
+  device       String   @db.VarChar(16)
+  browser      String   @db.VarChar(32)
+  os           String   @db.VarChar(32)
+  /// The browser's IANA time zone, as a rough place.
+  timeZone     String?  @map("time_zone") @db.VarChar(64)
+  /// ISO 3166 code, when a proxy in front (Cloudflare, CloudFront) says it.
+  country      String?  @db.Char(2)
+  signedIn     Boolean  @default(false) @map("signed_in")
+  /// Automation by its user agent or navigator.webdriver; left out of visitor counts.
+  isBot        Boolean  @default(false) @map("is_bot")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("site_visits")
+}
+
+/// What the security log noticed. Read from each request's method, path and response status.
+enum SecurityEventKind {
+  /// Wrong email or password on sign-in.
+  login_failed
+  /// Sign-in refused: too many wrong passwords or too many tries from the address.
+  login_blocked
+  /// Any other request turned away by a rate limit.
+  rate_limited
+  /// Someone signed in, but not as staff, called the admin API.
+  admin_denied
+  /// A webhook arrived with a missing or wrong signature.
+  bad_signature
+  /// A path only scanners ask for: /.env, /wp-login.php, /.git, path traversal and the like.
+  probe
+  /// A password-reset email was asked for.
+  password_reset
+
+  @@map("security_event_kind")
+}
+
+/// Suspicious requests, for the admin console's security view. No IP address is kept. The same kind on the
+/// same path, email and browser within a few seconds is one row with a count, so a flood cannot flood the table.
+/// Pruned after SECURITY_EVENT_KEEP_DAYS.
+model SecurityEvent {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  kind      SecurityEventKind
+  method    String            @db.VarChar(8)
+  path      String            @db.VarChar(255)
+  status    Int
+  /// The email tried, for sign-in and password-reset events.
+  email     String?           @db.VarChar(255)
+  userAgent String?           @map("user_agent") @db.VarChar(512)
+  /// How many requests this row stands for.
+  count     Int               @default(1)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastAt    DateTime          @default(now()) @map("last_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@index([kind, createdAt])
+  @@map("security_events")
+}

@@ -22,8 +22,10 @@ import {
   type Role,
 } from '../lib/api';
 import { profilesFor } from '../lib/access';
+import { isPlatformAdmin, openAdminConsole } from '../lib/adminConsole';
 import { setDisplayTimeZone } from '../lib/datetime';
-import { offerVerifiedSession } from '../lib/verifyHandoff';
+import { announceVerified } from '../lib/verifyHandoff';
+import { SIGNED_OUT } from '../lib/navigationGuard';
 
 type AuthStatus = 'loading' | 'authed' | 'anon';
 
@@ -67,17 +69,14 @@ interface AuthContextType {
   signup: (input: RegisterInput) => Promise<{ verificationRequired: boolean; claim?: string }>;
   /**
    * In the tab that signed up: asks whether the emailed link was opened (in any tab, browser
-   * or device) and, once it was, signs this tab in. Resolves true when signed in.
+   * or device). Resolves to the verified email once it was, else null. Never signs in.
    */
-  claimSignup: (claim: string) => Promise<boolean>;
+  claimSignup: (claim: string) => Promise<string | null>;
   /**
-   * Opens the emailed verification link: verifies the address and signs in. Resolves to
-   * `handedOff` when a "Check your email" tab of this browser took the session and opened
-   * the app there, so this tab only has to say so.
+   * Opens the emailed verification link: verifies the address only (no session). Resolves to
+   * `noticed` when a "Check your email" tab of this browser heard of it and now asks to sign in.
    */
-  verifyEmail: (token: string) => Promise<{ handedOff: boolean }>;
-  /** In the "Check your email" tab: starts the session another tab just verified. */
-  adoptVerifiedSession: (accessToken: string, expiresAt: number) => Promise<void>;
+  verifyEmail: (token: string) => Promise<{ email: string; noticed: boolean }>;
   /** Re-reads /auth/me, e.g. after the user's role or profile changed. */
   refreshSession: () => Promise<void>;
   logout: () => void;
@@ -128,7 +127,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshAccessToken()
       .then(() => api.me())
       .then((data) => {
-        if (!cancelled) applySession(data);
+        if (cancelled) return;
+        // RealtyVA staff: the admin console, not this app. The spinner stays up while it opens.
+        if (isPlatformAdmin(data.permissions)) {
+          openAdminConsole();
+          return;
+        }
+        applySession(data);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -177,19 +182,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(session.accessToken, session.accessTokenExpiresAt);
     rememberSession(keepSignIn);
     setExplicitLogout(false);
+    let data: MeResponse;
     try {
-      const data = await api.me();
-      applySession(data);
-      return data;
+      data = await api.me();
     } catch (err) {
       clearToken();
       throw err;
     }
+    if (isPlatformAdmin(data.permissions)) {
+      // RealtyVA staff: the session (its refresh cookie) is kept for the admin console, which
+      // takes it from there. Never resolves, so the sign-in form stays busy until the page changes.
+      openAdminConsole();
+      return new Promise<never>(() => {});
+    }
+    applySession(data);
+    return data;
   };
 
   const login: AuthContextType['login'] = async (email, password, keepSignIn) => {
-    const data = await startSession(await api.login({ email, password, keepSignIn }), keepSignIn);
-    toast.success(`Welcome back, ${displayName(data)}.`);
+    const session = await api.login({ email, password, keepSignIn });
+    const data = await startSession(session, keepSignIn);
+    // The user is as it was before this sign-in: no last sign-in means this is the first one.
+    toast.success(session.user.lastLoginAt ? `Welcome back, ${displayName(data)}.` : `Welcome to RealtyVA, ${displayName(data)}!`);
   };
 
   const signup: AuthContextType['signup'] = async (input) => {
@@ -202,27 +216,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const claimSignup: AuthContextType['claimSignup'] = async (claim) => {
     const result = await api.signupClaim(claim);
-    if (!result.verified) return false;
-    const data = await startSession(result, false);
-    toast.success(`Email confirmed. Welcome, ${displayName(data)}.`);
-    return true;
+    return result.verified ? result.email : null;
   };
 
   const verifyEmail: AuthContextType['verifyEmail'] = async (token) => {
-    const session = await api.verifyEmail(token);
-    // The tab the owner signed up in is usually still open on "Check your email": continue there.
-    // Offered at once, before this tab's own sign-in, so that tab gets it without waiting for its next poll.
-    const expires = new Date(session.accessTokenExpiresAt).getTime();
-    const offered = offerVerifiedSession(session.accessToken, Number.isFinite(expires) ? expires : Date.now() + 10 * 60_000);
-    const data = await startSession(session, false);
-    if (await offered) return { handedOff: true };
-    toast.success(`Email confirmed. Welcome, ${displayName(data)}.`);
-    return { handedOff: false };
-  };
-
-  const adoptVerifiedSession: AuthContextType['adoptVerifiedSession'] = async (accessToken, expiresAt) => {
-    const data = await startSession({ accessToken, accessTokenExpiresAt: new Date(expiresAt).toISOString() }, false);
-    toast.success(`Email confirmed. Welcome, ${displayName(data)}.`);
+    const { email } = await api.verifyEmail(token);
+    // The tab the owner signed up in is usually still open on "Check your email": it asks to sign in there.
+    return { email, noticed: await announceVerified(email) };
   };
 
   const refreshSession: AuthContextType['refreshSession'] = async () => {
@@ -240,24 +240,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   /**
-   * The Sign out button. Goes to /login directly so RequireAuth never records
-   * the current page as `from`: a deliberate sign-out starts the next session
-   * on the dashboard. An expired session still goes through
-   * RequireAuth, so signing back in returns to the page that was interrupted.
+   * The Sign out button. Goes to the home page (the public landing page once signed out),
+   * never through RequireAuth, so the current page is not recorded as `from`: the next
+   * session starts on the dashboard. An expired session still goes through RequireAuth to
+   * the sign-in page, so signing back in returns to the page that was interrupted.
    */
   const logout = (): void => {
     endSession();
     setExplicitLogout(true);
-    navigate('/login', { replace: true });
+    navigate('/', { replace: true, state: SIGNED_OUT });
     toast.info('Signed out.');
   };
 
   const logoutAll: AuthContextType['logoutAll'] = async () => {
     await api.logoutAll();
-    clearToken('signed_out_everywhere');
+    clearToken();
     reset();
     setExplicitLogout(true);
-    navigate('/login', { replace: true });
+    navigate('/', { replace: true, state: SIGNED_OUT });
+    toast.info('You have been signed out on all devices.');
   };
 
   const changePassword: AuthContextType['changePassword'] = async (input) => {
@@ -323,7 +324,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logoutAll,
         changePassword,
         verifyEmail,
-        adoptVerifiedSession,
         retryRestore,
       }}
     >

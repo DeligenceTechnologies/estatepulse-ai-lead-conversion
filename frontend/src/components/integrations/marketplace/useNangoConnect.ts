@@ -48,6 +48,8 @@ const permanent = (error: unknown) => error instanceof ApiError && error.status 
  */
 export function useNangoConnect() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  /** Nango's connect window is on screen (from its `ready` event until it closes). */
+  const [windowOpen, setWindowOpen] = useState(false);
   const busyRef = useRef(false);
   const uiRef = useRef<ConnectUI | null>(null);
 
@@ -78,6 +80,9 @@ export function useNangoConnect() {
 
         const onEvent = async (event: ConnectUIEvent) => {
           switch (event.type) {
+            case 'ready':
+              setWindowOpen(true);
+              return;
             case 'connect': {
               const { providerConfigKey, connectionId, isPending } = event.payload;
               if (isPending) {
@@ -100,6 +105,7 @@ export function useNangoConnect() {
               return;
             case 'close':
               uiRef.current = null;
+              setWindowOpen(false);
               if (confirming) finish(await confirming);
               else if (!lastError) finish({ kind: 'cancelled' });
               else if (lastError.type === 'window_closed') finish({ kind: 'cancelled', hint: WINDOW_CLOSED_HINT });
@@ -123,6 +129,7 @@ export function useNangoConnect() {
     } finally {
       busyRef.current = false;
       setBusyKey(null);
+      setWindowOpen(false);
     }
   }, []);
 
@@ -132,5 +139,5 @@ export function useNangoConnect() {
     [run],
   );
 
-  return { connect, reconnect, busyKey, busy: busyKey !== null };
+  return { connect, reconnect, busyKey, busy: busyKey !== null, windowOpen };
 }

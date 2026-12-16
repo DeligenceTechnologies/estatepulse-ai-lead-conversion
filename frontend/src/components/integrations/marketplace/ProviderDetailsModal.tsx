@@ -6,6 +6,7 @@ import { Button } from '../../common/Button';
 import { SheetModal } from '../../common/SheetModal';
 import { Notice } from '../../calendar/shared/ui';
 import { ConnectionRow } from './ConnectionRow';
+import { GoogleVerificationNote, isGoogleProvider } from './GoogleVerificationNote';
 import { ProviderLogo, ProviderStatusBadge } from './parts';
 
 const POLL_MS = 3_000;
@@ -146,6 +147,8 @@ export const ProviderDetailsModal: React.FC<{
                   </Button>
                 )}
               </div>
+
+              {canConnect && isGoogleProvider(providerId) && <GoogleVerificationNote />}
 
               {connected.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-800 px-4 py-6 text-center text-xs text-slate-500">

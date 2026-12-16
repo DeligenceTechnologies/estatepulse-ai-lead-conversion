@@ -5,13 +5,15 @@ import { AuditService } from '@/audit/audit.service';
 import type { AuthContext } from '@/auth/auth.types';
 import { httpError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { isPlatformAdmin } from '@/admin/platform-admin';
 import type { NangoEnv } from '@/common/utils/interface';
+import { NANGO_WEBHOOK_ROUTE } from '../integrations.constants';
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { ConnectionsService } from '../connections/connections.service';
 import { NangoService } from '../nango/nango.service';
-import { NangoEnvCredentialsSync } from '../nango/env-credentials-sync.service';
+import { NangoEnvCredentialsSync, type EnvSyncOutcome } from '../nango/env-credentials-sync.service';
 import { pickIntegration } from '../providers/providers.service';
-import { OAuthEnvCredentials, type EnvOAuthApp } from '../nango/oauth-env';
+import { OAuthEnvCredentials, type EnvKeysInfo, type EnvOAuthApp } from '../nango/oauth-env';
 import { clientIdProblem, credentialKindOf, isGoogleOAuth, parseScopes, scopesOf, type CredentialKind } from '../nango/credentials';
 import type { CatalogQueryDto, CreateNangoIntegrationDto, DeleteNangoIntegrationQueryDto, UpdateNangoIntegrationDto } from './nango-admin.dto';
 
@@ -50,6 +52,9 @@ export interface CatalogEntry {
   envCredentials: boolean;
   /** The .env variables that would hold them (names only). */
   envVars: string[];
+  /** Which prefix the .env keys come from ('GOOGLE_SHEET', 'GOOGLE'), and the client ID shortened. */
+  envSource: string | null;
+  envClientIdHint: string | null;
 }
 
 export interface ManagedIntegration {
@@ -73,6 +78,8 @@ export interface ManagedIntegration {
   /** The stored client ID differs from the .env one (the .env was changed since). */
   envDiffers: boolean;
   envVars: string[];
+  envSource: string | null;
+  envClientIdHint: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -92,31 +99,96 @@ export interface ManagedIntegrationDetail extends ManagedIntegration {
   oauthCallbackUrl: string;
 }
 
-/** A user id as the database makes them (uuid). */
-const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** One provider RealtyVA supports, as the .env and Nango see it: the admin console's ".env setup" table. */
+export interface EnvSetupRow {
+  provider: string;
+  displayName: string;
+  logoUrl: string | null;
+  credentialKind: CredentialKind;
+  google: boolean;
+  env: Omit<EnvKeysInfo, 'state'> & {
+    /** not_needed: customers type their own key (API key providers). invalid: the .env client ID is unusable. */
+    state: EnvKeysInfo['state'] | 'invalid' | 'not_needed';
+    problem: string | null;
+  };
+  nango: {
+    /**
+     * missing: not added. in_sync: matches the .env. differs: the .env has other keys or scopes.
+     * own_keys: keys were typed in the admin console (none in the .env). ready: added, needs no keys.
+     * manual: an app-style provider, set up by hand.
+     */
+    state: 'missing' | 'in_sync' | 'differs' | 'own_keys' | 'ready' | 'manual';
+    uniqueKey: string | null;
+    /** What Apply changes when state is differs: 'client ID', 'client secret', 'scopes', 'missing fields'. */
+    differs: string[];
+    liveConnections: number;
+  };
+  /** What Apply does for it: add it to Nango, put the .env keys on it, or nothing. */
+  action: 'create' | 'update' | null;
+  /** Why the last apply failed, or why it could not be checked now. */
+  error: string | null;
+}
+
+export interface EnvSetup {
+  rows: EnvSetupRow[];
+  /** The server's .env file: whether it exists and when its OAuth keys were last read (re-read when it changes). */
+  envFile: { found: boolean; readAt: string | null };
+  oauthCallbackUrl: string;
+  /** Rows Apply would change. */
+  pending: number;
+}
+
+export interface EnvApplyResult {
+  provider: string;
+  displayName: string;
+  outcome: EnvSyncOutcome | 'skipped';
+  error: string | null;
+}
+
+/** How our Nango environment is wired, for the admin console's status card. Never a secret. */
+export interface NangoStatus {
+  configured: boolean;
+  /** Our own Nango (NANGO_HOST set) rather than Nango Cloud. */
+  selfHosted: boolean;
+  /** Nango's API, e.g. https://nango.example.com. */
+  host: string;
+  /** Where customers' Connect window loads from. */
+  connectUiUrl: string;
+  oauthCallbackUrl: string;
+  /** Nango's webhooks are checked with a signing key: without one, revoked grants are only noticed on use. */
+  webhooksConfigured: boolean;
+  /** The URL to register in Nango → Environment Settings → Webhooks. Null without PUBLIC_API_URL. */
+  webhookUrl: string | null;
+  /** Whether Nango answered just now, how fast, and how many integrations it has. */
+  reachable: boolean;
+  latencyMs: number | null;
+  integrations: number | null;
+  error: string | null;
+  /** Accounts customers have connected through Nango (not disconnected). */
+  liveConnections: number;
+  checkedAt: string;
+}
 
 /** Google's OAuth client ids: "<project number>-<id>.apps.googleusercontent.com". */
 /**
- * Manages the integrations of OUR Nango environment from inside the app, so
+ * Manages the integrations of OUR Nango environment from the admin console, so
  * nobody has to open the Nango dashboard to add Google Sheets, rotate a
  * client secret or remove a provider.
  *
  * A Nango integration is shared by every organization on this server, so this
- * is a platform operator's tool: allowed only for the user ids in
- * NANGO_ADMIN_USER_IDS (and the caller must also hold "integration.update").
- * Ids, not emails: an organization's admin can create a member with any email
- * that is free and set its password, but never choose a user's id.
- * Client secrets and private keys are write-only: they are sent to Nango and
- * never returned to a browser.
+ * is RealtyVA staff's tool only: the caller must hold `platform.admin` (the
+ * admin console's role, which no customer role can be given). The routes live
+ * in AdminNangoController behind PlatformAdminGuard, and every method checks
+ * again. Client secrets and private keys are write-only: they are sent to
+ * Nango and never returned to a browser.
  */
 @Injectable()
 export class NangoAdminService implements OnApplicationBootstrap {
   private readonly logger = new Logger(NangoAdminService.name);
-  private readonly adminIds: ReadonlySet<string>;
-  private readonly autoSetup: boolean;
+  private readonly publicApiUrl: string | null;
 
   constructor(
-    config: ConfigService<NangoEnv, true>,
+    config: ConfigService<NangoEnv & { PUBLIC_API_URL?: string }, true>,
     private readonly nango: NangoService,
     private readonly adapters: AdapterRegistry,
     private readonly prisma: PrismaService,
@@ -125,16 +197,9 @@ export class NangoAdminService implements OnApplicationBootstrap {
     private readonly envApps: OAuthEnvCredentials,
     private readonly envSync: NangoEnvCredentialsSync,
   ) {
-    this.autoSetup = config.get('NANGO_AUTO_SETUP', { infer: true }) !== false;
-    const raw = (config.get('NANGO_ADMIN_USER_IDS', { infer: true }) ?? '')
-      .split(',')
-      .map((id) => id.trim().toLowerCase())
-      .filter(Boolean);
-    const bad = raw.filter((id) => !USER_ID.test(id));
-    if (bad.length) this.logger.warn(`NANGO_ADMIN_USER_IDS: ignored ${bad.length} value(s) that are not user ids`);
-    this.adminIds = new Set(raw.filter((id) => USER_ID.test(id)));
-    if (process.env.NANGO_ADMIN_EMAILS?.trim()) {
-      this.logger.warn('NANGO_ADMIN_EMAILS is no longer read: list the operators\' user ids in NANGO_ADMIN_USER_IDS instead');
+    this.publicApiUrl = (config.get('PUBLIC_API_URL', { infer: true }) ?? '').trim().replace(/\/+$/, '') || null;
+    for (const gone of ['NANGO_ADMIN_USER_IDS', 'NANGO_ADMIN_EMAILS', 'NANGO_AUTO_SETUP']) {
+      if (process.env[gone]?.trim()) this.logger.warn(`${gone} is no longer read: Nango is managed by RealtyVA staff in the admin console. Remove it from the .env.`);
     }
   }
 
@@ -148,10 +213,11 @@ export class NangoAdminService implements OnApplicationBootstrap {
    *   customer types their own key in Nango's Connect window when connecting.
    *   Missing in Nango → created empty.
    *
-   * Off with NANGO_AUTO_SETUP=false. Best effort: logs, never blocks startup.
+   * Best effort: logs, never blocks startup. An integration added or edited in
+   * the admin console is left alone unless its provider's OAuth app is in the .env.
    */
   onApplicationBootstrap(): void {
-    if (!this.autoSetup || !this.nango.configured) return;
+    if (!this.nango.configured) return;
     void this.syncWithEnv().catch((error) => this.logger.warn(`Nango sync with .env skipped: ${(error as Error).message}`));
   }
 
@@ -172,7 +238,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
         ready.push(provider.name);
         continue;
       }
-      if (kind !== 'oauth') continue; // GitHub-App style providers stay manual (Manage Nango).
+      if (kind !== 'oauth') continue; // GitHub-App style providers stay manual (admin console → Integrations).
 
       const outcome = await this.envSync.sync(provider.name, provider);
       if (outcome === 'no_env') {
@@ -198,10 +264,158 @@ export class NangoAdminService implements OnApplicationBootstrap {
 
   async access(auth: AuthContext): Promise<NangoAccess> {
     const base = { nangoConfigured: this.nango.configured, oauthCallbackUrl: this.nango.oauthCallbackUrl };
-    if (!this.adminIds.size) return { ...base, allowed: false, reason: 'No platform operators are set up (NANGO_ADMIN_USER_IDS is empty).' };
-    if (!this.adminIds.has(auth.userId.toLowerCase())) return { ...base, allowed: false, reason: 'Only platform operators can manage Nango integrations.' };
+    if (!isPlatformAdmin(auth.permissions)) return { ...base, allowed: false, reason: 'Only RealtyVA staff can manage Nango integrations.' };
     if (!this.nango.configured) return { ...base, allowed: false, reason: 'Nango is not configured on this server (NANGO_SECRET_KEY is unset).' };
     return { ...base, allowed: true, reason: null };
+  }
+
+  /**
+   * Every provider RealtyVA supports: whether its OAuth app is in the .env
+   * (read live: no restart needed), whether Nango has it, and whether Nango
+   * matches the .env. Read-only.
+   */
+  async envSetup(auth: AuthContext): Promise<EnvSetup> {
+    await this.assertOperator(auth);
+    return this.envSetupOf();
+  }
+
+  /**
+   * Makes Nango match the .env for the given providers (all supported ones when
+   * none are given): adds what is missing and puts the .env keys and the scopes
+   * RealtyVA needs on what differs. Integrations whose keys are not in the .env
+   * are left alone. Returns what happened per provider and the refreshed table.
+   */
+  async applyEnv(auth: AuthContext, only: string[] | undefined): Promise<{ results: EnvApplyResult[]; setup: EnvSetup }> {
+    await this.assertOperator(auth);
+    this.envApps.reload();
+    const supported = this.adapters.all().map((a) => a.provider);
+    const unknown = (only ?? []).filter((p) => !supported.includes(p));
+    if (unknown.length) throw httpError(422, 'VALIDATION_ERROR', `RealtyVA does not support ${unknown.join(', ')}.`);
+    const targets = only?.length ? [...new Set(only)] : supported;
+
+    const [catalog, configured] = await Promise.all([this.nango.listCatalog(), this.freshConfigured()]);
+    const results: EnvApplyResult[] = [];
+    for (const provider of targets) {
+      const entry = catalog.find((p) => p.name === provider) ?? null;
+      const displayName = entry?.display_name ?? provider;
+      if (!entry) {
+        results.push({ provider, displayName, outcome: 'failed', error: `Nango's catalog has no provider called "${provider}".` });
+        continue;
+      }
+      const kind = credentialKindOf(entry.auth_mode);
+      if (kind === 'none') {
+        if (configured.some((c) => c.provider === provider)) {
+          results.push({ provider, displayName, outcome: 'in_sync', error: null });
+          continue;
+        }
+        try {
+          await this.nango.createIntegration({ provider, unique_key: provider });
+          results.push({ provider, displayName, outcome: 'created', error: null });
+        } catch (error) {
+          results.push({ provider, displayName, outcome: 'failed', error: (error as Error).message });
+        }
+        continue;
+      }
+      if (kind !== 'oauth') {
+        results.push({ provider, displayName, outcome: 'skipped', error: null });
+        continue;
+      }
+      this.envSync.forget(provider);
+      const outcome = await this.envSync.sync(provider, entry);
+      results.push({ provider, displayName, outcome, error: outcome === 'failed' || outcome === 'invalid_env' ? this.envSync.lastError(provider) : null });
+    }
+
+    const changed = results.filter((r) => r.outcome === 'created' || r.outcome === 'updated' || r.outcome === 'failed');
+    if (changed.length) {
+      this.audit.quietly({
+        orgId: auth.organizationId,
+        actorType: 'user',
+        actorId: auth.userId,
+        action: 'nango.env_applied',
+        entityType: 'nango_integration',
+        payload: { results: changed.map((r) => ({ provider: r.provider, outcome: r.outcome })) },
+      });
+    }
+    this.logger.log(`Nango .env keys applied by user ${auth.userId}: ${results.map((r) => `${r.provider} ${r.outcome}`).join(', ')}`);
+    return { results, setup: await this.envSetupOf() };
+  }
+
+  private async envSetupOf(): Promise<EnvSetup> {
+    const [catalog, configured, counts] = await Promise.all([this.nango.listCatalog(), this.freshConfigured(), this.liveCounts()]);
+    const rows = await Promise.all(
+      this.adapters.all().map(async (adapter): Promise<EnvSetupRow | null> => {
+        const entry = catalog.find((p) => p.name === adapter.provider);
+        if (!entry) return null;
+        const kind = credentialKindOf(entry.auth_mode);
+        const google = isGoogleOAuth(entry);
+        const existing = pickIntegration(entry.name, configured.filter((c) => c.provider === entry.name));
+        const base = { provider: entry.name, displayName: entry.display_name ?? entry.name, logoUrl: entry.logo_url || null, credentialKind: kind, google };
+        const live = existing ? (counts.get(existing.unique_key) ?? 0) : 0;
+        const notNeeded = { state: 'not_needed' as const, source: null, clientIdHint: null, scopesSet: false, unpaired: null, vars: [], problem: null };
+
+        if (kind !== 'oauth') {
+          const state = existing ? 'ready' : kind === 'none' ? 'missing' : 'manual';
+          return {
+            ...base,
+            env: notNeeded,
+            nango: { state, uniqueKey: existing?.unique_key ?? null, differs: [], liveConnections: live },
+            action: kind === 'none' && !existing ? 'create' : null,
+            error: null,
+          };
+        }
+
+        const info = this.envApps.inspect(entry.name, google);
+        try {
+          const preview = await this.envSync.preview(entry.name, entry, configured);
+          const state =
+            preview.state === 'missing' || preview.state === 'in_sync' || preview.state === 'differs' ? preview.state : preview.uniqueKey ? 'own_keys' : 'missing';
+          return {
+            ...base,
+            env: { ...info, state: preview.state === 'invalid_env' ? 'invalid' : info.state, problem: preview.problem },
+            nango: { state, uniqueKey: preview.uniqueKey, differs: preview.differs, liveConnections: live },
+            action: preview.state === 'missing' ? 'create' : preview.state === 'differs' ? 'update' : null,
+            error: this.envSync.lastError(entry.name),
+          };
+        } catch (error) {
+          return {
+            ...base,
+            env: { ...info, problem: null },
+            nango: { state: existing ? 'own_keys' : 'missing', uniqueKey: existing?.unique_key ?? null, differs: [], liveConnections: live },
+            action: null,
+            error: `Could not compare with Nango: ${(error as Error).message}`,
+          };
+        }
+      }),
+    );
+    const list = rows.filter((r): r is EnvSetupRow => r !== null).sort((a, b) => a.displayName.localeCompare(b.displayName));
+    return { rows: list, envFile: this.envApps.fileInfo(), oauthCallbackUrl: this.nango.oauthCallbackUrl, pending: list.filter((r) => r.action).length };
+  }
+
+  /** How Nango is wired and whether it answers now. Works without NANGO_SECRET_KEY too, to say so. */
+  async status(auth: AuthContext): Promise<NangoStatus> {
+    if (!isPlatformAdmin(auth.permissions)) throw httpError(403, 'NANGO_ADMIN_FORBIDDEN', 'Only RealtyVA staff can manage Nango integrations.');
+    const ui = this.nango.connectUi;
+    const live = await this.liveCounts();
+    const base = {
+      configured: this.nango.configured,
+      selfHosted: Boolean(ui.apiURL),
+      host: ui.apiURL ?? 'https://api.nango.dev',
+      connectUiUrl: ui.baseURL ?? 'https://connect.nango.dev',
+      oauthCallbackUrl: this.nango.oauthCallbackUrl,
+      webhooksConfigured: this.nango.webhooksConfigured,
+      webhookUrl: this.publicApiUrl ? `${this.publicApiUrl}/${NANGO_WEBHOOK_ROUTE}` : null,
+      liveConnections: [...live.values()].reduce((a, b) => a + b, 0),
+      checkedAt: new Date().toISOString(),
+    };
+    if (!this.nango.configured) return { ...base, reachable: false, latencyMs: null, integrations: null, error: 'NANGO_SECRET_KEY is not set on the server.' };
+    const started = Date.now();
+    try {
+      this.nango.forgetConfigured();
+      const configs = await this.nango.listConfigured(true);
+      return { ...base, reachable: true, latencyMs: Date.now() - started, integrations: configs.length, error: null };
+    } catch (error) {
+      return { ...base, reachable: false, latencyMs: null, integrations: null, error: (error as Error).message };
+    }
   }
 
   async catalog(auth: AuthContext, query: CatalogQueryDto): Promise<CatalogEntry[]> {
@@ -501,7 +715,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
 
   private managed(c: ApiPublicIntegration, provider: ApiProvider | null, liveConnections: number, stored: ApiPublicIntegration | null = c): ManagedIntegration {
     const adapter = this.adapters.get(c.provider);
-    const creds = (stored?.credentials ?? null) as { type?: string; client_id?: string | null; scopes?: string | null } | null;
+    const creds = (stored?.credentials ?? null) as { type?: string; client_id?: string | null; client_secret?: string | null; scopes?: string | null } | null;
     const authMode = provider?.auth_mode ?? creds?.type ?? null;
     const kind = credentialKindOf(authMode);
     return {
@@ -518,7 +732,7 @@ export class NangoAdminService implements OnApplicationBootstrap {
       google: isGoogleOAuth(provider),
       credentialProblem: creds && (kind === 'oauth' || kind === 'custom') ? clientIdProblem(creds.client_id, isGoogleOAuth(provider)) : null,
       missingScopes: creds ? this.missingScopes(c.provider, scopesOf(creds.scopes)) : [],
-      ...this.envInfo(c.provider, kind, isGoogleOAuth(provider), creds?.client_id ?? null),
+      ...this.envInfo(c.provider, kind, isGoogleOAuth(provider), creds),
       createdAt: c.created_at ? new Date(c.created_at).toISOString() : null,
       updatedAt: c.updated_at ? new Date(c.updated_at).toISOString() : null,
     };
@@ -538,18 +752,28 @@ export class NangoAdminService implements OnApplicationBootstrap {
       suggestedScopes: adapter ? [...adapter.requiredScopes] : [...((p as { default_scopes?: string[] }).default_scopes ?? [])],
       configuredKeys,
       google: isGoogleOAuth(p),
-      envCredentials: this.envInfo(p.name, credentialKindOf(p.auth_mode), isGoogleOAuth(p), null).envCredentials,
-      envVars: this.envInfo(p.name, credentialKindOf(p.auth_mode), isGoogleOAuth(p), null).envVars,
+      ...(({ envCredentials, envVars, envSource, envClientIdHint }) => ({ envCredentials, envVars, envSource, envClientIdHint }))(
+        this.envInfo(p.name, credentialKindOf(p.auth_mode), isGoogleOAuth(p), null),
+      ),
     };
   }
 
-  private envInfo(provider: string, kind: CredentialKind, google: boolean, storedClientId: string | null): { envCredentials: boolean; envDiffers: boolean; envVars: string[] } {
-    if (kind !== 'oauth') return { envCredentials: false, envDiffers: false, envVars: [] };
+  /** `stored`: the integration's stored credentials, to tell whether the .env has other keys (compared here, never sent out). */
+  private envInfo(
+    provider: string,
+    kind: CredentialKind,
+    google: boolean,
+    stored: { client_id?: string | null; client_secret?: string | null } | null,
+  ): { envCredentials: boolean; envDiffers: boolean; envVars: string[]; envSource: string | null; envClientIdHint: string | null } {
+    if (kind !== 'oauth') return { envCredentials: false, envDiffers: false, envVars: [], envSource: null, envClientIdHint: null };
     const env = this.envApps.for(provider, google);
+    const info = this.envApps.inspect(provider, google);
     return {
       envCredentials: Boolean(env),
-      envDiffers: Boolean(env && storedClientId && env.clientId !== storedClientId),
-      envVars: this.envApps.names(provider, google),
+      envDiffers: Boolean(env && stored && (stored.client_id !== env.clientId || (stored.client_secret != null && stored.client_secret !== env.clientSecret))),
+      envVars: info.vars,
+      envSource: info.source,
+      envClientIdHint: info.clientIdHint,
     };
   }
 
@@ -590,6 +814,6 @@ export class NangoAdminService implements OnApplicationBootstrap {
 
   private async assertOperator(auth: AuthContext): Promise<void> {
     const access = await this.access(auth);
-    if (!access.allowed) throw httpError(403, 'NANGO_ADMIN_FORBIDDEN', access.reason ?? 'Only platform operators can manage Nango integrations.');
+    if (!access.allowed) throw httpError(403, 'NANGO_ADMIN_FORBIDDEN', access.reason ?? 'Only RealtyVA staff can manage Nango integrations.');
   }
 }

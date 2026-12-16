@@ -47,6 +47,8 @@ oauth_config:
   redirect_urls:
     - https://localhost:3443/oauth/callback   # local Docker Nango (nango-local/), same URL for every developer
     - https://nango.realtyva.ai/oauth/callback   # old shared Nango; now production only, remove once everyone moved
+    # Sign in with Slack, for members linking their own Slack account (the backend's PUBLIC_API_URL + /slack/sign-in/callback).
+    - https://scrophulariaceous-vina-unenclosed.ngrok-free.dev/slack/sign-in/callback
   scopes:
     bot:
       - app_mentions:read   # @mention in a channel: answered in a thread, or "message me in DM" when the office keeps it off
@@ -58,7 +60,13 @@ oauth_config:
       - im:history          # receive DMs sent to the bot (message.im)
       - im:write            # open a DM with an agent for personal alerts and the link button
       - users:read          # needed with users:read.email
-      - users:read.email    # find an agent's Slack user by email for DM alerts
+      - users:read.email    # find an agent who has not linked a Slack account by email, for DM alerts; also user_change
+    # Sign in with Slack only: proves which Slack account a member links. Never part of the bot install (Nango asks for the
+    # bot scopes alone), and the user token is revoked right after the check.
+    user:
+      - openid
+      - email
+      - profile
 
 settings:
   # The Request URLs are the ngrok dev domain that points at the local backend (port 4000).
@@ -71,6 +79,7 @@ settings:
       - message.im
       - app_uninstalled
       - tokens_revoked
+      - user_change         # a linked member deactivated in Slack is unlinked; a new email or name is shown (users:read)
   interactivity:
     is_enabled: true
     request_url: https://scrophulariaceous-vina-unenclosed.ngrok-free.dev/webhooks/slack/interactions

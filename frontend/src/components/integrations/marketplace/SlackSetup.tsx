@@ -182,7 +182,7 @@ export const SlackSetup: React.FC<{
         <span>
           Send agents alerts about their own leads as a direct message (marked <User className="inline w-3 h-3 text-slate-500" />)
           <span className="block text-2xs text-slate-500">
-            An agent is found by the email they sign in to RealtyVA with. Agents who are not in this Slack workspace are skipped.
+            They go to the Slack account the agent linked; an agent who has not linked one is found by their RealtyVA email. Agents who are not in this Slack workspace are skipped.
           </span>
         </span>
       </label>

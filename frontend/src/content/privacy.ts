@@ -27,6 +27,7 @@ export const PRIVACY: LegalDocument = {
           'Account users: the owners and agents who sign in to the Service.',
           'Leads: the people our customers contact through the Service.',
           'People who contact us: anyone who sends us a message, books a demo or asks for a demo call from our website.',
+          'Website visitors: anyone who opens a page of our website or the Service.',
         ],
         'For leads, the customer decides who is contacted and why, and we handle that information on the customer’s behalf and on their instructions. If you were contacted by a business using the Service and have a question or request about your information, please contact that business first. We will help them respond.',
       ],
@@ -39,10 +40,10 @@ export const PRIVACY: LegalDocument = {
         [
           'name, email address, phone number, and the name and time zone of your organization;',
           'your password, stored in hashed form;',
-          'the IP address and browser details of each sign-in session;',
+          'the browser and device of each sign-in session (not its IP address);',
           'working details an owner sets for agents, such as territories, working hours and lead capacity;',
           'what you ask Ask RealtyVA, its answers, and anything you ask it to remember;',
-          'if you connect Slack, the link between your Slack user and your account;',
+          'if you link your Slack account, the link between your Slack user and your RealtyVA account, with the Slack name and email shown for it;',
           'if your organization subscribes to a paid plan, the plan and its billing status. Card details are collected by our payment provider; we do not receive or store full card numbers.',
         ],
         'About leads, as provided by the customer or collected during contact:',
@@ -57,7 +58,12 @@ export const PRIVACY: LegalDocument = {
         [
           'what your message is about, your name, email address and message, and your company and phone number if you give them;',
           'if you book a demo, the name, email address and answers you enter on the booking page;',
-          'if you ask for a demo call, the first name, phone number and company name you enter, and the call itself, which runs through our telephony provider (currently Telnyx) and may be kept there, including what was said. We keep the phone number for one day, to limit how many demo calls a number gets each day.',
+          'if you ask for a demo call, the name, email address, phone number and company name you enter, whether the call was placed and answered and how long it lasted, and the call itself, which runs through our telephony provider (currently Telnyx) and may be kept there, including what was said.',
+        ],
+        'About website visitors:',
+        [
+          'which pages are opened, the site you came from and any campaign tags in the link, your device type, browser, operating system and time zone, and whether you were signed in. We count visitors without cookies and without your network (IP) address: your browser makes a random code each day and keeps it in its local storage, and we keep only a scrambled form of that code, which cannot be linked to you or to another day;',
+          'to protect the Service, requests that look like misuse, such as failed sign-ins, password-reset requests, requests blocked by rate limits and attempts to reach pages that do not exist for scanning, with the browser details and, for sign-in and password-reset requests, the email address entered. We do not keep the network (IP) address for this.',
         ],
         'We also store the credentials you give us for connected services, such as your telephony provider. These are stored encrypted.',
       ],
@@ -101,7 +107,8 @@ export const PRIVACY: LegalDocument = {
       body: [
         'We keep account and lead information while the organization’s account is open, so the Service can work. An owner can ask us to delete their organization and its data by contacting us.',
         'Recordings and conversation history held with the telephony provider are also subject to that provider’s settings and retention rules.',
-        'Messages sent through our website are kept so we can answer them and follow up. You can ask us to delete yours at any time.',
+        'Messages sent through our website and demo-call requests are kept so we can answer them and follow up. You can ask us to delete yours at any time.',
+        'Website visit counts and the security log described above are deleted after 180 days.',
       ],
     },
     {
@@ -109,7 +116,7 @@ export const PRIVACY: LegalDocument = {
       heading: 'Cookies and local storage',
       body: [
         'We use a sign-in cookie to keep you signed in. Your browser’s local storage remembers display preferences, such as light or dark mode, and keeps a copy of recent account data, such as leads and conversations, so the app loads quickly. That copy is removed when you sign out or your session ends. On a shared computer, always sign out when you finish.',
-        'We do not use advertising or tracking cookies.',
+        'We do not use advertising or tracking cookies. Visits to our website are counted without cookies: your browser keeps a random code for the day in its local storage, as described above.',
         'The site loads its fonts from Google Fonts, so your browser makes a request to Google when a page loads.',
       ],
     },

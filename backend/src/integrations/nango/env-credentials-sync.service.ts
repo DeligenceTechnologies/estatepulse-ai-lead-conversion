@@ -21,6 +21,18 @@ export type EnvSyncOutcome =
   /** Nango could not be read or written; logged. */
   | 'failed';
 
+/** How Nango compares with the .env for one provider, without changing anything. */
+export interface EnvSyncPreview {
+  /** no_env: no keys in the .env. invalid_env: the .env client ID is unusable. missing: nothing in Nango yet. */
+  state: 'no_env' | 'invalid_env' | 'missing' | 'in_sync' | 'differs';
+  /** The integration Connect uses for this provider, when there is one. */
+  uniqueKey: string | null;
+  /** What an apply would change: 'client ID', 'client secret', 'scopes', 'missing fields'. */
+  differs: string[];
+  /** Why the .env client ID is unusable, when state is invalid_env. */
+  problem: string | null;
+}
+
 /** A provider found in sync is not checked again for this long (several clicks on Connect cost one check). */
 const IN_SYNC_TTL_MS = 60_000;
 
@@ -31,7 +43,7 @@ const IN_SYNC_TTL_MS = 60_000;
  * app is "edit the .env, restart", and the next Connect already uses it.
  *
  * Runs right before every connect and reconnect session (ConnectionsService),
- * whatever NANGO_AUTO_SETUP says: a session opened on stale keys sends the
+ * as well as at startup: a session opened on stale keys sends the
  * customer to the provider with the old app's client ID, which fails on the
  * provider's own page ("redirect URI doesn't match", "invalid client").
  * Best effort: a failure is logged and the connect goes ahead with what Nango has.
@@ -41,6 +53,8 @@ export class NangoEnvCredentialsSync {
   private readonly logger = new Logger(NangoEnvCredentialsSync.name);
   private readonly inflight = new Map<string, Promise<EnvSyncOutcome>>();
   private readonly inSyncAt = new Map<string, number>();
+  /** The last sync failure per provider, in a sentence, for the admin console. */
+  private readonly errors = new Map<string, string>();
 
   constructor(
     private readonly nango: NangoService,
@@ -66,6 +80,7 @@ export class NangoEnvCredentialsSync {
    * Nango's catalog (the startup sweep); otherwise it is read here.
    */
   async sync(provider: string, catalog?: ApiProvider | null): Promise<EnvSyncOutcome> {
+    this.errors.delete(provider);
     try {
       const entry = catalog === undefined ? await this.nango.catalogProvider(provider).catch(() => null) : catalog;
       if (entry && credentialKindOf(entry.auth_mode) !== 'oauth') return 'not_oauth';
@@ -79,13 +94,17 @@ export class NangoEnvCredentialsSync {
       const problem = clientIdProblem(env.clientId, google);
       if (problem) {
         this.logger.error(`${env.source}_CLIENT_ID in the .env is invalid for ${provider}: ${problem}`);
+        this.errors.set(provider, `${env.source}_CLIENT_ID in the .env: ${problem}`);
         return 'invalid_env';
       }
 
       const existing = (await this.nango.listConfigured(true)).filter((c) => c.provider === provider);
       if (!existing.length) {
         // Without the catalog the auth mode is unknown: creating blind could make a wrong integration.
-        if (!entry) return 'failed';
+        if (!entry) {
+          this.errors.set(provider, 'Nango’s provider catalog could not be read, so the integration was not created. Try again.');
+          return 'failed';
+        }
         await this.nango.createIntegration({ provider, unique_key: provider, credentials: this.credentials(entry.auth_mode, env, [], provider) });
         this.logger.log(`Nango integration "${provider}" created with the keys in ${env.source}_*`);
         this.markInSync(provider);
@@ -93,15 +112,39 @@ export class NangoEnvCredentialsSync {
       }
 
       // Only the integration Connect opens sessions on. Extra integrations of the same provider (another
-      // OAuth app on purpose, made in Manage Nango) are an operator's choice and are left alone.
+      // OAuth app on purpose, made in the admin console) are an operator's choice and are left alone.
       const target = pickIntegration(provider, existing);
       const updated = target ? await this.syncIntegration(target, entry, env, provider) : false;
       this.markInSync(provider);
       return updated ? 'updated' : 'in_sync';
     } catch (error) {
       this.logger.warn(`Could not sync the Nango keys of ${provider} with the .env: ${(error as Error).message}`);
+      this.errors.set(provider, (error as Error).message);
       return 'failed';
     }
+  }
+
+  /** Why the last sync of `provider` failed, or null. */
+  lastError(provider: string): string | null {
+    return this.errors.get(provider) ?? null;
+  }
+
+  /**
+   * What `sync` would do for `provider`, read-only. `configured` is Nango's
+   * integration list, passed by a caller previewing many providers at once.
+   */
+  async preview(provider: string, catalog: ApiProvider | null, configured: ApiPublicIntegration[]): Promise<EnvSyncPreview> {
+    const google = isGoogleOAuth(catalog);
+    const existing = configured.filter((c) => c.provider === provider);
+    const uniqueKey = pickIntegration(provider, existing)?.unique_key ?? null;
+    const env = this.envApps.for(provider, google);
+    if (!env) return { state: 'no_env', uniqueKey, differs: [], problem: null };
+    const problem = clientIdProblem(env.clientId, google);
+    if (problem) return { state: 'invalid_env', uniqueKey, differs: [], problem: `${env.source}_CLIENT_ID: ${problem}` };
+    if (!uniqueKey) return { state: 'missing', uniqueKey: null, differs: [], problem: null };
+    const current = await this.nango.getIntegration(uniqueKey, true);
+    const { differs } = this.compare(current, env, provider, true);
+    return { state: differs.length ? 'differs' : 'in_sync', uniqueKey, differs, problem: null };
   }
 
   /** Forgets that `provider` was in sync, so the next connect checks again (after an operator edits it in the app). */
@@ -112,14 +155,9 @@ export class NangoEnvCredentialsSync {
 
   private async syncIntegration(integration: ApiPublicIntegration, entry: ApiProvider | null, env: EnvOAuthApp, provider: string): Promise<boolean> {
     const current = await this.nango.getIntegration(integration.unique_key, true);
-    const stored = (current.credentials ?? {}) as { type?: string; client_id?: string | null; client_secret?: string | null; scopes?: unknown };
-    // The scopes chosen in Nango stay; a scope list in the .env (<PROVIDER>_SCOPES) wins over them.
-    // Either way the scopes RealtyVA needs for this provider are added, so a connect always asks for them.
-    const storedScopes = scopesOf(stored.scopes);
-    const keep = this.withRequired(provider, env.scopes ? parseScopes(env.scopes) : storedScopes);
-    const scopesDiffer = [...keep].sort().join(',') !== [...storedScopes].sort().join(',');
-    const missing = Boolean(current.missing_fields?.length);
-    if (stored.client_id === env.clientId && stored.client_secret === env.clientSecret && !scopesDiffer && !missing) return false;
+    const stored = (current.credentials ?? {}) as { type?: string; client_id?: string | null; client_secret?: string | null };
+    const { differs, keep } = this.compare(current, env, provider, false);
+    if (!differs.length) return false;
 
     await this.nango.updateIntegration(integration.unique_key, {
       credentials: this.credentials(entry?.auth_mode ?? stored.type ?? null, env, keep, provider),
@@ -136,17 +174,36 @@ export class NangoEnvCredentialsSync {
   }
 
   /**
+   * What differs between Nango's stored integration and the .env app. The
+   * scopes chosen in Nango stay; a scope list in the .env (<PROVIDER>_SCOPES)
+   * wins over them. Either way the scopes RealtyVA needs for this provider are
+   * added, so a connect always asks for them.
+   */
+  private compare(current: ApiPublicIntegration, env: EnvOAuthApp, provider: string, quiet: boolean): { differs: string[]; keep: string[] } {
+    const stored = (current.credentials ?? {}) as { client_id?: string | null; client_secret?: string | null; scopes?: unknown };
+    const storedScopes = scopesOf(stored.scopes);
+    const keep = this.withRequired(provider, env.scopes ? parseScopes(env.scopes) : storedScopes, quiet);
+    const differs = [
+      stored.client_id !== env.clientId && 'client ID',
+      stored.client_secret !== env.clientSecret && 'client secret',
+      [...keep].sort().join(',') !== [...storedScopes].sort().join(',') && 'scopes',
+      Boolean(current.missing_fields?.length) && 'missing fields',
+    ].filter((d): d is string => Boolean(d));
+    return { differs, keep };
+  }
+
+  /**
    * `scopes` plus the adapter's required scopes it lacks. A broader Google
    * scope covers its read-only form ("spreadsheets" covers "spreadsheets.readonly").
    * An empty list stays empty: Nango then asks for the provider's own defaults.
    */
-  private withRequired(provider: string, scopes: string[]): string[] {
+  private withRequired(provider: string, scopes: string[], quiet = false): string[] {
     if (!scopes.length) return scopes;
     const have = new Set(scopes);
     const missing = (this.adapters.get(provider)?.requiredScopes ?? []).filter(
       (s) => !have.has(s) && !(s.endsWith('.readonly') && have.has(s.slice(0, -'.readonly'.length))),
     );
-    if (missing.length) this.logger.log(`Adding the scopes ${provider} needs to its Nango integration: ${missing.join(', ')}`);
+    if (missing.length && !quiet) this.logger.log(`Adding the scopes ${provider} needs to its Nango integration: ${missing.join(', ')}`);
     return [...scopes, ...missing];
   }
 

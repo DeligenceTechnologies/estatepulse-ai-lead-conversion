@@ -219,7 +219,10 @@ export class NangoService implements OnModuleInit {
   async getIntegration(uniqueKey: string, withCredentials = false): Promise<ApiPublicIntegration> {
     const client = this.require();
     try {
-      const res = await client.getIntegration({ uniqueKey }, withCredentials ? { include: ['credentials', 'webhook'] } : { include: ['webhook'] });
+      // The SDK (0.72) turns an `include` array into one query parameter that keeps only the LAST item, so
+      // { include: ['credentials', 'webhook'] } never returned the credentials. Indexed keys reach Nango as a list.
+      const include = (withCredentials ? { 'include[0]': 'credentials', 'include[1]': 'webhook' } : { include: 'webhook' }) as unknown as Parameters<Nango['getIntegration']>[1];
+      const res = await client.getIntegration({ uniqueKey }, include);
       return res.data;
     } catch (error) {
       throw this.adminError(error, 'read the integration');

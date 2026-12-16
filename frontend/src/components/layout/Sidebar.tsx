@@ -14,8 +14,9 @@ import {
   Settings,
   ClipboardCheck,
   Copy,
-  CreditCard,
+  // CreditCard, (used by Plans & Billing, hidden for now)
   Sparkles,
+  LifeBuoy,
 } from 'lucide-react';
 import { useAssistant } from '../assistant/AssistantProvider';
 import type { AppView } from '../../context/AppContext';
@@ -24,6 +25,7 @@ import { canOpenView } from '../../lib/access';
 import { LEADS_CHANGED_EVENT, leadsApi } from '../../api/client';
 import { consentReviewCount } from '../../utils/consentReviewApi';
 import { duplicateCount } from '../../utils/duplicatesApi';
+import { useSupportUnread } from '../../utils/useSupportUnread';
 import { importReviewEnabled } from '../../utils/fileImportApi';
 import type { NavGroup, NavItem } from './DashboardSidebar';
 
@@ -94,6 +96,7 @@ export function useOwnerNav(): NavGroup[] {
   }, [canMerge]);
 
   const assistantReady = useAssistant().availability === 'ready';
+  const supportUnread = useSupportUnread();
 
   const groups: { label?: string; items: OwnerNavItem[] }[] = [
     {
@@ -157,9 +160,14 @@ export function useOwnerNav(): NavGroup[] {
         // "AI Call Agent" is the AI that calls and texts leads. The label changed so it is not mixed up with
         // Ask RealtyVA, the assistant for staff; the view id stays so /ai-settings links keep working.
         { id: 'ai_settings', label: 'AI Call Agent', icon: Bot, hint: 'Voice, script and rules for the AI that calls and texts leads' },
-        { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' },
+        // Plans & Billing is hidden for now; it comes back later. Uncomment to show it again.
+        // { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' },
         { id: 'settings', label: 'Settings', icon: Settings, hint: 'Organization, calendar, phone numbers and appearance' },
       ],
+    },
+    {
+      label: 'Help',
+      items: [{ id: 'support', label: 'Help & Support', icon: LifeBuoy, hint: 'Ask the RealtyVA team for help and follow your requests', badge: supportUnread, badgeTitle: `${supportUnread} new repl${supportUnread === 1 ? 'y' : 'ies'} from RealtyVA` }],
     },
   ];
 

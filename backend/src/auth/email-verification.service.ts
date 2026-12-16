@@ -18,7 +18,7 @@ const MAX_LINKS_PER_HOUR = 5;
 const HOUR_MS = 60 * 60_000;
 
 const invalidClaim = () =>
-  authError(HttpStatus.BAD_REQUEST, 'This sign-up can no longer sign in by itself. Sign in instead.', AuthErrorCode.SIGNUP_CLAIM_INVALID);
+  authError(HttpStatus.BAD_REQUEST, 'This sign-up can no longer be checked from here. Sign in instead.', AuthErrorCode.SIGNUP_CLAIM_INVALID);
 
 const invalidLink = () =>
   authError(
@@ -29,8 +29,8 @@ const invalidLink = () =>
 
 /**
  * Email verification for self sign-ups. An owner who registers cannot sign in
- * until they open the emailed link; opening it verifies the address and signs
- * them in. Members an admin adds are verified at creation: the admin vouches
+ * until they open the emailed link; opening it only verifies the address, and
+ * they then sign in with their password (in the tab they signed up in). Members an admin adds are verified at creation: the admin vouches
  * for the address, and their password only ever reaches them through it.
  *
  * Tokens follow PasswordResetService: 256 random bits, only the SHA-256
@@ -64,8 +64,8 @@ export class EmailVerificationService implements OnModuleInit {
 
   /**
    * The secret handed to the tab that signed up, and what to store for it. Once the emailed
-   * link is opened — in another tab, another browser or on a phone — that tab trades the
-   * secret for a session (claimSession), so the owner carries on where they signed up.
+   * link is opened — in another tab, another browser or on a phone — that tab learns it
+   * (checkClaim) and asks the owner to sign in there, so they carry on where they signed up.
    */
   newSignupClaim(): { claim: string; signupClaimHash: string; signupClaimExpiresAt: Date } {
     const claim = randomBytes(32).toString('base64url');
@@ -73,15 +73,15 @@ export class EmailVerificationService implements OnModuleInit {
   }
 
   /**
-   * The sign-up tab asking whether its address is confirmed yet. null while it is not; the
-   * account once it is, and only once: the claim is spent in the same step. Only the tab that
-   * submitted the sign-up holds the claim, and it works only after the emailed link was opened.
+   * The sign-up tab asking whether its address is confirmed yet: null while it is not, the
+   * address once it is. Only the tab that submitted the sign-up holds the claim, and it never
+   * signs anyone in: the owner still signs in with their password. Spent once it answers yes.
    */
-  async claimSession(claim: string): Promise<User | null> {
+  async checkClaim(claim: string): Promise<{ email: string } | null> {
     const signupClaimHash = sha256Hex(claim);
     const user = await this.prisma.user.findUnique({
       where: { signupClaimHash },
-      include: { organization: { select: { status: true } } },
+      select: { id: true, email: true, status: true, emailVerifiedAt: true, signupClaimExpiresAt: true, organization: { select: { status: true } } },
     });
     if (
       !user ||
@@ -94,14 +94,11 @@ export class EmailVerificationService implements OnModuleInit {
     }
     if (!user.emailVerifiedAt) return null;
 
-    // Spends the claim; a second poll racing this one finds it gone.
-    const spent = await this.prisma.user.updateMany({
+    await this.prisma.user.updateMany({
       where: { id: user.id, signupClaimHash },
       data: { signupClaimHash: null, signupClaimExpiresAt: null },
     });
-    if (spent.count === 0) throw invalidClaim();
-    const { organization: _organization, ...account } = user;
-    return account;
+    return { email: user.email };
   }
 
   /** Sends the first link right after sign-up. Never throws: the owner can ask for another. */
@@ -124,7 +121,7 @@ export class EmailVerificationService implements OnModuleInit {
     );
   }
 
-  /** Verifies the address the link was sent to and returns the account to sign in. */
+  /** Verifies the address the link was sent to. Starts no session. */
   async verify(token: string, meta: SessionMeta): Promise<User> {
     const record = await this.prisma.emailVerificationToken.findUnique({
       where: { tokenHash: sha256Hex(token) },

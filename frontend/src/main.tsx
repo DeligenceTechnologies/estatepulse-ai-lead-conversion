@@ -5,6 +5,7 @@ import {ToastContainer} from 'react-toastify';
 import {ErrorBoundary} from './components/common/ErrorBoundary.tsx';
 import {AuthProvider} from './context/AuthContext.tsx';
 import {Root} from './Root.tsx';
+import {SiteVisitTracker} from './lib/siteVisit';
 import {useTheme} from './lib/theme';
 import './index.css';
 
@@ -19,6 +20,8 @@ createRoot(document.getElementById('root')!).render(
     <ErrorBoundary variant="page">
       <BrowserRouter>
         <AuthProvider>
+          {/* Counts page views for the admin console's Site activity (no cookie). */}
+          <SiteVisitTracker />
           <Root />
         </AuthProvider>
       </BrowserRouter>

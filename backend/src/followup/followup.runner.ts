@@ -4,6 +4,7 @@ import { CallDisposition, CallStatus, ConsentStatus, EnrollmentStatus, LeadStatu
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
+import { isOrgSuspended } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_RECHECK_MS, gateLine, nextLeadContactAt } from '@/common/utils/quiet-hours';
 import { LeadStateService } from '@/lead/lead-state.service';
@@ -18,6 +19,10 @@ import { SmsConversationService } from '@/telnyx/sms/sms-conversation.service';
 import { fillTemplate } from '@/telnyx/template';
 import { FollowupService, stepsOf, type SequenceStep } from './followup.service';
 import { unmetCondition, type JourneyFacts } from './journey';
+import { heartbeat } from '@/common/service/system-telemetry';
+
+/** How often a step of a suspended organization looks again. */
+const SUSPENDED_RECHECK_MS = 30 * 60_000;
 
 interface ClaimedEnrollment {
   id: string;
@@ -79,6 +84,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   private async tick(): Promise<void> {
+    heartbeat('followups', this.config.get('FOLLOWUP_POLL_MS', { infer: true }));
     if (this.running || this.stopped) return;
     this.running = true;
     this.inFlight = (async () => {
@@ -126,6 +132,10 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
 
   private async execute(row: ClaimedEnrollment): Promise<void> {
     try {
+      // Suspended by RealtyVA staff: the step waits, unspent, and is looked at again every half hour.
+      if (await isOrgSuspended(this.prisma, row.organization_id)) {
+        return void (await this.deferTo(row, new Date(Date.now() + SUSPENDED_RECHECK_MS)));
+      }
       const lead = await this.liveLead(row);
       if (!lead) return;
 

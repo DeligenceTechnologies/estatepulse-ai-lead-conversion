@@ -13,6 +13,7 @@ import { AssistantConfig } from './assistant.config';
 import { ToolRegistry } from './tools/tool-registry.service';
 import { UpdateAssistantSettingsDto } from './dto/update-assistant-settings.dto';
 import { AssistantUsageService } from './assistant-usage.service';
+import { AiPlatformService } from './platform/ai-platform.service';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import { AssistantThreadService } from './assistant-thread.service';
@@ -39,6 +40,7 @@ export class AssistantController {
     private readonly config: AssistantConfig,
     private readonly registry: ToolRegistry,
     private readonly actions: AssistantActionService,
+    private readonly platform: AiPlatformService,
   ) {}
 
   /** Settings > Ask RealtyVA: the office's switch, monthly limit and microphone, with this month's spend. */
@@ -50,7 +52,7 @@ export class AssistantController {
       this.usage.summary(auth.organizationId),
       this.settings.rolesWithAccess(auth.organizationId),
     ]);
-    return { settings, usage, rolesWithAccess, chatRetentionDays: CHAT_RETENTION_DAYS, serverEnabled: this.config.enabled, canEdit: this.settings.canEdit(auth) };
+    return { settings, usage, rolesWithAccess, chatRetentionDays: CHAT_RETENTION_DAYS, serverEnabled: this.config.enabled && (await this.platform.enabled()), canEdit: this.settings.canEdit(auth) };
   }
 
   @Put('settings')
@@ -58,7 +60,7 @@ export class AssistantController {
   async updateSettings(@CurrentAuth() auth: AuthContext, @Body() body: UpdateAssistantSettingsDto) {
     const settings = await this.settings.update(auth, body);
     const [usage, rolesWithAccess] = await Promise.all([this.usage.summary(auth.organizationId), this.settings.rolesWithAccess(auth.organizationId)]);
-    return { settings, usage, rolesWithAccess, chatRetentionDays: CHAT_RETENTION_DAYS, serverEnabled: this.config.enabled, canEdit: true };
+    return { settings, usage, rolesWithAccess, chatRetentionDays: CHAT_RETENTION_DAYS, serverEnabled: this.config.enabled && (await this.platform.enabled()), canEdit: true };
   }
 
   /** Everything the assistant did in the office, for owners to review. */

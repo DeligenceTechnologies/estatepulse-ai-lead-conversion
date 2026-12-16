@@ -36,6 +36,8 @@ const APP_VIEWS = [
   'settings',
   // Live API: plans, Stripe checkout and plan changes (GET /api/billing/*).
   'pricing',
+  // Live API: requests to the RealtyVA team (/api/v1/support). Everyone may open it.
+  'support',
 ] as const;
 
 export type AppView = (typeof APP_VIEWS)[number];

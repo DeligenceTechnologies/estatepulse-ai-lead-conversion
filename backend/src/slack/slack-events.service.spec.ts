@@ -21,6 +21,7 @@ const setup = (opts: { secret?: string | null; rows?: { nangoConnectionId: strin
   const proxied: { method?: string; endpoint: string; data?: any; retries?: number }[] = [];
   const reauth: { id: string; reason: string }[] = [];
   const assistant = { dms: [] as unknown[][], clicks: [] as unknown[][], mentions: [] as unknown[][] };
+  const userChanges: unknown[][] = [];
   const rows = opts.rows ?? [{ nangoConnectionId: 'nango-conn-1', providerConfigKey: 'slack' }];
   const service = new SlackEventsService(
     {
@@ -45,8 +46,9 @@ const setup = (opts: { secret?: string | null; rows?: { nangoConnectionId: strin
       onMention: async (...args: unknown[]) => void assistant.mentions.push(args),
       onBlockActions: async (...args: unknown[]) => void assistant.clicks.push(args),
     } as any,
+    { onSlackUserChanged: async (...args: unknown[]) => void userChanges.push(args) } as any,
   );
-  return { service, proxied, reauth, assistant };
+  return { service, proxied, reauth, assistant, userChanges };
 };
 
 const envelope = (event: Record<string, unknown>, eventId = 'Ev001'): SlackEnvelope => ({
@@ -168,6 +170,22 @@ describe('SlackEventsService', () => {
     await service.handleInteraction(JSON.stringify({ type: 'view_submission', team: { id: TEAM } }));
     await service.handleInteraction('not json');
     expect(assistant.clicks).toEqual([[expect.objectContaining({ nangoConnectionId: 'nango-conn-1' }), click]]);
+  });
+
+  it('passes a member change (deactivated, new email) to the account links, and never treats it as a message', async () => {
+    const { service, userChanges, assistant } = setup();
+    const user = { id: 'U7', deleted: true, profile: { email: 'rahul@gmail.com' } };
+    await service.handleEvent(envelope({ type: 'user_change', user }, 'EvU1'));
+    expect(userChanges).toEqual([[TEAM, user]]);
+    expect(assistant.dms).toHaveLength(0);
+  });
+
+  it('handles a redelivered event once (Slack retries)', async () => {
+    const { service, assistant } = setup();
+    const dm = envelope({ type: 'message', channel_type: 'im', user: 'U1', channel: 'D1', text: 'hi', ts: '1.0' }, 'EvRetry');
+    await service.handleEvent(dm);
+    await service.handleEvent(dm);
+    expect(assistant.dms).toHaveLength(1);
   });
 
   it('marks the connection "reconnect" when Slack refuses the token on a reply', async () => {

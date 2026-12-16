@@ -85,7 +85,7 @@ export class ConnectionAlertService {
     const [org, owners] = await Promise.all([
       this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
       this.prisma.user.findMany({
-        where: { orgId, status: 'active', roles: { some: { role: { isSystem: true } } } },
+        where: { orgId, status: 'active', organization: { status: 'active' }, roles: { some: { role: { isSystem: true } } } },
         select: { id: true, email: true, firstName: true },
       }),
     ]);
@@ -96,7 +96,7 @@ export class ConnectionAlertService {
     const [org, owners] = await Promise.all([
       this.prisma.organization.findUnique({ where: { id: event.orgId }, select: { name: true } }),
       this.prisma.user.findMany({
-        where: { orgId: event.orgId, status: 'active', roles: { some: { role: { isSystem: true } } } },
+        where: { orgId: event.orgId, status: 'active', organization: { status: 'active' }, roles: { some: { role: { isSystem: true } } } },
         select: { id: true, email: true, firstName: true },
       }),
     ]);

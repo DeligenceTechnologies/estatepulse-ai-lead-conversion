@@ -9,6 +9,7 @@ import { AssistantRefService } from './assistant-ref.service';
 import { TYPED_CONFIRM_ABOVE } from './tools/bulk';
 import type { AssistantTool, ToolContext, WriteTool } from './tools/tool';
 import { ToolRegistry } from './tools/tool-registry.service';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 /** Leads per chunk: Stop and the approver's permission are looked at again between chunks. */
 export const BULK_CHUNK = 25;
@@ -91,6 +92,7 @@ export class AssistantBulkRunner implements OnApplicationBootstrap, OnModuleDest
    * finished for five minutes (their server stopped). Those are set back to queued and started here.
    */
   async sweep(now = Date.now()): Promise<void> {
+    heartbeat('assistant-bulk', SWEEP_MS);
     try {
       const open = await this.prisma.assistantAction.findMany({
         where: { bulkStatus: { in: ['queued', 'running'] }, decidedAt: { lt: new Date(now - QUEUED_STALE_MS) } },

@@ -25,6 +25,8 @@ export interface AppendInput {
   text?: string;
   model?: string;
   usage?: TokenUsage;
+  /** What the request cost, in micro-dollars, at the prices in force. */
+  costMicros?: number;
   stopReason?: string | null;
 }
 
@@ -331,6 +333,7 @@ export class AssistantThreadService {
           cacheReadTokens: input.usage?.cacheReadTokens ?? 0,
           cacheWriteTokens: input.usage ? input.usage.cacheWriteTokens + input.usage.cacheWrite1hTokens : 0,
           thinkingTokens: input.usage?.thinkingTokens ?? 0,
+          costMicros: typeof input.costMicros === 'number' ? input.costMicros : null,
           stopReason: input.stopReason ?? null,
         },
         select: { id: true },

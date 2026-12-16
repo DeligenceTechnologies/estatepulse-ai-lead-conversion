@@ -23,7 +23,6 @@ import { ConnectionsService } from './connections/connections.service';
 import { MailboxService } from './mailbox/mailbox.service';
 import { INTEGRATION_ADAPTERS } from './integrations.constants';
 import { NangoModule } from './nango/nango.module';
-import { NangoAdminController } from './nango-admin/nango-admin.controller';
 import { NangoAdminService } from './nango-admin/nango-admin.service';
 import { OAuthEnvCredentials } from './nango/oauth-env';
 import { NangoEnvCredentialsSync } from './nango/env-credentials-sync.service';
@@ -63,7 +62,6 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     SyncController,
     NangoWebhooksController,
     HubSpotWebhooksController,
-    NangoAdminController,
   ],
   providers: [
     ...ADAPTERS,
@@ -89,6 +87,7 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     GmailMailboxService,
     MailboxService,
   ],
-  exports: [NangoModule, ConnectionsService, ConnectedAppsService, MailboxService],
+  // NangoAdminService: managed from the admin console (AdminNangoController).
+  exports: [NangoModule, ConnectionsService, ConnectedAppsService, MailboxService, NangoAdminService, AdapterRegistry],
 })
 export class IntegrationsModule {}

@@ -1112,13 +1112,15 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             private channel, invite the RealtyVA app to it in Slack first.
           </li>
           <li>
-            Agents can also get alerts about their own leads as a direct message. They are found by the email they
-            sign in to RealtyVA with.
+            Agents can also get alerts about their own leads as a direct message, in the Slack account they linked.
+            An agent who has not linked one is found by the email they sign in to RealtyVA with.
           </li>
           <li>
-            Team members can chat with Ask RealtyVA in a Slack direct message once they link their account. The
-            link works for 30 minutes, and their Slack email must match their RealtyVA email. Only the person who
-            asked can approve a change.
+            Team members can chat with Ask RealtyVA in a Slack direct message once they link their own Slack account:
+            with the link the RealtyVA app sends when they message it in Slack (it works for 30 minutes), or with
+            <strong> Connect my Slack account</strong> on the Slack card in Integrations. Their Slack email can be different from their RealtyVA email: they sign in to
+            Slack and confirm. Admins see who is linked on the Slack card and can unlink someone, but never link anyone.
+            Only the person who asked can approve a change.
           </li>
           <li>
             <strong>Assistant in channels</strong> lets the assistant answer @mentions in channels. It is off until

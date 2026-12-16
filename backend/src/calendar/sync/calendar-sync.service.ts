@@ -24,6 +24,7 @@ import { CalClient } from '../providers/cal.client';
 import { CalendlyClient } from '../providers/calendly.client';
 import { ProviderHttpError } from '../providers/provider-http';
 import { SchedulingProvider } from '../providers/scheduling-provider';
+import { heartbeat } from '@/common/service/system-telemetry';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -141,6 +142,7 @@ export class CalendarSyncService implements OnModuleDestroy {
 
   @Cron(CronExpression.EVERY_5_MINUTES, { name: 'calendar-availability-sync' })
   async syncDue(): Promise<void> {
+    heartbeat('calendar-sync', 5 * 60_000);
     if (this.cronRunning) return;
     this.cronRunning = true;
     try {

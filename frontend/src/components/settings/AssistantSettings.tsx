@@ -126,7 +126,7 @@ export const AssistantSettings: React.FC = () => {
 
       <AssistantSpend view={view} />
 
-      <Section title="Monthly limit" hint="Stop the assistant for the month once this much is spent. Leave it empty to use your plan's allowance." icon={<Wallet className="w-4 h-4" />}>
+      <Section title="Monthly limit" hint={`Stop the assistant for the month once this much is spent. Leave it empty to use ${allowanceName(usage)}.`} icon={<Wallet className="w-4 h-4" />}>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-slate-400">$</span>
           <input
@@ -139,7 +139,9 @@ export const AssistantSettings: React.FC = () => {
             aria-label="Monthly limit in US dollars"
             className="w-32 rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 disabled:opacity-60"
           />
-          <span className="text-xs text-slate-500">a month · plan allows {usd(usage.planBudgetMicros)}</span>
+          <span className="text-xs text-slate-500">
+            a month · {usage.adminBudgetMicros != null ? 'your allowance is' : 'plan allows'} {usd(usage.planBudgetMicros)}
+          </span>
           {canEdit && (
             <Button size="sm" disabled={!limitChanged || !limitValid} loading={saving === 'monthlyLimitUsd'} onClick={() => void save('monthlyLimitUsd', { monthlyLimitUsd: limitValue }, 'Monthly limit saved.')}>
               Save
@@ -154,7 +156,7 @@ export const AssistantSettings: React.FC = () => {
           </p>
         )}
         {limitValue !== null && limitValid && limitValue * 1_000_000 > usage.planBudgetMicros && (
-          <p className="mt-2 text-xs text-slate-400">This is above your plan's allowance, so the plan's {usd(usage.planBudgetMicros)} still applies.</p>
+          <p className="mt-2 text-xs text-slate-400">This is above {allowanceName(usage)}, so {usd(usage.planBudgetMicros)} still applies.</p>
         )}
       </Section>
 
@@ -204,13 +206,23 @@ export const WhoCanUse: React.FC<{ roles?: string[] }> = ({ roles }) => {
   );
 };
 
+/** Which allowance an office is on, in words. */
+const allowanceName = (usage: AssistantSettingsView['usage']) => (usage.adminBudgetMicros != null ? 'the allowance RealtyVA set for your office' : "your plan's allowance");
+
+const LIMIT_HINT: Record<'plan' | 'default' | 'admin' | 'office', string> = {
+  plan: "Your plan's allowance applies.",
+  default: "Your plan's allowance applies.",
+  admin: 'The allowance RealtyVA set for your office applies.',
+  office: 'Your office limit applies.',
+};
+
 /** This month's spend against the limit, and what a question costs on average. */
 export const AssistantSpend: React.FC<{ view: AssistantSettingsView }> = ({ view }) => {
   const { usage } = view;
   const share = usage.budgetMicros > 0 ? Math.min(1, usage.usedMicros / usage.budgetMicros) : 0;
   const average = usage.requests > 0 ? usage.usedMicros / usage.requests : null;
   return (
-    <Section title="This month" hint={`Spending resets on the 1st. ${usage.officeLimitMicros === null ? "Your plan's allowance applies." : 'Your office limit applies.'}`} icon={<Wallet className="w-4 h-4" />}>
+    <Section title="This month" hint={`Spending resets on the 1st. ${LIMIT_HINT[usage.budgetSource ?? (usage.officeLimitMicros === null ? 'plan' : 'office')]}`} icon={<Wallet className="w-4 h-4" />}>
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="font-bold text-white">
           {usd(usage.usedMicros)} <span className="font-normal text-slate-400">of {usd(usage.budgetMicros)}</span>

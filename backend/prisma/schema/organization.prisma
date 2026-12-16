@@ -46,6 +46,8 @@ model Organization {
   assistantMemories      AssistantMemory[]
   leadNotes              LeadNote[]
   knowledgeSuggestions   KnowledgeSuggestion[]
+  accountSuspensions     AccountSuspension[]
+  supportTickets         SupportTicket[]
 
   @@map("organizations")
 }
@@ -84,6 +86,9 @@ model OrganizationSetting {
   chatTakeover           Json?   @map("chat_takeover")
   /// Ask RealtyVA for the office: { enabled, monthlyLimitUsd, voiceEnabled }; a missing key keeps its default (on, the plan's allowance, on).
   assistant              Json?   @map("assistant")
+  /// Set by RealtyVA staff: this office's monthly assistant allowance in US dollars × 1,000,000, in place of
+  /// the plan's. The owner's own limit (assistant.monthlyLimitUsd) can still lower it. Null = the plan's.
+  assistantAdminBudgetMicros BigInt? @map("assistant_admin_budget_micros")
   /// Who the organization is in its texts ({ legalName, mailingAddress, email, website }); CASL wants the address for Canadian leads. Unset is all empty.
   businessDetails        Json?   @map("business_details")
   /// The business facts the AI answers a lead's questions from ([{ title, body }], e.g. areas served, commission); NULL means none entered.

@@ -28,6 +28,7 @@ import { FollowUpsView } from './components/views/FollowUpsView';
 import { RolesView } from './components/views/RolesView';
 import { SettingsView } from './components/views/SettingsView';
 import { PricingView } from './components/views/PricingView';
+import { SupportView } from './components/views/SupportView';
 import { AgentAvailability } from './components/agent/AgentAvailability';
 
 // Modals
@@ -66,6 +67,7 @@ const AppContent: React.FC = () => {
         {activeView === 'ai_settings' && <AISettingsView />}
         {activeView === 'settings' && <SettingsView />}
         {activeView === 'pricing' && <PricingView />}
+        {activeView === 'support' && <SupportView />}
       </AppShell>
 
       {/* Global Modals */}

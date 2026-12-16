@@ -145,7 +145,7 @@ export class ActivityService {
           providerMessageId: ok ? (providerIdOrReason ?? null) : null,
           deliveryStatus: ok ? 'sent' : 'failed',
           sentAt: new Date(),
-          ...(ok ? {} : { failedAt: new Date() }),
+          ...(ok ? {} : { failedAt: new Date(), failureCode: 'send_error', failureReason: (providerIdOrReason || 'The text could not be sent').slice(0, 255) }),
         },
       });
     } catch (error) {

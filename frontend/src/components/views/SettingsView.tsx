@@ -15,7 +15,7 @@ import {
   Settings2,
   ShieldAlert,
   UserCheck,
-  CreditCard,
+  // CreditCard, (used by the Billing tab, hidden for now)
   Sparkles,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -54,7 +54,8 @@ const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ElementT
   { id: 'calendar', label: 'Calendar', hint: 'Calendly or Cal.com, and booked meetings', icon: CalendarDays },
   { id: 'telnyx', label: 'Telnyx', hint: 'Calling & phone numbers', icon: PhoneCall },
   { id: 'assistant', label: 'Ask RealtyVA', hint: 'On or off, monthly limit, microphone, log', icon: Sparkles },
-  { id: 'billing', label: 'Billing', hint: 'Plan, usage & invoices', icon: CreditCard },
+  // Billing is hidden for now, like Plans & Billing in the sidebar; it comes back later. Uncomment to show it again.
+  // { id: 'billing', label: 'Billing', hint: 'Plan, usage & invoices', icon: CreditCard },
   { id: 'appearance', label: 'Appearance', hint: 'Theme, brand color & buttons', icon: Palette },
 ];
 
