@@ -35,53 +35,52 @@ export type EnrollTrigger =
   | 'follow_up_appointment_canceled';
 
 /**
- * The tick boxes, in the order a person thinks about them: what the call
- * concluded first, then why the lead was parked in follow-up.
- *
- * Grouped so the editor can show the two halves under their own headings —
- * qualification is something the lead did; a follow-up reason is why nothing
- * has come of it yet.
+ * The situation cards of "Who it's for", in plain words: five situations a
+ * lead reaches by itself. `legacy` ones are no longer offered and only show on
+ * a sequence that already has them, so it can drop them:
+ *   - "not ready" is warm and cold together, and wins over both (the server
+ *     tries a reason before a temperature), which made the list confusing;
+ *   - "needs time" and "other" come from a teammate moving the lead by hand;
+ *   - "hot" never sends: a hot lead goes straight to an agent.
  */
 export const ENROLL_TRIGGERS: Array<{
   value: EnrollTrigger;
-  group: 'qualified' | 'follow_up';
   label: string;
   hint: string;
-  /** Shown as a pill on the card. Only the temperatures carry one — the
-   *  follow-up reasons have no established colour and inventing one would
-   *  imply a severity ranking that does not exist. */
+  /** Shown as a pill. Only the temperatures carry one. */
   badge?: { text: string; className: string };
+  legacy?: true;
 }> = [
-  { value: 'qualified_hot', group: 'qualified', label: 'Qualified as hot',
-    hint: 'The AI spoke to them and they are ready to move.',
-    badge: { text: 'HOT', className: 'bg-rose-500/15 text-rose-400 border-rose-500/30' } },
-  { value: 'qualified_warm', group: 'qualified', label: 'Qualified as warm',
-    hint: 'Interested, but not yet.',
+  { value: 'follow_up_no_answer', label: 'Never picked up or replied',
+    hint: 'New-lead outreach couldn’t reach them, or they missed a callback.' },
+  { value: 'qualified_warm', label: 'Warm lead',
+    hint: 'Talked to the AI. Interested, but not ready yet.',
     badge: { text: 'WARM', className: 'bg-amber-500/15 text-amber-400 border-amber-500/30' } },
-  { value: 'qualified_cold', group: 'qualified', label: 'Qualified as cold',
-    hint: 'Spoke to them, no real intent right now.',
+  { value: 'qualified_cold', label: 'Cold lead',
+    hint: 'Talked to the AI. No plans right now.',
     badge: { text: 'COLD', className: 'bg-sky-500/15 text-sky-400 border-sky-500/30' } },
-  { value: 'follow_up_no_answer', group: 'follow_up', label: 'No answer',
-    hint: 'The strategy ran out and they never picked up or replied.' },
-  { value: 'follow_up_not_ready', group: 'follow_up', label: 'Not ready',
-    hint: 'They spoke to us, but aren’t ready to move yet.' },
-  { value: 'follow_up_callback_requested', group: 'follow_up', label: 'Callback requested',
-    hint: 'They asked us to call them back later.' },
-  { value: 'follow_up_needs_time', group: 'follow_up', label: 'Needs time',
-    hint: 'They want more time before deciding.' },
-  { value: 'follow_up_appointment_canceled', group: 'follow_up', label: 'Meeting canceled',
-    hint: 'They canceled the meeting they had booked.' },
-  { value: 'follow_up_other', group: 'follow_up', label: 'Other',
-    hint: 'Moved to follow-up for any other reason.' },
+  { value: 'follow_up_callback_requested', label: 'Wants a call back later',
+    hint: 'Asked the AI to call later, without a set time.' },
+  { value: 'follow_up_appointment_canceled', label: 'Cancelled their meeting',
+    hint: 'Cancelled a meeting they had booked.' },
+  { value: 'follow_up_not_ready', label: 'Talked, but not ready', legacy: true,
+    hint: 'No longer offered: it takes warm and cold leads before Warm lead and Cold lead. Untick it and tick those instead.' },
+  { value: 'follow_up_needs_time', label: 'Needs more time', legacy: true,
+    hint: 'No longer offered: a teammate set them to Follow-up with “Needs time”.' },
+  { value: 'follow_up_other', label: 'Any other reason', legacy: true,
+    hint: 'No longer offered: a teammate set them to Follow-up with another reason.' },
+  { value: 'qualified_hot', label: 'Hot lead', legacy: true,
+    hint: 'Hot leads go straight to an agent, so a sequence here never sends anything.',
+    badge: { text: 'HOT', className: 'bg-rose-500/15 text-rose-400 border-rose-500/30' } },
 ];
 
 export interface SequenceStep {
   stepOrder: number;
   actionType: ActionType;
-  /** Gap before this step, measured from the PREVIOUS step — not from enrolment. */
+  /** Gap before this step, measured from the PREVIOUS step (the first: from joining). 0 is right away. */
   delayMinutes: number;
   messageTemplate: string | null;
-  /** A call step: why the AI is calling, given to it as {{call_context}}. */
+  /** A call step: why the AI is calling, given to it as {{call_context}}; optional. */
   voicePrompt: string | null;
   maxAttempts: number;
   onlyIf?: StepConditions;
@@ -139,45 +138,6 @@ export interface Enrollment {
   enrolledBy: string;
 }
 
-/** The bulk conditions. Every field narrows; an empty filter matches everyone. */
-export interface LeadFilter {
-  temperature?: Temperature;
-  status?: string;
-  sourceId?: string;
-  createdFrom?: string;
-  createdTo?: string;
-  /** Never replied to anything. */
-  noReply?: boolean;
-  /** Never contacted at all. */
-  neverContacted?: boolean;
-  q?: string;
-}
-
-export interface FilterPreview {
-  total: number;
-  /** The most one call may enrol. A larger match is added in batches. */
-  cap: number;
-  sample: {
-    id: string;
-    name: string;
-    phone: string | null;
-    temperature: string | null;
-    status: string;
-  }[];
-}
-
-export interface EnrollResult {
-  matched: number;
-  enrolled: number;
-  skipped: {
-    leadId: string;
-    leadName: string;
-    /** 'in_strategy' — the strategy engine is still contacting them. */
-    reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked';
-  }[];
-  dryRun: boolean;
-}
-
 export const listSequences = (): Promise<Sequence[]> =>
   apiFetch<Sequence[]>('/v1/sequences', { auth: true });
 
@@ -185,31 +145,6 @@ export const listEnrollments = (limit?: number): Promise<Enrollment[]> =>
   apiFetch<Enrollment[]>(`/v1/sequences/enrollments${limit ? `?limit=${limit}` : ''}`, {
     auth: true,
   });
-
-/**
- * Turn a step gap into the cumulative day it lands on, which is how the spec
- * states the cadence and how a human reads a drip. Steps must be in order.
- */
-export const cumulativeDays = (steps: SequenceStep[]): number[] => {
-  let running = 0;
-  return steps.map((s) => {
-    running += s.delayMinutes;
-    return Math.round((running / 1440) * 10) / 10;
-  });
-};
-
-/** "2 days", "4 hours", "30 minutes" — the gap, not the position. */
-export const formatDelay = (minutes: number): string => {
-  if (minutes >= 1440) {
-    const d = Math.round((minutes / 1440) * 10) / 10;
-    return `${d} day${d === 1 ? '' : 's'}`;
-  }
-  if (minutes >= 60) {
-    const h = Math.round((minutes / 60) * 10) / 10;
-    return `${h} hour${h === 1 ? '' : 's'}`;
-  }
-  return `${minutes} min`;
-};
 
 // ------------------------------------------------------------------- authoring
 
@@ -223,7 +158,8 @@ export const TRIGGER_LABELS: Record<string, string> = Object.fromEntries(
 
 export const createSequence = (body: {
   name: string;
-  code: string;
+  /** Left out: the server makes one from the name. */
+  code?: string;
   description?: string;
   status?: SequenceStatus;
   enrollTriggers?: EnrollTrigger[];
@@ -250,26 +186,41 @@ export const updateSequence = (
 export const replaceSteps = (id: string, steps: StepDraft[]): Promise<Sequence> =>
   apiFetch<Sequence>(`/v1/sequences/${id}/steps`, { method: 'PUT', body: { steps }, auth: true });
 
-/** Archives rather than deletes — the enrolment history is the point. */
+/** "Delete" on screen. The server archives rather than deletes: the enrolment history is the point. */
 export const archiveSequence = (id: string): Promise<{ archived: true; stoppedEnrollments: number }> =>
   apiFetch(`/v1/sequences/${id}`, { method: 'DELETE', auth: true });
 
 // ------------------------------------------------------------------ enrolment
 
-/** How many leads a set of conditions matches, before anybody commits to texting them. */
-export const previewFilter = (filter: LeadFilter): Promise<FilterPreview> =>
-  apiFetch<FilterPreview>('/v1/sequences/preview', { method: 'POST', body: filter, auth: true });
-
-export const enrollLeads = (
-  sequenceId: string,
-  body: { leadIds: string[] } | { filter: LeadFilter },
-  dryRun = false,
-): Promise<EnrollResult> =>
-  apiFetch<EnrollResult>(`/v1/sequences/${sequenceId}/enroll`, {
-    method: 'POST',
-    body: { ...body, dryRun },
-    auth: true,
-  });
-
 export const stopEnrollment = (enrollmentId: string): Promise<{ stopped: true }> =>
   apiFetch(`/v1/sequences/enrollments/${enrollmentId}/stop`, { method: 'POST', auth: true });
+
+// ---------------------------------------------------------------- read-back
+
+/** Why an enrolment stopped, in plain words. Unknown codes fall back to the code made readable. */
+const STOP_REASONS: Record<string, string> = {
+  opted_out: 'Opted out',
+  consent_revoked: 'Consent withdrawn',
+  lead_deleted: 'Lead deleted',
+  lead_talked: 'Talked to the AI',
+  appointment_booked: 'Booked a meeting',
+  lead_appointment_booked: 'Booked a meeting',
+  lead_appointment_requested: 'Asked for a meeting',
+  lead_interested: 'Became a hot lead',
+  lead_not_interested: 'Not interested',
+  lead_unresponsive: 'Marked unresponsive',
+  lead_invalid: 'Wrong or invalid number',
+  number_not_allowed: 'Number can’t be contacted',
+  callback_requested: 'Asked for a callback',
+  agent_takeover: 'Taken over by an agent',
+  removed_by_user: 'Removed by hand',
+  sequence_archived: 'Sequence deleted',
+  failed: 'Kept failing',
+  merged: 'Merged into another lead',
+};
+
+export const stopReasonLabel = (reason: string): string => {
+  if (STOP_REASONS[reason]) return STOP_REASONS[reason];
+  const t = reason.replace(/^lead_/, '').replace(/_/g, ' ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};

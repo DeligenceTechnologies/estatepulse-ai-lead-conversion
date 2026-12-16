@@ -6,6 +6,7 @@ import type { IntegrationEnv } from '@/common/utils/interface';
 import { IN_STRATEGY_STATUSES } from '@/lead/lead-status';
 import { EngineService } from './engine.service';
 import { MAY_CONTACT } from '@/lead/consent';
+import { contactOnly } from './destinations';
 import { heartbeat } from '@/common/service/system-telemetry';
 
 const NEW_LEADS_PER_TICK = 10;
@@ -34,6 +35,8 @@ export class LeadWatcherService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('disabled (set STRATEGY_ENGINE=true to contact new leads automatically)');
       return;
     }
+    const only = contactOnly();
+    if (only) this.logger.warn(`TEST MODE: the AI contacts only ${only.numbers.length} number(s) from CONTACT_ONLY_NUMBERS; every other lead is left alone`);
     const intervalMs = this.config.get('ENGINE_POLL_MS', { infer: true });
     this.timer = setInterval(() => void this.poll(), intervalMs);
     this.timer.unref();
@@ -61,7 +64,9 @@ export class LeadWatcherService implements OnModuleInit, OnModuleDestroy {
       });
       for (const { orgId } of orgs) {
         // Never a lead who withdrew consent (one typed in by hand without consent is already paused for consent review).
-        const workable = { orgId, automationPaused: false, dncStatus: false, ...MAY_CONTACT };
+        // Test mode (CONTACT_ONLY_NUMBERS): only leads on the test numbers; every other lead is left as it is.
+        const only = contactOnly();
+        const workable = { orgId, automationPaused: false, dncStatus: false, ...MAY_CONTACT, ...(only ? { normalizedPhone: { in: only.numbers } } : {}) };
         // Every poll, not only the first: a lead whose start failed after its claim is claimed but not
         // running. resume() skips the steps already logged and leads that left the strategy.
         const inFlight = await this.prisma.lead.findMany({

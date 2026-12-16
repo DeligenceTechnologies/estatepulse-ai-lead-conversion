@@ -34,7 +34,7 @@ const STRATEGY = {
   guardrails: {
     respectQuietHours: false,
     maxVoiceAttempts: 3,
-    limits: { callsPerDay: 0, smsPerDay: 0, minGapMinutes: 0, redialGapMinutes: 0, chatQuietMinutes: 0 },
+    limits: { callsPerDay: 0, smsPerDay: 0, redialGapMinutes: 0, chatQuietMinutes: 0 },
     skipDays: [],
   },
   steps: [

@@ -30,13 +30,15 @@ export const SmsPreview: React.FC<{ template: string; first: boolean; details: B
         <span className={smsSize(shown).encoding === 'UCS-2' ? 'text-amber-400' : ''}>{sizeLabel(smsSize(shown))}</span>
       </div>
       <div className="whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">{shown}</div>
-      {!first && added(firstText) && (
-        <p className="text-2xs text-slate-500">If it is the first text to a number, “{added(firstText)}” is added.</p>
-      )}
-      {added(canadian) && (
+      {/* What the law adds, in one quiet line: the opt-out on a first text, the sender on every text to Canada. */}
+      {((!first && added(firstText)) || added(canadian)) && (
         <p className="text-2xs text-slate-500">
-          Canadian numbers get “{added(canadian)}” on every outreach text (Canada&apos;s anti-spam law): {sizeLabel(smsSize(canadian))}.
-          {!ourNumber && ' Connect a Telnyx number to see it in full.'}
+          {!first && added(firstText) && <>A first text ends with “{added(firstText)}” </>}
+          {added(canadian) && (
+            <span title={`Canada's anti-spam law. With it, this text is ${sizeLabel(smsSize(canadian))}.`}>
+              Texts to Canada end with “{added(canadian)}”{!ourNumber && ' Connect a Telnyx number to see it in full.'}
+            </span>
+          )}
         </p>
       )}
     </div>

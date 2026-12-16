@@ -35,6 +35,14 @@ describe('FollowupService.contactSlot', () => {
     expect(s.prisma.call.count).toHaveBeenCalledWith({ where: expect.objectContaining({ lead: { orgId: 'org-1', normalizedPhone: '+12899174129' } }) });
   });
 
+  it('looks for the duplicate gap only at other leads with the same number', async () => {
+    const s = setup({ normalizedPhone: '+12899174129' }, 0);
+    await s.service.contactSlot('org-1', 'lead-2', 'sms', NOW);
+    expect(s.prisma.leadEvent.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ lead: { orgId: 'org-1', normalizedPhone: '+12899174129' }, leadId: { not: 'lead-2' } }) }),
+    );
+  });
+
   it('falls back to the lead itself when it has no phone', async () => {
     const s = setup({ normalizedPhone: null }, 0);
     await s.service.contactSlot('org-1', 'lead-2', 'sms', NOW);

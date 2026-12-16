@@ -11,7 +11,7 @@ import { LeadStateService } from '@/lead/lead-state.service';
 import { AFTER_TEXT_BACK_MS, OUTCOME_STATUSES, TEXT_BACK_RECHECK_MS } from '@/lead/lead-status';
 import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
 import { ActivityService } from '@/telnyx/activity.service';
-import { orgDestinationRefusal } from '@/telnyx/destinations';
+import { contactOnly, isJunkRefusal, orgDestinationRefusal } from '@/telnyx/destinations';
 import { OptOutService } from '@/telnyx/opt-out.service';
 import { OptedOutError, SMS_RETRY_DELAYS_MS, SmsService, isTransientSmsError } from '@/telnyx/sms.service';
 import { CallQueue } from '@/telnyx/calls/call.queue';
@@ -108,10 +108,14 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
 
   private claim(): Promise<ClaimedEnrollment[]> {
     const batch = this.config.get('FOLLOWUP_BATCH_SIZE', { infer: true });
+    // Test mode (CONTACT_ONLY_NUMBERS): only the test numbers' enrolments are touched; every other one is left as it is.
+    const only = contactOnly();
+    const testOnly = only ? Prisma.sql`AND lead_id IN (SELECT id FROM leads WHERE normalized_phone = ANY(${only.numbers}))` : Prisma.empty;
     return this.prisma.$queryRaw<ClaimedEnrollment[]>`
       WITH claimed AS (
         SELECT id FROM sequence_enrollments
          WHERE status = 'active' AND locked_by IS NULL AND next_action_at IS NOT NULL AND next_action_at <= now()
+           ${testOnly}
          ORDER BY next_action_at, id
          FOR UPDATE SKIP LOCKED
          LIMIT ${batch}
@@ -182,10 +186,10 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
         return void (await this.finish(row.id, EnrollmentStatus.stopped, 'lead_talked'));
       }
       // A premium-rate number, or one in a country the office does not contact, ends the sequence once.
-      const refused = lead.phone ? await orgDestinationRefusal(this.prisma, row.organization_id, lead.phone) : null;
+      const refused = lead.phone ? await orgDestinationRefusal(this.prisma, row.organization_id, lead.phone, step.actionType) : null;
       if (refused && refused.kind !== 'invalid') {
         this.state.quietly({ ...event, type: 'sequence_stopped', reason: refused.reason });
-        if (refused.kind !== 'country') await this.activity.markInvalid(row.lead_id, `Invalid number: ${refused.reason}`);
+        if (isJunkRefusal(refused)) await this.activity.markInvalid(row.lead_id, `Invalid number: ${refused.reason}`);
         return void (await this.finish(row.id, EnrollmentStatus.stopped, 'number_not_allowed'));
       }
       const unmet = unmetCondition(step.onlyIf, journey);
@@ -194,7 +198,9 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
         return void (await this.advance(row, steps, closeOutMs));
       }
       // The day's limit or the gap since our last touch on this channel: the step waits, it is not dropped.
-      const slot = await this.followup.contactSlot(row.organization_id, row.lead_id, step.actionType);
+      // The same clock as this run: contactSlot's own "now" would be a few ms later than ours,
+      // and a step free to go would look held (to a moment already past) on every run, never sent.
+      const slot = await this.followup.contactSlot(row.organization_id, row.lead_id, step.actionType, now);
       if (slot.at > now) {
         this.state.quietly({ ...event, type: 'step_held', reason: slot.reason });
         return void (await this.deferTo(row, slot.at));

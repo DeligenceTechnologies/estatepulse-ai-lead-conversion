@@ -42,9 +42,10 @@ export class SequenceStepDto {
   @IsIn(['sms', 'voice'])
   actionType!: 'sms' | 'voice';
 
+  /** The wait before this step, from the step before (the first: from joining). 0 is right away. */
   @Type(() => Number)
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(525_600)
   delayMinutes!: number;
 
@@ -55,10 +56,10 @@ export class SequenceStepDto {
   @MaxLength(1600)
   messageTemplate?: string | null;
 
-  @ValidateIf((s: SequenceStepDto) => s.actionType === 'voice')
+  /** A call step: why the AI is calling, optional (the AI's own prompt covers every call). */
+  @IsOptional()
   @Transform(trim)
   @IsString()
-  @IsNotEmpty({ message: 'An AI callback step needs a prompt' })
   @MaxLength(2000)
   voicePrompt?: string | null;
 
@@ -96,9 +97,11 @@ export class CreateSequenceDto extends ReplaceStepsDto {
   @MaxLength(100)
   name!: string;
 
+  /** Made from the name when left out, unique in the organization. */
+  @IsOptional()
   @Transform(trim)
   @Matches(/^[A-Z][A-Z0-9_]{1,49}$/, { message: 'Code must be UPPER_SNAKE_CASE' })
-  code!: string;
+  code?: string;
 
   @IsOptional()
   @Transform(trim)

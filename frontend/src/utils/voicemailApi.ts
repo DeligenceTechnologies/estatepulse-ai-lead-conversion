@@ -36,17 +36,17 @@ export const updateVoicemail = async (patch: { detect?: boolean; enabled?: boole
   return next;
 };
 
-/** Whether AI calls detect answering machines; null until known (or when it cannot be read). */
-export function useVoicemailDetection(): boolean | null {
-  const [detect, setDetect] = useState<boolean | null>(null);
+/** The office's voicemail settings (detection, leave or hang up, the message); null until known or when they cannot be read. */
+export function useVoicemailStatus(): VoicemailStatus | null {
+  const [status, setStatus] = useState<VoicemailStatus | null>(null);
   useEffect(() => {
     let alive = true;
     (cached ?? getVoicemail())
-      .then((s) => alive && setDetect(s.detect))
+      .then((s) => alive && setStatus(s))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, []);
-  return detect;
+  return status;
 }

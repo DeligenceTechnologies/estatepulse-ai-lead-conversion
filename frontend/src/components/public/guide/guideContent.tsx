@@ -351,18 +351,23 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           <li>Another text five minutes after that, only if the call was not answered.</li>
         </ol>
         <p>
-          You can change the steps, their order and the wait between them, or start from a template. Each step can
-          have an <strong>Only if</strong> rule, such as "the last call wasn't answered" or "they haven't replied".
+          You can change the steps, their order and the wait between them (in minutes, hours or days), or start from
+          a template. From the second step on, a step can go out <strong>every time</strong> or only in one case:
+          after a call, "only if they didn't pick up"; after a text, "only if they haven't texted back".
           The first text to a number ends with "Reply STOP to opt out." Texts to Canadian numbers also carry your
           business name and number, as Canada's anti-spam law requires.
         </p>
         <p>The same tab holds:</p>
         <ul>
           <li>
-            <strong>Contact hours &amp; limits.</strong> By default nothing goes out between 9:00 PM and 8:00 AM on
-            the lead's own clock, a lead gets at most 2 calls and 3 texts a day, with at least 10 minutes between
-            two calls or two texts, and the AI tries at most 3 calls per lead in total. Anything due in quiet hours waits until morning. Legal
-            calling hours and the do-not-contact list always apply, whatever you set here.
+            <strong>Contact rules.</strong> By default leads are contacted from 8 AM to 9 PM on their own clock, every
+            day, at most 2 AI calls and 3 texts a day. After a declined or busy call, the next AI call waits at least
+            30 minutes. In a follow-up sequence, a step waits until the lead has stopped texting for 30 minutes.
+            These rules apply to new-lead outreach and to every follow-up sequence. A step's wait says when it is due;
+            if that falls outside the rules, the step waits; nothing is skipped. If your steps plan more calls or texts
+            on one day than the limit, the step editor tells you. Legal calling hours and the do-not-contact list
+            always apply, whatever you set here. Under the steps, a safety limit stops the outreach after 3 AI calls
+            to the same lead.
           </li>
           <li>
             <strong>Countries the AI contacts.</strong> The United States and Canada by default.
@@ -956,20 +961,40 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     body: (
       <>
         <p>
-          A follow-up sequence keeps in touch with leads who are not ready yet, with texts and AI calls over days
-          or weeks.
+          A follow-up sequence keeps in touch with leads who need a follow-up, with texts and AI calls over days
+          or weeks. Leads join a sequence by themselves: you tick the situations it is for, such as "Never picked
+          up or replied", "Warm lead" or "Cold lead".
         </p>
         <Fig
           name="22-followups"
-          alt="Follow-Up Sequences page with sequence cards showing their steps and lead counts"
-          caption={<>Each sequence card shows its steps, when each one goes out, and how many leads are active, paused, done or stopped.</>}
+          alt="Follow-ups page with sequence cards showing who each one is for, its steps and lead counts"
+          caption={<>Each card shows who the sequence is for, its steps as a row of call and text icons, and how many leads are in it or finished.</>}
         />
-        <p>
-          A sequence stops for a lead when they reply STOP, book a meeting, talk with the AI on a call, ask for a
-          callback, get a final status such as Not interested or Closed, are taken over by an agent, turn hot, or
-          have had every step. A plain text reply does not stop it: if the AI answers texts, the next step waits
-          until the chat goes quiet, and if it doesn't, the sequence pauses.
-        </p>
+        <h3>When the lead responds</h3>
+        <ul>
+          <li>
+            <strong>Answers the AI call.</strong> The AI talks to them and the sequence stops. What they said
+            decides what's next: a hot lead goes to an agent, a warm or cold lead joins the sequence for it.
+          </li>
+          <li>
+            <strong>Asks for a call or text later.</strong> The AI schedules it, and nothing else is sent before
+            then.
+          </li>
+          <li>
+            <strong>Texts back.</strong> The AI replies, and the next step waits until the chat goes quiet. With AI
+            texting off, the sequence pauses and your team is told.
+          </li>
+          <li>
+            <strong>Books a meeting.</strong> Everything stops.
+          </li>
+          <li>
+            <strong>Says STOP or not interested.</strong> Everything stops.
+          </li>
+          <li>
+            <strong>Never responds.</strong> After the last step they get a little time to reply, then are marked
+            Unresponsive.
+          </li>
+        </ul>
         <p>
           Steps follow the same contact hours and daily limits as outreach, on the lead's own clock. A step due
           outside them waits. A new office has no sequences, so create one for each case you want covered.
@@ -977,8 +1002,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <h3>Create a sequence</h3>
         <Fig
           name="23-sequence-editor"
-          alt="The New follow-up sequence window with details, conditions and a plain-English summary"
-          caption={<>A new sequence. <b>In plain English</b> reads back what the sequence will do.</>}
+          alt="The sequence page: a timeline of who receives it, each step with its day, and what happens if they never reply, with the picked step's settings in a panel on the right"
+          caption={<>The timeline on the left: who receives it, each step with its day and wait, and what happens if they never reply. The settings of what you click open on the right.</>}
         />
         <Steps>
           <li>
@@ -986,26 +1011,33 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             when you have none yet).
           </li>
           <li>
-            Give it a name and a code in capital letters, such as OPEN_HOUSE. The code can't be changed after you
-            save.
+            Pick a template, or <strong>Start from scratch</strong>. Each template shows who it is for and its plan,
+            such as "1 AI call · 2 texts · last step on Day 75", and fills in the page. Start from scratch opens an
+            empty page where you name the sequence, pick who receives it and add your own steps.
           </li>
           <li>
-            Under <strong>Add leads automatically when…</strong>, tick the cases this sequence should take, such as
-            "Qualified as warm" or "No answer". Each case can belong to only one active sequence. Leave them all
-            unticked to add leads only by hand.
+            Click any step to change it in the panel on the right: AI call or text, the wait before it, whether it
+            goes only if they didn't pick up or haven't texted back, and the message (for a text) or instructions for
+            the AI and what to do on voicemail (for a call). The panel can also move, duplicate or delete the step.
+            Use <strong>Add step</strong> to add an AI call or a text.
           </li>
           <li>
-            Add the steps. Each one is a text or an AI call, with a wait measured from the step before. You can also
-            start from a template.
-          </li>
-          <li>
-            Choose what happens when the sequence ends. By default a lead gets 48 hours to reply and is then marked
-            Unresponsive. A lead who replied or talked on a call is never marked Unresponsive.
+            Click <strong>Preview</strong> to read it as a lead would get it, then <strong>Create sequence</strong>.
+            It is switched on unless you switch it off first.
           </li>
         </Steps>
         <p>
-          To add leads by hand, click <strong>Add leads</strong> on an active sequence, filter the leads you want,
-          and confirm. Leads who opted out are never added, and up to 500 leads are added at a time.
+          <strong>Who should receive this sequence?</strong> at the top can take more than one lead category. Each
+          category can be in only one sequence that is switched on; if another one already has it, the page tells you.{' '}
+          <strong>If they never reply</strong> at the bottom sets what happens after the last step: by default a lead
+          gets 2 days to reply and is then marked Unresponsive. A lead who replied or talked on a call is never marked
+          Unresponsive. Day 1 is the day a lead joins, so a step 14 days after joining is on Day 15.
+        </p>
+        <p>
+          To switch a sequence on or off, use the switch on its card. Off stops new leads joining; leads already in it
+          still get their steps. To change it, click <strong>Edit</strong>; the
+          same page opens, with <strong>Save changes</strong> at the top. It says Unsaved changes until you save. To remove it, click the bin icon: every
+          lead in it stops getting it, and the leads table keeps their history.
         </p>
       </>
     ),
