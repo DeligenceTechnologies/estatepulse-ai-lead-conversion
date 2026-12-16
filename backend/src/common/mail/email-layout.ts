@@ -20,57 +20,82 @@ export function emailLogoUrl(appUrl: string | undefined): string | undefined {
   return base?.startsWith('https://') ? `${base}${EMAIL_LOGO_PATH}` : undefined;
 }
 
-/**
- * The header row's cell: the RealtyVA logo on white, the background the logo
- * is made for. Without a logo address it is "RealtyVA" in the logo's navy and
- * teal (a shade darker, so it is readable on white), which is also what shows
- * when an inbox blocks images.
- */
-export function emailBrandHeader(logoUrl?: string): string {
-  const brand = logoUrl
-    ? `<img src="${escapeHtml(logoUrl)}" width="169" height="32" alt="RealtyVA" style="display:block;width:169px;height:32px;border:0;outline:none;text-decoration:none;font-size:20px;font-weight:800;color:#021e40;">`
-    : `<span style="font-size:20px;font-weight:800;letter-spacing:-0.3px;color:#021e40;">Realty<span style="color:#00968a;">VA</span></span>`;
-  return `<td style="background:#ffffff;padding:20px 28px;border-bottom:1px solid #e2e8f0;">
-              ${brand}
-            </td>`;
-}
+/** The public website the branding links to when no other address is given. */
+export const BRAND_SITE_URL = 'https://realtyva.ai';
+
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const NAVY = '#021e40';
+const TEAL = '#00968a';
 
 export interface EmailLayoutInput {
   /** From emailLogoUrl; the text logo when unset. */
   logoUrl?: string;
+  /**
+   * The website shown in the header and footer. Defaults to the address the logo is served
+   * from (a real https APP_URL), else realtyva.ai.
+   */
+  siteUrl?: string;
   /** Plain text; escaped here. */
   subject: string;
   /** Inbox preview line; plain text, escaped here. */
   preheader: string;
-  /** Plain text; escaped here. */
+  /** Small caps label above the heading, e.g. "Security notice". Plain text. Defaults to "RealtyVA". */
+  eyebrow?: string;
+  /** Plain text; escaped here. Empty: no hero, the body starts at the top. */
   heading: string;
   /** Already-escaped HTML for the body, between the heading and the button. */
   bodyHtml: string;
-  button?: { label: string; url: string };
+  button?: { label: string; url: string } | null;
   /** Already-escaped HTML shown under the button. */
   afterButtonHtml?: string;
-  /** Plain text; escaped here. */
-  footer: string;
+  /** Plain text under the card saying why this email was sent; escaped here. */
+  footer?: string;
+}
+
+function siteOf(input: EmailLayoutInput): string {
+  if (input.siteUrl) return input.siteUrl.replace(/\/+$/, '');
+  if (input.logoUrl) {
+    try {
+      return new URL(input.logoUrl).origin;
+    } catch {
+      /* falls through to the brand site */
+    }
+  }
+  return BRAND_SITE_URL;
 }
 
 /**
- * The shell every account email shares. Table layout and inline styles only,
- * as email clients ignore <style> blocks and most modern CSS.
+ * The one RealtyVA email design, used by every email the platform sends (account, alerts,
+ * support and the emails staff write in the admin console): a teal-to-navy accent stripe,
+ * the logo on white, a navy hero with the heading, the message on a white card, a teal pill
+ * button, and a branded footer. Tables and inline styles only, as email clients ignore
+ * <style> blocks and most modern CSS; the gradients fall back to solid brand colours.
  */
 export function renderEmailLayout(input: EmailLayoutInput): string {
+  const siteUrl = siteOf(input);
+  const site = siteUrl.replace(/^https?:\/\//, '');
+  const logo = input.logoUrl
+    ? `<img src="${escapeHtml(input.logoUrl)}" width="148" height="28" alt="RealtyVA" style="display:block;width:148px;height:28px;border:0;outline:none;text-decoration:none;font-size:20px;font-weight:800;color:${NAVY};">`
+    : `<span style="font-size:22px;font-weight:800;letter-spacing:-0.4px;color:${NAVY};">Realty<span style="color:${TEAL};">VA</span></span>`;
+  const hero = input.heading
+    ? `
+          <tr>
+            <td style="background-color:${NAVY};background-image:linear-gradient(135deg,${NAVY} 0%,#063a5e 55%,#00756c 100%);padding:36px 40px 34px;">
+              <div style="font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#5eead4;margin:0 0 10px;">${escapeHtml(input.eyebrow || 'RealtyVA')}</div>
+              <h1 style="margin:0;font-family:${FONT};font-size:26px;line-height:34px;font-weight:700;color:#ffffff;letter-spacing:-0.3px;">${escapeHtml(input.heading)}</h1>
+            </td>
+          </tr>`
+    : '';
   const button = input.button
     ? `
-              <table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0 8px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:28px 0 6px;">
                 <tr>
-                  <td style="border-radius:8px;background:#059669;">
-                    <a href="${escapeHtml(input.button.url)}" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">${escapeHtml(input.button.label)}</a>
+                  <td style="border-radius:999px;background-color:${TEAL};background-image:linear-gradient(135deg,#00a896 0%,#00857a 100%);box-shadow:0 6px 16px rgba(0,150,138,0.28);">
+                    <a href="${escapeHtml(input.button.url)}" style="display:inline-block;padding:14px 30px;font-family:${FONT};font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px;">${escapeHtml(input.button.label)} &nbsp;&rarr;</a>
                   </td>
                 </tr>
               </table>
-              <p style="margin:12px 0 0;font-size:12px;line-height:18px;color:#64748b;word-break:break-all;">
-                If the button does not work, copy this link into your browser:<br>
-                <a href="${escapeHtml(input.button.url)}" style="color:#059669;">${escapeHtml(input.button.url)}</a>
-              </p>`
+              <p style="margin:14px 0 0;font-size:12px;line-height:18px;color:#94a3b8;word-break:break-all;">If the button does not work, open: <a href="${escapeHtml(input.button.url)}" style="color:${TEAL};">${escapeHtml(input.button.url)}</a></p>`
     : '';
 
   return `<!doctype html>
@@ -78,29 +103,55 @@ export function renderEmailLayout(input: EmailLayoutInput): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>${escapeHtml(input.subject)}</title>
 </head>
-<body style="margin:0;padding:0;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+<body style="margin:0;padding:0;background:#eaf1f5;font-family:${FONT};color:#0f172a;-webkit-font-smoothing:antialiased;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(input.preheader)}</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5f9;padding:32px 16px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#eaf1f5;padding:36px 14px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #dbe5ec;box-shadow:0 12px 32px rgba(2,30,64,0.08);">
           <tr>
-            ${emailBrandHeader(input.logoUrl)}
+            <td style="height:5px;line-height:5px;font-size:0;background-color:${TEAL};background-image:linear-gradient(90deg,#2dd4bf 0%,${TEAL} 45%,${NAVY} 100%);">&nbsp;</td>
           </tr>
           <tr>
-            <td style="padding:28px;">
-              <h1 style="margin:0 0 12px;font-size:20px;line-height:28px;color:#0f172a;">${escapeHtml(input.heading)}</h1>
+            <td style="padding:22px 40px;background:#ffffff;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="vertical-align:middle;">${logo}</td>
+                  <td align="right" style="vertical-align:middle;"><a href="${escapeHtml(siteUrl)}" style="font-size:12px;font-weight:600;color:${TEAL};text-decoration:none;">${escapeHtml(site)} &rarr;</a></td>
+                </tr>
+              </table>
+            </td>
+          </tr>${hero}
+          <tr>
+            <td style="padding:${input.heading ? '34px' : '12px'} 40px 36px;">
               ${input.bodyHtml}${button}${input.afterButtonHtml ?? ''}
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;line-height:18px;color:#94a3b8;">
-              ${escapeHtml(input.footer)}
+            <td style="padding:0 40px;">
+              <div style="height:1px;line-height:1px;font-size:0;background:#e6edf2;">&nbsp;</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:22px 40px 28px;background:#ffffff;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="vertical-align:top;">
+                    <div style="font-size:14px;font-weight:800;letter-spacing:-0.2px;color:${NAVY};">Realty<span style="color:${TEAL};">VA</span></div>
+                    <div style="margin-top:4px;font-size:12px;line-height:18px;color:#64748b;">AI that answers, calls and follows up with every lead,<br>so your team never misses a deal.</div>
+                  </td>
+                  <td align="right" style="vertical-align:top;font-size:12px;line-height:18px;color:#94a3b8;white-space:nowrap;">
+                    <a href="${escapeHtml(siteUrl)}" style="color:#64748b;text-decoration:none;">${escapeHtml(site)}</a>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
         </table>
+        <p style="margin:18px auto 0;max-width:560px;font-size:11px;line-height:16px;color:#94a3b8;">${escapeHtml(input.footer || 'Sent by the RealtyVA team.')}</p>
       </td>
     </tr>
   </table>
@@ -110,11 +161,11 @@ export function renderEmailLayout(input: EmailLayoutInput): string {
 
 /** A body paragraph from already-escaped HTML. */
 export const paragraph = (html: string): string =>
-  `<p style="margin:0 0 16px;font-size:14px;line-height:22px;color:#334155;">${html}</p>`;
+  `<p style="margin:0 0 16px;font-size:15px;line-height:25px;color:#334155;">${html}</p>`;
 
 /** A muted note from already-escaped HTML. */
 export const note = (html: string): string =>
-  `<p style="margin:20px 0 0;font-size:13px;line-height:20px;color:#475569;">${html}</p>`;
+  `<p style="margin:20px 0 0;font-size:13px;line-height:20px;color:#64748b;">${html}</p>`;
 
 /** A label/value list; labels are plain text, values already-escaped HTML. Rows without a value are left out. */
 export function detailRows(rows: [label: string, valueHtml: string | null | undefined][]): string {

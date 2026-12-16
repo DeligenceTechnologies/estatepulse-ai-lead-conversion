@@ -5,6 +5,7 @@ import {
   Building2,
   CreditCard,
   LayoutDashboard,
+  Mail,
   LifeBuoy,
   MessageSquare,
   PhoneIncoming,
@@ -12,8 +13,6 @@ import {
   Radar,
   ScrollText,
   Settings,
-  Users,
-  UserSquare2,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -39,9 +38,7 @@ export const NAV: {section: string; items: NavItem[]}[] = [
     section: 'Customers',
     items: [
       {to: '/organizations', label: 'Organizations', icon: Building2, keywords: 'brokerage tenant account team'},
-      {to: '/users', label: 'Users', icon: Users, keywords: 'agents members people'},
-      {to: '/leads', label: 'Leads', icon: UserSquare2, keywords: 'pipeline contacts'},
-      {to: '/demo-calls', label: 'Demo calls', icon: PhoneIncoming, keywords: 'homepage try call me now telnyx visitors'},
+      {to: '/demo-calls', label: 'Demo calls', icon: PhoneIncoming, keywords: 'homepage try call me now telnyx visitors balance'},
     ],
   },
   {section: 'Revenue', items: [{to: '/billing', label: 'Billing', icon: CreditCard, soon: true, keywords: 'mrr invoices subscriptions stripe payments'}]},
@@ -50,7 +47,7 @@ export const NAV: {section: string; items: NavItem[]}[] = [
     items: [
       {to: '/integrations', label: 'Integrations', icon: PlugZap, keywords: 'nango google sheets forms gmail hubspot sync'},
       {to: '/messaging', label: 'SMS & Calls', icon: MessageSquare, keywords: 'telnyx texts voice email ses'},
-      {to: '/ai', label: 'AI assistant', icon: Bot, keywords: 'assistant ask realtyva claude openai model tokens cost price budget allowance limit'},
+      {to: '/ai', label: 'Virtual Assistant', icon: Bot, keywords: 'ai assistant ask realtyva claude openai model tokens cost price budget allowance limit'},
       {to: '/system', label: 'System status', icon: Activity, keywords: 'health uptime queue redis database worker jobs errors migrations'},
     ],
   },
@@ -58,8 +55,9 @@ export const NAV: {section: string; items: NavItem[]}[] = [
     section: 'Operations',
     items: [
       {to: '/support', label: 'Support', icon: LifeBuoy, keywords: 'tickets help inbox helpdesk customer requests enquiries contact website saved replies macros sla'},
+      {to: '/email', label: 'Send Email', icon: Mail, keywords: 'ses compose mail message newsletter announcement send email customer'},
       {to: '/audit', label: 'Audit log', icon: ScrollText, keywords: 'events security history changes who did what trail export staff actions'},
-      {to: '/reports', label: 'Reports', icon: BarChart3, keywords: 'cohort retention funnel'},
+      {to: '/reports', label: 'Reports', icon: BarChart3, keywords: 'cohort retention funnel growth monthly usage export csv calls texts activation'},
       {to: '/settings', label: 'Settings', icon: Settings, keywords: 'flags plans admins api'},
     ],
   },

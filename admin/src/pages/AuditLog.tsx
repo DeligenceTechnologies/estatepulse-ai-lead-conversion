@@ -11,8 +11,10 @@ import {
   CATEGORY_ORDER,
   changesOf,
   describe,
+  factsOf,
   fieldLabel,
   RANGES,
+  sentence,
   show,
   type AuditActor,
   type AuditCategory,
@@ -22,6 +24,7 @@ import {
   type AuditRange,
 } from '@/lib/audit';
 import {cx, dateTime, downloadCsv, timeAgo} from '@/lib/format';
+import {providerName} from '@/lib/labels';
 import {useApiGet} from '@/lib/organizations';
 import {Pager} from './DemoCalls';
 import {Notice} from './NangoForms';
@@ -301,6 +304,21 @@ const ActorAvatar = ({e, size = 28}: {e: AuditEvent; size?: number}) =>
     </span>
   );
 
+/** "Connected **Cal.com**": the action with its subject in bold. */
+const Sentence = ({e}: {e: AuditEvent}) => {
+  const s = sentence(e);
+  const cap = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+  return (
+    <div className="text-fg-body">
+      {s.before ? cap(s.before) : null}
+      {s.subject && <span className="font-semibold text-fg">{s.before ? s.subject : cap(s.subject)}</span>}
+      {s.after}
+    </div>
+  );
+};
+
+const subjectHref = (l: NonNullable<AuditEvent['subject']>['link']) => (!l ? null : l.kind === 'organization' ? `/organizations/${l.id}` : l.kind === 'user' ? `/users/${l.id}` : `/support?t=${l.id}`);
+
 const EventRow = ({e, active, onOpen}: {e: AuditEvent; active: boolean; onOpen: () => void}) => {
   const changes = changesOf(e.payload);
   const kind = e.actor.kind;
@@ -323,7 +341,8 @@ const EventRow = ({e, active, onOpen}: {e: AuditEvent; active: boolean; onOpen: 
         </div>
       </td>
       <td className="px-4 py-3 align-middle">
-        <div className="text-fg-body">{actionLabel(e.action)}</div>
+        <Sentence e={e} />
+        {e.subject?.detail && <div className="mt-0.5 truncate text-xs text-fg-subtle">{e.subject.detail}</div>}
         {changes.length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">
             {changes.slice(0, 2).map((c) => (
@@ -359,10 +378,11 @@ const EventDrawer = ({id, onClose, onOpen, onFilter}: {id: string | null; onClos
   const e = data?.event.id === id ? data.event : null;
   const copy = (v: string) => void navigator.clipboard.writeText(v).then(() => toast('Copied.'));
   const changes = e ? changesOf(e.payload) : [];
-  const rest = e && e.payload && typeof e.payload === 'object' ? Object.fromEntries(Object.entries(e.payload as Record<string, unknown>).filter(([k]) => k !== 'changes')) : null;
+  const rest = e && e.payload && typeof e.payload === 'object' ? Object.fromEntries(Object.entries(e.payload as Record<string, unknown>).filter(([k]) => k !== 'changes' && k !== 'ipAddress')) : null;
+  const facts = e ? factsOf(e.payload, providerName) : [];
 
   return (
-    <Drawer open={!!id} onClose={onClose} title={e ? actionLabel(e.action) : 'Event'} sub={e ? full(e.createdAt) : undefined} width={600}>
+    <Drawer open={!!id} onClose={onClose} title={e ? describe(e) : 'Event'} sub={e ? full(e.createdAt) : undefined} width={600}>
       {error && !e && <Notice tone="bad">{error.message}</Notice>}
       {!e && !error && <div className="h-64 animate-pulse rounded-lg bg-surface-2" />}
       {e && (
@@ -377,7 +397,18 @@ const EventDrawer = ({id, onClose, onOpen, onFilter}: {id: string | null; onClos
           </div>
 
           <dl className="space-y-1 text-sm">
-            <KV k="What happened">{describe(e.action)}</KV>
+            {e.subject && (
+              <KV k="About">
+                {subjectHref(e.subject.link) ? (
+                  <Link className="text-brand-ink hover:underline" to={subjectHref(e.subject.link)!}>
+                    {e.subject.name}
+                  </Link>
+                ) : (
+                  <span className="font-medium text-fg">{e.subject.name}</span>
+                )}
+                {e.subject.detail && <span className="text-fg-subtle"> · {e.subject.detail}</span>}
+              </KV>
+            )}
             <KV k="When">
               {full(e.createdAt)} <span className="text-fg-subtle">· {timeAgo(e.createdAt)}</span>
             </KV>
@@ -389,9 +420,6 @@ const EventDrawer = ({id, onClose, onOpen, onFilter}: {id: string | null; onClos
                 </Link>
               </KV>
             )}
-            <KV k="Record">
-              <span className="font-mono text-xs">{e.entityType}</span>
-            </KV>
             {e.durationMs !== null && <KV k="Took">{e.durationMs.toLocaleString()} ms</KV>}
           </dl>
 
@@ -421,13 +449,26 @@ const EventDrawer = ({id, onClose, onOpen, onFilter}: {id: string | null; onClos
             </section>
           )}
 
-          {rest && Object.keys(rest).length > 0 && (
+          {facts.length > 0 && (
             <section>
               <h3 className="mb-2 text-xs font-semibold tracking-wide text-fg-muted uppercase">Details</h3>
-              <pre className="max-h-72 overflow-auto rounded-xl border border-line bg-surface-2 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-fg-body">
+              <div className="divide-y divide-line rounded-xl border border-line px-3">
+                {facts.map((f) => (
+                  <KV key={f.label} k={f.label}>
+                    {f.value}
+                  </KV>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {rest && Object.keys(rest).length > 0 && (
+            <details className="group">
+              <summary className="cursor-pointer text-xs font-semibold tracking-wide text-fg-muted uppercase select-none hover:text-fg">Raw record</summary>
+              <pre className="mt-2 max-h-72 overflow-auto rounded-xl border border-line bg-surface-2 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-fg-body">
                 {JSON.stringify(rest, null, 2)}
               </pre>
-            </section>
+            </details>
           )}
 
           <section>
@@ -467,7 +508,7 @@ const EventDrawer = ({id, onClose, onOpen, onFilter}: {id: string | null; onClos
                     <button className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-surface-2" onClick={() => onOpen(r.id)}>
                       <ActorAvatar e={r} size={24} />
                       <span className="min-w-0 flex-1 truncate text-sm text-fg-body">
-                        <span className="font-medium text-fg">{r.actor.name}</span> {describe(r.action)}
+                        <span className="font-medium text-fg">{r.actor.name}</span> {describe(r).replace(/^./, (c) => c.toLowerCase())}
                       </span>
                       <span className="shrink-0 text-xs text-fg-subtle">{timeAgo(r.createdAt)}</span>
                     </button>

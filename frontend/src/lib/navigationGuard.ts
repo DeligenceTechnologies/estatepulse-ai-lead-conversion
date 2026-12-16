@@ -8,6 +8,16 @@ export interface GuardableNavigator {
   replace: (...args: any[]) => void;
 }
 
+/**
+ * The navigation state of a deliberate sign-out (to the home page): no unsaved-changes
+ * question holds it up, as the session is already gone.
+ */
+export const SIGNED_OUT = { signedOut: true } as const;
+
+/** Whether a move's navigation state is a sign-out's. */
+export const isSignOutState = (state: unknown): boolean =>
+  Boolean(state && typeof state === 'object' && (state as { signedOut?: unknown }).signedOut === true);
+
 /** The path a navigate() target points at: "/login?x=1" and { pathname: '/login' } both give "/login"; undefined for a search-only move. */
 export function targetPath(to: unknown): string | undefined {
   if (typeof to === 'string') return to.split(/[?#]/)[0] || undefined;
@@ -20,7 +30,7 @@ export function targetPath(to: unknown): string | undefined {
 
 interface Guard {
   ask: () => Promise<boolean>;
-  skip: (to: unknown) => boolean;
+  skip: (to: unknown, state?: unknown) => boolean;
 }
 
 interface Installed {
@@ -51,7 +61,7 @@ const installed = new WeakMap<GuardableNavigator, Installed>();
 export function guardNavigator(
   navigator: GuardableNavigator,
   ask: () => Promise<boolean>,
-  skip: (to: unknown) => boolean = () => false,
+  skip: (to: unknown, state?: unknown) => boolean = () => false,
 ): () => void {
   let state = installed.get(navigator);
   if (!state) {
@@ -59,7 +69,7 @@ export function guardNavigator(
     const guarded =
       (go: (...args: any[]) => void) =>
       (...args: any[]) => {
-        const holding = [...s.guards].filter((g) => !g.skip(args[0]));
+        const holding = [...s.guards].filter((g) => !g.skip(args[0], args[1]));
         if (holding.length === 0) return go.apply(navigator, args);
         if (s.asking) return;
         s.asking = true;

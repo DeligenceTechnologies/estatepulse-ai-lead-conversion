@@ -18,6 +18,24 @@ export interface SendMailInput {
   html: string;
   text?: string;
   idempotencyKey?: string;
+  cc?: string[];
+  bcc?: string[];
+  /** Where replies go instead of the From address. */
+  replyTo?: string[];
+}
+
+/** The SES account's sending state, as SES reports it. */
+export interface MailAccountStatus {
+  provider: MailProvider | null;
+  from: string | null;
+  /** Null when SES could not be asked. */
+  sendingEnabled: boolean | null;
+  /** False: the account is in the SES sandbox and only verified addresses receive mail. */
+  productionAccess: boolean | null;
+  max24HourSend: number | null;
+  sentLast24Hours: number | null;
+  maxSendRate: number | null;
+  error: string | null;
 }
 
 const SEND_TIMEOUT_MS = 30_000;
@@ -79,6 +97,27 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
     return this.provider !== undefined;
   }
 
+  /** The SES account's state now: sending on, sandbox or not, and today's quota. Never throws. */
+  async accountStatus(): Promise<MailAccountStatus> {
+    const base = { provider: this.provider ?? null, from: this.from ?? null };
+    const none = { sendingEnabled: null, productionAccess: null, max24HourSend: null, sentLast24Hours: null, maxSendRate: null };
+    if (!this.sesClient) return { ...base, ...none, error: this.provider ? 'SES client is not initialised' : null };
+    try {
+      const a = await this.sesClient.send(new GetAccountCommand({}), { abortSignal: AbortSignal.timeout(SES_CONNECT_TIMEOUT_MS * 2) });
+      return {
+        ...base,
+        sendingEnabled: a.SendingEnabled ?? null,
+        productionAccess: a.ProductionAccessEnabled ?? null,
+        max24HourSend: a.SendQuota?.Max24HourSend ?? null,
+        sentLast24Hours: a.SendQuota?.SentLast24Hours ?? null,
+        maxSendRate: a.SendQuota?.MaxSendRate ?? null,
+        error: null,
+      };
+    } catch (error) {
+      return { ...base, ...none, error: `${(error as Error).name}: ${(error as Error).message}`.slice(0, 300) };
+    }
+  }
+
   private async checkSesAccount(client: SESv2Client): Promise<void> {
     try {
       const account = await client.send(new GetAccountCommand({}), { abortSignal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
@@ -95,21 +134,27 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async send(mail: SendMailInput): Promise<void> {
+  /** Sends one email; resolves with SES's message id. */
+  async send(mail: SendMailInput): Promise<string | undefined> {
     if (this.provider !== 'ses') {
       throw new Error('Mail is not configured: set MAIL_PROVIDER to "ses"');
     }
     return this.sendWithSes(mail);
   }
 
-  private async sendWithSes(mail: SendMailInput): Promise<void> {
+  private async sendWithSes(mail: SendMailInput): Promise<string | undefined> {
     if (!this.sesClient) {
       throw new Error('SES client is not initialised');
     }
 
     const command = new SendEmailCommand({
       FromEmailAddress: this.from,
-      Destination: { ToAddresses: Array.isArray(mail.to) ? mail.to : [mail.to] },
+      Destination: {
+        ToAddresses: Array.isArray(mail.to) ? mail.to : [mail.to],
+        ...(mail.cc?.length ? { CcAddresses: mail.cc } : {}),
+        ...(mail.bcc?.length ? { BccAddresses: mail.bcc } : {}),
+      },
+      ...(mail.replyTo?.length ? { ReplyToAddresses: mail.replyTo } : {}),
       Content: {
         Simple: {
           Subject: { Data: mail.subject, Charset: 'UTF-8' },
@@ -123,7 +168,8 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
     });
 
     try {
-      await this.sesClient.send(command, { abortSignal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
+      const result = await this.sesClient.send(command, { abortSignal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
+      return result.MessageId;
     } catch (error) {
       throw new MailDeliveryError(`SES failed: ${(error as Error).name}: ${(error as Error).message}`, isPermanentSesError(error));
     }

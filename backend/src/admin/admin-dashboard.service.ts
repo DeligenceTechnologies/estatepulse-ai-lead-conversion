@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { PLATFORM_ADMIN_PERMISSION } from './platform-admin';
 
@@ -11,38 +12,60 @@ export const DASHBOARD_RANGES = [1, 7, 30, 90] as const;
 export type DashboardRange = (typeof DASHBOARD_RANGES)[number];
 
 /*
- * Every number here is across all customer organizations; the RealtyVA Staff organization (the
- * one holding the Admin role) is left out. Leads follow the customer dashboard's rule
- * (lead/dashboard.controller.ts): merged leads, and rows still waiting in (or rejected from)
- * Import Review, are not leads. Days are the admin's local days (the `tz` the console sends).
+ * The platform owner's view of RealtyVA: customers, growth, engagement, support and platform health.
+ * No money: billing is not live yet. What happens inside one office (its leads, appointments) belongs
+ * on the organization's own page.
+ *
+ * Every number is defined exactly as on the page it links to, so the two always agree:
+ *  - customers, members ........ Organizations (staff organization left out, members = active users)
+ *  - visitors .................. Site activity (distinct daily visitor codes, bots left out)
+ *  - demo requests ............. Demo calls (every request, refused ones included)
+ *  - support ................... Support inbox (every ticket, like its tabs; response time leaves out
+ *                                tickets staff opened themselves)
+ *  - calls and texts ........... SMS & Calls (connect rate leaves out calls still live; delivery rate
+ *                                counts settled texts only)
+ *  - "a lead" .................. the customer dashboard's rule: not merged, not waiting in or rejected
+ *                                from Import Review
+ * Ranges are the admin's local days (`tz`), compared with the same stretch just before.
  */
 
-interface OrgRow { active: number; inactive: number; new_cur: number; new_prev: number }
-interface UserRow { active: number; seen_cur: number; new_cur: number; new_prev: number; unverified: number }
-interface LeadRow {
-  total: number;
-  cur: number;
-  prev: number;
-  booked_cur: number;
-  by_status: { status: string; n: number }[];
-  hot: number;
-  warm: number;
-  cold: number;
-  needs_review: number;
-  stuck_new: number;
-  hot_unassigned: number;
-  contacted_sample: number;
-  contacted_within_60: number;
-  median_delay_seconds: number | null;
+/** Answers are kept this long per (range, zone): a dashboard left open, or several admins, cost one query set. */
+const CACHE_MS = 30_000;
+const CACHE_MAX = 64;
+
+/** A new customer is expected to be receiving leads within this long; after it, "not set up". */
+const SETUP_GRACE_DAYS = 3;
+
+interface CustomerRow {
+  active: number;
+  inactive: number;
+  new_cur: number;
+  new_prev: number;
+  engaged: number;
+  dormant: number;
+  new_live: number;
+  not_set_up: number;
 }
-interface SourceRow { provider: string | null; n: number }
-interface CallRow { cur: number; prev: number; connected: number; failed: number; seconds: number }
-interface SmsRow { sent_cur: number; sent_prev: number; delivered: number; failed: number; inbound: number }
-interface MeetingRow { cur: number; prev: number; upcoming: number }
-interface TrendRow { at: string; leads: number; calls: number; texts: number; signups: number }
-interface AssistantRow { requests: number; cost_micros: number; input_tokens: number; output_tokens: number; orgs: number; prev_requests: number; prev_cost_micros: number }
-interface IntegrationRow { connected: number; reauth: number; error: number; runs_ok: number; runs_failed: number; runs_open: number; import_pending: number }
-interface BrokenRow { id: string; org_id: string; org_name: string; provider: string; status: string; error: string | null; at: Date | null }
+interface UserRow { active: number; seen_cur: number; seen_prev: number; new_cur: number; new_prev: number; unverified: number }
+interface AcquisitionRow { visitors: number; visitors_prev: number; demos: number; demos_prev: number }
+interface TrendRow { at: string; signups: number; users: number; demos: number }
+interface SupportRow {
+  open: number;
+  pending: number;
+  overdue: number;
+  urgent: number;
+  unassigned: number;
+  new_cur: number;
+  responded: number;
+  met: number;
+  avg_first_seconds: number | null;
+  enquiries: number;
+}
+interface SecurityRow { probes_hour: number; probes_day: number; failed_logins_day: number; blocked_logins_day: number }
+interface CallRow { placed: number; connected: number; live: number; seconds: number }
+interface TextRow { sent: number; delivered: number; failed: number }
+interface AssistantRow { requests: number; orgs: number }
+interface IntegrationRow { connected: number; broken: number; orgs_broken: number; runs_ok: number; runs_failed: number }
 interface NewOrgRow {
   id: string;
   name: string;
@@ -51,10 +74,12 @@ interface NewOrgRow {
   owner_name: string | null;
   owner_email: string | null;
   members: number;
-  leads: number;
+  live: boolean;
   last_active: Date | null;
 }
-interface TopOrgRow { id: string; name: string; leads: number; booked: number; calls: number }
+interface ActiveOrgRow { id: string; name: string; members: number; calls: number; texts: number; last_active: Date | null }
+
+export type DashboardOverview = Awaited<ReturnType<AdminDashboardService['build']>>;
 
 const pctChange = (cur: number, prev: number): number | null => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
 const share = (part: number, whole: number): number | null => (whole > 0 ? (part / whole) * 100 : null);
@@ -62,214 +87,175 @@ const share = (part: number, whole: number): number | null => (whole > 0 ? (part
 @Injectable()
 export class AdminDashboardService {
   private readonly logger = new Logger(AdminDashboardService.name);
+  private readonly cache = new Map<string, { at: number; value: Promise<DashboardOverview> }>();
 
   constructor(private readonly prisma: PrismaService) {}
+
+  /** The overview for a range, from the short cache when fresh. A failed build is never cached. */
+  overview(days: DashboardRange, tz: string): Promise<DashboardOverview> {
+    const key = `${days}|${tz}`;
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+    const value = this.build(days, tz).catch((error: unknown) => {
+      this.cache.delete(key);
+      this.logger.error(`Dashboard (${key}) failed: ${(error as Error).message}`);
+      throw error;
+    });
+    if (this.cache.size >= CACHE_MAX) this.cache.delete(this.cache.keys().next().value!);
+    this.cache.set(key, { at: Date.now(), value });
+    return value;
+  }
 
   /**
    * `tz` is an IANA zone. The range starts at local midnight `days - 1` days ago and runs to now; it
    * is compared with the same stretch of time just before it (today so far vs yesterday up to the
    * same hour).
    */
-  async overview(days: DashboardRange, tz: string) {
-    const now = new Date();
+  private async build(days: DashboardRange, tz: string) {
     const pingStarted = performance.now();
-    const [{ since }] = await this.prisma.$queryRaw<{ since: Date }[]>`
-      SELECT ((date_trunc('day', now() AT TIME ZONE ${tz}) - ${days - 1}::int * interval '1 day') AT TIME ZONE ${tz}) AS since`;
+    const [{ since, now }] = await this.prisma.$queryRaw<{ since: Date; now: Date }[]>`
+      SELECT ((date_trunc('day', now() AT TIME ZONE ${tz}) - ${days - 1}::int * interval '1 day') AT TIME ZONE ${tz}) AS since, now() AS now`;
     const dbLatencyMs = Math.round(performance.now() - pingStarted);
+    // One clock for every window: the database's, the same `now()` the queries compare against.
     const prevSince = new Date(since.getTime() - days * DAY_MS);
     const prevEnd = new Date(now.getTime() - days * DAY_MS);
     const unit = days === 1 ? 'hour' : 'day';
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const period = monthStart.toISOString().slice(0, 7);
-    const prevPeriod = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+    const period = now.toISOString().slice(0, 7);
+    const ago7 = new Date(now.getTime() - 7 * DAY_MS);
+    const ago30 = new Date(now.getTime() - 30 * DAY_MS);
+    const setupDue = new Date(now.getTime() - SETUP_GRACE_DAYS * DAY_MS);
 
     const staff = await this.staffOrgIds();
+    const customer = (column: string) => Prisma.sql`${Prisma.raw(column)} <> ALL(${staff}::uuid[])`;
+    // The customer dashboard's rule for what counts as a lead.
+    const isLead = (alias: string) => Prisma.sql`${Prisma.raw(alias)}.merged_into_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM import_rows r WHERE r.lead_id = ${Prisma.raw(alias)}.id AND r.review_state IN ('pending', 'rejected'))`;
+    const hasLead = Prisma.sql`EXISTS (SELECT 1 FROM leads l WHERE l.organization_id = o.id AND ${isLead('l')})`;
 
     const q = this.prisma;
-    const [
-      [orgs],
-      [users],
-      [leads],
-      sources,
-      [calls],
-      [sms],
-      [meetings],
-      trend,
-      [assistant],
-      [integrations],
-      broken,
-      newest,
-      top,
-    ] = await Promise.all([
-      q.$queryRaw<OrgRow[]>`
+    const [[customers], [users], [acquisition], trend, [support], [security], [calls], [texts], [assistant], [integrations], newest, mostActive] = await Promise.all([
+      q.$queryRaw<CustomerRow[]>`
+        WITH o AS (
+          SELECT o.id, o.status, o.created_at,
+                 (SELECT max(u.last_login_at) FROM users u WHERE u.organization_id = o.id) AS last_active
+            FROM organizations o
+           WHERE ${customer('o.id')}
+        )
         SELECT count(*) FILTER (WHERE status = 'active')::int AS active,
                count(*) FILTER (WHERE status <> 'active')::int AS inactive,
                count(*) FILTER (WHERE created_at >= ${since})::int AS new_cur,
-               count(*) FILTER (WHERE created_at >= ${prevSince} AND created_at < ${prevEnd})::int AS new_prev
-          FROM organizations
-         WHERE id <> ALL(${staff}::uuid[])`,
+               count(*) FILTER (WHERE created_at >= ${prevSince} AND created_at < ${prevEnd})::int AS new_prev,
+               count(*) FILTER (WHERE status = 'active' AND last_active >= ${ago7})::int AS engaged,
+               -- Customers for over 30 days that nobody has signed in to for 30 days.
+               count(*) FILTER (WHERE status = 'active' AND created_at < ${ago30} AND (last_active IS NULL OR last_active < ${ago30}))::int AS dormant,
+               count(*) FILTER (WHERE created_at >= ${since} AND ${hasLead})::int AS new_live,
+               -- Joined in the last 30 days, had the grace period, and no lead has reached them.
+               count(*) FILTER (WHERE status = 'active' AND created_at >= ${ago30} AND created_at < ${setupDue} AND NOT ${hasLead})::int AS not_set_up
+          FROM o`,
 
       q.$queryRaw<UserRow[]>`
         SELECT count(*) FILTER (WHERE u.status = 'active' AND o.status = 'active')::int AS active,
                count(*) FILTER (WHERE u.last_login_at >= ${since})::int AS seen_cur,
+               count(*) FILTER (WHERE u.last_login_at >= ${prevSince} AND u.last_login_at < ${prevEnd})::int AS seen_prev,
                count(*) FILTER (WHERE u.created_at >= ${since})::int AS new_cur,
                count(*) FILTER (WHERE u.created_at >= ${prevSince} AND u.created_at < ${prevEnd})::int AS new_prev,
-               count(*) FILTER (WHERE u.email_verified_at IS NULL AND u.status = 'active')::int AS unverified
+               count(*) FILTER (WHERE u.status = 'active' AND o.status = 'active' AND u.email_verified_at IS NULL)::int AS unverified
           FROM users u
           JOIN organizations o ON o.id = u.organization_id
-         WHERE u.organization_id <> ALL(${staff}::uuid[])`,
+         WHERE ${customer('u.organization_id')}`,
 
-      q.$queryRaw<LeadRow[]>`
-        WITH l AS (
-          SELECT * FROM leads
-           WHERE organization_id <> ALL(${staff}::uuid[])
-             AND merged_into_id IS NULL
-             AND NOT EXISTS (SELECT 1 FROM import_rows r
-                              WHERE r.lead_id = leads.id AND r.review_state IN ('pending','rejected'))
-        ),
-        delays AS (
-          SELECT extract(epoch FROM first_contact_at - created_at)::float8 AS s
-            FROM l
-           WHERE created_at >= ${since} AND first_contact_at IS NOT NULL AND first_contact_at >= created_at
-        )
-        SELECT count(*)::int AS total,
-               count(*) FILTER (WHERE created_at >= ${since})::int AS cur,
-               count(*) FILTER (WHERE created_at >= ${prevSince} AND created_at < ${prevEnd})::int AS prev,
-               count(*) FILTER (WHERE created_at >= ${since} AND status IN ('appointment_booked','closed'))::int AS booked_cur,
-               (SELECT coalesce(json_agg(json_build_object('status', status, 'n', n)), '[]'::json)
-                  FROM (SELECT status, count(*)::int AS n FROM l GROUP BY status) s) AS by_status,
-               count(*) FILTER (WHERE temperature = 'hot'
-                                  AND status NOT IN ('appointment_booked','not_interested','unresponsive','invalid','closed'))::int AS hot,
-               count(*) FILTER (WHERE temperature = 'warm'
-                                  AND status NOT IN ('appointment_booked','not_interested','unresponsive','invalid','closed'))::int AS warm,
-               count(*) FILTER (WHERE temperature = 'cold'
-                                  AND status NOT IN ('appointment_booked','not_interested','unresponsive','invalid','closed'))::int AS cold,
-               count(*) FILTER (WHERE needs_review)::int AS needs_review,
-               -- Arrived in the last week, over an hour ago, and nothing has reached them: outreach may be stuck.
-               count(*) FILTER (WHERE status = 'new' AND first_contact_at IS NULL AND NOT dnc_status AND NOT automation_paused
-                                  AND created_at < now() - interval '1 hour' AND created_at >= now() - interval '7 days')::int AS stuck_new,
-               count(*) FILTER (WHERE temperature = 'hot' AND assigned_to_id IS NULL
-                                  AND status NOT IN ('appointment_booked','not_interested','unresponsive','invalid','closed'))::int AS hot_unassigned,
-               (SELECT count(*)::int FROM delays) AS contacted_sample,
-               (SELECT count(*)::int FROM delays WHERE s <= 60) AS contacted_within_60,
-               (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY s) FROM delays) AS median_delay_seconds
-          FROM l`,
-
-      q.$queryRaw<SourceRow[]>`
-        SELECT src.provider::text AS provider, count(*)::int AS n
-          FROM leads l
-          LEFT JOIN lead_sources src ON src.id = l.lead_source_id
-         WHERE l.organization_id <> ALL(${staff}::uuid[])
-           AND l.created_at >= ${since}
-           AND l.merged_into_id IS NULL
-           AND NOT EXISTS (SELECT 1 FROM import_rows r
-                            WHERE r.lead_id = l.id AND r.review_state IN ('pending','rejected'))
-         GROUP BY 1
-         ORDER BY 2 DESC`,
-
-      q.$queryRaw<CallRow[]>`
-        SELECT count(*) FILTER (WHERE created_at >= ${since})::int AS cur,
-               count(*) FILTER (WHERE created_at < ${prevEnd})::int AS prev,
-               count(*) FILTER (WHERE created_at >= ${since} AND disposition = 'connected')::int AS connected,
-               count(*) FILTER (WHERE created_at >= ${since} AND (status = 'failed' OR disposition = 'failed'))::int AS failed,
-               coalesce(sum(duration_seconds) FILTER (WHERE created_at >= ${since}), 0)::float8 AS seconds
-          FROM calls
-         WHERE organization_id <> ALL(${staff}::uuid[]) AND created_at >= ${prevSince}`,
-
-      q.$queryRaw<SmsRow[]>`
-        SELECT count(*) FILTER (WHERE direction = 'outbound' AND created_at >= ${since})::int AS sent_cur,
-               count(*) FILTER (WHERE direction = 'outbound' AND created_at < ${prevEnd})::int AS sent_prev,
-               count(*) FILTER (WHERE direction = 'outbound' AND created_at >= ${since} AND delivery_status = 'delivered')::int AS delivered,
-               count(*) FILTER (WHERE direction = 'outbound' AND created_at >= ${since} AND delivery_status = 'failed')::int AS failed,
-               count(*) FILTER (WHERE direction = 'inbound' AND created_at >= ${since})::int AS inbound
-          FROM messages
-         WHERE organization_id <> ALL(${staff}::uuid[]) AND channel = 'sms' AND created_at >= ${prevSince}`,
-
-      q.$queryRaw<MeetingRow[]>`
-        SELECT count(*) FILTER (WHERE created_at >= ${since})::int AS cur,
-               count(*) FILTER (WHERE created_at >= ${prevSince} AND created_at < ${prevEnd})::int AS prev,
-               count(*) FILTER (WHERE status = 'scheduled' AND starts_at >= now())::int AS upcoming
-          FROM calendar_meetings
-         WHERE organization_id <> ALL(${staff}::uuid[]) AND lead_id IS NOT NULL AND status <> 'canceled'`,
+      q.$queryRaw<AcquisitionRow[]>`
+        SELECT (SELECT count(DISTINCT visitor_hash)::int FROM site_visits WHERE created_at >= ${since} AND NOT is_bot) AS visitors,
+               (SELECT count(DISTINCT visitor_hash)::int FROM site_visits WHERE created_at >= ${prevSince} AND created_at < ${prevEnd} AND NOT is_bot) AS visitors_prev,
+               (SELECT count(*)::int FROM demo_call_requests WHERE created_at >= ${since}) AS demos,
+               (SELECT count(*)::int FROM demo_call_requests WHERE created_at >= ${prevSince} AND created_at < ${prevEnd}) AS demos_prev`,
 
       q.$queryRaw<TrendRow[]>`
         WITH b AS (
           SELECT generate_series(date_trunc(${unit}, ${since}::timestamptz AT TIME ZONE ${tz}),
-                                 date_trunc(${unit}, now() AT TIME ZONE ${tz}),
+                                 date_trunc(${unit}, ${now}::timestamptz AT TIME ZONE ${tz}),
                                  ('1 ' || ${unit})::interval) AS t
-        ),
-        lo AS (
-          SELECT date_trunc(${unit}, created_at AT TIME ZONE ${tz}) AS t, count(*)::int AS n FROM leads
-           WHERE organization_id <> ALL(${staff}::uuid[]) AND created_at >= ${since}
-             AND merged_into_id IS NULL
-             AND NOT EXISTS (SELECT 1 FROM import_rows r
-                              WHERE r.lead_id = leads.id AND r.review_state IN ('pending','rejected'))
-           GROUP BY 1
-        ),
-        ca AS (
-          SELECT date_trunc(${unit}, created_at AT TIME ZONE ${tz}) AS t, count(*)::int AS n FROM calls
-           WHERE organization_id <> ALL(${staff}::uuid[]) AND created_at >= ${since}
-           GROUP BY 1
-        ),
-        tx AS (
-          SELECT date_trunc(${unit}, created_at AT TIME ZONE ${tz}) AS t, count(*)::int AS n FROM messages
-           WHERE organization_id <> ALL(${staff}::uuid[]) AND created_at >= ${since}
-             AND direction = 'outbound' AND channel = 'sms'
-           GROUP BY 1
         ),
         su AS (
           SELECT date_trunc(${unit}, created_at AT TIME ZONE ${tz}) AS t, count(*)::int AS n FROM organizations
-           WHERE id <> ALL(${staff}::uuid[]) AND created_at >= ${since}
+           WHERE ${customer('id')} AND created_at >= ${since}
+           GROUP BY 1
+        ),
+        nu AS (
+          SELECT date_trunc(${unit}, created_at AT TIME ZONE ${tz}) AS t, count(*)::int AS n FROM users
+           WHERE ${customer('organization_id')} AND created_at >= ${since}
+           GROUP BY 1
+        ),
+        de AS (
+          SELECT date_trunc(${unit}, created_at AT TIME ZONE ${tz}) AS t, count(*)::int AS n FROM demo_call_requests
+           WHERE created_at >= ${since}
            GROUP BY 1
         )
         SELECT to_char(b.t, 'YYYY-MM-DD"T"HH24:MI') AS at,
-               coalesce(lo.n, 0) AS leads, coalesce(ca.n, 0) AS calls,
-               coalesce(tx.n, 0) AS texts, coalesce(su.n, 0) AS signups
+               coalesce(su.n, 0) AS signups, coalesce(nu.n, 0) AS users, coalesce(de.n, 0) AS demos
           FROM b
-          LEFT JOIN lo USING (t) LEFT JOIN ca USING (t) LEFT JOIN tx USING (t) LEFT JOIN su USING (t)
+          LEFT JOIN su USING (t) LEFT JOIN nu USING (t) LEFT JOIN de USING (t)
          ORDER BY b.t`,
 
+      q.$queryRaw<SupportRow[]>`
+        SELECT count(*) FILTER (WHERE status = 'open')::int AS open,
+               count(*) FILTER (WHERE status = 'pending')::int AS pending,
+               count(*) FILTER (WHERE status = 'open' AND first_responded_at IS NULL AND first_response_due_at < ${now})::int AS overdue,
+               count(*) FILTER (WHERE status = 'open' AND priority IN ('urgent', 'high'))::int AS urgent,
+               count(*) FILTER (WHERE status IN ('open', 'pending') AND assignee_id IS NULL)::int AS unassigned,
+               count(*) FILTER (WHERE created_at >= ${since})::int AS new_cur,
+               count(*) FILTER (WHERE created_at >= ${since} AND first_responded_at IS NOT NULL AND source <> 'staff')::int AS responded,
+               count(*) FILTER (WHERE created_at >= ${since} AND first_responded_at IS NOT NULL AND source <> 'staff'
+                                  AND first_responded_at <= first_response_due_at)::int AS met,
+               avg(extract(epoch FROM first_responded_at - created_at))
+                 FILTER (WHERE created_at >= ${since} AND first_responded_at IS NOT NULL AND source <> 'staff')::float8 AS avg_first_seconds,
+               (SELECT count(*)::int FROM contact_messages WHERE handled_at IS NULL) AS enquiries
+          FROM support_tickets`,
+
+      q.$queryRaw<SecurityRow[]>`
+        SELECT coalesce(sum(count) FILTER (WHERE kind = 'probe' AND created_at >= ${now}::timestamptz - interval '1 hour'), 0)::int AS probes_hour,
+               coalesce(sum(count) FILTER (WHERE kind = 'probe'), 0)::int AS probes_day,
+               coalesce(sum(count) FILTER (WHERE kind = 'login_failed'), 0)::int AS failed_logins_day,
+               coalesce(sum(count) FILTER (WHERE kind = 'login_blocked'), 0)::int AS blocked_logins_day
+          FROM security_events
+         WHERE created_at >= ${now}::timestamptz - interval '24 hours'`,
+
+      q.$queryRaw<CallRow[]>`
+        SELECT count(*)::int AS placed,
+               count(*) FILTER (WHERE disposition = 'connected')::int AS connected,
+               count(*) FILTER (WHERE status IN ('queued', 'ringing', 'in_progress'))::int AS live,
+               coalesce(sum(duration_seconds), 0)::float8 AS seconds
+          FROM calls
+         WHERE ${customer('organization_id')} AND created_at >= ${since}`,
+
+      q.$queryRaw<TextRow[]>`
+        SELECT count(*)::int AS sent,
+               count(*) FILTER (WHERE delivery_status = 'delivered')::int AS delivered,
+               count(*) FILTER (WHERE delivery_status = 'failed')::int AS failed
+          FROM messages
+         WHERE ${customer('organization_id')} AND channel = 'sms' AND direction = 'outbound' AND created_at >= ${since}`,
+
       q.$queryRaw<AssistantRow[]>`
-        SELECT coalesce(sum(requests) FILTER (WHERE period = ${period}), 0)::float8 AS requests,
-               coalesce(sum(cost_micros) FILTER (WHERE period = ${period}), 0)::float8 AS cost_micros,
-               coalesce(sum(input_tokens) FILTER (WHERE period = ${period}), 0)::float8 AS input_tokens,
-               coalesce(sum(output_tokens) FILTER (WHERE period = ${period}), 0)::float8 AS output_tokens,
-               count(*) FILTER (WHERE period = ${period} AND requests > 0)::int AS orgs,
-               coalesce(sum(requests) FILTER (WHERE period = ${prevPeriod}), 0)::float8 AS prev_requests,
-               coalesce(sum(cost_micros) FILTER (WHERE period = ${prevPeriod}), 0)::float8 AS prev_cost_micros
+        SELECT coalesce(sum(requests), 0)::float8 AS requests, count(*) FILTER (WHERE requests > 0)::int AS orgs
           FROM assistant_usage
-         WHERE organization_id <> ALL(${staff}::uuid[]) AND period IN (${period}, ${prevPeriod})`,
+         WHERE ${customer('organization_id')} AND period = ${period}`,
 
       q.$queryRaw<IntegrationRow[]>`
-        SELECT (SELECT count(*)::int FROM integration_connections
-                 WHERE organization_id <> ALL(${staff}::uuid[]) AND status = 'connected') AS connected,
-               (SELECT count(*)::int FROM integration_connections
-                 WHERE organization_id <> ALL(${staff}::uuid[]) AND status = 'reauth_required') AS reauth,
-               (SELECT count(*)::int FROM integration_connections
-                 WHERE organization_id <> ALL(${staff}::uuid[]) AND status = 'error') AS error,
+        SELECT (SELECT count(*)::int FROM integration_connections WHERE ${customer('organization_id')} AND status = 'connected') AS connected,
+               (SELECT count(*)::int FROM integration_connections WHERE ${customer('organization_id')} AND status IN ('reauth_required', 'error')) AS broken,
+               (SELECT count(DISTINCT organization_id)::int FROM integration_connections
+                 WHERE ${customer('organization_id')} AND status IN ('reauth_required', 'error')) AS orgs_broken,
                (SELECT count(*)::int FROM integration_sync_runs
-                 WHERE organization_id <> ALL(${staff}::uuid[]) AND queued_at >= ${since} AND status = 'succeeded') AS runs_ok,
+                 WHERE ${customer('organization_id')} AND queued_at >= ${since} AND status = 'succeeded') AS runs_ok,
                (SELECT count(*)::int FROM integration_sync_runs
-                 WHERE organization_id <> ALL(${staff}::uuid[]) AND queued_at >= ${since} AND status = 'failed') AS runs_failed,
-               (SELECT count(*)::int FROM integration_sync_runs
-                 WHERE organization_id <> ALL(${staff}::uuid[]) AND status IN ('queued','running')) AS runs_open,
-               (SELECT count(*)::int FROM import_rows
-                 WHERE organization_id <> ALL(${staff}::uuid[]) AND review_state = 'pending' AND lead_id IS NOT NULL) AS import_pending`,
+                 WHERE ${customer('organization_id')} AND queued_at >= ${since} AND status = 'failed') AS runs_failed`,
 
-      q.$queryRaw<BrokenRow[]>`
-        SELECT c.id, c.organization_id AS org_id, o.name AS org_name, c.provider, c.status::text AS status,
-               c.last_error_message AS error, coalesce(c.last_error_at, c.updated_at) AS at
-          FROM integration_connections c
-          JOIN organizations o ON o.id = c.organization_id
-         WHERE c.organization_id <> ALL(${staff}::uuid[]) AND c.status IN ('reauth_required','error')
-         ORDER BY coalesce(c.last_error_at, c.updated_at) DESC
-         LIMIT 6`,
-
+      // Newest customers, with their owner: the first member holding the system Owner role.
       q.$queryRaw<NewOrgRow[]>`
         SELECT o.id, o.name, o.status::text AS status, o.created_at,
                owner.name AS owner_name, owner.email AS owner_email,
-               (SELECT count(*)::int FROM users u WHERE u.organization_id = o.id) AS members,
-               (SELECT count(*)::int FROM leads l WHERE l.organization_id = o.id AND l.merged_into_id IS NULL) AS leads,
+               (SELECT count(*)::int FROM users u WHERE u.organization_id = o.id AND u.status = 'active') AS members,
+               ${hasLead} AS live,
                (SELECT max(u.last_login_at) FROM users u WHERE u.organization_id = o.id) AS last_active
           FROM organizations o
           LEFT JOIN LATERAL (
@@ -281,120 +267,114 @@ export class AdminDashboardService {
              ORDER BY u.created_at
              LIMIT 1
           ) owner ON true
-         WHERE o.id <> ALL(${staff}::uuid[])
-         ORDER BY o.created_at DESC
+         WHERE ${customer('o.id')}
+         ORDER BY o.created_at DESC, o.id DESC
          LIMIT 8`,
 
-      q.$queryRaw<TopOrgRow[]>`
-        SELECT o.id, o.name, t.leads, t.booked,
-               (SELECT count(*)::int FROM calls c WHERE c.organization_id = o.id AND c.created_at >= ${since}) AS calls
-          FROM (SELECT organization_id, count(*)::int AS leads,
-                       count(*) FILTER (WHERE status IN ('appointment_booked','closed'))::int AS booked
-                  FROM leads
-                 WHERE organization_id <> ALL(${staff}::uuid[]) AND created_at >= ${since} AND merged_into_id IS NULL
-                 GROUP BY organization_id
-                 ORDER BY 2 DESC
-                 LIMIT 6) t
-          JOIN organizations o ON o.id = t.organization_id
-         ORDER BY t.leads DESC`,
+      // Most active customers in the range: AI calls plus texts sent on their behalf.
+      q.$queryRaw<ActiveOrgRow[]>`
+        WITH c AS (
+          SELECT organization_id, count(*)::int AS n FROM calls
+           WHERE ${customer('organization_id')} AND created_at >= ${since} GROUP BY 1
+        ),
+        t AS (
+          SELECT organization_id, count(*)::int AS n FROM messages
+           WHERE ${customer('organization_id')} AND channel = 'sms' AND direction = 'outbound' AND created_at >= ${since} GROUP BY 1
+        ),
+        a AS (
+          SELECT coalesce(c.organization_id, t.organization_id) AS organization_id,
+                 coalesce(c.n, 0) AS calls, coalesce(t.n, 0) AS texts
+            FROM c FULL JOIN t ON t.organization_id = c.organization_id
+        )
+        SELECT o.id, o.name, a.calls, a.texts,
+               (SELECT count(*)::int FROM users u WHERE u.organization_id = o.id AND u.status = 'active') AS members,
+               (SELECT max(u.last_login_at) FROM users u WHERE u.organization_id = o.id) AS last_active
+          FROM a
+          JOIN organizations o ON o.id = a.organization_id
+         ORDER BY a.calls + a.texts DESC, o.name
+         LIMIT 6`,
     ]);
 
-    const sample = leads.contacted_sample;
-    const smsSettled = sms.delivered + sms.failed;
+    const callsSettled = calls.placed - calls.live;
     const syncRuns = integrations.runs_ok + integrations.runs_failed;
 
     return {
       generatedAt: now.toISOString(),
       range: { days, since: since.toISOString(), bucket: unit, timeZone: tz },
-      organizations: {
-        active: orgs.active,
-        inactive: orgs.inactive,
-        newInRange: orgs.new_cur,
-        newChangePct: pctChange(orgs.new_cur, orgs.new_prev),
+      customers: {
+        active: customers.active,
+        inactive: customers.inactive,
+        newInRange: customers.new_cur,
+        newChangePct: pctChange(customers.new_cur, customers.new_prev),
+        engaged: customers.engaged,
+        engagedPct: share(customers.engaged, customers.active),
+        dormant: customers.dormant,
+        newLive: customers.new_live,
+        newLivePct: share(customers.new_live, customers.new_cur),
+        notSetUp: customers.not_set_up,
       },
       users: {
         active: users.active,
         signedInInRange: users.seen_cur,
+        signedInChangePct: pctChange(users.seen_cur, users.seen_prev),
         newInRange: users.new_cur,
         newChangePct: pctChange(users.new_cur, users.new_prev),
         unverified: users.unverified,
       },
-      leads: {
-        total: leads.total,
-        inRange: leads.cur,
-        changePct: pctChange(leads.cur, leads.prev),
-        bookedInRange: leads.booked_cur,
-        bookedRatePct: share(leads.booked_cur, leads.cur),
-        byStatus: Object.fromEntries(leads.by_status.map((s) => [s.status, s.n])) as Record<string, number>,
-        openByTemperature: { hot: leads.hot, warm: leads.warm, cold: leads.cold },
-        bySource: sources.map((s) => ({ provider: s.provider ?? 'MANUAL', count: s.n })),
+      acquisition: {
+        visitors: acquisition.visitors,
+        visitorsChangePct: pctChange(acquisition.visitors, acquisition.visitors_prev),
+        demoRequests: acquisition.demos,
+        demoChangePct: pctChange(acquisition.demos, acquisition.demos_prev),
+        signups: customers.new_cur,
+        live: customers.new_live,
       },
-      speedToLead: {
-        sample,
-        medianSeconds: sample ? Math.round(leads.median_delay_seconds ?? 0) : null,
-        within60sPct: share(leads.contacted_within_60, sample),
+      support: {
+        open: support.open,
+        waitingOnCustomer: support.pending,
+        overdue: support.overdue,
+        urgent: support.urgent,
+        unassigned: support.unassigned,
+        newInRange: support.new_cur,
+        avgFirstResponseSeconds: support.responded && support.avg_first_seconds !== null ? Math.round(support.avg_first_seconds) : null,
+        slaMetPct: share(support.met, support.responded),
+        enquiries: support.enquiries,
       },
-      calls: {
-        inRange: calls.cur,
-        changePct: pctChange(calls.cur, calls.prev),
-        connected: calls.connected,
-        connectedPct: share(calls.connected, calls.cur),
-        failed: calls.failed,
-        minutes: Math.round(calls.seconds / 60),
-      },
-      sms: {
-        sentInRange: sms.sent_cur,
-        changePct: pctChange(sms.sent_cur, sms.sent_prev),
-        delivered: sms.delivered,
-        failed: sms.failed,
-        deliveryRatePct: share(sms.delivered, smsSettled),
-        repliesInRange: sms.inbound,
-      },
-      appointments: {
-        bookedInRange: meetings.cur,
-        changePct: pctChange(meetings.cur, meetings.prev),
-        upcoming: meetings.upcoming,
-      },
-      assistant: {
-        period,
-        requests: assistant.requests,
-        requestsChangePct: pctChange(assistant.requests, assistant.prev_requests),
-        costUsd: assistant.cost_micros / 1_000_000,
-        costChangePct: pctChange(assistant.cost_micros, assistant.prev_cost_micros),
-        inputTokens: assistant.input_tokens,
-        outputTokens: assistant.output_tokens,
-        activeOrganizations: assistant.orgs,
-      },
-      integrations: {
-        connected: integrations.connected,
-        reauthRequired: integrations.reauth,
-        error: integrations.error,
-        syncRunsSucceeded: integrations.runs_ok,
-        syncRunsFailed: integrations.runs_failed,
+      platform: {
+        databaseLatencyMs: dbLatencyMs,
+        callsPlaced: calls.placed,
+        callMinutes: Math.round(calls.seconds / 60),
+        callConnectPct: share(calls.connected, callsSettled),
+        textsSent: texts.sent,
+        textDeliveryPct: share(texts.delivered, texts.delivered + texts.failed),
+        assistantRequests: assistant.requests,
+        assistantCustomers: assistant.orgs,
+        assistantPeriod: period,
+        integrationsConnected: integrations.connected,
+        integrationsBroken: integrations.broken,
         syncSuccessPct: share(integrations.runs_ok, syncRuns),
-        syncRunsInProgress: integrations.runs_open,
-        broken: broken.map((b) => ({
-          id: b.id,
-          organizationId: b.org_id,
-          organizationName: b.org_name,
-          provider: b.provider,
-          status: b.status,
-          error: b.error,
-          at: b.at?.toISOString() ?? null,
-        })),
+        syncRunsFailed: integrations.runs_failed,
+      },
+      security: {
+        probesLastHour: security.probes_hour,
+        probesLastDay: security.probes_day,
+        failedLoginsLastDay: security.failed_logins_day,
+        blockedLoginsLastDay: security.blocked_logins_day,
       },
       attention: {
-        leadsNeedingReview: leads.needs_review,
-        leadsAwaitingImportReview: integrations.import_pending,
-        newLeadsNotContacted: leads.stuck_new,
-        hotLeadsUnassigned: leads.hot_unassigned,
-        connectionsNeedingReconnect: integrations.reauth + integrations.error,
+        supportOverdue: support.overdue,
+        supportUnassigned: support.unassigned,
+        enquiries: support.enquiries,
+        customersWithBrokenIntegration: integrations.orgs_broken,
         syncRunsFailed: integrations.runs_failed,
+        customersNotSetUp: customers.not_set_up,
+        customersDormant: customers.dormant,
         unverifiedUsers: users.unverified,
+        probesLastHour: security.probes_hour,
+        blockedLoginsLastDay: security.blocked_logins_day,
       },
-      health: { databaseLatencyMs: dbLatencyMs },
       trend,
-      newestOrganizations: newest.map((o) => ({
+      newestCustomers: newest.map((o) => ({
         id: o.id,
         name: o.name,
         status: o.status,
@@ -402,14 +382,20 @@ export class AdminDashboardService {
         ownerName: o.owner_name || null,
         ownerEmail: o.owner_email,
         members: o.members,
-        leads: o.leads,
+        live: o.live,
         lastActiveAt: o.last_active?.toISOString() ?? null,
       })),
-      topOrganizations: top.map((o) => ({ id: o.id, name: o.name, leads: o.leads, booked: o.booked, calls: o.calls })),
+      mostActive: mostActive.map((o) => ({
+        id: o.id,
+        name: o.name,
+        members: o.members,
+        calls: o.calls,
+        texts: o.texts,
+        lastActiveAt: o.last_active?.toISOString() ?? null,
+      })),
     };
   }
 
-  /** The organizations that hold the Admin role: RealtyVA's own, never counted as customers. */
   /** The staff organizations (holding the platform admin role), left out of customer numbers. Never empty. */
   async staffOrgIds(): Promise<string[]> {
     try {

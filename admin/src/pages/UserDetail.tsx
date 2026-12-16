@@ -1,33 +1,13 @@
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Ban,
-  Building2,
-  CalendarClock,
-  Clock,
-  Copy,
-  KeyRound,
-  LogOut,
-  Mail,
-  Monitor,
-  PhoneForwarded,
-  RotateCcw,
-  ScrollText,
-  Smartphone,
-  Tablet,
-  UserSquare2,
-  UserX,
-} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, Ban, Building2, CalendarClock, Clock, Mail, Monitor, Phone, PhoneForwarded, ScrollText, Smartphone, Tablet, LogIn, MonitorSmartphone, UserX} from 'lucide-react';
 import {useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {Avatar, Badge, Button, Card, CardHeader, Empty, KV, StatusPill, useConfirm, useToast} from '@/components/ui';
+import {Avatar, Badge, Button, Card, CardHeader, CopyButton, Empty, KV, StatusPill, useConfirm, useToast} from '@/components/ui';
 import {Stat} from '@/components/ui/Stat';
 import {ApiError, apiFetch} from '@/lib/api';
 import {cx, date, dateTime, num, timeAgo} from '@/lib/format';
-import {useApiGet} from '@/lib/organizations';
+import {useApiGet, type OrgStatus} from '@/lib/organizations';
 import type {UserDetail as Detail} from '@/lib/users';
 import {ReactivateModal, SuspendedBanner, SuspendModal, SuspensionHistory, type SuspendTarget} from './Suspension';
-import {UserStatus} from './Users';
 
 /** "user.password_reset_sent" → "Password reset sent". The entity is implied on a user's page. */
 const actionLabel = (a: string) => {
@@ -41,6 +21,18 @@ const actionLabel = (a: string) => {
 const SOURCE: Record<string, string> = {web: 'Signed up on the website', calendly: 'Added from Calendly', cal: 'Added from Cal.com'};
 const DEVICE_ICON = {desktop: Monitor, mobile: Smartphone, tablet: Tablet} as const;
 
+/** A user's own status, or their organization's when that is what stops them. */
+const UserStatus = ({status, orgStatus}: {status: OrgStatus; orgStatus: OrgStatus}) =>
+  status !== 'active' ? (
+    <StatusPill tone="bad">Suspended</StatusPill>
+  ) : orgStatus !== 'active' ? (
+    <span title="Their organization is suspended">
+      <StatusPill tone="warn">Org suspended</StatusPill>
+    </span>
+  ) : (
+    <StatusPill tone="good">Active</StatusPill>
+  );
+
 export const UserDetail = () => {
   const {id = ''} = useParams();
   const {data: u, error, loading, reload} = useApiGet<Detail>(`/admin/users/${encodeURIComponent(id)}`, 'Could not load this user.');
@@ -50,9 +42,11 @@ export const UserDetail = () => {
   const [reactivating, setReactivating] = useState<SuspendTarget | null>(null);
   const [busy, setBusy] = useState<'signout' | 'reset' | null>(null);
 
+  // Members are managed from their organization, so back goes there (or to the list while loading).
+  const org = u && u.id === id ? u.organization : null;
   const back = (
-    <Link to="/users" className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-fg-muted hover:text-fg">
-      <ArrowLeft size={15} /> Users
+    <Link to={org ? `/organizations/${org.id}` : '/organizations'} className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-fg-muted hover:text-fg">
+      <ArrowLeft size={15} /> {org ? org.name : 'Organizations'}
     </Link>
   );
 
@@ -115,12 +109,6 @@ export const UserDetail = () => {
     }
   };
 
-  const copy = (value: string, label: string) =>
-    void navigator.clipboard.writeText(value).then(
-      () => toast(`${label} copied`),
-      () => toast('Could not copy', 'bad'),
-    );
-
   const w = u.work;
 
   return (
@@ -150,9 +138,16 @@ export const UserDetail = () => {
             {!u.verified && <Badge tone="warn">Email not verified</Badge>}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-fg-muted">
-            <button onClick={() => copy(u.email, 'Email')} className="flex items-center gap-1.5 hover:text-fg" title="Copy email">
+            <span className="flex items-center gap-1.5">
               <Mail size={13} /> {u.email}
-            </button>
+              <CopyButton value={u.email} label="Email" />
+            </span>
+            {u.phone && (
+              <span className="flex items-center gap-1.5">
+                <Phone size={13} /> {u.phone}
+                <CopyButton value={u.phone} label="Phone number" />
+              </span>
+            )}
             <Link to={`/organizations/${u.organization.id}`} className="flex items-center gap-1.5 hover:text-fg hover:underline">
               <Building2 size={13} /> {u.organization.name}
             </Link>
@@ -163,7 +158,6 @@ export const UserDetail = () => {
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
           <Button
-            icon={<KeyRound size={15} />}
             loading={busy === 'reset'}
             disabled={suspended || orgSuspended || busy !== null}
             title={suspended || orgSuspended ? 'Reactivate the account first' : undefined}
@@ -175,15 +169,14 @@ export const UserDetail = () => {
                     <strong className="text-fg">{u.email}</strong> gets the same link "Forgot password" sends. It works once, for 30 minutes. Their current password keeps working until they use it.
                   </>
                 ),
-                cta: 'Send link',
+                cta: 'Send Link',
                 run: () => void run('reset'),
               })
             }
           >
-            Send reset link
+            Send Reset Link
           </Button>
           <Button
-            icon={<LogOut size={15} />}
             loading={busy === 'signout'}
             disabled={busy !== null || u.sessions.length === 0}
             title={u.sessions.length === 0 ? 'Not signed in anywhere' : undefined}
@@ -191,20 +184,20 @@ export const UserDetail = () => {
               ask({
                 title: `Sign ${name} out everywhere?`,
                 body: `Every device they use (${u.sessions.length}) is signed out. They can sign straight back in with their password.`,
-                cta: 'Sign out everywhere',
+                cta: 'Sign Out Everywhere',
                 danger: true,
                 run: () => void run('signout'),
               })
             }
           >
-            Sign out everywhere
+            Sign Out Everywhere
           </Button>
           {suspended ? (
-            <Button icon={<RotateCcw size={15} />} onClick={() => setReactivating(target)}>
+            <Button variant="primary" onClick={() => setReactivating(target)}>
               Reactivate
             </Button>
           ) : (
-            <Button variant="danger" icon={<Ban size={15} />} onClick={() => setSuspending(target)}>
+            <Button variant="danger" onClick={() => setSuspending(target)}>
               Suspend
             </Button>
           )}
@@ -212,15 +205,20 @@ export const UserDetail = () => {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Open leads" value={num(w.openLeads)} hint={`${num(w.assigned)} assigned in all`} icon={<UserSquare2 size={15} />} />
-        <Stat label="Leads assigned · 30d" value={num(w.assigned30d)} hint={`Up to ${num(u.maxActiveLeads)} open at once`} icon={<UserSquare2 size={15} />} />
+        <Stat label="Last sign-in" value={u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'Never'} hint={`Joined ${date(u.createdAt)}`} icon={<LogIn size={15} />} />
+        <Stat
+          label="Signed-in devices"
+          value={num(u.sessions.length)}
+          hint={u.sessions.length ? `Last seen ${timeAgo(u.sessions[0].lastSeenAt)}` : 'Not signed in anywhere'}
+          icon={<MonitorSmartphone size={15} />}
+        />
         <Stat
           label="Live transfers · 30d"
           value={num(w.transfersTaken30d)}
           hint={u.acceptsLiveTransfers ? `${num(w.transfersOffered30d)} offered` : 'Not taking transfers'}
           icon={<PhoneForwarded size={15} />}
         />
-        <Stat label="Upcoming meetings" value={num(w.meetingsUpcoming)} hint={`${num(w.texts30d)} texts · ${num(w.notes30d)} notes in 30d`} icon={<CalendarClock size={15} />} />
+        <Stat label="Upcoming meetings" value={num(w.meetingsUpcoming)} hint={`${num(w.texts30d)} texts sent in 30d`} icon={<CalendarClock size={15} />} />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
@@ -237,7 +235,6 @@ export const UserDetail = () => {
                   <thead>
                     <tr className="bg-surface-2/60 text-left text-xs text-fg-subtle">
                       <th className="py-2.5 pl-4 font-medium">Device</th>
-                      <th className="hidden px-3 font-medium md:table-cell">IP address</th>
                       <th className="px-3 font-medium">Last seen</th>
                       <th className="hidden pr-4 text-right font-medium sm:table-cell">Signed in</th>
                     </tr>
@@ -258,7 +255,6 @@ export const UserDetail = () => {
                               </div>
                             </div>
                           </td>
-                          <td className="hidden px-3 font-mono text-xs text-fg-muted md:table-cell">{s.ip ?? '—'}</td>
                           <td className="px-3 whitespace-nowrap text-fg-muted" title={dateTime(s.lastSeenAt)}>
                             {timeAgo(s.lastSeenAt)}
                           </td>
@@ -312,7 +308,22 @@ export const UserDetail = () => {
               <KV k="Roles">
                 <div className="flex flex-wrap justify-end gap-1">{u.roles.length ? u.roles.map((r) => <Badge key={r}>{r}</Badge>) : '—'}</div>
               </KV>
-              <KV k="Phone">{u.phone ?? '—'}</KV>
+              <KV k="Email">
+                <span className="inline-flex max-w-full items-center gap-1.5">
+                  <span className="truncate">{u.email}</span>
+                  <CopyButton value={u.email} label="Email" />
+                </span>
+              </KV>
+              <KV k="Phone">
+                {u.phone ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    {u.phone}
+                    <CopyButton value={u.phone} label="Phone number" />
+                  </span>
+                ) : (
+                  '—'
+                )}
+              </KV>
               <KV k="Time zone">{u.timezone}</KV>
               <KV k="Email verified">{u.emailVerifiedAt ? date(u.emailVerifiedAt) : <span className="text-warn-ink">Not yet</span>}</KV>
               <KV k="Last sign-in">{u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'Never'}</KV>
@@ -322,9 +333,9 @@ export const UserDetail = () => {
               <KV k="Live transfers">{u.acceptsLiveTransfers ? <Badge tone="good">On</Badge> : <Badge>Off</Badge>}</KV>
               <KV k="Service areas">{u.serviceAreas.length ? u.serviceAreas.join(', ') : 'Everywhere'}</KV>
               <KV k="ID">
-                <button onClick={() => copy(u.id, 'ID')} className="inline-flex items-center gap-1.5 font-mono text-xs text-fg-body hover:text-fg" title="Copy">
-                  {u.id.slice(0, 8)}… <Copy size={12} />
-                </button>
+                <CopyButton value={u.id} label="ID">
+                  {u.id.slice(0, 8)}…
+                </CopyButton>
               </KV>
             </div>
           </Card>

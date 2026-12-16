@@ -2,7 +2,6 @@ import { createHmac } from 'node:crypto';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma, SecurityEventKind } from '@prisma/client';
-import { ipKeyGenerator } from 'express-rate-limit';
 import { PrismaService } from '@/common/prisma/prisma.service';
 
 /** Writes go out in batches this often, so a busy site or an attack costs one insert per table per tick. */
@@ -12,9 +11,9 @@ const MAX_VISITS = 5_000;
 /** Most distinct security events held between flushes. Repeats of one are folded into its count, never dropped. */
 const MAX_EVENTS = 2_000;
 
+/** What a suspicious request leaves behind. Never the network address: RealtyVA does not keep anyone's IP. */
 export interface SecurityHit {
   kind: SecurityEventKind;
-  ip: string | null;
   method: string;
   path: string;
   status: number;
@@ -60,14 +59,16 @@ export class SiteActivityRecorder implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * A code for one visitor that holds for one UTC day: the address (IPv6 per /56) and browser,
-   * keyed with a secret that changes daily. Neither is stored, and tomorrow's code cannot be tied to today's.
+   * A code for one visitor that holds for one UTC day: the random code their browser made for today
+   * (frontend siteVisit.ts), keyed with a secret that changes daily, so tomorrow's code cannot be tied
+   * to today's. The network address is never part of it. A tracker too old to send a code (a tab left
+   * open across a release) is counted by its browser alone until it reloads.
    */
-  visitorHash(ip: string | undefined, userAgent: string | undefined, now = new Date()): string {
+  visitorHash(browserCode: string | undefined, userAgent: string | undefined, now = new Date()): string {
     const day = now.toISOString().slice(0, 10);
     if (this.dayKey?.day !== day) this.dayKey = { day, key: createHmac('sha256', this.secret).update(`site-visit:${day}`).digest() };
     return createHmac('sha256', this.dayKey.key)
-      .update(`${ip ? ipKeyGenerator(ip) : 'unknown'}|${userAgent ?? ''}`)
+      .update(browserCode ? `code|${browserCode}` : `ua|${userAgent ?? ''}`)
       .digest('hex')
       .slice(0, 32);
   }
@@ -81,7 +82,7 @@ export class SiteActivityRecorder implements OnModuleInit, OnModuleDestroy {
   }
 
   security(hit: SecurityHit): void {
-    const key = [hit.kind, hit.ip, hit.method, hit.path, hit.status, hit.email].join('|');
+    const key = [hit.kind, hit.method, hit.path, hit.status, hit.email, hit.userAgent].join('|');
     const now = new Date();
     const known = this.events.get(key);
     if (known) {

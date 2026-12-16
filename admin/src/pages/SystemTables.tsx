@@ -1,4 +1,4 @@
-import {ChevronDown, ChevronRight, Clock, MoreHorizontal, Pause, Play, RotateCcw, Trash2} from 'lucide-react';
+import {ChevronDown, ChevronRight, MoreHorizontal} from 'lucide-react';
 import {useCallback, useState} from 'react';
 import {Badge, Button, Card, IconButton, Menu, StatusPill, useConfirm, useToast} from '@/components/ui';
 import {ApiError} from '@/lib/api';
@@ -8,7 +8,7 @@ import {Notice} from './NangoForms';
 
 /** The System status page's queue and background-job tables. */
 
-export const Pill = ({state}: {state: Health | 'waiting'}) => <StatusPill tone={HEALTH[state].tone}>{HEALTH[state].label}</StatusPill>;
+export const Pill = ({state}: {state: Health | 'waiting' | 'unknown'}) => <StatusPill tone={HEALTH[state].tone}>{HEALTH[state].label}</StatusPill>;
 
 // ------------------------------------------------------------------ queues
 
@@ -36,15 +36,15 @@ export const Queues = ({queues, reload}: {queues: QueueState[]; reload: () => Pr
   const retryAll = (q: QueueState) =>
     act(`${q.name}:retry`, async () => {
       const r = await systemApi.retryFailed(q.name);
-      return r.retried ? `${num(r.retried)} ${q.label} job${r.retried === 1 ? '' : 's'} queued to run again.` : 'There were no failed jobs.';
+      return r.retried ? `${num(r.retried)} job${r.retried === 1 ? '' : 's'} queued again.` : 'No failed jobs.';
     });
 
   const clear = (q: QueueState) =>
     confirm.ask({
       title: `Delete ${q.label}'s failed jobs?`,
       danger: true,
-      cta: 'Delete',
-      body: `The ${num(q.counts?.failed ?? 0)} failed jobs and their errors are deleted and will not run. Failed jobs are otherwise kept for 7 days.`,
+      cta: 'Delete Jobs',
+      body: `${num(q.counts?.failed ?? 0)} failed jobs will be deleted and won't run.`,
       run: () =>
         act(`${q.name}:clear`, async () => {
           const r = await systemApi.clearFailed(q.name);
@@ -61,8 +61,8 @@ export const Queues = ({queues, reload}: {queues: QueueState[]; reload: () => Pr
       : confirm.ask({
           title: `Pause ${q.label}?`,
           danger: true,
-          cta: 'Pause',
-          body: `No server takes new ${q.label.toLowerCase()} jobs until you resume it: ${q.purpose.toLowerCase()} Jobs already running finish; new ones wait.`,
+          cta: 'Pause Queue',
+          body: 'New jobs wait until you resume it. Running jobs finish.',
           run: () =>
             act(`${q.name}:pause`, async () => {
               await systemApi.pause(q.name);
@@ -82,7 +82,7 @@ export const Queues = ({queues, reload}: {queues: QueueState[]; reload: () => Pr
               <th className="px-3 py-2.5 text-right font-medium">Running</th>
               <th className="px-3 py-2.5 text-right font-medium">Scheduled</th>
               <th className="px-3 py-2.5 text-right font-medium">Failed</th>
-              <th className="px-3 py-2.5 text-right font-medium">Done (24h)</th>
+              <th className="px-3 py-2.5 text-right font-medium">Done</th>
               <th className="px-3 py-2.5 text-right font-medium">Workers</th>
               <th className="px-3 py-2.5" />
             </tr>
@@ -132,12 +132,10 @@ export const Queues = ({queues, reload}: {queues: QueueState[]; reload: () => Pr
                         </IconButton>
                       )}
                       items={[
-                        {label: 'Retry failed jobs', icon: <RotateCcw size={14} />, onClick: () => void retryAll(q)},
-                        {label: 'Delete failed jobs', icon: <Trash2 size={14} />, onClick: () => clear(q), danger: true},
+                        {label: 'Retry Failed Jobs', onClick: () => void retryAll(q)},
+                        {label: 'Delete Failed Jobs', onClick: () => clear(q), danger: true},
                         'sep',
-                        q.paused
-                          ? {label: 'Resume queue', icon: <Play size={14} />, onClick: () => void pause(q)}
-                          : {label: 'Pause queue', icon: <Pause size={14} />, onClick: () => void pause(q), danger: true},
+                        q.paused ? {label: 'Resume Queue', onClick: () => void pause(q)} : {label: 'Pause Queue', onClick: () => void pause(q), danger: true},
                       ]}
                     />
                   </td>
@@ -145,7 +143,7 @@ export const Queues = ({queues, reload}: {queues: QueueState[]; reload: () => Pr
                 expanded && (
                   <tr key={`${q.name}:more`} className="bg-surface-2/50">
                     <td colSpan={9} className="px-4 py-3">
-                      <QueueDetail q={q} busy={busy} onRetryJob={(id) => act(`${q.name}:${id}`, async () => (await systemApi.retryJob(q.name, id), 'Job queued to run again.'))} />
+                      <QueueDetail q={q} busy={busy} onRetryJob={(id) => act(`${q.name}:${id}`, async () => (await systemApi.retryJob(q.name, id), 'Job queued again.'))} />
                     </td>
                   </tr>
                 ),
@@ -163,11 +161,11 @@ const QueueDetail = ({q, busy, onRetryJob}: {q: QueueState; busy: string | null;
   <div className="space-y-3">
     {q.error && <Notice tone="bad">{q.error}</Notice>}
     <p className="text-xs text-fg-muted">
-      Worker switch: <code className="font-mono">{q.workerFlag}</code> ({q.workerOnHere ? 'on' : 'off'} on the server that answered this page).
-      {q.workers === 0 && ' No server is taking these jobs right now.'}
+      Worker switch <code className="font-mono">{q.workerFlag}</code> · {q.workerOnHere ? 'on' : 'off'} here
+      {q.workers === 0 && ' · no worker running'}
     </p>
     {q.recentFailures.length === 0 ? (
-      <p className="text-sm text-fg-muted">No failed jobs kept (failed jobs are kept 7 days).</p>
+      <p className="text-sm text-fg-muted">No failed jobs.</p>
     ) : (
       <ul className="space-y-2">
         {q.recentFailures.map((f) => (
@@ -178,7 +176,7 @@ const QueueDetail = ({q, busy, onRetryJob}: {q: QueueState; busy: string | null;
               </div>
               <div className="mt-0.5 break-words font-mono text-xs text-bad-ink">{f.reason}</div>
             </div>
-            <Button size="sm" variant="secondary" icon={<RotateCcw size={13} />} loading={busy === `${q.name}:${f.id}`} onClick={() => onRetryJob(f.id)}>
+            <Button size="sm" variant="secondary" loading={busy === `${q.name}:${f.id}`} onClick={() => onRetryJob(f.id)}>
               Retry
             </Button>
           </li>
@@ -197,10 +195,11 @@ const QueueDetail = ({q, busy, onRetryJob}: {q: QueueState; busy: string | null;
 
 const JOB_HINT: Record<JobState['state'], string> = {
   ok: 'Ran on time.',
-  warn: 'Has not run for longer than it should.',
-  bad: 'Has not run for far longer than it should: it has stopped.',
-  off: 'Switched off in this server’s .env.',
-  waiting: 'Has not run since this version started (daily jobs run at night).',
+  warn: 'Running late.',
+  bad: 'Stopped.',
+  off: 'Switched off in .env.',
+  waiting: 'No run yet (daily jobs run at night).',
+  unknown: 'Cannot tell: Redis is not answering.',
 };
 
 export const Jobs = ({jobs}: {jobs: JobState[]}) => (
@@ -211,9 +210,9 @@ export const Jobs = ({jobs}: {jobs: JobState[]}) => (
           <tr>
             <th className="px-4 py-2.5 font-medium">Job</th>
             <th className="px-3 py-2.5 font-medium">Status</th>
-            <th className="px-3 py-2.5 font-medium">Last ran</th>
-            <th className="px-3 py-2.5 font-medium">Runs every</th>
-            <th className="px-3 py-2.5 font-medium">On server</th>
+            <th className="px-3 py-2.5 font-medium">Last Ran</th>
+            <th className="px-3 py-2.5 font-medium">Every</th>
+            <th className="px-3 py-2.5 font-medium">Server</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -226,12 +225,7 @@ export const Jobs = ({jobs}: {jobs: JobState[]}) => (
               <td className="px-3 py-3" title={JOB_HINT[j.state]}>
                 <Pill state={j.state} />
               </td>
-              <td className="px-3 py-3 whitespace-nowrap text-fg-body">
-                <span className="flex items-center gap-1.5">
-                  <Clock size={13} className="text-fg-subtle" />
-                  {j.lastAt ? timeAgo(j.lastAt) : 'never'}
-                </span>
-              </td>
+              <td className="px-3 py-3 whitespace-nowrap text-fg-body">{j.lastAt ? timeAgo(j.lastAt) : 'Never'}</td>
               <td className="px-3 py-3 whitespace-nowrap text-fg-muted">{every(j.everyMs)}</td>
               <td className="px-3 py-3 text-xs text-fg-subtle">{j.host ?? '—'}</td>
             </tr>
@@ -239,6 +233,5 @@ export const Jobs = ({jobs}: {jobs: JobState[]}) => (
         </tbody>
       </table>
     </div>
-    <p className="border-t border-line px-4 py-2.5 text-xs text-fg-subtle">Each job reports when it runs. A job is late after missing about three runs (two hours for daily jobs).</p>
   </Card>
 );

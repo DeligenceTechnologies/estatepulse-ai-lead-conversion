@@ -1,4 +1,4 @@
-import {AlertTriangle, CheckCircle2, KeyRound, Loader2, Power, ShieldCheck, XCircle} from 'lucide-react';
+import {AlertTriangle, CheckCircle2, KeyRound, Loader2, XCircle} from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {Badge, Button, Card, CardHeader, Empty, Input, KV, Segmented, Select, Toggle, useConfirm, useToast} from '@/components/ui';
 import {aiApi, EFFORT, PROVIDER_LABEL, perM, usd, type AiEffort, type AiProvider, type AiSettings, type ModelCheck, type SettingsPatch} from '@/lib/ai';
@@ -48,7 +48,7 @@ const SettingsBody = ({s, reload}: {s: AiSettings; reload: () => Promise<void>})
       await reload();
       toast(done);
     } catch (e) {
-      toast(errorText(e, 'Could not save the AI settings.'), 'bad');
+      toast(errorText(e, 'Could not save the settings.'), 'bad');
     } finally {
       setSaving(false);
     }
@@ -61,8 +61,8 @@ const SettingsBody = ({s, reload}: {s: AiSettings; reload: () => Promise<void>})
     const after = priceOf(newModel);
     const ratio = before && after ? (after.inputUsd + after.outputUsd) / (before.inputUsd + before.outputUsd) : null;
     confirm.ask({
-      title: 'Change the assistant for every office?',
-      cta: 'Save and apply',
+      title: 'Apply to every office?',
+      cta: 'Save Changes',
       body: (
         <div className="space-y-3">
           <ul className="space-y-1">
@@ -75,31 +75,28 @@ const SettingsBody = ({s, reload}: {s: AiSettings; reload: () => Promise<void>})
           </ul>
           {oldModel !== newModel && ratio !== null && Math.abs(ratio - 1) > 0.05 && (
             <Notice tone={ratio > 1 ? 'warn' : 'good'}>
-              The new model’s token prices are about {ratio > 1 ? `${ratio.toFixed(1)}× higher` : `${Math.round((1 - ratio) * 100)}% lower`}. Offices’ allowances stay the same, so they will reach them{' '}
-              {ratio > 1 ? 'sooner' : 'later'}.
+              About {ratio > 1 ? `${ratio.toFixed(1)}× more` : `${Math.round((1 - ratio) * 100)}% less`} per token. Offices will reach their limits {ratio > 1 ? 'sooner' : 'later'}.
             </Notice>
           )}
-          <p className="text-xs text-fg-subtle">
-            Takes effect on the next message in every office, within about 10 seconds. Open chats carry on; the first answer after a switch may be a little slower.
-          </p>
+          <p className="text-xs text-fg-subtle">Takes effect on the next message, within seconds.</p>
         </div>
       ),
       run: () => {
         const patch: SettingsPatch = {};
         for (const k of changed) Object.assign(patch, {[k]: draft[k]});
-        void save(patch, 'Saved. The assistant uses the new settings from the next message.');
+        void save(patch, 'Saved');
       },
     });
   };
 
   const toggleEnabled = (on: boolean) => {
-    if (on) return void save({enabled: true}, 'The assistant is on again for every office.');
+    if (on) return void save({enabled: true}, 'Virtual Assistant is on');
     confirm.ask({
-      title: 'Turn the assistant off for every office?',
+      title: 'Turn off for every office?',
       danger: true,
-      cta: 'Turn off',
-      body: 'Nobody in any office can ask it anything until it is turned on again. Chats are kept. Use this in an emergency, such as a runaway bill or a provider outage.',
-      run: () => void save({enabled: false}, 'The assistant is off for every office.'),
+      cta: 'Turn Off',
+      body: 'Nobody can use the Virtual Assistant until it is turned on again. Chats are kept.',
+      run: () => void save({enabled: false}, 'Virtual Assistant is off'),
     });
   };
 
@@ -109,24 +106,24 @@ const SettingsBody = ({s, reload}: {s: AiSettings; reload: () => Promise<void>})
 
       <Card>
         <CardHeader
-          title="Assistant on or off"
-          sub="The emergency switch for every office. Owners can still turn it off for their own office in Settings."
+          title="Virtual Assistant"
+          sub="On or off for every office"
           right={
             <div className="flex items-center gap-2">
               {saving && <Loader2 size={15} className="animate-spin text-fg-subtle" />}
-              <Toggle checked={rt.adminEnabled} onChange={toggleEnabled} label="Assistant on for every office" />
+              <Toggle checked={rt.adminEnabled} onChange={toggleEnabled} label="Virtual Assistant on for every office" />
             </div>
           }
         />
         <div className="flex flex-wrap gap-2 text-[13px]">
-          <StateBadge ok={rt.serverEnabled} on="ASSISTANT_ENABLED is on in the .env" off="ASSISTANT_ENABLED is off in the .env (needs a restart)" />
-          <StateBadge ok={rt.adminEnabled} on="Switched on here" off="Switched off here" />
-          <StateBadge ok={rt.keySet} on={`${s.keys[rt.provider].variable} found`} off={`${s.keys[rt.provider].variable} missing`} />
+          <StateBadge ok={rt.serverEnabled} on="Server on" off="Off in server .env" />
+          <StateBadge ok={rt.adminEnabled} on="On here" off="Off here" />
+          <StateBadge ok={rt.keySet} on="API key found" off="API key missing" />
         </div>
       </Card>
 
       <Card>
-        <CardHeader title="Which AI answers" sub="Pick the provider and model every office’s assistant uses. Only models on the Prices tab can be picked, so every answer is costed." />
+        <CardHeader title="Model" sub="Used by every office" />
         <div className="grid gap-3 lg:grid-cols-2">
           {(['claude', 'openai'] as const).map((p) => (
             <ProviderCard
@@ -146,8 +143,8 @@ const SettingsBody = ({s, reload}: {s: AiSettings; reload: () => Promise<void>})
         <div className={cx('mt-5 border-t border-line pt-4', draft.provider !== 'claude' && 'opacity-60')}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-sm font-medium text-fg">How hard Claude thinks</div>
-              <div className="text-xs text-fg-subtle">{draft.provider === 'claude' ? EFFORT[draft.effort].explain : 'Only used with Claude. OpenAI models use their own default.'}</div>
+              <div className="text-sm font-medium text-fg">Effort</div>
+              <div className="text-xs text-fg-subtle">{draft.provider === 'claude' ? EFFORT[draft.effort].explain : 'Claude only'}</div>
             </div>
             <Segmented value={draft.effort} onChange={(v) => setDraft((d) => ({...d, effort: v}))} options={s.efforts.map((e) => ({value: e, label: EFFORT[e].label}))} />
           </div>
@@ -161,14 +158,13 @@ const SettingsBody = ({s, reload}: {s: AiSettings; reload: () => Promise<void>})
             Undo
           </Button>
           <Button variant="primary" onClick={reviewAndSave} loading={saving} disabled={draft.provider !== rt.provider && !s.keys[draft.provider].set}>
-            Review and save
+            Save Changes
           </Button>
         </div>
         {draft.provider !== rt.provider && !s.keys[draft.provider].set && (
           <div className="mt-3">
             <Notice tone="warn">
-              Add <code className="font-mono">{s.keys[draft.provider].variable}</code> to the server’s .env before switching to {PROVIDER_LABEL[draft.provider]}. It is picked up within seconds, no
-              restart.
+              Add <code className="font-mono">{s.keys[draft.provider].variable}</code> to the server .env first.
             </Notice>
           </div>
         )}
@@ -177,7 +173,7 @@ const SettingsBody = ({s, reload}: {s: AiSettings; reload: () => Promise<void>})
       <AllowanceCard s={s} save={save} saving={saving} />
 
       <Card>
-        <CardHeader title="API keys" sub="Our own keys, kept in the server’s .env and never shown in full here. Edit the .env to add or rotate one: it is read again within seconds, no restart." />
+        <CardHeader title="API Keys" sub="Kept in the server .env" />
         <div className="divide-y divide-line">
           {(['claude', 'openai'] as const).map((p) => (
             <div key={p} className="flex flex-wrap items-center gap-3 py-2.5">
@@ -205,14 +201,11 @@ const SettingsBody = ({s, reload}: {s: AiSettings; reload: () => Promise<void>})
 
       <p className="text-xs text-fg-subtle">
         {rt.source === 'env' ? (
-          <>
-            Nobody has saved settings here yet, so the server’s .env decides: AI_PROVIDER={s.env.provider}, ANTHROPIC_MODEL={s.env.claudeModel}, OPENAI_MODEL={s.env.openaiModel}. The first save here
-            takes over from it.
-          </>
+          <>Using the server .env until the first save here.</>
         ) : (
           <>
             Last changed {rt.updatedAt ? <span title={dateTime(rt.updatedAt)}>{timeAgo(rt.updatedAt)}</span> : ''}
-            {rt.updatedByName ? ` by ${rt.updatedByName}` : ''}. Every change is in the audit log.
+            {rt.updatedByName ? ` by ${rt.updatedByName}` : ''}.
           </>
         )}
       </p>
@@ -256,7 +249,7 @@ const ProviderCard = ({
   const price = models.find((m) => m.model === model);
   // A model set in the .env that is not on the price list still shows, so the form never hides what is live.
   const options = useMemo(
-    () => [...(price ? [] : [{value: model, label: `${model} (not on the price list)`}]), ...models.map((m) => ({value: m.model, label: m.label ? `${m.label} — ${m.model}` : m.model}))],
+    () => [...(price ? [] : [{value: model, label: `${model} (not on the price list)`}]), ...models.map((m) => ({value: m.model, label: m.label ?? m.model}))],
     [models, model, price],
   );
 
@@ -292,14 +285,14 @@ const ProviderCard = ({
       <div className="mt-3" onClick={(e) => e.stopPropagation()}>
         <Select value={model} onChange={onModel} options={options} label={`${PROVIDER_LABEL[provider]} model`} className="w-full" />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-fg-subtle">{price ? `${perM(price.inputUsd)} in · ${perM(price.outputUsd)} out per 1M tokens` : 'Add this model on the Prices tab to pick it.'}</span>
-          <Button size="sm" variant="ghost" icon={<ShieldCheck size={14} />} onClick={run} loading={check === 'running'} disabled={!keyInfo.set}>
-            Check
+          <span className="text-xs text-fg-subtle">{price ? `${perM(price.inputUsd)} in · ${perM(price.outputUsd)} out / 1M tokens` : 'Not on the price list'}</span>
+          <Button size="sm" variant="secondary" onClick={run} loading={check === 'running'} disabled={!keyInfo.set}>
+            Test
           </Button>
         </div>
         {check && check !== 'running' && (
           <div className={cx('mt-2 rounded-md px-2.5 py-1.5 text-xs', check.ok ? 'bg-good-soft text-good-ink' : 'bg-bad-soft text-bad-ink')}>
-            {check.ok ? `The key can use ${check.displayName ?? model} (${check.ms} ms).` : check.message}
+            {check.ok ? `Working · ${check.ms} ms` : check.message}
           </div>
         )}
       </div>
@@ -307,7 +300,7 @@ const ProviderCard = ({
   );
 };
 
-/** The monthly allowance every office gets (the plans' while billing is enforced, else the default set here). */
+/** The monthly limit every office gets (the plans' while billing is enforced, else the default set here). */
 const AllowanceCard = ({s, save, saving}: {s: AiSettings; save: (p: SettingsPatch, done: string) => Promise<void>; saving: boolean}) => {
   const current = s.runtime.defaultBudgetMicros;
   const [text, setText] = useState(current === null ? '' : String(current / 1_000_000));
@@ -318,49 +311,39 @@ const AllowanceCard = ({s, save, saving}: {s: AiSettings; save: (p: SettingsPatc
 
   return (
     <Card>
-      <CardHeader
-        title="Monthly allowance per office"
-        sub="When an office has spent its allowance, its assistant stops until the 1st. You can give one office a different allowance on the Office limits tab."
-      />
+      <CardHeader title="Monthly Limit" sub="Per office · stops until the 1st when reached" />
       {s.billing.enforced ? (
-        <p className="mb-3 text-sm text-fg-body">Billing is enforced, so each office gets its plan’s allowance:</p>
+        <p className="mb-3 text-sm text-fg-body">Each office gets its plan’s limit.</p>
       ) : (
         <div className="mb-4 space-y-2">
-          <p className="text-sm text-fg-body">Billing is not enforced yet, so every office gets the same allowance:</p>
+          <p className="text-sm text-fg-body">Same limit for every office:</p>
           <div className="flex flex-wrap items-center gap-2">
             <Input
               icon={<span className="text-xs">$</span>}
               inputMode="decimal"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder={`${s.billing.fallbackDefaultMicros / 1_000_000} (the highest plan’s)`}
+              placeholder={String(s.billing.fallbackDefaultMicros / 1_000_000)}
               className={cx('w-56', invalid && 'border-bad')}
-              aria-label="Default monthly allowance in US dollars"
+              aria-label="Monthly limit in US dollars"
             />
-            <span className="text-xs text-fg-subtle">per office, per month</span>
+            <span className="text-xs text-fg-subtle">a month</span>
             <Button
               variant="primary"
               size="sm"
               disabled={!dirty}
               loading={saving}
-              onClick={() =>
-                void save(
-                  {defaultBudgetUsd: value},
-                  value === null ? `Every office gets ${usd(s.billing.fallbackDefaultMicros)} a month again.` : `Every office now gets ${usd(value * 1_000_000)} a month.`,
-                )
-              }
+              onClick={() => void save({defaultBudgetUsd: value}, value === null ? `Limit reset to ${usd(s.billing.fallbackDefaultMicros)}` : `Limit set to ${usd(value * 1_000_000)}`)}
             >
               Save
             </Button>
           </div>
-          {invalid && <p className="text-xs text-bad-ink">Enter an amount from 0 to 100,000 dollars.</p>}
-          <p className="text-xs text-fg-subtle">
-            Leave it empty to use the highest plan’s allowance ({usd(s.billing.fallbackDefaultMicros)}). 0 stops the assistant for offices without an allowance of their own.
-          </p>
+          {invalid && <p className="text-xs text-bad-ink">Enter $0 to $100,000.</p>}
+          <p className="text-xs text-fg-subtle">Empty uses {usd(s.billing.fallbackDefaultMicros)}. $0 turns it off.</p>
         </div>
       )}
       <div className="rounded-lg border border-line">
-        <div className="border-b border-line bg-surface-2/60 px-3 py-2 text-xs text-fg-subtle">{s.billing.enforced ? 'Plan allowances' : 'Plan allowances, once billing is enforced'}</div>
+        <div className="border-b border-line bg-surface-2/60 px-3 py-2 text-xs text-fg-subtle">{s.billing.enforced ? 'Plan limits' : 'Plan limits (after billing starts)'}</div>
         <div className="px-3 py-1">
           {s.billing.plans.map((p) => (
             <KV key={p.plan} k={p.name}>
@@ -369,9 +352,6 @@ const AllowanceCard = ({s, save, saving}: {s: AiSettings; save: (p: SettingsPatc
           ))}
         </div>
       </div>
-      <p className="mt-2 flex items-center gap-1.5 text-xs text-fg-subtle">
-        <Power size={12} /> Plan allowances are part of the plans’ definition in the code.
-      </p>
     </Card>
   );
 };

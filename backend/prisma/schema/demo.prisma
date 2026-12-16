@@ -1,0 +1,30 @@
+/// One AI experience a visitor can pick for the homepage demo call ("Buyer Lead Qualification",
+/// "Live Call Transfer to Agent"…). A row per scenario: add, disable or reword one here, with no code change.
+/// Not tied to an organization: the demo runs on RealtyVA's own Telnyx account.
+model DemoScenario {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// What the form sends and the call's state carries, e.g. "seller-valuation".
+  slug        String   @unique @db.VarChar(60)
+  /// The option's name in the form.
+  label       String   @db.VarChar(80)
+  /// One short line under the option's name in the dropdown, e.g. "Hands a ready lead to a human agent".
+  summary     String   @default("") @db.VarChar(120)
+  /// One or two sentences under the picked option.
+  description String   @db.VarChar(400)
+  /// An example of what the visitor should say on the call.
+  example     String   @db.VarChar(300)
+  /// The option's icon, by name (demoScenarios.ts in the frontend); an unknown name shows a phone.
+  icon        String   @default("phone") @db.VarChar(40)
+  /// The call itself: { greeting, callContext, instructions, questions[], capabilities[], transfer }
+  /// (DemoScenarioConfig in backend/src/demo-call/demo-scenarios.ts).
+  config      Json     @default("{}")
+  /// Off hides it from the form and refuses new calls for it.
+  enabled     Boolean  @default(true)
+  /// Lowest first in the form; the first enabled one is the form's default.
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([enabled, sortOrder])
+  @@map("demo_scenarios")
+}

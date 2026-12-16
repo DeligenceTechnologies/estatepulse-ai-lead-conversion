@@ -42,23 +42,20 @@ export class AuthController {
   @Public()
   @Post('verify-email')
   @HttpCode(HttpStatus.OK)
-  async verifyEmail(@Body() dto: VerifyEmailDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const { user, ...tokens } = await this.authService.verifyEmail(dto.token, sessionMeta(req));
-    return { ...this.sendTokens(res, tokens), user };
+  verifyEmail(@Body() dto: VerifyEmailDto, @Req() req: Request) {
+    return this.authService.verifyEmail(dto.token, sessionMeta(req));
   }
 
   /**
    * Asked by the tab that signed up, every few seconds: `{ verified: false }` until the
-   * emailed link is opened anywhere, then a session (and its refresh cookie) for that tab.
+   * emailed link is opened anywhere, then `{ verified: true, email }` so that tab asks the
+   * owner to sign in. Never starts a session.
    */
   @Public()
   @Post('signup-claim')
   @HttpCode(HttpStatus.OK)
-  async signupClaim(@Body() dto: SignupClaimDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const result = await this.authService.claimSignup(dto.claim, sessionMeta(req));
-    if (!result.verified) return result;
-    const { verified, user, ...tokens } = result;
-    return { verified, ...this.sendTokens(res, tokens), user };
+  signupClaim(@Body() dto: SignupClaimDto) {
+    return this.authService.claimSignup(dto.claim);
   }
 
   /** The same answer for every address, registered or not. */

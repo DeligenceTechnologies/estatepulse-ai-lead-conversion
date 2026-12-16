@@ -1,10 +1,10 @@
-import {AlertTriangle, Bot, Building2, DollarSign, MessageCircleQuestion, RefreshCw, ThumbsUp, Users, Zap} from 'lucide-react';
-import {useCallback, useState} from 'react';
+import {AlertTriangle, Building2, DollarSign, MessageCircleQuestion, ThumbsUp, Users} from 'lucide-react';
+import {useCallback, type ReactNode} from 'react';
 import {useSearchParams} from 'react-router-dom';
-import {BarChart, BarList, LineChart, SegmentBar, type Series} from '@/components/charts';
-import {Badge, Button, Card, CardHeader, Empty, IconButton, KV, PageHeader, Progress, Segmented, Tabs} from '@/components/ui';
+import {Legend, LineChart, type Series} from '@/components/charts';
+import {Button, Card, CardHeader, Empty, KV, PageHeader, Segmented, Tabs} from '@/components/ui';
 import {Stat} from '@/components/ui/Stat';
-import {EFFORT, FEEDBACK_REASON, PROVIDER_LABEL, TOOL_LABEL, usd, type AiOverview, type AiSettings} from '@/lib/ai';
+import {EFFORT, FEEDBACK_REASON, TOOL_LABEL, usd, type AiOverview, type AiSettings} from '@/lib/ai';
 import {TIME_ZONE} from '@/lib/dashboard';
 import {compact, cx, num, pct} from '@/lib/format';
 import {pick, type Update} from '@/lib/messaging';
@@ -28,17 +28,16 @@ const USE: Series[] = [
   {key: 'questions', label: 'Questions', color: 'var(--s2)'},
   {key: 'requests', label: 'Model requests', color: 'var(--s4)'},
 ];
+const share = (n: number, total: number) => (total > 0 ? `${Math.round((n / total) * 100)}%` : '—');
 
 /**
- * Ask RealtyVA, the assistant inside the app, runs on our own AI account: this page shows what it costs
- * and how it is used across every customer, and is where staff pick the model, keep the price list and
- * set how much each office may spend a month. Changes reach every office on its next message.
+ * The Virtual Assistant (Ask RealtyVA inside the app) runs on our own AI account: what it costs and how
+ * it is used across every customer, which model answers, the price list, and each office's monthly limit.
  */
 export const AiUsage = () => {
   const [params, setParams] = useSearchParams();
   const tab = pick(params.get('tab'), TABS, 'overview');
   const period = pick(params.get('period'), PERIODS, '30');
-  const [refreshKey, setRefreshKey] = useState(0);
 
   const update = useCallback<Update>(
     (next) =>
@@ -56,97 +55,104 @@ export const AiUsage = () => {
     [setParams],
   );
 
-  const overview = useApiGet<AiOverview>(tab === 'overview' ? `/admin/ai?days=${period}&tz=${encodeURIComponent(TIME_ZONE)}` : null, 'Could not load AI usage.');
+  const overview = useApiGet<AiOverview>(tab === 'overview' ? `/admin/ai?days=${period}&tz=${encodeURIComponent(TIME_ZONE)}` : null, 'Could not load usage.');
   // For model names and the "assistant is off" banner on every tab.
-  const settings = useApiGet<AiSettings>('/admin/ai/settings', 'Could not load the AI settings.');
+  const settings = useApiGet<AiSettings>('/admin/ai/settings', 'Could not load the settings.');
   const rt = settings.data?.runtime;
 
   return (
     <>
       <PageHeader
-        title="AI assistant"
-        sub="Ask RealtyVA, the assistant inside the app, answers on our own AI account. See what it costs, choose the model, and set what each office may spend."
-        actions={
-          <>
-            {tab === 'overview' && <Segmented value={period} onChange={(v) => update({period: v})} options={RANGES} />}
-            <IconButton
-              label="Refresh"
-              onClick={() => {
-                setRefreshKey((n) => n + 1);
-                void settings.reload();
-                if (tab === 'overview') void overview.reload();
-              }}
-              disabled={overview.loading && tab === 'overview'}
-            >
-              <RefreshCw size={16} className={cx(overview.loading && tab === 'overview' && 'animate-spin')} />
-            </IconButton>
-          </>
+        title="Virtual Assistant"
+        sub={
+          rt && settings.data ? (
+            <>
+              Answering with <span className="font-medium text-fg-body">{modelLabel(settings.data, rt.model)}</span>
+              {rt.provider === 'claude' && <> · {EFFORT[rt.effort].label} effort</>}
+            </>
+          ) : (
+            'Usage, model and monthly limits'
+          )
         }
+        actions={tab === 'overview' ? <Segmented value={period} onChange={(v) => update({period: v})} options={RANGES} /> : undefined}
       />
 
       {rt && !rt.enabled && (
         <div className="mb-4">
           <Notice tone="bad">
-            <span className="font-medium">The assistant is off for every office.</span>{' '}
+            <span className="font-medium">Off for every office.</span>{' '}
             {!rt.serverEnabled
-              ? 'ASSISTANT_ENABLED is off in the server’s .env (this one needs a restart to change).'
+              ? 'ASSISTANT_ENABLED is off in the server .env.'
               : !rt.adminEnabled
-                ? 'It was switched off on the Model & keys tab.'
-                : `${settings.data?.keys[rt.provider].variable} is missing from the server’s .env.`}{' '}
+                ? 'Turned off in Settings.'
+                : `${settings.data?.keys[rt.provider].variable} is missing from the server .env.`}{' '}
             {tab !== 'settings' && (
               <button onClick={() => update({tab: 'settings'})} className="font-medium underline">
-                Open Model & keys
+                Open Settings
               </button>
             )}
           </Notice>
         </div>
       )}
 
-      <Card pad={false} className="mb-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3">
-          <Tabs
-            value={tab}
-            onChange={(v: Tab) => update({tab: v})}
-            tabs={[
-              {value: 'overview', label: 'Overview'},
-              {value: 'settings', label: 'Model & keys'},
-              {value: 'prices', label: 'Prices'},
-              {value: 'offices', label: 'Office limits'},
-            ]}
-          />
-          {rt && (
-            <div className="flex items-center gap-2 py-2 pr-2 text-xs text-fg-muted">
-              <Bot size={14} />
-              <span>
-                Answering with <span className="font-medium text-fg">{modelLabel(settings.data!, rt.model)}</span>
-                {rt.provider === 'claude' && <> · {EFFORT[rt.effort].label.toLowerCase()} effort</>}
-              </span>
-              {rt.source === 'env' && (
-                <Badge tone="neutral" title="Nobody has saved settings in the admin console yet, so the server’s .env decides.">
-                  from .env
-                </Badge>
-              )}
-            </div>
-          )}
-        </div>
-      </Card>
+      <div className="mb-4">
+        <Tabs
+          value={tab}
+          onChange={(v: Tab) => update({tab: v})}
+          tabs={[
+            {value: 'overview', label: 'Overview'},
+            {value: 'offices', label: 'Office Limits'},
+            {value: 'settings', label: 'Settings'},
+            {value: 'prices', label: 'Prices'},
+          ]}
+        />
+      </div>
 
       {tab === 'overview' && <Overview data={overview.data} error={overview.error} update={update} settings={settings.data} />}
       {tab === 'settings' && <AiSettingsTab settings={settings} />}
-      {tab === 'prices' && <AiPricesTab refreshKey={refreshKey} onChanged={() => void settings.reload()} />}
-      {tab === 'offices' && <AiOrgsTab params={params} update={update} refreshKey={refreshKey} />}
+      {tab === 'prices' && <AiPricesTab refreshKey={0} onChanged={() => void settings.reload()} />}
+      {tab === 'offices' && <AiOrgsTab params={params} update={update} refreshKey={0} />}
     </>
   );
 };
 
 const modelLabel = (s: AiSettings, id: string) => s.models.find((m) => id.startsWith(m.model))?.label ?? id;
 
+/** A plain table: label, then right-aligned numbers. No bars. */
+const Rows = ({head, rows, empty}: {head: string[]; rows: {key: string; cells: ReactNode[]; tone?: 'bad'}[]; empty: string}) =>
+  rows.length === 0 ? (
+    <p className="py-4 text-center text-[13px] text-fg-subtle">{empty}</p>
+  ) : (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-xs text-fg-subtle">
+          {head.map((h, i) => (
+            <th key={h} className={cx('pb-2 font-medium', i === 0 ? 'text-left' : 'text-right')}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-line">
+        {rows.map((r) => (
+          <tr key={r.key}>
+            {r.cells.map((c, i) => (
+              <td key={i} className={cx('py-2', i === 0 ? 'pr-3 text-fg-body' : 'pl-3 text-right whitespace-nowrap tnum', i === 0 && r.tone === 'bad' && 'text-bad-ink', i > 0 && 'text-fg')}>
+                {c}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
 const Overview = ({data: d, error, update, settings}: {data: AiOverview | null; error: {message: string} | null; update: Update; settings: AiSettings | null}) => {
-  if (error && !d) return <Empty icon={<AlertTriangle size={18} />} title="Could not load AI usage" body={error.message} />;
+  if (error && !d) return <Empty icon={<AlertTriangle size={18} />} title="Could not load usage" body={error.message} />;
   if (!d)
     return (
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {Array.from({length: 6}, (_, i) => (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({length: 8}, (_, i) => (
           <div key={i} className="h-28 animate-pulse rounded-xl bg-surface-2" />
         ))}
       </div>
@@ -156,99 +162,86 @@ const Overview = ({data: d, error, update, settings}: {data: AiOverview | null; 
   const m = d.month;
   const hourly = d.range.bucket === 'hour';
   const trend = d.trend.map((t) => ({t: t.t, cost: t.costMicros / 1_000_000, questions: t.questions, requests: t.requests}));
-  const promptTokens = k.tokens.input + k.tokens.cacheRead + k.tokens.cacheWrite;
+  const tokenTotal = k.tokens.input + k.tokens.cacheRead + k.tokens.cacheWrite + k.tokens.output;
   const name = (id: string) => (settings ? modelLabel(settings, id) : id);
   const empty = k.requests === 0;
+  const monthName = new Date(`${m.period}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'});
+  const offices = (ofilter: string) => update({tab: 'offices', ofilter, opage: null});
 
   return (
     <div className="space-y-4">
       {m.over > 0 && (
         <Notice tone="bad">
-          <span className="font-medium">{m.over === 1 ? '1 office has' : `${m.over} offices have`} used up this month’s allowance.</span> Their people cannot use the assistant until the 1st, unless
-          you raise it.{' '}
-          <button onClick={() => update({tab: 'offices', ofilter: 'over', opage: null})} className="font-medium underline">
-            Show them
+          <span className="font-medium">{m.over === 1 ? '1 office has' : `${m.over} offices have`} reached the monthly limit.</span>{' '}
+          <button onClick={() => offices('over')} className="font-medium underline">
+            View
           </button>
         </Notice>
       )}
       {m.near > 0 && (
         <Notice tone="warn">
-          {m.near === 1 ? '1 office is' : `${m.near} offices are`} close to this month’s allowance.{' '}
-          <button onClick={() => update({tab: 'offices', ofilter: 'near', opage: null})} className="font-medium underline">
-            See which
+          {m.near === 1 ? '1 office is' : `${m.near} offices are`} close to the monthly limit.{' '}
+          <button onClick={() => offices('near')} className="font-medium underline">
+            View
           </button>
         </Notice>
       )}
-      {k.estimatedMicros > 0 && (
-        <Notice tone="info">
-          {usd(k.estimatedMicros)} of this period’s spend is worked out from tokens at today’s prices: those requests ran before each request’s cost was saved. Office allowances always used the real
-          cost.
-        </Notice>
-      )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
           label="Spend"
           value={usd(k.costMicros)}
           delta={change(k.costMicros, k.prevCostMicros)}
           goodWhen="down"
-          hint="vs period before"
+          hint={k.estimatedMicros > 0 ? `${usd(k.estimatedMicros)} estimated` : `${usd(k.costPerQuestionMicros, {exact: true})} per question`}
           icon={<DollarSign size={15} />}
           spark={trend.map((t) => t.cost)}
         />
-        <Stat label="Questions asked" value={num(k.questions)} delta={change(k.questions, k.prevQuestions)} hint={`${num(k.chats)} chats`} icon={<MessageCircleQuestion size={15} />} />
-        <Stat label="Cost per question" value={usd(k.costPerQuestionMicros, {exact: true})} hint={`${num(k.requests)} model requests`} icon={<Zap size={15} />} />
-        <Stat label="People using it" value={num(k.users)} delta={change(k.users, k.prevUsers)} hint={`in ${num(k.offices)} offices`} icon={<Users size={15} />} />
+        <Stat label="Questions" value={num(k.questions)} delta={change(k.questions, k.prevQuestions)} hint={`${num(k.chats)} chats`} icon={<MessageCircleQuestion size={15} />} />
+        <Stat label="People using it" value={num(k.users)} delta={change(k.users, k.prevUsers)} hint={`${num(k.offices)} offices`} icon={<Users size={15} />} />
         <Stat
           label="Helpful answers"
           value={d.feedback.helpfulPct === null ? '—' : pct(d.feedback.helpfulPct, 0)}
-          hint={`${num(d.feedback.up)} 👍 · ${num(d.feedback.down)} 👎`}
+          hint={`${num(d.feedback.up)} helpful · ${num(d.feedback.down)} not`}
           icon={<ThumbsUp size={15} />}
         />
-        <Stat label="Read from cache" value={k.cacheHitPct === null ? '—' : pct(k.cacheHitPct, 0)} hint="of prompt tokens (cheaper)" icon={<Bot size={15} />} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
-          <CardHeader title={`Spend per ${hourly ? 'hour' : 'day'}`} sub="What the assistant cost us, at the price list’s rates" />
+          <CardHeader title="Spend" sub={hourly ? 'Per hour' : 'Per day'} />
           {empty ? (
-            <Empty icon={<DollarSign size={18} />} title="No assistant use in this period" />
+            <Empty icon={<DollarSign size={18} />} title="No use in this period" />
           ) : (
-            <BarChart data={trend} x="t" series={SPEND} xFmt={(v) => bucketLabel(v, hourly)} fmt={(v) => usd(v * 1_000_000)} height={240} />
+            <LineChart data={trend} x="t" series={SPEND} xFmt={(v) => bucketLabel(v, hourly)} fmt={(v) => usd(v * 1_000_000)} height={230} area />
           )}
         </Card>
         <Card>
-          <CardHeader title={`This month (${new Date(`${m.period}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'})})`} sub="Against every office’s allowance (UTC month)" />
-          <div className="text-[28px] leading-none font-bold tracking-tight text-fg">{usd(m.costMicros)}</div>
-          <div className="mt-1 text-xs text-fg-subtle">
-            On track for about <span className="font-medium text-fg-body">{usd(m.projectedMicros)}</span> · last month {usd(m.lastMonthCostMicros)}
+          <CardHeader title={monthName} sub="This month, all offices" />
+          <div className="text-[28px] leading-none font-bold tracking-tight text-fg tnum">{usd(m.costMicros)}</div>
+          <div className="mt-1.5 text-xs text-fg-subtle">
+            On track for <span className="font-medium text-fg-body">{usd(m.projectedMicros)}</span> · last month {usd(m.lastMonthCostMicros)}
           </div>
-          <div className="mt-4 space-y-0.5">
+          <div className="mt-4 divide-y divide-line">
             <KV k="Offices using it">{num(m.offices)}</KV>
             <KV k="Model requests">{num(m.requests)}</KV>
-            <KV k="Near their allowance">
+            <KV k="Near the limit">
               {m.near ? (
-                <button className="font-medium text-warn-ink underline" onClick={() => update({tab: 'offices', ofilter: 'near', opage: null})}>
+                <button className="font-medium text-warn-ink hover:underline" onClick={() => offices('near')}>
                   {num(m.near)}
                 </button>
               ) : (
                 '0'
               )}
             </KV>
-            <KV k="Used it all up">
+            <KV k="Limit reached">
               {m.over ? (
-                <button className="font-medium text-bad-ink underline" onClick={() => update({tab: 'offices', ofilter: 'over', opage: null})}>
+                <button className="font-medium text-bad-ink hover:underline" onClick={() => offices('over')}>
                   {num(m.over)}
                 </button>
               ) : (
                 '0'
               )}
-            </KV>
-            <KV k="Made-up references">
-              <span title="Links to records the answer named but never looked up. More than 1 per 100 requests is a quality problem.">{num(m.madeUpRefs)}</span>
-            </KV>
-            <KV k="Unsupported claims">
-              <span title="Names, numbers, dates or statuses in answers that nothing the assistant looked up supports.">{num(m.ungroundedClaims)}</span>
             </KV>
           </div>
         </Card>
@@ -256,7 +249,7 @@ const Overview = ({data: d, error, update, settings}: {data: AiOverview | null; 
 
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
-          <CardHeader title="Questions and model requests" sub="One question can take several requests while the assistant looks things up" />
+          <CardHeader title="Questions" sub="One question can take several model requests" right={<Legend series={USE} />} />
           {empty ? (
             <Empty icon={<MessageCircleQuestion size={18} />} title="No questions in this period" />
           ) : (
@@ -264,144 +257,110 @@ const Overview = ({data: d, error, update, settings}: {data: AiOverview | null; 
           )}
         </Card>
         <Card>
-          <CardHeader title="Where the money goes" sub="Tokens in this period" />
-          {promptTokens + k.tokens.output === 0 ? (
-            <p className="text-sm text-fg-subtle">Nothing yet.</p>
-          ) : (
-            <>
-              <SegmentBar
-                fmt={compact}
-                items={[
-                  {label: 'Read from cache', value: k.tokens.cacheRead, color: 'var(--s3)'},
-                  {label: 'Written to cache', value: k.tokens.cacheWrite, color: 'var(--s5)'},
-                  {label: 'Fresh input', value: k.tokens.input, color: 'var(--s1)'},
-                  {label: 'Output', value: k.tokens.output, color: 'var(--s8)'},
-                ]}
-              />
-              <p className="mt-3 text-xs text-fg-subtle">
-                Cache reads cost about a tenth of fresh input, so a high cache share keeps the bill down. Output (including {compact(k.tokens.thinking)} thinking tokens) is the most expensive kind.
-              </p>
-              {(k.refusals > 0 || k.cutOff > 0) && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {k.refusals > 0 && (
-                    <Badge tone="warn" title="The model declined to answer for safety reasons">
-                      {num(k.refusals)} declined
-                    </Badge>
-                  )}
-                  {k.cutOff > 0 && (
-                    <Badge tone="warn" title="The answer hit the output limit and was cut short">
-                      {num(k.cutOff)} cut off
-                    </Badge>
-                  )}
-                </div>
-              )}
-            </>
+          <CardHeader title="Tokens" sub={k.cacheHitPct === null ? undefined : `${pct(k.cacheHitPct, 0)} of input read from cache`} />
+          <Rows
+            head={['Kind', 'Tokens', 'Share']}
+            empty="Nothing yet"
+            rows={[
+              {key: 'cr', cells: ['Read from cache', compact(k.tokens.cacheRead), share(k.tokens.cacheRead, tokenTotal)]},
+              {key: 'cw', cells: ['Written to cache', compact(k.tokens.cacheWrite), share(k.tokens.cacheWrite, tokenTotal)]},
+              {key: 'in', cells: ['Fresh input', compact(k.tokens.input), share(k.tokens.input, tokenTotal)]},
+              {key: 'out', cells: ['Output', compact(k.tokens.output), share(k.tokens.output, tokenTotal)]},
+            ].filter(() => tokenTotal > 0)}
+          />
+          {(k.refusals > 0 || k.cutOff > 0) && (
+            <div className="mt-3 divide-y divide-line border-t border-line">
+              {k.refusals > 0 && <KV k="Declined to answer">{num(k.refusals)}</KV>}
+              {k.cutOff > 0 && <KV k="Cut off at the limit">{num(k.cutOff)}</KV>}
+            </div>
           )}
         </Card>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
         <Card>
-          <CardHeader title="By model" sub="Spend and requests per model" />
-          {d.byModel.length === 0 ? (
-            <p className="text-sm text-fg-subtle">No requests in this period.</p>
-          ) : (
-            <BarList
-              fmt={(v) => usd(v)}
-              items={d.byModel.map((b, i) => ({
-                label: name(b.model),
-                value: b.costMicros,
-                sub: `${num(b.requests)} requests${b.estimatedMicros > 0 ? ' · partly estimated' : ''}`,
-                color: `var(--s${(i % 8) + 1})`,
-              }))}
-            />
-          )}
+          <CardHeader title="Models" />
+          <Rows
+            head={['Model', 'Requests', 'Spend']}
+            empty="No requests in this period"
+            rows={d.byModel.map((b) => ({key: b.model, cells: [name(b.model), num(b.requests), `${usd(b.costMicros)}${b.estimatedMicros > 0 ? '*' : ''}`]}))}
+          />
         </Card>
         <Card>
-          <CardHeader title="What it was asked to do" sub="Tools the assistant used" />
-          {d.tools.length === 0 ? (
-            <p className="text-sm text-fg-subtle">No tools used in this period.</p>
-          ) : (
-            <BarList
-              items={d.tools.map((t) => ({
-                label: TOOL_LABEL(t.tool),
-                value: t.calls,
-                sub: [t.writes ? `${num(t.done)} of ${num(t.writes)} changes done` : null, t.declined ? `${num(t.declined)} declined` : null, t.failed ? `${num(t.failed)} failed` : null]
-                  .filter(Boolean)
-                  .join(' · '),
-                color: t.failed ? 'var(--bad)' : 'var(--s2)',
-              }))}
-            />
-          )}
+          <CardHeader title="Tools used" />
+          <Rows
+            head={['Tool', 'Uses', 'Failed']}
+            empty="No tools used in this period"
+            rows={d.tools.map((t) => ({key: t.tool, tone: t.failed ? 'bad' : undefined, cells: [TOOL_LABEL(t.tool), num(t.calls), t.failed ? num(t.failed) : '—']}))}
+          />
         </Card>
         <Card>
-          <CardHeader title="Answer quality" sub="Thumbs people gave answers" />
-          {d.feedback.up + d.feedback.down === 0 ? (
-            <p className="text-sm text-fg-subtle">No ratings in this period.</p>
-          ) : (
-            <>
-              <SegmentBar
-                items={[
-                  {label: 'Helpful', value: d.feedback.up, color: 'var(--s3)'},
-                  {label: 'Not helpful', value: d.feedback.down, color: 'var(--s8)'},
-                ]}
-              />
-              {d.feedback.reasons.length > 0 && (
-                <div className="mt-4 space-y-0.5">
-                  {d.feedback.reasons.map((r) => (
-                    <KV key={r.reason} k={FEEDBACK_REASON[r.reason] ?? r.reason}>
-                      {num(r.count)}
-                    </KV>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+          <CardHeader title="Answer quality" />
+          <div className="divide-y divide-line">
+            <KV k="Rated helpful">{num(d.feedback.up)}</KV>
+            <KV k="Rated not helpful">{num(d.feedback.down)}</KV>
+            {d.feedback.reasons.map((r) => (
+              <KV key={r.reason} k={`· ${FEEDBACK_REASON[r.reason] ?? r.reason}`}>
+                {num(r.count)}
+              </KV>
+            ))}
+            <KV k="Made-up references">
+              <span title="Records an answer linked to but never looked up (this month)">{num(m.madeUpRefs)}</span>
+            </KV>
+            <KV k="Unsupported claims">
+              <span title="Facts in answers that nothing looked up supports (this month)">{num(m.ungroundedClaims)}</span>
+            </KV>
+          </div>
         </Card>
       </div>
 
-      <Card>
-        <CardHeader
-          title="Biggest spenders this month"
-          sub="Offices by spend against their allowance"
-          right={
-            <Button variant="ghost" size="sm" onClick={() => update({tab: 'offices', osort: 'spend', ofilter: 'active', opage: null})}>
-              All offices
-            </Button>
-          }
-        />
+      <Card pad={false}>
+        <div className="px-5 pt-5 pb-3">
+          <CardHeader
+            title="Top offices this month"
+            right={
+              <Button variant="ghost" size="sm" onClick={() => update({tab: 'offices', osort: 'spend', ofilter: 'active', opage: null})}>
+                View All
+              </Button>
+            }
+          />
+        </div>
         {d.topOffices.length === 0 ? (
-          <Empty icon={<Building2 size={18} />} title="No office has used the assistant this month" />
+          <Empty icon={<Building2 size={18} />} title="No office has used it this month" />
         ) : (
-          <ul className="divide-y divide-line">
-            {d.topOffices.map((o) => (
-              <li key={o.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                <div className="min-w-40 flex-1">
-                  <div className="font-medium text-fg">{o.name}</div>
-                  <div className="text-[11px] text-fg-subtle">
-                    {o.plan} · {num(o.requests)} requests · {num(o.users)} {o.users === 1 ? 'person' : 'people'}
-                  </div>
-                </div>
-                <div className="w-56">
-                  <Progress
-                    value={Math.min(o.usedMicros, o.budgetMicros || 1)}
-                    max={o.budgetMicros || 1}
-                    tone={o.share !== null && o.share >= 100 ? 'bad' : o.share !== null && o.share >= 80 ? 'warn' : 'good'}
-                  />
-                </div>
-                <div className="w-40 text-right text-sm tnum">
-                  <span className="font-medium text-fg">{usd(o.usedMicros)}</span> <span className="text-fg-subtle">of {usd(o.budgetMicros)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-y border-line bg-surface-2/60 text-left text-xs text-fg-subtle">
+                <th className="py-2 pl-5 font-medium">Office</th>
+                <th className="hidden px-3 text-right font-medium sm:table-cell">Requests</th>
+                <th className="px-3 text-right font-medium">Spent</th>
+                <th className="px-3 text-right font-medium">Limit</th>
+                <th className="pr-5 text-right font-medium">Used</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.topOffices.map((o) => (
+                <tr key={o.id} className="border-t border-line/70 first:border-t-0">
+                  <td className="py-2.5 pl-5">
+                    <div className="font-medium text-fg">{o.name}</div>
+                    <div className="text-[11px] text-fg-subtle">
+                      {o.plan} · {num(o.users)} {o.users === 1 ? 'person' : 'people'}
+                    </div>
+                  </td>
+                  <td className="hidden px-3 text-right text-fg-body tnum sm:table-cell">{num(o.requests)}</td>
+                  <td className="px-3 text-right font-medium text-fg tnum">{usd(o.usedMicros)}</td>
+                  <td className="px-3 text-right text-fg-muted tnum">{usd(o.budgetMicros)}</td>
+                  <td className={cx('pr-5 text-right font-medium tnum', o.share !== null && o.share >= 100 ? 'text-bad-ink' : o.share !== null && o.share >= 80 ? 'text-warn-ink' : 'text-good-ink')}>
+                    {o.share === null ? '—' : pct(Math.min(o.share, 999), 0)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </Card>
 
-      <p className="text-xs text-fg-subtle">
-        Now answering with {PROVIDER_LABEL[d.runtime.provider]} · {name(d.runtime.model)}
-        {d.runtime.provider === 'claude' ? ` · ${EFFORT[d.runtime.effort].label.toLowerCase()} effort` : ''}. RealtyVA staff’s own office is left out of every number here.
-      </p>
+      <p className="text-xs text-fg-subtle">RealtyVA’s own office is left out.{d.byModel.some((b) => b.estimatedMicros > 0) && ' * Partly estimated from tokens.'}</p>
     </div>
   );
 };

@@ -8,15 +8,18 @@ import { AdminAuditController } from './admin-audit.controller';
 import { AdminAuditService } from './admin-audit.service';
 import { AdminSupportService } from './admin-support.service';
 import { SupportModule } from '@/support/support.module';
+import { SiteActivityModule } from '@/site-activity/site-activity.module';
 import { IntegrationsModule } from '@/integrations/integrations.module';
 import { AdminActivityService } from './admin-activity.service';
 import { AdminDashboardService } from './admin-dashboard.service';
+import { AdminReportsService } from './admin-reports.service';
+import { AdminEmailService } from './admin-email.service';
+import { AdminTelnyxService } from './admin-telnyx.service';
 import { AdminDemoCallsService } from './admin-demo-calls.service';
 import { AdminOrganizationsService } from './admin-organizations.service';
 import { AdminController } from './admin.controller';
 import { AdminNangoController } from './admin-nango.controller';
 import { AdminSearchService } from './admin-search.service';
-import { AdminLeadsService } from './admin-leads.service';
 import { AdminMessagingService } from './admin-messaging.service';
 import { AdminSuspensionService } from './admin-suspension.service';
 import { AdminUsersService } from './admin-users.service';
@@ -24,8 +27,8 @@ import { AdminService } from './admin.service';
 import { PlatformAdminGuard } from './platform-admin.guard';
 
 @Module({
-  imports: [AuthModule, IntegrationsModule, AiPlatformModule, SupportModule],
+  imports: [AuthModule, IntegrationsModule, AiPlatformModule, SupportModule, SiteActivityModule],
   controllers: [AdminController, AdminNangoController, AdminSupportController, AdminAuditController],
-  providers: [AdminService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminLeadsService, AdminMessagingService, AdminAiService, AdminSystemService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
+  providers: [AdminService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminMessagingService, AdminAiService, AdminSystemService, AdminReportsService, AdminEmailService, AdminTelnyxService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
 })
 export class AdminModule {}

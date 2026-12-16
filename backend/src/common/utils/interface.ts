@@ -12,6 +12,8 @@ export interface MailEnv {
 export interface AppEnv {
   /** The frontend's address, for links in emails. */
   APP_URL?: string;
+  /** The support inbox (comma-separated); the first address also takes replies to the welcome email. */
+  SUPPORT_NOTIFY_EMAIL?: string;
 }
 
 export interface AuthEnv {

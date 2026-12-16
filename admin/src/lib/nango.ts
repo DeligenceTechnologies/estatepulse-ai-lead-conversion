@@ -186,6 +186,8 @@ export interface AppView {
   label: string;
   /** One plain sentence: what it means and what to do. */
   explain: string;
+  /** A few words for the list, only when something is left to do; null when live. */
+  hint: string | null;
   /** Where its keys come from, e.g. ".env · GOOGLE_*", "Typed in admin", "Not needed". */
   keysFrom: string;
 }
@@ -225,21 +227,23 @@ export const describeApp = (row: EnvSetupRow, integration: ManagedIntegration | 
           : row.nango.state === 'own_keys'
             ? 'Typed in admin'
             : 'Not set';
-  const view = (health: AppHealth, label: string, explain: string): AppView => ({row, integration, health, label, explain, keysFrom});
+  const view = (health: AppHealth, label: string, explain: string, hint: string | null = null): AppView => ({row, integration, health, label, explain, hint, keysFrom});
   const problem = integration ? integrationProblem(integration) : null;
 
-  if (row.env.state === 'invalid') return view('broken', 'Wrong key in .env', `${row.env.problem ?? 'The client ID in the .env is not valid.'} Fix it in the .env and check again.`);
-  if (problem) return view('broken', 'Customers can’t connect', `${problem}. Open it to fix.`);
-  if (row.nango.state === 'differs') return view('update', 'Update available', `The .env has a newer ${listOf(row.nango.differs)}. Apply it so customers connect with the current keys.`);
+  if (row.env.state === 'invalid')
+    return view('broken', 'Wrong key in .env', `${row.env.problem ?? 'The client ID in the .env is not valid.'} Fix it in the .env and check again.`, 'Invalid client ID in .env');
+  if (problem) return view('broken', 'Customers can’t connect', `${problem}. Open it to fix.`, problem);
+  if (row.nango.state === 'differs')
+    return view('update', 'Update available', `The .env has a newer ${listOf(row.nango.differs)}. Apply it so customers connect with the current keys.`, `Newer ${listOf(row.nango.differs)} in .env`);
   if (row.nango.state === 'in_sync') return view('live', 'Live', 'Customers can connect it. Its keys come from the .env.');
   if (row.nango.state === 'own_keys') return view('live', 'Live', 'Customers can connect it. Its keys were entered here, not in the .env.');
   if (row.nango.state === 'ready') return view('live', 'Live', row.credentialKind === 'none' ? 'Customers can connect it with their own API key.' : 'Customers can connect it.');
-  if (row.nango.state === 'manual') return view('manual', 'Not set up', 'Needs app credentials entered by hand.');
+  if (row.nango.state === 'manual') return view('manual', 'Not set up', 'Needs app credentials entered by hand.', 'Credentials entered by hand');
   // Not in Nango yet.
-  if (row.credentialKind === 'none') return view('ready', 'Ready to add', 'No keys needed: each customer uses their own API key. Add it to make it available.');
-  if (row.env.state === 'found') return view('ready', 'Ready to add', `Keys found in the .env (${row.env.source}_*). One click adds it.`);
-  if (row.env.state === 'half') return view('needs_keys', 'Needs keys', `Only ${row.env.unpaired} is in the .env. Add its pair, then check again.`);
-  return view('needs_keys', 'Needs keys', 'Create an OAuth app at the provider and put its keys in the .env, or enter them here.');
+  if (row.credentialKind === 'none') return view('ready', 'Ready to add', 'No keys needed: each customer uses their own API key. Add it to make it available.', 'No keys needed');
+  if (row.env.state === 'found') return view('ready', 'Ready to add', `Keys found in the .env (${row.env.source}_*). One click adds it.`, 'Keys found in .env');
+  if (row.env.state === 'half') return view('needs_keys', 'Needs keys', `Only ${row.env.unpaired} is in the .env. Add its pair, then check again.`, `Only ${row.env.unpaired} in .env`);
+  return view('needs_keys', 'Needs keys', 'Create an OAuth app at the provider and put its keys in the .env, or enter them here.', 'Add OAuth keys to .env');
 };
 
 /** Rows whose Apply swaps the OAuth app under connected customers: they must reconnect. */

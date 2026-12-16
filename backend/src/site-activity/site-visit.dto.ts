@@ -1,4 +1,7 @@
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+
+/** The browser's random code for today: 32 hex characters, made in the browser, never from the address. */
+const VISITOR_CODE = /^[a-f0-9]{32}$/;
 
 /** One page view, as the website's tracker sends it. */
 export class SiteVisitDto {
@@ -27,4 +30,33 @@ export class SiteVisitDto {
   @IsOptional()
   @IsBoolean()
   automated?: boolean;
+
+  @IsOptional()
+  @Matches(VISITOR_CODE)
+  visitor?: string;
+}
+
+/** The tracker's heartbeat: sent every 30 seconds while the tab is visible, and once when it closes. */
+export class SitePingDto {
+  /** location.pathname; only the cleaned path is kept. */
+  @IsString()
+  @MaxLength(2048)
+  path!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  signedIn?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  automated?: boolean;
+
+  @IsOptional()
+  @Matches(VISITOR_CODE)
+  visitor?: string;
+
+  /** The tab was closed or hidden: the visitor is gone now. */
+  @IsOptional()
+  @IsBoolean()
+  leaving?: boolean;
 }

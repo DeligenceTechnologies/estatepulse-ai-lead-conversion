@@ -40,7 +40,7 @@ export const PRIVACY: LegalDocument = {
         [
           'name, email address, phone number, and the name and time zone of your organization;',
           'your password, stored in hashed form;',
-          'the IP address and browser details of each sign-in session;',
+          'the browser and device of each sign-in session (not its IP address);',
           'working details an owner sets for agents, such as territories, working hours and lead capacity;',
           'what you ask Ask RealtyVA, its answers, and anything you ask it to remember;',
           'if you link your Slack account, the link between your Slack user and your RealtyVA account, with the Slack name and email shown for it;',
@@ -62,8 +62,8 @@ export const PRIVACY: LegalDocument = {
         ],
         'About website visitors:',
         [
-          'which pages are opened, the site you came from and any campaign tags in the link, your device type, browser, operating system and time zone, and whether you were signed in. We count visitors without cookies: your network address and browser are turned into a code that changes every day, and the address itself is not kept for this;',
-          'to protect the Service, requests that look like misuse, such as failed sign-ins, password-reset requests, requests blocked by rate limits and attempts to reach pages that do not exist for scanning, with the network address, browser details and, for sign-in and password-reset requests, the email address entered.',
+          'which pages are opened, the site you came from and any campaign tags in the link, your device type, browser, operating system and time zone, and whether you were signed in. We count visitors without cookies and without your network (IP) address: your browser makes a random code each day and keeps it in its local storage, and we keep only a scrambled form of that code, which cannot be linked to you or to another day;',
+          'to protect the Service, requests that look like misuse, such as failed sign-ins, password-reset requests, requests blocked by rate limits and attempts to reach pages that do not exist for scanning, with the browser details and, for sign-in and password-reset requests, the email address entered. We do not keep the network (IP) address for this.',
         ],
         'We also store the credentials you give us for connected services, such as your telephony provider. These are stored encrypted.',
       ],
@@ -116,7 +116,7 @@ export const PRIVACY: LegalDocument = {
       heading: 'Cookies and local storage',
       body: [
         'We use a sign-in cookie to keep you signed in. Your browser’s local storage remembers display preferences, such as light or dark mode, and keeps a copy of recent account data, such as leads and conversations, so the app loads quickly. That copy is removed when you sign out or your session ends. On a shared computer, always sign out when you finish.',
-        'We do not use advertising or tracking cookies. Visits to our website are counted without cookies, as described above.',
+        'We do not use advertising or tracking cookies. Visits to our website are counted without cookies: your browser keeps a random code for the day in its local storage, as described above.',
         'The site loads its fonts from Google Fonts, so your browser makes a request to Google when a page loads.',
       ],
     },

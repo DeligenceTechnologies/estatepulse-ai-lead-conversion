@@ -1,4 +1,4 @@
-import {AlertTriangle, Pencil, Plus, Tag, Trash2} from 'lucide-react';
+import {AlertTriangle, Pencil, Tag, Trash2} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {Badge, Button, Card, CardHeader, Drawer, Empty, IconButton, Input, Segmented, useConfirm, useToast} from '@/components/ui';
 import {aiApi, perM, PROVIDER_LABEL, type AiPrice, type AiProvider, type PriceInput} from '@/lib/ai';
@@ -33,14 +33,14 @@ export const AiPricesTab = ({refreshKey, onChanged}: {refreshKey: number; onChan
       cta: 'Remove',
       body: (
         <>
-          It can no longer be picked, and any request answered by it would be costed at the highest price on the list.
-          {p.requests30d > 0 && <> It answered {num(p.requests30d)} requests in the last 30 days.</>}
+          It can no longer be picked.
+          {p.requests30d > 0 && <> Used for {num(p.requests30d)} requests in the last 30 days.</>}
         </>
       ),
       run: async () => {
         try {
           await aiApi.deletePrice(p.id);
-          await after(`${p.model} removed from the price list.`);
+          await after(`${p.model} removed`);
         } catch (e) {
           toast(e instanceof ApiError ? e.message : 'Could not remove it.', 'bad');
         }
@@ -52,10 +52,7 @@ export const AiPricesTab = ({refreshKey, onChanged}: {refreshKey: number; onChan
   return (
     <div className="space-y-4">
       {confirm.node}
-      <Notice tone="info">
-        Dollars per million tokens, as the provider bills us. A row matches every model id that starts with it (so <code className="font-mono">claude-opus-5-5</code> also covers a dated id). A changed
-        price applies to requests from then on; what was already spent is not recalculated.
-      </Notice>
+      <p className="text-[13px] text-fg-muted">US dollars per 1M tokens. New prices apply to new requests only.</p>
 
       {error && !data ? (
         <Empty icon={<AlertTriangle size={18} />} title="Could not load the price list" body={error.message} />
@@ -65,11 +62,10 @@ export const AiPricesTab = ({refreshKey, onChanged}: {refreshKey: number; onChan
             <div className="px-5 pt-4">
               <CardHeader
                 title={PROVIDER_LABEL[provider]}
-                sub={provider === 'claude' ? 'Cache writes: 5-minute and 1-hour writes are billed differently.' : 'OpenAI caches on its own and does not bill cache writes.'}
                 right={
                   provider === 'claude' ? (
-                    <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => setEditing('new')}>
-                      Add a model
+                    <Button variant="primary" size="sm" onClick={() => setEditing('new')}>
+                      Add Model
                     </Button>
                   ) : undefined
                 }
@@ -94,7 +90,7 @@ export const AiPricesTab = ({refreshKey, onChanged}: {refreshKey: number; onChan
                       <th className="px-3 text-right font-medium">Cache read</th>
                       {provider === 'claude' && <th className="hidden px-3 text-right font-medium lg:table-cell">Cache write 5m / 1h</th>}
                       <th className="hidden px-3 font-medium xl:table-cell">Long prompts</th>
-                      <th className="px-3 text-right font-medium">Used (30 days)</th>
+                      <th className="px-3 text-right font-medium">Requests · 30d</th>
                       <th className="pr-4" />
                     </tr>
                   </thead>
@@ -106,14 +102,10 @@ export const AiPricesTab = ({refreshKey, onChanged}: {refreshKey: number; onChan
                             <span className="font-medium text-fg">{p.label ?? p.model}</span>
                             {p.active && (
                               <Badge tone="brand" dot>
-                                Answering now
+                                Live
                               </Badge>
                             )}
-                            {p.inUse && !p.active && (
-                              <Badge tone="neutral" title="Selected for its provider, used when you switch to it">
-                                Selected
-                              </Badge>
-                            )}
+                            {p.inUse && !p.active && <Badge tone="neutral">Selected</Badge>}
                           </div>
                           <code className="font-mono text-[11px] text-fg-subtle">{p.model}</code>
                         </td>
@@ -225,10 +217,10 @@ const PriceDrawer = ({editing, onClose, onSaved}: {editing: AiPrice | 'new' | nu
     try {
       if (isNew) {
         await aiApi.createPrice({...body, provider: f.provider, model: f.model.trim()} satisfies PriceInput);
-        await onSaved(`${f.model.trim()} added. It can now be picked on the Model & keys tab.`);
+        await onSaved(`${f.model.trim()} added`);
       } else if (editing) {
         await aiApi.updatePrice(editing.id, body);
-        await onSaved(`Prices of ${editing.model} saved. New requests are costed with them.`);
+        await onSaved(`${editing.model} saved`);
       }
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Could not save the prices.');
@@ -249,8 +241,8 @@ const PriceDrawer = ({editing, onClose, onSaved}: {editing: AiPrice | 'new' | nu
     <Drawer
       open={editing !== null}
       onClose={onClose}
-      title={isNew ? 'Add a model to the price list' : `Prices of ${editing ? (editing.label ?? editing.model) : ''}`}
-      sub="US dollars per million tokens, from the provider’s pricing page."
+      title={isNew ? 'Add Model' : (editing?.label ?? editing?.model ?? '')}
+      sub="US dollars per 1M tokens"
       width={520}
       footer={
         <>
@@ -258,7 +250,7 @@ const PriceDrawer = ({editing, onClose, onSaved}: {editing: AiPrice | 'new' | nu
             Cancel
           </Button>
           <Button variant="primary" onClick={submit} loading={busy}>
-            {isNew ? 'Add model' : 'Save prices'}
+            {isNew ? 'Add Model' : 'Save'}
           </Button>
         </>
       }
@@ -283,7 +275,7 @@ const PriceDrawer = ({editing, onClose, onSaved}: {editing: AiPrice | 'new' | nu
             <label className="block">
               <span className="text-[13px] font-medium text-fg">Model id</span>
               <Input value={f.model} onChange={set('model')} placeholder={f.provider === 'claude' ? 'claude-sonnet-5-5' : 'gpt-5-mini'} className="mt-1 font-mono" />
-              <span className="mt-1 block text-[11px] text-fg-subtle">Exactly as the provider’s API names it. Use “Check” on the Model & keys tab after adding it.</span>
+              <span className="mt-1 block text-[11px] text-fg-subtle">As the provider’s API names it</span>
             </label>
           </>
         ) : (
@@ -294,12 +286,12 @@ const PriceDrawer = ({editing, onClose, onSaved}: {editing: AiPrice | 'new' | nu
           )
         )}
         <label className="block">
-          <span className="text-[13px] font-medium text-fg">Name shown in the console</span>
+          <span className="text-[13px] font-medium text-fg">Display name</span>
           <Input value={f.label} onChange={set('label')} placeholder="e.g. Claude Sonnet 5.5" className="mt-1" />
         </label>
         <div className="grid grid-cols-2 gap-3">
           {field('inputUsd', 'Input')}
-          {field('outputUsd', 'Output', 'Thinking counts as output.')}
+          {field('outputUsd', 'Output')}
           {field('cacheReadUsd', 'Cache read')}
           {(isNew ? f.provider : (editing?.provider ?? 'claude')) === 'claude' && (
             <>
@@ -310,7 +302,7 @@ const PriceDrawer = ({editing, onClose, onSaved}: {editing: AiPrice | 'new' | nu
         </div>
         <div className="rounded-lg border border-line p-3">
           <div className="text-[13px] font-medium text-fg">Long prompts (optional)</div>
-          <p className="mb-2 text-[11px] text-fg-subtle">Some models charge more for every token of a request whose prompt is longer than a threshold.</p>
+          <p className="mb-2 text-[11px] text-fg-subtle">Higher price above a prompt size</p>
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className="text-xs text-fg-muted">Above (prompt tokens)</span>

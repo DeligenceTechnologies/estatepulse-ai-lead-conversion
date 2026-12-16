@@ -1,21 +1,20 @@
-import {AlertTriangle, ArrowLeft, Ban, Bot, CalendarCheck, Clock, Copy, Globe, Mail, MessageSquare, Phone, PhoneCall, PlugZap, RotateCcw, ScrollText, UserSquare2, Users} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, Ban, Bot, Clock, Globe, Mail, MessageSquare, Phone, PhoneCall, PlugZap, RotateCcw, ScrollText, Users} from 'lucide-react';
 import {useState, type ReactNode} from 'react';
-import {Link, useParams} from 'react-router-dom';
-import {BarList, Legend, LineChart, type Series} from '@/components/charts';
-import {Avatar, Badge, Button, Card, CardHeader, Empty, KV, StatusPill, Tabs, useToast} from '@/components/ui';
+import {Link, useNavigate, useParams} from 'react-router-dom';
+import {Legend, LineChart, type Series} from '@/components/charts';
+import {Avatar, Badge, Button, Card, CardHeader, CopyButton, Empty, KV, StatusPill, Tabs} from '@/components/ui';
 import {Stat} from '@/components/ui/Stat';
-import {compact, cx, date, dateTime, duration, money, num, pct, timeAgo} from '@/lib/format';
-import {leadStatusLabel, providerName, SOURCE_LABEL} from '@/lib/labels';
+import {cx, date, dateTime, money, num, pct, timeAgo} from '@/lib/format';
+import {providerName, SOURCE_LABEL} from '@/lib/labels';
 import {useApiGet, type OrgDetail} from '@/lib/organizations';
 import {bucketLabel} from './Dashboard';
 import {OrgStatus} from './Organizations';
 import {ReactivateModal, SuspendedBanner, SuspendModal, SuspensionHistory, SUSPENSION_REASON, type SuspendTarget} from './Suspension';
 
-type Tab = 'overview' | 'members' | 'leads' | 'integrations' | 'activity';
+type Tab = 'overview' | 'members' | 'integrations' | 'activity';
 
 const TREND: Series[] = [
-  {key: 'leads', label: 'Leads', color: 'var(--s1)'},
-  {key: 'calls', label: 'AI calls', color: 'var(--s3)'},
+  {key: 'calls', label: 'AI calls', color: 'var(--s1)'},
   {key: 'texts', label: 'Texts', color: 'var(--s2)'},
 ];
 
@@ -95,14 +94,6 @@ export const OrganizationDetail = () => {
     name: o.name,
     members: activeMembers,
   };
-  const memberTarget = (u: OrgDetail['members'][number]): SuspendTarget => ({
-    kind: 'member',
-    id: u.id,
-    name: u.name ?? u.email,
-    email: u.email,
-    orgName: o.name,
-    onlyOwner: u.owner && u.status === 'active' && !o.members.some((m) => m.id !== u.id && m.owner && m.status === 'active'),
-  });
 
   return (
     <div className={cx('transition-opacity', loading && 'opacity-60')}>
@@ -121,6 +112,13 @@ export const OrganizationDetail = () => {
             {o.owner && (
               <span className="flex items-center gap-1.5">
                 <Mail size={13} /> {o.owner.email}
+                <CopyButton value={o.owner.email} label="Email" />
+              </span>
+            )}
+            {o.owner?.phone && (
+              <span className="flex items-center gap-1.5">
+                <Phone size={13} /> {o.owner.phone}
+                <CopyButton value={o.owner.phone} label="Phone number" />
               </span>
             )}
             {o.settings.timezone && (
@@ -152,7 +150,6 @@ export const OrganizationDetail = () => {
         tabs={[
           {value: 'overview', label: 'Overview'},
           {value: 'members', label: 'Members', count: o.members.length},
-          {value: 'leads', label: 'Leads', count: o.leads.total},
           {
             value: 'integrations',
             label: 'Integrations',
@@ -164,8 +161,7 @@ export const OrganizationDetail = () => {
 
       <div className="mt-5">
         {tab === 'overview' && <Overview o={o} />}
-        {tab === 'members' && <Members o={o} onSuspend={(u) => setSuspending(memberTarget(u))} onReactivate={(u) => setReactivating(memberTarget(u))} />}
-        {tab === 'leads' && <Leads o={o} />}
+        {tab === 'members' && <Members o={o} />}
         {tab === 'integrations' && <Integrations o={o} />}
         {tab === 'activity' && <ActivityTab o={o} />}
       </div>
@@ -179,20 +175,18 @@ export const OrganizationDetail = () => {
 /* ------------------------------------------------------------- overview */
 
 const Overview = ({o}: {o: OrgDetail}) => {
-  const toast = useToast();
-  const copyId = () =>
-    void navigator.clipboard.writeText(o.id).then(
-      () => toast('ID copied'),
-      () => toast('Could not copy', 'bad'),
-    );
-  const l = o.leads;
   const m = o.last30d;
-  const spark = (k: 'leads' | 'calls' | 'texts') => o.trend.map((t) => t[k]);
+  const spark = (k: 'calls' | 'texts') => o.trend.map((t) => t[k]);
+  const activeMembers = o.members.filter((x) => x.status === 'active').length;
+  const connected = o.connections.filter((c) => c.status === 'connected').length;
+  const broken = o.connections.length - connected;
+  const answered = m.calls ? (m.connectedCalls / m.calls) * 100 : null;
+  const delivered = m.textsSent ? ((m.textsSent - m.textsFailed) / m.textsSent) * 100 : null;
 
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Leads" value={compact(l.total)} hint={`+${num(l.last30d)} in 30d`} icon={<UserSquare2 size={15} />} spark={spark('leads')} />
+        <Stat label="Members" value={num(activeMembers)} hint={o.members.length > activeMembers ? `${num(o.members.length - activeMembers)} suspended` : 'All active'} icon={<Users size={15} />} />
         <Stat label="AI calls · 30d" value={num(m.calls)} hint={`${num(m.connectedCalls)} connected · ${num(m.callMinutes)} min`} icon={<PhoneCall size={15} />} spark={spark('calls')} />
         <Stat
           label="Texts sent · 30d"
@@ -201,42 +195,31 @@ const Overview = ({o}: {o: OrgDetail}) => {
           icon={<MessageSquare size={15} />}
           spark={spark('texts')}
         />
-        <Stat label="Appointments · 30d" value={num(l.booked30d)} hint={`${num(m.appointmentsUpcoming)} upcoming`} icon={<CalendarCheck size={15} />} />
+        <Stat label="Connected apps" value={num(connected)} hint={broken ? `${num(broken)} need attention` : 'All working'} icon={<PlugZap size={15} />} />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <div className="space-y-4 xl:col-span-2">
           <Card>
             <CardHeader title="Activity" sub="Last 30 days" right={<Legend series={TREND} />} />
-            <LineChart data={o.trend} x="at" series={TREND} xFmt={(v) => bucketLabel(v, false)} height={230} />
+            <LineChart data={o.trend} x="at" series={TREND} xFmt={(v) => bucketLabel(v, false)} height={250} xTilt />
           </Card>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card>
-              <CardHeader title="Lead pipeline" />
-              {l.byStatus.length ? (
-                <BarList
-                  items={l.byStatus.map((s) => ({
-                    label: leadStatusLabel(s.status),
-                    value: s.count,
-                  }))}
-                />
-              ) : (
-                <p className="text-[13px] text-fg-subtle">No leads yet.</p>
-              )}
-            </Card>
-            <Card>
-              <CardHeader title="Open leads" />
+          <Card>
+            <CardHeader title="Outreach" sub="Last 30 days" />
+            <div className="grid gap-x-8 md:grid-cols-2">
               <div className="divide-y divide-line">
-                <KV k="Hot">{num(l.hot)}</KV>
-                <KV k="Warm">{num(l.warm)}</KV>
-                <KV k="Not assigned">{num(l.unassignedOpen)}</KV>
-                <KV k="Waiting for review">{num(l.needsReview)}</KV>
-                <KV k="Median first contact">{l.speedToLead.medianSeconds === null ? '—' : duration(l.speedToLead.medianSeconds)}</KV>
-                <KV k="Reached within 1 min">{l.speedToLead.within60Pct === null ? '—' : pct(l.speedToLead.within60Pct, 0)}</KV>
+                <KV k="AI calls placed">{num(m.calls)}</KV>
+                <KV k="Answered">{answered === null ? '—' : `${num(m.connectedCalls)} · ${pct(answered, 0)}`}</KV>
+                <KV k="Talk time">{`${num(m.callMinutes)} min`}</KV>
               </div>
-            </Card>
-          </div>
+              <div className="divide-y divide-line">
+                <KV k="Texts sent">{num(m.textsSent)}</KV>
+                <KV k="Delivered">{delivered === null ? '—' : pct(delivered, 0)}</KV>
+                <KV k="Replies received">{num(m.textsReceived)}</KV>
+              </div>
+            </div>
+          </Card>
         </div>
 
         <div className="space-y-4">
@@ -244,16 +227,31 @@ const Overview = ({o}: {o: OrgDetail}) => {
             <CardHeader title="Account" />
             <div className="divide-y divide-line">
               <KV k="Owner">{o.owner?.name ?? o.owner?.email ?? '—'}</KV>
-              {o.owner?.phone && <KV k="Owner phone">{o.owner.phone}</KV>}
+              {o.owner?.email && (
+                <KV k="Owner email">
+                  <span className="inline-flex max-w-full items-center gap-1.5">
+                    <span className="truncate">{o.owner.email}</span>
+                    <CopyButton value={o.owner.email} label="Email" />
+                  </span>
+                </KV>
+              )}
+              {o.owner?.phone && (
+                <KV k="Owner phone">
+                  <span className="inline-flex items-center gap-1.5">
+                    {o.owner.phone}
+                    <CopyButton value={o.owner.phone} label="Phone number" />
+                  </span>
+                </KV>
+              )}
               <KV k="Members">{num(o.members.filter((x) => x.status === 'active').length)}</KV>
               <KV k="Joined">{date(o.createdAt)}</KV>
               <KV k="Last active">{o.lastActiveAt ? timeAgo(o.lastActiveAt) : 'Never'}</KV>
               <KV k="Time zone">{o.settings.timezone ?? '—'}</KV>
               <KV k="Calls and texts to">{o.settings.contactCountries.length ? o.settings.contactCountries.join(', ') : '—'}</KV>
               <KV k="ID">
-                <button onClick={copyId} className="inline-flex items-center gap-1.5 font-mono text-xs text-fg-body hover:text-fg" title="Copy">
-                  {o.id.slice(0, 8)}… <Copy size={12} />
-                </button>
+                <CopyButton value={o.id} label="ID">
+                  {o.id.slice(0, 8)}…
+                </CopyButton>
               </KV>
             </div>
           </Card>
@@ -278,7 +276,7 @@ const Overview = ({o}: {o: OrgDetail}) => {
           </Card>
 
           <Card>
-            <CardHeader title="AI assistant" sub="This month" right={<Bot size={16} className="text-fg-subtle" />} />
+            <CardHeader title="Virtual Assistant" sub="This month" right={<Bot size={16} className="text-fg-subtle" />} />
             <div className="divide-y divide-line">
               <KV k="Requests">{num(o.assistant.requests)}</KV>
               <KV k="Cost">{money(o.assistant.costUsd, 2)}</KV>
@@ -311,137 +309,73 @@ const Table = ({head, children}: {head: {label: string; className?: string}[]; c
   </div>
 );
 
-type Member = OrgDetail['members'][number];
-
-const Members = ({o, onSuspend, onReactivate}: {o: OrgDetail; onSuspend: (u: Member) => void; onReactivate: (u: Member) => void}) => (
-  <Card pad={false}>
-    {o.members.length === 0 ? (
-      <Empty icon={<Users size={18} />} title="No members" />
-    ) : (
-      <Table
-        head={[
-          {label: 'Member'},
-          {label: 'Role'},
-          {label: 'Status'},
-          {label: 'Open leads', className: 'text-right'},
-          {label: 'Last sign-in', className: 'hidden md:table-cell'},
-          {label: 'Joined', className: 'hidden text-right lg:table-cell'},
-          {label: '', className: 'w-px'},
-        ]}
-      >
-        {o.members.map((u) => (
-          <tr key={u.id} className="border-t border-line/70">
-            <td className="max-w-72 py-2.5 pl-4">
-              <div className="flex items-center gap-3">
-                <Avatar name={u.name ?? u.email} size={30} />
-                <div className="min-w-0">
-                  <Link to={`/users/${u.id}`} className="block truncate font-medium text-fg hover:text-brand-ink hover:underline">
-                    {u.name ?? '—'}
-                  </Link>
-                  <div className="truncate text-xs text-fg-subtle">{u.email}</div>
+/** Each member opens their own page, where they are suspended or reactivated. */
+const Members = ({o}: {o: OrgDetail}) => {
+  const nav = useNavigate();
+  return (
+    <Card pad={false}>
+      {o.members.length === 0 ? (
+        <Empty icon={<Users size={18} />} title="No members" />
+      ) : (
+        <Table
+          head={[
+            {label: 'Member'},
+            {label: 'Role'},
+            {label: 'Status'},
+            {label: 'Last sign-in', className: 'hidden md:table-cell'},
+            {
+              label: 'Joined',
+              className: 'hidden pr-4 text-right lg:table-cell',
+            },
+          ]}
+        >
+          {o.members.map((u) => (
+            <tr key={u.id} onClick={() => nav(`/users/${u.id}`)} className="cursor-pointer border-t border-line/70 transition-colors hover:bg-surface-2">
+              <td className="max-w-72 py-2.5 pl-4">
+                <div className="flex items-center gap-3">
+                  <Avatar name={u.name ?? u.email} size={30} />
+                  <div className="min-w-0">
+                    <Link to={`/users/${u.id}`} onClick={(e) => e.stopPropagation()} className="block truncate font-medium text-fg hover:text-brand-ink hover:underline">
+                      {u.name ?? '—'}
+                    </Link>
+                    <div className="truncate text-xs text-fg-subtle">{u.email}</div>
+                  </div>
                 </div>
-              </div>
-            </td>
-            <td className="px-3">
-              <div className="flex flex-wrap gap-1">
-                {u.roles.length ? (
-                  u.roles.map((r) => (
-                    <Badge key={r} tone={u.owner && r === u.roles[0] ? 'brand' : 'neutral'}>
-                      {r}
-                    </Badge>
-                  ))
-                ) : (
-                  <span className="text-fg-subtle">—</span>
-                )}
-              </div>
-            </td>
-            <td className="px-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {u.status === 'active' ? (
-                  <StatusPill tone="good">Active</StatusPill>
-                ) : (
-                  <span title={u.suspension ? `${SUSPENSION_REASON[u.suspension.reason]}: ${u.suspension.message}` : undefined}>
-                    <StatusPill tone="bad">Suspended</StatusPill>
-                  </span>
-                )}
-                {!u.verified && <Badge tone="warn">Unverified</Badge>}
-              </div>
-            </td>
-            <td className="px-3 text-right text-fg tnum">{num(u.openLeads)}</td>
-            <td className="hidden px-3 text-fg-muted md:table-cell">{u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'Never'}</td>
-            <td className="hidden px-3 text-right whitespace-nowrap text-fg-muted lg:table-cell">{date(u.createdAt)}</td>
-            <td className="pr-4 pl-3 text-right">
-              {u.status === 'active' ? (
-                <Button size="sm" variant="ghost" className="text-bad-ink hover:bg-bad-soft hover:text-bad-ink" onClick={() => onSuspend(u)}>
-                  Suspend
-                </Button>
-              ) : (
-                <Button size="sm" variant="ghost" onClick={() => onReactivate(u)}>
-                  Reactivate
-                </Button>
-              )}
-            </td>
-          </tr>
-        ))}
-      </Table>
-    )}
-  </Card>
-);
-
-const TEMP: Record<string, string> = {
-  hot: 'text-bad-ink',
-  warm: 'text-warn-ink',
-  cold: 'text-info-ink',
-};
-
-const Leads = ({o}: {o: OrgDetail}) => (
-  <Card pad={false}>
-    <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2 text-[13px] text-fg-subtle">
-      <span>
-        Newest {num(o.recentLeads.length)} of {num(o.leads.total)}
-      </span>
-      {o.leads.total > 0 && (
-        <Link to={`/leads?org=${o.id}`} className="font-medium text-brand-ink hover:underline">
-          View all leads
-        </Link>
+              </td>
+              <td className="px-3">
+                <div className="flex flex-wrap gap-1">
+                  {u.roles.length ? (
+                    u.roles.map((r) => (
+                      <Badge key={r} tone={u.owner && r === u.roles[0] ? 'brand' : 'neutral'}>
+                        {r}
+                      </Badge>
+                    ))
+                  ) : (
+                    <span className="text-fg-subtle">—</span>
+                  )}
+                </div>
+              </td>
+              <td className="px-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {u.status === 'active' ? (
+                    <StatusPill tone="good">Active</StatusPill>
+                  ) : (
+                    <span title={u.suspension ? `${SUSPENSION_REASON[u.suspension.reason]}: ${u.suspension.message}` : undefined}>
+                      <StatusPill tone="bad">Suspended</StatusPill>
+                    </span>
+                  )}
+                  {!u.verified && <Badge tone="warn">Unverified</Badge>}
+                </div>
+              </td>
+              <td className="hidden px-3 text-fg-muted md:table-cell">{u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'Never'}</td>
+              <td className="hidden pr-4 pl-3 text-right whitespace-nowrap text-fg-muted lg:table-cell">{date(u.createdAt)}</td>
+            </tr>
+          ))}
+        </Table>
       )}
-    </div>
-    {o.recentLeads.length === 0 ? (
-      <Empty icon={<UserSquare2 size={18} />} title="No leads yet" />
-    ) : (
-      <Table
-        head={[
-          {label: 'Lead'},
-          {label: 'Status'},
-          {label: 'Temp.', className: 'hidden sm:table-cell'},
-          {label: 'Source', className: 'hidden md:table-cell'},
-          {label: 'Agent', className: 'hidden lg:table-cell'},
-          {label: 'Added', className: 'text-right'},
-        ]}
-      >
-        {o.recentLeads.map((l) => (
-          <tr key={l.id} className="border-t border-line/70">
-            <td className="max-w-60 py-2.5 pl-4">
-              <Link to={`/leads/${l.id}`} className="block truncate font-medium text-fg hover:text-brand-ink hover:underline">
-                {l.name ?? 'No name'}
-              </Link>
-              <div className="text-xs text-fg-subtle">{l.contacted ? 'Contacted' : 'Not contacted yet'}</div>
-            </td>
-            <td className="px-3">
-              <Badge>{leadStatusLabel(l.status)}</Badge>
-            </td>
-            <td className={cx('hidden px-3 text-xs font-medium capitalize sm:table-cell', TEMP[l.temperature ?? ''] ?? 'text-fg-subtle')}>{l.temperature ?? '—'}</td>
-            <td className="hidden max-w-48 truncate px-3 text-fg-muted md:table-cell">{l.source ?? 'Added manually'}</td>
-            <td className="hidden px-3 text-fg-body lg:table-cell">{l.assignee ?? <span className="text-fg-subtle">Unassigned</span>}</td>
-            <td className="pr-4 text-right text-xs whitespace-nowrap text-fg-subtle" title={dateTime(l.createdAt)}>
-              {timeAgo(l.createdAt)}
-            </td>
-          </tr>
-        ))}
-      </Table>
-    )}
-  </Card>
-);
+    </Card>
+  );
+};
 
 const Integrations = ({o}: {o: OrgDetail}) => (
   <div className="space-y-4">
@@ -477,25 +411,19 @@ const Integrations = ({o}: {o: OrgDetail}) => (
 
     <Card pad={false}>
       <div className="px-5 pt-4">
-        <CardHeader title="Lead sources" />
+        <CardHeader title="Lead sources" sub="Where this organization's leads come in from" />
       </div>
       {o.sources.length === 0 ? (
         <Empty icon={<Phone size={18} />} title="No lead sources" />
       ) : (
-        <Table head={[{label: 'Source'}, {label: 'Type'}, {label: 'Leads 30d', className: 'text-right'}, {label: 'Leads', className: 'text-right'}]}>
+        <Table head={[{label: 'Source'}, {label: 'Type'}, {label: 'Status', className: 'text-right'}]}>
           {o.sources.map((s) => (
             <tr key={s.id} className="border-t border-line/70">
               <td className="py-2.5 pl-4">
                 <span className="font-medium text-fg">{s.name}</span>
-                {!s.active && (
-                  <Badge className="ml-2" tone="neutral">
-                    Off
-                  </Badge>
-                )}
               </td>
               <td className="px-3 text-fg-muted">{SOURCE_LABEL[s.provider] ?? s.provider}</td>
-              <td className="px-3 text-right text-fg-body tnum">{num(s.leads30d)}</td>
-              <td className="pr-4 text-right text-fg tnum">{num(s.leads)}</td>
+              <td className="pr-4 text-right">{s.active ? <StatusPill tone="good">On</StatusPill> : <StatusPill tone="neutral">Off</StatusPill>}</td>
             </tr>
           ))}
         </Table>

@@ -5,6 +5,7 @@ import { MailService } from '@/common/service/mail.service';
 import type { AppEnv } from '@/common/utils/interface';
 import { EmailQueue } from '@/queue/email/email.queue';
 import { passwordChangedEmail, type PasswordChangeKind } from './templates/password-changed-email';
+import { DEMO_BOOKING_URL, ownerWelcomeEmail } from './templates/owner-welcome-email';
 import { passwordResetEmail } from './templates/password-reset-email';
 import { verifyEmail } from './templates/verify-email';
 
@@ -28,6 +29,8 @@ export interface PasswordChangedNotice {
 export class AccountEmailService {
   private readonly logger = new Logger(AccountEmailService.name);
   private readonly appUrl?: string;
+  /** Where replies to the welcome email go: the support inbox (first SUPPORT_NOTIFY_EMAIL), if set. */
+  private readonly supportReplyTo?: string;
 
   constructor(
     private readonly mail: MailService,
@@ -35,6 +38,12 @@ export class AccountEmailService {
     config: ConfigService<AppEnv, true>,
   ) {
     this.appUrl = config.get('APP_URL', { infer: true })?.replace(/\/+$/, '');
+    this.supportReplyTo =
+      config
+        .get('SUPPORT_NOTIFY_EMAIL', { infer: true })
+        ?.split(',')
+        .map((a) => a.trim())
+        .find(Boolean) || undefined;
   }
 
   /** A link email needs both a mail provider and the frontend's address to point at. */
@@ -89,6 +98,32 @@ export class AccountEmailService {
       // The link is a credential: keep it out of Redis once it is sent.
       { dedupeKey: `auth.password_reset:${input.tokenId}`, sensitive: true },
     );
+  }
+
+  /**
+   * The welcome email after the workspace owner's first sign-in. Sent once per account: the
+   * queue drops a second job with the same key. Never throws.
+   */
+  async sendOwnerWelcome(input: { userId: string; email: string; firstName: string }): Promise<void> {
+    if (!this.mail.enabled) return;
+    try {
+      await this.emailQueue.enqueue(
+        {
+          kind: 'auth.owner_welcome',
+          to: input.email,
+          ...(this.supportReplyTo ? { replyTo: [this.supportReplyTo] } : {}),
+          ...ownerWelcomeEmail({
+            logoUrl: emailLogoUrl(this.appUrl),
+            firstName: input.firstName,
+            demoUrl: DEMO_BOOKING_URL,
+            repliesWelcome: Boolean(this.supportReplyTo),
+          }),
+        },
+        { dedupeKey: `auth.owner_welcome:${input.userId}` },
+      );
+    } catch (error) {
+      this.logger.error(`Could not queue the welcome email for user ${input.userId}: ${(error as Error).message}`);
+    }
   }
 
   /** Never throws. */
