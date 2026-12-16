@@ -16,7 +16,7 @@ enum DemoCallOutcome {
 model DemoCallRequest {
   id            String          @id @default(uuid(7)) @db.Uuid
   outcome       DemoCallOutcome
-  /// When refused: bot | unavailable | invalid_name | invalid_company | invalid_phone | country |
+  /// When refused: bot | unavailable | invalid_name | invalid_company | invalid_scenario | invalid_phone | country |
   /// captcha | ip_limit | number_limit | daily_limit. When failed: dial_failed.
   refusalReason String?         @map("refusal_reason") @db.VarChar(32)
 

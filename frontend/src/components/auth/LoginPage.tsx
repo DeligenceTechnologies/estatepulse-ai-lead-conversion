@@ -1,14 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, consumeSessionEndReason, messageFor, type SessionEndReason } from '../../lib/api';
 import type { CheckEmailState } from './CheckEmailPage';
 import { AuthLayout, Checkbox, Field, FormNotice, PasswordField, SubmitButton } from './AuthLayout';
 import { Button } from '../common/Button';
 
-interface FromState {
+/** What a page can hand the sign-in page. */
+export interface LoginLocationState {
+  /** The page the guard interrupted, to land back on. */
   from?: { pathname?: string; search?: string };
+  /** Fills the email field in. */
+  email?: string;
+  /** Just verified the email (the "Check your email" tab): says so, and asks for the password. */
+  verified?: boolean;
 }
 
 const END_REASON_NOTICES: Record<SessionEndReason, string> = {
@@ -25,7 +32,8 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [email, setEmail] = useState('');
+  const state = (location.state as LoginLocationState | null) ?? {};
+  const [email, setEmail] = useState(state.email ?? '');
   const [password, setPassword] = useState('');
   const [keepSignIn, setKeepSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -34,9 +42,20 @@ export const LoginPage: React.FC = () => {
     const reason = consumeSessionEndReason();
     return reason ? END_REASON_NOTICES[reason] : null;
   });
+  const justVerified = Boolean(state.verified);
+
+  // The owner comes back to this tab from the verify tab: the tab's title says it is ready.
+  useEffect(() => {
+    if (!justVerified) return;
+    const previous = document.title;
+    document.title = '✓ Email verified · Sign in to RealtyVA';
+    return () => {
+      document.title = previous;
+    };
+  }, [justVerified]);
 
   // Land back on whatever the guard interrupted.
-  const from = (location.state as FromState | null)?.from;
+  const from = state.from;
   // The query string too: an emailed link such as /leads?lead=<id> must survive signing in.
   const target = from?.pathname ? `${from.pathname}${from.search ?? ''}` : '/';
 
@@ -62,7 +81,7 @@ export const LoginPage: React.FC = () => {
   return (
     <AuthLayout
       title="Sign in"
-      subtitle="Access your lead conversion workspace."
+      subtitle={justVerified ? 'Your account is active. Sign in to get started.' : 'Access your lead conversion workspace.'}
       footer={
         <>
           No account yet?{' '}
@@ -80,6 +99,7 @@ export const LoginPage: React.FC = () => {
           </Button>
         </div>
       )}
+      {justVerified && <VerifiedNotice />}
       <FormNotice message={notice} />
       <form onSubmit={onSubmit} className="space-y-4">
         <Field
@@ -98,6 +118,7 @@ export const LoginPage: React.FC = () => {
           value={password}
           autoComplete="current-password"
           onChange={setPassword}
+          autoFocus={justVerified}
           disabled={busy}
           required
         />
@@ -118,3 +139,17 @@ export const LoginPage: React.FC = () => {
     </AuthLayout>
   );
 };
+
+/** Shown when the sign-up tab arrives here right after the email was verified. */
+const VerifiedNotice: React.FC = () => (
+  <div
+    role="status"
+    className="mb-4 px-3 py-3 rounded-lg bg-emerald-950/40 border border-emerald-800/70 text-sm text-emerald-200 flex items-start gap-2.5"
+  >
+    <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-400" />
+    <span>
+      <span className="font-semibold text-emerald-100">Email verified.</span> Enter your password to sign in to your new
+      workspace.
+    </span>
+  </div>
+);

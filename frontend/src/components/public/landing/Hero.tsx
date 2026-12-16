@@ -55,7 +55,7 @@ export const Hero: React.FC = () => {
             <span className="lp-try-link-icon" aria-hidden>
               <PhoneCall />
             </span>
-            Try our AI agent on your own phone, free <ArrowDown />
+            Experience AI Agent on your own phone, free <ArrowDown />
           </a>
           <ul className="lp-assure lp-load d5">
             {ASSURANCES.map((a) => (

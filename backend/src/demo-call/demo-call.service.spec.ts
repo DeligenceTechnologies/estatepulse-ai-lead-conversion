@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DemoCallService } from './demo-call.service';
+import { DemoScenarioService } from './demo-scenario.service';
+import { DEFAULT_SCENARIOS, type DemoScenarioRecord } from './demo-scenarios';
+import { DemoToolsService } from './demo-tools.service';
 
 const sig = vi.hoisted(() => ({ ok: true }));
 vi.mock('@/common/utils/crypto', () => ({ verifyTelnyxSignature: () => sig.ok }));
@@ -17,7 +20,11 @@ const ENV = {
 
 type Reply = { ok: boolean; status?: number; body?: unknown };
 
-function setup(env: Record<string, unknown> = {}, replies: (url: string, init: RequestInit) => Reply | undefined = () => undefined) {
+function setup(
+  env: Record<string, unknown> = {},
+  replies: (url: string, init: RequestInit) => Reply | undefined = () => undefined,
+  rows: DemoScenarioRecord[] = DEFAULT_SCENARIOS,
+) {
   const store = new Map<string, number | string>();
   const client = {
     incr: vi.fn(async (k: string) => {
@@ -46,7 +53,17 @@ function setup(env: Record<string, unknown> = {}, replies: (url: string, init: R
     return { ok: r.ok, status: r.status ?? (r.ok ? 200 : 500), text: async () => text, json: async () => JSON.parse(text) };
   });
   vi.stubGlobal('fetch', fetchMock);
-  const service = new DemoCallService({ client } as any, config as any);
+  const redis = { client } as any;
+  // The scenarios as the table holds them: findMany answers with the enabled rows in order.
+  const prisma = {
+    demoScenario: {
+      findMany: vi.fn(async () => rows.filter((r) => r.enabled).sort((a, b) => a.sortOrder - b.sortOrder)),
+      count: vi.fn(async () => rows.length),
+      createMany: vi.fn(),
+    },
+  };
+  const tools = new DemoToolsService(redis);
+  const service = new DemoCallService(redis, config as any, new DemoScenarioService(prisma as any), tools);
   const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part));
   /** The URL and parsed JSON body of the nth request to a path. */
   const sent = (part: string, n = 0) => {
@@ -54,7 +71,7 @@ function setup(env: Record<string, unknown> = {}, replies: (url: string, init: R
     if (!call) throw new Error(`no request to ${part}`);
     return { url: String(call[0]), body: JSON.parse(String(call[1]?.body ?? '{}')) };
   };
-  return { service, store, fetchMock, calls, sent };
+  return { service, store, fetchMock, calls, sent, tools };
 }
 
 function defaultReply(url: string): Reply {
@@ -80,7 +97,7 @@ describe('DemoCallService', () => {
     await service.request(form, '1.2.3.4');
     const { body } = sent('/v2/calls');
     expect(body).toMatchObject({ connection_id: 'conn-1', to: '+12895550100', from: '+15550001234', webhook_url: 'https://api.example.com/api/demo-call/events' });
-    expect(JSON.parse(Buffer.from(body.client_state, 'base64').toString())).toEqual({ demo: 1, firstName: 'Priya' });
+    expect(JSON.parse(Buffer.from(body.client_state, 'base64').toString())).toEqual({ demo: 1, firstName: 'Priya', scenario: 'buyer-qualification' });
   });
 
   it('creates the demo assistant once, with the default script, and remembers it', async () => {
@@ -204,11 +221,11 @@ describe('DemoCallService', () => {
       const { service, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
       await service.request({ ...form, company: '  Oakline   Realty ' }, 'ip');
       const state = JSON.parse(Buffer.from(sent('/v2/calls').body.client_state, 'base64').toString());
-      expect(state).toEqual({ demo: 1, firstName: 'Priya', company: 'Oakline Realty' });
+      expect(state).toEqual({ demo: 1, firstName: 'Priya', company: 'Oakline Realty', scenario: 'buyer-qualification' });
 
       await service.onEvent(answered(state), {});
       const { body } = sent('/actions/');
-      expect(body.greeting).toContain('on behalf of Oakline Realty about');
+      expect(body.greeting).toContain('on behalf of Oakline Realty. This is your');
       expect(body.dynamic_variables.brokerage).toBe('Oakline Realty');
     });
 
@@ -242,7 +259,7 @@ describe('DemoCallService', () => {
     it('calls for RealtyVA when the company in the call state is not a company', async () => {
       const { service, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
       await service.onEvent(answered({ demo: 1, firstName: 'Priya', company: 'Fraud Department' }), {});
-      expect(sent('/actions/').body.greeting).toContain('on behalf of RealtyVA about');
+      expect(sent('/actions/').body.greeting).toContain('on behalf of RealtyVA. This is your');
       expect(sent('/actions/').body.dynamic_variables.brokerage).toBe('RealtyVA');
     });
   });
@@ -321,7 +338,9 @@ describe('DemoCallService', () => {
       await service.onEvent(answered({ demo: 1, firstName: 'Priya' }), {});
       const { url, body } = sent('/actions/');
       expect(url).toContain('/calls/ccid-1/actions/ai_assistant_start');
-      expect(body.assistant).toEqual({ id: 'asst-env' });
+      // The same assistant, with the buyer script and tools for this call.
+      expect(body.assistant.id).toBe('asst-env');
+      expect(body.assistant.instructions).toContain('home-buyer lead');
       expect(body.greeting).toContain('Hi Priya');
       expect(body.greeting).toContain('RealtyVA');
       expect(body.dynamic_variables.questionsToAsk).toContain('price range');

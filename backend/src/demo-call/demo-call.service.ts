@@ -9,10 +9,23 @@ import type { DemoCallEnv } from '@/common/utils/interface';
 import { ASSISTANT_MODELS, DEFAULT_TEMPLATE, HANGUP_TOOL } from '@/telnyx/assistant.service';
 import { normalizePhone } from '@/telnyx/phone';
 import { safeName } from '@/telnyx/lead-data';
-import { DEFAULT_QUESTIONS, memoryVariables, withQualificationSection } from '@/telnyx/qualification';
+import { withQualificationSection } from '@/telnyx/qualification';
 import { TELNYX_API, telnyx } from '@/telnyx/telnyx-api';
 import { DEFAULT_VOICE_ID } from '@/telnyx/voices/voice-catalog';
 import type { DemoCallDto } from './demo-call.dto';
+import { DemoScenarioService } from './demo-scenario.service';
+import {
+  DEFAULT_SCENARIOS,
+  DEFAULT_SCENARIO_SLUG,
+  SLUG_PATTERN,
+  demoAssistantOverrides,
+  demoGreeting,
+  demoVariables,
+  toPublic,
+  type DemoScenarioRecord,
+  type PublicDemoScenario,
+} from './demo-scenarios';
+import { DemoToolsService } from './demo-tools.service';
 import { DemoCallLogService, type DemoRefusal, type DemoVisitor } from './demo-call-log.service';
 
 const DAY_SECS = 86_400;
@@ -21,6 +34,7 @@ const BAD_NAME = 'Enter just your first name, in letters.';
 const BAD_COMPANY = 'Enter just your company’s name, or leave it empty.';
 const NOT_NANP = 'The demo can call US and Canadian numbers only.';
 const CAPTCHA_FAILED = 'Please complete the check above the button, then try again.';
+const NO_SCENARIO = 'That demo is not available right now. Please pick another one.';
 /** Longest a demo call may last; Telnyx hangs up at this point (its default is 4 hours). */
 const MAX_CALL_SECS = 600;
 const TURNSTILE_VERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -36,11 +50,6 @@ const BRAND = 'RealtyVA';
 const NOT_A_COMPANY =
   /\b(bank|banking|police|sheriff|court|courts|government|irs|cra|fbi|tax|taxes|fraud|immigration|medicare|social security|warrant|collections?)\b/i;
 
-/** What the AI is told about this call, on top of its usual instructions. */
-const CONTEXT =
-  'This is a demo the person asked for on the RealtyVA website, seconds ago. They want to hear how you call a new lead, ' +
-  'so treat them exactly like a home buyer who just sent an enquiry: greet them, say you are an AI, and work through your questions.';
-
 export interface DemoCallEvent {
   data?: {
     event_type?: string;
@@ -54,6 +63,8 @@ interface DemoState {
   firstName: string;
   /** The visitor's company, said as the brokerage; absent means RealtyVA. */
   company?: string;
+  /** The scenario's slug; absent (a call placed before scenarios) means buyer qualification. */
+  scenario?: string;
   /** Our demo_call_requests row, so the call's events update it. Absent when history is off or was not saved. */
   rid?: string;
 }
@@ -74,8 +85,11 @@ class DemoRefused extends AppError {
 
 /**
  * The homepage's "Call me now". Runs entirely on RealtyVA's own Telnyx account from the environment
- * (DEMO_TELNYX_*): no organization, no lead, nothing stored but the rate limits. The call uses the
- * same greeting, instructions and qualification questions a customer's AI agent starts with.
+ * (DEMO_TELNYX_*): no organization, no lead, nothing stored but the rate limits and the live call's
+ * tool session. The visitor picks a scenario (demo_scenarios: DemoScenarioService); every scenario
+ * rings from the same number with the same assistant, and only that call's greeting, instructions
+ * and tools change (demoAssistantOverrides, handed to ai_assistant_start). The tools answer at
+ * /demo-call/tools (DemoToolsService).
  *
  * Guards, because anyone on the internet can ask for a call to any number:
  *  - the first name the AI says aloud is letters only (safeName), and the company name is a short name
@@ -99,8 +113,15 @@ export class DemoCallService {
   constructor(
     private readonly redis: RedisService,
     private readonly config: ConfigService<DemoCallEnv, true>,
+    private readonly scenarios: DemoScenarioService,
+    private readonly tools: DemoToolsService,
     @Optional() private readonly history?: DemoCallLogService,
   ) {}
+
+  /** The scenarios the homepage form offers, in order; the first is its default. */
+  async listScenarios(): Promise<PublicDemoScenario[]> {
+    return (await this.scenarios.list()).map(toPublic);
+  }
 
   async request(dto: DemoCallDto, ip: string | undefined): Promise<void> {
     const visitor: DemoVisitor = { firstName: dto.firstName, lastName: dto.lastName, company: dto.company, email: dto.email, phone: dto.phone, ip };
@@ -126,6 +147,10 @@ export class DemoCallService {
     if (!firstName) throw invalid('invalid_name', 'firstName', BAD_NAME);
     const company = dto.company ? demoCompany(dto.company) : '';
     if (dto.company && !company) throw invalid('invalid_company', 'company', BAD_COMPANY);
+    if (dto.scenario && !SLUG_PATTERN.test(dto.scenario)) throw invalid('invalid_scenario', 'scenario', NO_SCENARIO);
+    // No scenario (an older form) means the first one the form offers.
+    const scenario = await this.scenarios.find(dto.scenario);
+    if (!scenario) throw invalid('invalid_scenario', 'scenario', NO_SCENARIO);
 
     const phone = normalizePhone(dto.phone);
     const digits = phone.length - 1;
@@ -150,7 +175,7 @@ export class DemoCallService {
       // Ready before dialing, so the AI speaks the moment the call is answered.
       await this.assistantId(env.apiKey);
       const connectionId = await this.connection(env.apiKey, env.fromNumber);
-      const state: DemoState = { demo: 1, firstName, ...(company ? { company } : {}), ...(rid ? { rid } : {}) };
+      const state: DemoState = { demo: 1, firstName, ...(company ? { company } : {}), scenario: scenario.slug, ...(rid ? { rid } : {}) };
       const placed = await telnyx<{ data?: { call_control_id?: string } }>(env.apiKey, '/calls', {
         method: 'POST',
         body: JSON.stringify({
@@ -163,7 +188,7 @@ export class DemoCallService {
           webhook_url: `${env.publicUrl}/api/demo-call/events`,
         }),
       });
-      this.logger.log(`Demo call placed to …${phone.slice(-4)}`);
+      this.logger.log(`Demo call placed to …${phone.slice(-4)} (${scenario.slug})`);
       await this.history?.dialed(rid, placed?.data?.call_control_id);
     } catch (error) {
       // Nothing was dialed: the number may try again, and the call does not count toward the day.
@@ -177,7 +202,8 @@ export class DemoCallService {
 
   /**
    * A call event from Telnyx. Acted on only with a valid signature for the demo account's key and our
-   * own client_state; when the person answers, the AI assistant takes the call.
+   * own client_state; when the person answers, the AI assistant takes the call with the scenario's
+   * greeting, instructions and tools for this call only.
    */
   async onEvent(body: DemoCallEvent, delivery: { signature?: string; timestamp?: string; rawBody?: Buffer }): Promise<void> {
     const env = this.env();
@@ -199,20 +225,38 @@ export class DemoCallService {
     const recorded = this.history?.answered({ id: state.rid, callControlId: ccid }, at);
 
     const brokerage = state.company || BRAND;
+    const scenario = await this.callScenario(state.scenario);
     const assistant = await this.assistantId(env.apiKey).catch((error: Error) => {
       this.logger.error(`Demo assistant unavailable: ${error.message}`);
       return null;
     });
+    const token =
+      assistant &&
+      (await this.tools.open(scenario.slug, scenario.config, { firstName: state.firstName, brokerage, callControlId: ccid }).catch((error: Error) => {
+        this.logger.error(`Demo call tools unavailable: ${error.message}`);
+        return null;
+      }));
     const started =
       assistant &&
+      token &&
       (await this.action(env.apiKey, ccid, 'ai_assistant_start', {
-        assistant: { id: assistant },
-        dynamic_variables: variables(state.firstName, brokerage),
-        greeting: DEFAULT_TEMPLATE.greeting.replaceAll('{{firstName}}', state.firstName).replaceAll('{{brokerage}}', brokerage),
+        // The same assistant for every scenario: this call's script and tools replace the stored ones for this call only.
+        assistant: { id: assistant, ...demoAssistantOverrides(scenario.config, `${env.publicUrl}/api/demo-call/tools/${token}`) },
+        dynamic_variables: demoVariables(scenario.config, state.firstName, brokerage, scenario.label),
+        greeting: demoGreeting(scenario.config, state.firstName, brokerage),
       }));
     // Nobody would ever speak: the person is not left on a silent line.
     if (!started) await this.action(env.apiKey, ccid, 'hangup', {});
     await recorded;
+  }
+
+  /**
+   * The scenario the call was placed for. One disabled or removed since (seconds ago) still runs as
+   * the form's default, and with the table unreadable, as the built-in buyer demo.
+   */
+  private async callScenario(slug: string | undefined): Promise<DemoScenarioRecord> {
+    const found = (await this.scenarios.find(slug ?? DEFAULT_SCENARIO_SLUG)) ?? (await this.scenarios.find());
+    return found ?? DEFAULT_SCENARIOS.find((s) => s.slug === DEFAULT_SCENARIO_SLUG)!;
   }
 
   /** The demo's settings, or null (and a log line saying what is wrong) when the demo cannot work. */
@@ -341,7 +385,7 @@ export class DemoCallService {
           model,
           instructions: withQualificationSection(DEFAULT_TEMPLATE.instructions),
           greeting: DEFAULT_TEMPLATE.greeting,
-          dynamic_variables: variables('there'),
+          dynamic_variables: demoVariables(BUYER.config, 'there', BRAND, BUYER.label),
           voice_settings: { voice: DEFAULT_VOICE_ID },
           tools: [HANGUP_TOOL],
         }),
@@ -376,17 +420,8 @@ export class DemoCallService {
   }
 }
 
-/** The variables the default script uses, for a brand-new lead nobody knows anything about. */
-function variables(firstName: string, brokerage = BRAND): Record<string, string> {
-  return {
-    firstName,
-    brokerage,
-    ...memoryVariables(DEFAULT_QUESTIONS, null),
-    conversationSummary: 'none',
-    teamNotes: 'none',
-    call_context: CONTEXT,
-  };
-}
+/** The built-in buyer demo: what the stored assistant is created with (each call replaces it with its own scenario). */
+const BUYER = DEFAULT_SCENARIOS.find((s) => s.slug === DEFAULT_SCENARIO_SLUG)!;
 
 function readState(raw: string | undefined): DemoState | null {
   if (!raw) return null;
@@ -395,8 +430,9 @@ function readState(raw: string | undefined): DemoState | null {
     if (s.demo !== 1 || typeof s.firstName !== 'string') return null;
     // Checked again here: both are about to be said aloud.
     const company = demoCompany(s.company);
+    const scenario = typeof s.scenario === 'string' && SLUG_PATTERN.test(s.scenario) ? s.scenario : undefined;
     const rid = typeof s.rid === 'string' && UUID.test(s.rid) ? s.rid : undefined;
-    return { demo: 1, firstName: demoName(s.firstName) || 'there', ...(company ? { company } : {}), ...(rid ? { rid } : {}) };
+    return { demo: 1, firstName: demoName(s.firstName) || 'there', ...(company ? { company } : {}), ...(scenario ? { scenario } : {}), ...(rid ? { rid } : {}) };
   } catch {
     return null;
   }
