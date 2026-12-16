@@ -147,10 +147,10 @@ export class DemoCallService {
     if (!firstName) throw invalid('invalid_name', 'firstName', BAD_NAME);
     const company = dto.company ? demoCompany(dto.company) : '';
     if (dto.company && !company) throw invalid('invalid_company', 'company', BAD_COMPANY);
-    if (dto.scenario && !SLUG_PATTERN.test(dto.scenario)) throw invalid('scenario', NO_SCENARIO);
+    if (dto.scenario && !SLUG_PATTERN.test(dto.scenario)) throw invalid('invalid_scenario', 'scenario', NO_SCENARIO);
     // No scenario (an older form) means the first one the form offers.
     const scenario = await this.scenarios.find(dto.scenario);
-    if (!scenario) throw invalid('scenario', NO_SCENARIO);
+    if (!scenario) throw invalid('invalid_scenario', 'scenario', NO_SCENARIO);
 
     const phone = normalizePhone(dto.phone);
     const digits = phone.length - 1;

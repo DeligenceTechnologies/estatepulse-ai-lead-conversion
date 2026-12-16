@@ -10,6 +10,7 @@ export type DemoRefusal =
   | 'unavailable'
   | 'invalid_name'
   | 'invalid_company'
+  | 'invalid_scenario'
   | 'invalid_phone'
   | 'country'
   | 'captcha'
