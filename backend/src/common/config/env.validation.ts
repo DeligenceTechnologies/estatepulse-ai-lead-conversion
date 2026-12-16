@@ -117,6 +117,9 @@ export const envValidationSchema = Joi.object({
     // Calls and texts real people: off unless explicitly switched on.
     STRATEGY_ENGINE: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
     ENGINE_POLL_MS: Joi.number().integer().positive().default(15_000),
+    // Test mode for a shared dev database, never production: the AI calls and texts only these numbers
+    // (comma-separated E.164; "sms:+1…" = text only, never called). Empty: everyone, as normal.
+    CONTACT_ONLY_NUMBERS: Joi.string().empty('').optional(),
     // On an AI call the assistant waits for answering-machine detection to say a person picked up, at most this long. 0 starts it at once.
     AI_OPENING_WAIT_MS: Joi.number().integer().min(0).default(5_000),
     STRATEGY_STALE_MS: Joi.number().integer().positive().default(86_400_000),

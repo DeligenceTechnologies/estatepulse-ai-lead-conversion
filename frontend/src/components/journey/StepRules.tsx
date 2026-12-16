@@ -1,113 +1,100 @@
 import React from 'react';
-import { Filter, ShieldCheck, Voicemail } from 'lucide-react';
-import { ALWAYS_ON_RULES, allowedConditions, type StepChannel, type StepConditions, type StepVoicemail } from '../../utils/journey';
-import { useVoicemailDetection } from '../../utils/voicemailApi';
+import { Voicemail } from 'lucide-react';
+import type { StepChannel, StepConditions, StepVoicemail } from '../../utils/journey';
+import { useVoicemailStatus } from '../../utils/voicemailApi';
+import { Select } from '../common/Select';
 
-interface Props {
-  channel: StepChannel;
-  onlyIf?: StepConditions;
-  voicemail?: StepVoicemail;
-  /** The channel of the step right before; unset on the first step, which always runs. */
-  previous?: StepChannel;
-  onChange: (patch: { onlyIf?: StepConditions; voicemail?: StepVoicemail }) => void;
-}
-
-const chip = (on: boolean, enabled: boolean) =>
-  `flex items-center gap-1.5 px-2 py-1 rounded-lg border text-2xs font-semibold select-none ${
-    !enabled
-      ? 'border-slate-800/60 text-slate-600 opacity-50 cursor-not-allowed'
-      : on
-        ? 'border-emerald-600/60 bg-emerald-600/15 text-emerald-300 cursor-pointer'
-        : 'border-slate-800 text-slate-400 hover:border-slate-700 cursor-pointer'
-  }`;
+const select =
+  'bg-slate-950 border border-slate-800 rounded-lg pl-2.5 pr-7 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed';
 
 /**
- * A step's own rules, the same in the strategy and in a sequence: when it runs
- * at all, and, for a call, what it leaves on an answering machine. Its
- * condition can only be about the step right before it.
+ * Whether a step runs every time or only in one case. A step's condition is
+ * about the step right before it, so the one choice offered depends on that
+ * step: after a call, "only if they didn't pick up"; after a text, "only if
+ * they haven't texted back". The first step has nothing before it and always
+ * runs, so it shows nothing here at all.
+ *
+ * A pick-up needs no option of its own: when the lead talks to the AI, the
+ * rest of the sequence is cancelled and the call's result decides what comes
+ * next. The hint under the choice says so, because "what if they answer?" is
+ * the first thing anyone building a sequence asks.
  */
-export const StepRules: React.FC<Props> = ({ channel, onlyIf, voicemail, previous, onChange }) => {
-  const allowed = allowedConditions(previous);
-  const detection = useVoicemailDetection();
-  const set = (key: keyof StepConditions, value: boolean) => {
-    const next = { ...(onlyIf ?? {}), [key]: value || undefined };
-    onChange({ onlyIf: next.lastCallMissed || next.noReply ? next : undefined });
-  };
-  const why = (needs: StepChannel) =>
-    !previous ? 'The first step always runs: there is nothing before it to check.' : `Only after ${needs === 'voice' ? 'a call' : 'a text'}: the step before this one is ${previous === 'voice' ? 'a call' : 'a text'}.`;
-
+export const StepCondition: React.FC<{
+  previous: StepChannel;
+  onlyIf?: StepConditions;
+  onChange: (onlyIf: StepConditions | undefined) => void;
+}> = ({ previous, onlyIf, onChange }) => {
+  const afterCall = previous === 'voice';
+  const on = afterCall ? !!onlyIf?.lastCallMissed : !!onlyIf?.noReply;
   return (
-    <div className="flex items-center gap-2 flex-wrap text-2xs">
-      <span className="text-slate-500 flex items-center gap-1">
-        <Filter className="w-3 h-3" /> Only if
-      </span>
-      <label
-        className={chip(!!onlyIf?.lastCallMissed, allowed.lastCallMissed)}
-        title={allowed.lastCallMissed ? "The call in the step before went unanswered: no answer, voicemail, busy, declined, hung up at once, or failed." : why('voice')}
-      >
-        <input
-          type="checkbox"
-          className="accent-emerald-500 disabled:cursor-not-allowed"
-          checked={!!onlyIf?.lastCallMissed}
-          disabled={!allowed.lastCallMissed}
-          onChange={(e) => set('lastCallMissed', e.target.checked)}
-        />
-        the last call wasn&apos;t answered
-      </label>
-      <label
-        className={chip(!!onlyIf?.noReply, allowed.noReply)}
-        title={allowed.noReply ? 'The lead has not texted back. Skipped once they have.' : why('sms')}
-      >
-        <input
-          type="checkbox"
-          className="accent-emerald-500 disabled:cursor-not-allowed"
-          checked={!!onlyIf?.noReply}
-          disabled={!allowed.noReply}
-          onChange={(e) => set('noReply', e.target.checked)}
-        />
-        they haven&apos;t replied
-      </label>
-      {!previous ? (
-        <span className="text-slate-600">— the first step always runs</span>
-      ) : (
-        !onlyIf?.lastCallMissed && !onlyIf?.noReply && <span className="text-slate-600">— always</span>
-      )}
-
-      {channel === 'voice' && (
-        <span
-          className="flex items-center gap-1.5 ml-auto"
-          title={detection === false ? 'Answering-machine detection is off in AI Agent → Voice & calls, so calls cannot tell a voicemail apart.' : undefined}
+    <div className="space-y-1">
+      <div className="flex items-center gap-2 flex-wrap text-xs text-slate-300">
+        <span className="text-slate-400 w-12 shrink-0">Send</span>
+        <Select
+          value={on ? 'only' : 'always'}
+          onChange={(e) =>
+            onChange(e.target.value === 'only' ? (afterCall ? { lastCallMissed: true } : { noReply: true }) : undefined)
+          }
+          aria-label="When this step is sent"
+          className={select}
         >
-          <Voicemail className="w-3 h-3 text-slate-500" />
-          <span className="text-slate-500">On voicemail</span>
-          <select
-            value={voicemail ?? 'default'}
-            disabled={detection === false}
-            onChange={(e) => onChange({ voicemail: e.target.value as StepVoicemail })}
-            className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-white text-2xs focus:outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <option value="default">AI Agent default</option>
-            <option value="leave">Leave the message</option>
-            <option value="skip">Hang up, no message</option>
-          </select>
-          {detection === false && <span className="text-slate-600">— detection off</span>}
-        </span>
-      )}
+          <option value="always">Every time</option>
+          <option value="only">{afterCall ? 'Only if they didn’t pick up the call' : 'Only if they haven’t texted back'}</option>
+        </Select>
+      </div>
+      <p className="text-2xs text-slate-500 leading-relaxed sm:pl-14">
+        {afterCall
+          ? on
+            ? 'Sent only if they didn’t answer the call before.'
+            : 'If they answer, the AI talks to them and the steps stop there anyway.'
+          : on
+            ? 'Skipped if they replied to a text.'
+            : 'Sent even if they replied.'}
+      </p>
     </div>
   );
 };
 
-/** The rules every step obeys, said plainly so the step list is never mistaken for the whole story. */
-export const AlwaysOnRules: React.FC<{ className?: string }> = ({ className }) => (
-  <details className={`group text-2xs text-slate-400 bg-slate-950/40 border border-slate-800 rounded-xl px-3 py-2 ${className ?? ''}`}>
-    <summary className="cursor-pointer select-none flex items-center gap-1.5 text-slate-300 font-semibold">
-      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-      Always on, for every step
-    </summary>
-    <ul className="mt-2 space-y-1 list-disc pl-5">
-      {ALWAYS_ON_RULES.map((rule) => (
-        <li key={rule}>{rule}</li>
-      ))}
-    </ul>
-  </details>
-);
+/**
+ * On a call step: what the AI does when an answering machine picks up. When it
+ * leaves a message, the message is shown as set in AI Call Agent → Voice & calls:
+ * there is one per office, the same on every call, so it is read here, not edited.
+ */
+export const StepVoicemailSelect: React.FC<{ voicemail?: StepVoicemail; onChange: (v: StepVoicemail) => void }> = ({ voicemail, onChange }) => {
+  const vm = useVoicemailStatus();
+  const detectionOff = vm?.detect === false;
+  const choice = voicemail ?? 'default';
+  // What actually happens on this step: its own choice, or the AI Agent setting it defers to.
+  const leaves = !!vm && vm.detect && (choice === 'leave' || (choice === 'default' && vm.enabled));
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-2 flex-wrap text-xs text-slate-300">
+        <span className="text-slate-400">If voicemail picks up</span>
+        <Select
+          value={choice}
+          disabled={detectionOff}
+          onChange={(e) => onChange(e.target.value as StepVoicemail)}
+          aria-label="If voicemail picks up"
+          className={select}
+        >
+          <option value="default">{vm ? `As in AI Call Agent settings (${vm.enabled ? 'leave a voicemail' : 'hang up'})` : 'As in AI Call Agent settings'}</option>
+          <option value="leave">Leave a voicemail</option>
+          <option value="skip">Hang up, leave nothing</option>
+        </Select>
+        {detectionOff && <span className="text-2xs text-slate-500">Voicemail detection is off in AI Call Agent → Voice &amp; calls, so calls can’t tell.</span>}
+      </div>
+      {leaves && (
+        <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
+          <div className="flex items-center gap-1.5 text-2xs text-slate-500 mb-1">
+            <Voicemail className="w-3 h-3" />
+            The AI leaves this message after the beep
+          </div>
+          <p className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">{vm.message}</p>
+          <p className="text-2xs text-slate-500 mt-1.5">
+            {'{{firstName}}'} and {'{{brokerage}}'} are filled in for each lead. To change it, go to AI Call Agent → Voice &amp; calls.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -45,8 +45,50 @@ export function contactCountries(raw: readonly string[] | null | undefined): Cou
  * the lead's activity, and never holds the number itself, so it can be logged.
  */
 export interface Refusal {
-  kind: 'invalid' | 'premium' | 'no_country' | 'country';
+  kind: 'invalid' | 'premium' | 'no_country' | 'country' | 'test_only';
   reason: string;
+}
+
+/** Not a number to keep trying: nobody can dial it, or it costs the office extra. Not a country the office has yet to add, nor test mode. */
+export const isJunkRefusal = (r: Pick<Refusal, 'kind'> | null | undefined): boolean => r?.kind === 'invalid' || r?.kind === 'premium' || r?.kind === 'no_country';
+
+/**
+ * Test mode, for a shared dev database and never for production. With
+ * CONTACT_ONLY_NUMBERS set (comma-separated, E.164) the AI calls and texts only
+ * those numbers, so the real outreach and follow-ups can run against a
+ * tester's phone while every other lead in the database is left alone. An entry
+ * written "sms:+1…" may be texted but never called: one of our own Telnyx
+ * numbers playing a lead, where a call would reach an AI. Unset: no effect.
+ */
+export interface ContactOnly {
+  numbers: string[];
+  textOnly: string[];
+}
+
+const e164 = (phone: string): string | null => parsePhoneNumberFromString(phone ?? '')?.number ?? null;
+
+export function contactOnly(raw: string | undefined = process.env.CONTACT_ONLY_NUMBERS): ContactOnly | null {
+  const entries = (raw ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!entries.length) return null;
+  const textOnly = entries.filter((s) => /^sms:/i.test(s)).map((s) => e164(s.slice(4).trim()) ?? s.slice(4).trim());
+  const numbers = entries.map((s) => (/^sms:/i.test(s) ? s.slice(4).trim() : s)).map((s) => e164(s) ?? s);
+  return { numbers, textOnly };
+}
+
+/** Why test mode keeps the AI from this number on this channel; null outside test mode, or for a number on the list. */
+export function contactOnlyRefusal(phone: string, channel: 'sms' | 'voice', only: ContactOnly | null = contactOnly()): Refusal | null {
+  if (!only) return null;
+  const number = e164(phone);
+  if (!number || !only.numbers.includes(number)) {
+    return { kind: 'test_only', reason: 'Test mode: the AI contacts only the numbers in CONTACT_ONLY_NUMBERS.' };
+  }
+  if (channel === 'voice' && only.textOnly.includes(number)) {
+    return { kind: 'test_only', reason: 'Test mode: this number may be texted but not called (CONTACT_ONLY_NUMBERS).' };
+  }
+  return null;
 }
 
 /** Null when the AI may call or text the number. `allowed` null checks the kind of number only (an agent's own phone). */
@@ -84,7 +126,7 @@ export class NumberNotAllowedError extends AppError {
 
   /** Not a number to keep trying: the lead's number is junk, not merely in a country the office has not added. */
   get junk(): boolean {
-    return this.kind !== 'country';
+    return isJunkRefusal(this);
   }
 }
 
@@ -94,7 +136,7 @@ export async function orgContactCountries(prisma: PrismaService, orgId: string):
   return contactCountries(row?.contactCountries);
 }
 
-/** Why this organization's AI may not call or text this number, or null when it may. */
-export async function orgDestinationRefusal(prisma: PrismaService, orgId: string, phone: string): Promise<Refusal | null> {
-  return destinationRefusal(phone, await orgContactCountries(prisma, orgId));
+/** Why this organization's AI may not call or text this number on this channel, or null when it may. */
+export async function orgDestinationRefusal(prisma: PrismaService, orgId: string, phone: string, channel: 'sms' | 'voice'): Promise<Refusal | null> {
+  return contactOnlyRefusal(phone, channel) ?? destinationRefusal(phone, await orgContactCountries(prisma, orgId));
 }

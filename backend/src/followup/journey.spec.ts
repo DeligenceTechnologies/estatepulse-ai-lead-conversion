@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LIMITS, fitConditions, limitSlot, limitsOf, skipDaysOf, unmetCondition } from './journey';
+import { DEFAULT_LIMITS, DUPLICATE_GAP_MINUTES, fitConditions, limitSlot, limitsOf, skipDaysOf, unmetCondition } from './journey';
 
 describe('step conditions', () => {
   it('no condition: the step always runs', () => {
@@ -47,14 +47,14 @@ describe('contact limits', () => {
   it('stored values are checked; anything missing or out of range is the default', () => {
     expect(limitsOf(undefined)).toEqual(DEFAULT_LIMITS);
     expect(DEFAULT_LIMITS).toMatchObject({ redialGapMinutes: 30, chatQuietMinutes: 30 });
+    // A gap saved by the old "Space them out" setting is dropped: it is not a setting any more.
     expect(limitsOf({ callsPerDay: 0, smsPerDay: 5, minGapMinutes: 15, redialGapMinutes: 0, chatQuietMinutes: 90 })).toEqual({
       callsPerDay: 0,
       smsPerDay: 5,
-      minGapMinutes: 15,
       redialGapMinutes: 0,
       chatQuietMinutes: 90,
     });
-    expect(limitsOf({ callsPerDay: -1, smsPerDay: 2.5, minGapMinutes: 99999, redialGapMinutes: -5, chatQuietMinutes: 5000 })).toEqual(DEFAULT_LIMITS);
+    expect(limitsOf({ callsPerDay: -1, smsPerDay: 2.5, redialGapMinutes: -5, chatQuietMinutes: 5000 })).toEqual(DEFAULT_LIMITS);
     expect(skipDaysOf([0, 6, 6, 9, 'x'])).toEqual([0, 6]);
     expect(skipDaysOf(null)).toEqual([]);
   });
@@ -62,23 +62,27 @@ describe('contact limits', () => {
   const NOW = new Date('2026-10-27T06:00:00.000Z');
   const TOMORROW = new Date('2026-10-28T02:30:00.000Z');
   const slot = (over: Partial<Parameters<typeof limitSlot>[0]>) =>
-    limitSlot({ channel: 'voice', now: NOW, limits: DEFAULT_LIMITS, sentToday: 0, lastAt: null, tomorrow: TOMORROW, ...over });
+    limitSlot({ channel: 'voice', now: NOW, limits: DEFAULT_LIMITS, sentToday: 0, otherLeadAt: null, tomorrow: TOMORROW, ...over });
 
-  it('a touch goes now while under the limit and past the gap', () => {
-    expect(slot({ sentToday: 1, lastAt: new Date(NOW.getTime() - 11 * 60_000) })).toEqual({ at: NOW, reason: null });
+  it('a touch goes now while under the limit, whatever the steps of its own lead did a minute ago', () => {
+    expect(slot({ sentToday: 1 })).toEqual({ at: NOW, reason: null });
+    expect(slot({ sentToday: 1, otherLeadAt: new Date(NOW.getTime() - 11 * 60_000) })).toEqual({ at: NOW, reason: null });
   });
 
   it('the day\'s limit used: the next day\'s contact window', () => {
-    expect(slot({ sentToday: 2 })).toEqual({ at: TOMORROW, reason: 'Daily limit of 2 calls reached' });
+    expect(slot({ sentToday: 2 })).toEqual({ at: TOMORROW, reason: 'Daily limit of 2 AI calls reached' });
     expect(slot({ channel: 'sms', sentToday: 3 })).toEqual({ at: TOMORROW, reason: 'Daily limit of 3 texts reached' });
   });
 
-  it('too soon after the last one on the same channel: when the gap ends', () => {
+  it('the same number on another lead reached minutes ago: waits for the duplicate gap', () => {
     const last = new Date(NOW.getTime() - 4 * 60_000);
-    expect(slot({ sentToday: 1, lastAt: last })).toEqual({ at: new Date(last.getTime() + 10 * 60_000), reason: 'Less than 10 min since the last of our calls' });
+    expect(slot({ sentToday: 1, otherLeadAt: last })).toEqual({
+      at: new Date(last.getTime() + DUPLICATE_GAP_MINUTES * 60_000),
+      reason: `Another lead with this number was sent one of our calls less than ${DUPLICATE_GAP_MINUTES} min ago`,
+    });
   });
 
   it('a limit of 0 is off', () => {
-    expect(slot({ limits: { ...DEFAULT_LIMITS, callsPerDay: 0, smsPerDay: 0, minGapMinutes: 0 }, sentToday: 50, lastAt: NOW })).toEqual({ at: NOW, reason: null });
+    expect(slot({ limits: { ...DEFAULT_LIMITS, callsPerDay: 0, smsPerDay: 0 }, sentToday: 50 })).toEqual({ at: NOW, reason: null });
   });
 });

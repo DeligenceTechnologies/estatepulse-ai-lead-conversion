@@ -165,13 +165,29 @@ function worker(
 
 describe('TextBackWorker', () => {
   it('sends the organization message and adds it to the AI chat, keeping the time for the steps after it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-27T05:32:03.000Z')); // 3 s after it was due: on time
     const s = worker();
     await s.w.process(s.job as any);
+    vi.useRealTimers();
     const text = "Hi Ana, it's Skyline again, following up as you asked. Is now a better time to chat?";
     expect(s.sms.sendSms).toHaveBeenCalledWith('org-1', '+12895550100', text);
     expect(s.activity.recordSms).toHaveBeenCalledWith('org-1', 'lead-1', text, true, 'msg-1');
     expect(s.conversations.appendOurMessage).toHaveBeenCalledWith('org-1', '+12895550100', text);
     expect(s.prisma.lead.updateMany).not.toHaveBeenCalled();
+    expect(s.events()).toEqual(['text_back_sent']);
+  });
+
+  it('sent late (it waited for the call analysis), the time to answer runs from the send, not from when it was due', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const sentAt = new Date('2026-10-27T05:33:03.000Z'); // 63 s late, as in the live test
+    vi.setSystemTime(sentAt);
+    const s = worker();
+    await s.w.process(s.job as any);
+    vi.useRealTimers();
+    expect(s.sms.sendSms).toHaveBeenCalled();
+    // Only this promise's own time moves: a newer one the lead asked for meanwhile is left as it is.
+    expect(s.prisma.lead.updateMany).toHaveBeenCalledWith({ where: { id: 'lead-1', textBackAt: new Date('2026-10-27T05:32:00.000Z') }, data: { textBackAt: sentAt } });
     expect(s.events()).toEqual(['text_back_sent']);
   });
 

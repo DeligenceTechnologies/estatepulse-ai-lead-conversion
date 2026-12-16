@@ -68,6 +68,7 @@ function setup(steps: StrategyStep[] = SCREENSHOT, guardrails: Record<string, un
     sequenceForTrigger: vi.fn(async () => undefined),
     enroll: vi.fn(),
     stopForLead: vi.fn(),
+    stopForConversation: vi.fn(async (..._args: unknown[]) => 0),
     contactSlot: vi.fn(async (..._args: unknown[]) => ({ at: new Date(Date.now()), reason: null as string | null })),
   };
   const state = new LeadStateService(prisma as any);
@@ -789,3 +790,35 @@ describe('EngineService: a canceled meeting', () => {
   });
 });
 
+
+describe('EngineService: a lead who talked while in a sequence', () => {
+  const callStartedAt = new Date('2026-12-15T10:00:00Z');
+
+  it('ends the sequence they were in before joining the one for their score', async () => {
+    const s = setup();
+    s.lead.status = 'follow_up';
+    s.followup.stopForConversation.mockResolvedValue(1);
+    s.followup.sequenceForTrigger.mockImplementation((async (_org: string, trigger: string) => (trigger === 'qualified_warm' ? 'warm-nurture' : undefined)) as never);
+    await s.engine.qualified(ORG, LEAD, 'warm', 'Wants to buy next year', { callId: 'call-1', callStartedAt });
+    expect(s.followup.stopForConversation).toHaveBeenCalledWith(ORG, LEAD, callStartedAt);
+    expect(s.followup.enroll).toHaveBeenCalledWith(ORG, LEAD, 'warm-nurture');
+    // Stopped first, so the one-sequence-per-lead rule does not refuse the new one.
+    expect(s.followup.stopForConversation.mock.invocationCallOrder[0]).toBeLessThan(s.followup.enroll.mock.invocationCallOrder[0]);
+    expect(s.prisma.leadEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ type: 'sequence_stopped', callId: 'call-1' }) }));
+  });
+
+  it('ends it for a hot lead too, who goes to an agent', async () => {
+    const s = setup();
+    s.lead.status = 'follow_up';
+    await s.engine.qualified(ORG, LEAD, 'hot', 'Ready now', { callStartedAt });
+    expect(s.followup.stopForConversation).toHaveBeenCalledWith(ORG, LEAD, callStartedAt);
+    expect(s.lead.status).toBe('interested');
+  });
+
+  it('leaves sequences alone when a person sets the temperature by hand', async () => {
+    const s = setup();
+    s.lead.status = 'follow_up';
+    await s.engine.qualified(ORG, LEAD, 'cold', undefined, { actor: { type: 'user', id: 'user-1' } });
+    expect(s.followup.stopForConversation).not.toHaveBeenCalled();
+  });
+});

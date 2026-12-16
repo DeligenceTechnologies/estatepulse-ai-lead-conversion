@@ -1,5 +1,5 @@
 import type { StrategyStep } from './strategiesApi';
-import type { StepDraft } from './sequencesApi';
+import type { EnrollTrigger, StepDraft } from './sequencesApi';
 
 /** When a strategy or sequence step runs; both set means both must hold. Unset: always. */
 export interface StepConditions {
@@ -41,31 +41,66 @@ export type StepVoicemail = 'default' | 'leave' | 'skip';
 export interface ContactLimits {
   callsPerDay: number;
   smsPerDay: number;
-  /** Between two of our calls, or two of our texts. A text may follow a call sooner. */
-  minGapMinutes: number;
   /** After a call the lead declined or was busy for, the next call waits this long (a callback they asked for does not). */
   redialGapMinutes: number;
   /** A follow-up step waits this long after the lead's last text, so it never lands in a chat. */
   chatQuietMinutes: number;
 }
 
-export const DEFAULT_LIMITS: ContactLimits = { callsPerDay: 2, smsPerDay: 3, minGapMinutes: 10, redialGapMinutes: 30, chatQuietMinutes: 30 };
+export const DEFAULT_LIMITS: ContactLimits = { callsPerDay: 2, smsPerDay: 3, redialGapMinutes: 30, chatQuietMinutes: 30 };
+
+/**
+ * Where the steps plan more AI calls or texts on one day than the daily limits
+ * allow, as a sentence; null when they fit. Days count from the start ("Day 1"),
+ * as each step's day pill does. The extras are not lost: they wait for the next
+ * day, which is what the sentence says. `at` is each step's minutes from the start.
+ */
+export function dailyLimitClash(
+  steps: { channel: StepChannel; at: number }[],
+  limits: Pick<ContactLimits, 'callsPerDay' | 'smsPerDay'>,
+): string | null {
+  const counts = new Map<string, { day: number; channel: StepChannel; n: number }>();
+  for (const s of steps) {
+    const day = Math.floor(s.at / 1440) + 1;
+    const key = `${day}:${s.channel}`;
+    counts.set(key, { day, channel: s.channel, n: (counts.get(key)?.n ?? 0) + 1 });
+  }
+  const over = [...counts.values()]
+    .sort((a, b) => a.day - b.day || (a.channel === 'voice' ? -1 : 1))
+    .find((c) => {
+      const cap = c.channel === 'voice' ? limits.callsPerDay : limits.smsPerDay;
+      return cap > 0 && c.n > cap;
+    });
+  if (!over) return null;
+  const cap = over.channel === 'voice' ? limits.callsPerDay : limits.smsPerDay;
+  const what = over.channel === 'voice' ? 'AI calls' : 'texts';
+  const extra = over.n - cap;
+  return `Day ${over.day} has up to ${over.n} ${what}, but your contact rules allow ${cap} a day, so ${extra === 1 ? 'the last one waits' : `the last ${extra} wait`} until the next day.`;
+}
 
 export const CALL_CONTEXT_MAX_CHARS = 500;
 
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-/** The rules every step is held to, in the strategy and in every sequence. They are not settings. */
-export const ALWAYS_ON_RULES = [
-  'A booking (any meeting with the lead on the calendar), a do-not-contact request, "not interested" or a wrong number ends all outreach at once.',
-  'Nothing canned is sent while the lead is texting with the AI; a call waits until the chat goes quiet.',
-  'Nothing is sent over a call that is still ringing or live.',
-  'After a real conversation, the rest of the steps stop and the call scoring decides what happens next.',
-  'A callback or a text the lead asked for ("call me at 5", "message me in 10 minutes") comes first: nothing else reaches them before it.',
-  'A lead who declined or was busy is not called again until the wait set in the contact window has passed.',
-  'Quiet hours, days off and the daily limits below apply to every step. A step that cannot go now waits; it is never dropped.',
-  'A step’s condition is about the step right before it. If that step was skipped, the step is skipped too.',
-];
+/** The law's widest contact window, on the lead's clock; an office may only narrow it. */
+export const LEGAL_WINDOW = { from: '08:00', to: '21:00' } as const;
+export const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * The contact hours as shown, from the window as stored: the quiet hours are the
+ * inverse of the contact hours (contact 08:00 to 21:00 is quiet 21:00 to 08:00),
+ * clamped to what the law allows anyway.
+ */
+export function contactWindowOf(g: {
+  respectQuietHours?: boolean;
+  quietHours?: { start: string; end: string };
+}): { from: string; to: string } {
+  if (g.respectQuietHours === false || !g.quietHours?.start || !g.quietHours?.end) return { ...LEGAL_WINDOW };
+  const from = g.quietHours.end;
+  const to = g.quietHours.start;
+  if (!HHMM.test(from) || !HHMM.test(to)) return { ...LEGAL_WINDOW };
+  return { from: from < LEGAL_WINDOW.from ? LEGAL_WINDOW.from : from, to: to > LEGAL_WINDOW.to || to < from ? LEGAL_WINDOW.to : to };
+}
 
 const id = () => `s${Math.random().toString(36).slice(2, 7)}`;
 
@@ -172,40 +207,73 @@ const DAY = 1440;
 export interface SequencePreset {
   key: string;
   name: string;
+  /** Who it is for, in one line, shown on the template card. */
   description: string;
+  /** The "add automatically" conditions it is meant for; applied only where no other sequence holds them. */
+  triggers: EnrollTrigger[];
   steps: () => StepDraft[];
 }
 
-/** Starting points for a follow-up sequence. */
+/**
+ * Starting points for a follow-up sequence, one per common situation. Each one
+ * already fits the condition rule (a step's condition is about the step before),
+ * and calls leave a voicemail only on the later tries, as the voice platforms advise.
+ */
 export const SEQUENCE_PRESETS: SequencePreset[] = [
   {
     key: 'no-answer',
-    name: 'No-answer nurture',
-    description: 'For leads the strategy never reached: a call every few days, a text only when the call is missed, stopping as soon as they reply.',
+    name: 'No answer yet',
+    description: 'For leads who never picked up or replied. Two more calls over a week, a text after each missed one, then a polite last message.',
+    triggers: ['follow_up_no_answer'],
     steps: () => [
-      { actionType: 'voice', delayMinutes: DAY, voicePrompt: 'We have not reached them yet. Introduce yourself and ask about their home search.', maxAttempts: 1, voicemail: 'leave' },
-      { actionType: 'sms', delayMinutes: 5, messageTemplate: 'Hi {{firstName}}, just tried calling from {{brokerage}}. Reply here whenever suits you.', maxAttempts: 1, onlyIf: { lastCallMissed: true } },
-      { actionType: 'voice', delayMinutes: 3 * DAY, voicePrompt: 'Third attempt; keep it short.', maxAttempts: 1, onlyIf: { noReply: true }, voicemail: 'skip' },
-      { actionType: 'sms', delayMinutes: 5, messageTemplate: "Hi {{firstName}}, tried you once more. I'll stop reaching out for now. Reply anytime if you want help finding a home.", maxAttempts: 1, onlyIf: { lastCallMissed: true } },
+      { actionType: 'voice', delayMinutes: DAY, voicePrompt: 'We have not reached them yet. Introduce yourself briefly and ask if they are still looking for a home.', maxAttempts: 1, voicemail: 'skip' },
+      { actionType: 'sms', delayMinutes: 5, messageTemplate: "Hi {{firstName}}, it's {{brokerage}}. Just tried to call about your home search. Reply here whenever it suits you.", maxAttempts: 1, onlyIf: { lastCallMissed: true } },
+      { actionType: 'voice', delayMinutes: 2 * DAY, voicePrompt: 'Second try; they have not answered or replied yet. Keep it short and friendly.', maxAttempts: 1, onlyIf: { noReply: true }, voicemail: 'leave' },
+      { actionType: 'sms', delayMinutes: 4 * DAY, messageTemplate: "Hi {{firstName}}, I'll stop reaching out for now. If you want help with homes, prices or financing, just reply here anytime.", maxAttempts: 1, onlyIf: { lastCallMissed: true } },
     ],
   },
   {
-    key: 'not-ready',
-    name: 'Not ready yet',
-    description: 'For leads who talked but are months away: light, friendly check-ins by text, then a call a month out.',
+    key: 'warm',
+    name: 'Warm lead',
+    description: 'For leads who talked to the AI and are interested, but not ready yet. A check-in every week or two, by text and by call.',
+    triggers: ['qualified_warm'],
     steps: () => [
-      { actionType: 'sms', delayMinutes: 7 * DAY, messageTemplate: 'Hi {{firstName}}, great chatting the other day. Anything new on your home search?', maxAttempts: 1 },
-      { actionType: 'sms', delayMinutes: 14 * DAY, messageTemplate: 'Hi {{firstName}}, a few new homes just came on the market. Want me to send some over?', maxAttempts: 1, onlyIf: { noReply: true } },
-      { actionType: 'voice', delayMinutes: 9 * DAY, voicePrompt: 'They said they were months away. Check whether their timeline has moved and offer a consultation.', maxAttempts: 1, voicemail: 'leave' },
+      { actionType: 'sms', delayMinutes: 3 * DAY, messageTemplate: "Hi {{firstName}}, it's {{brokerage}}. Great chatting the other day. Any questions I can help with on your home search?", maxAttempts: 1 },
+      { actionType: 'voice', delayMinutes: 4 * DAY, voicePrompt: 'They are interested but not ready yet. Check in on their plans and offer a meeting with an agent.', maxAttempts: 1, onlyIf: { noReply: true }, voicemail: 'leave' },
+      { actionType: 'sms', delayMinutes: 7 * DAY, messageTemplate: 'Hi {{firstName}}, a few new homes came up that may suit you. Want me to send them over?', maxAttempts: 1 },
+      { actionType: 'voice', delayMinutes: 14 * DAY, voicePrompt: 'Check in again. Ask whether their timeline has moved, and offer a meeting with an agent.', maxAttempts: 1, onlyIf: { noReply: true }, voicemail: 'leave' },
+    ],
+  },
+  {
+    key: 'cold',
+    name: 'Cold lead',
+    description: 'For leads who talked to the AI but have no plans right now. A light text every few weeks, then one call.',
+    triggers: ['qualified_cold'],
+    steps: () => [
+      { actionType: 'sms', delayMinutes: 14 * DAY, messageTemplate: "Hi {{firstName}}, it's {{brokerage}}. Just checking in. Is a home move still on your mind?", maxAttempts: 1 },
+      { actionType: 'sms', delayMinutes: 30 * DAY, messageTemplate: 'Hi {{firstName}}, prices near you have moved a bit lately. Happy to share what homes are going for. Just reply here.', maxAttempts: 1, onlyIf: { noReply: true } },
+      { actionType: 'voice', delayMinutes: 30 * DAY, voicePrompt: 'They had no plans when we last talked. Keep it short: ask if anything has changed, and offer help when they are ready.', maxAttempts: 1, onlyIf: { noReply: true }, voicemail: 'leave' },
     ],
   },
   {
     key: 'callback',
-    name: 'Callback requested',
-    description: 'For leads who asked to be called later without a time: one call the next day, then a text if it is missed.',
+    name: 'Call me back later',
+    description: 'For leads who asked for a call later without giving a time. A call the next day, a text if it is missed, one more try after that.',
+    triggers: ['follow_up_callback_requested'],
     steps: () => [
-      { actionType: 'voice', delayMinutes: DAY, voicePrompt: 'They asked us to call back later. Mention that, and ask if now suits them.', maxAttempts: 1, voicemail: 'leave' },
-      { actionType: 'sms', delayMinutes: 5, messageTemplate: 'Hi {{firstName}}, tried you as promised. When is a good time to talk?', maxAttempts: 1, onlyIf: { lastCallMissed: true } },
+      { actionType: 'voice', delayMinutes: DAY, voicePrompt: 'They asked us to call back later. Mention that, and ask if now is a good time.', maxAttempts: 1, voicemail: 'leave' },
+      { actionType: 'sms', delayMinutes: 5, messageTemplate: "Hi {{firstName}}, I tried you as promised. When's a good time to talk?", maxAttempts: 1, onlyIf: { lastCallMissed: true } },
+      { actionType: 'voice', delayMinutes: 2 * DAY, voicePrompt: 'Second try at the callback they asked for. Keep it short.', maxAttempts: 1, onlyIf: { noReply: true }, voicemail: 'skip' },
+    ],
+  },
+  {
+    key: 'canceled',
+    name: 'Cancelled meeting',
+    description: 'For leads who cancelled the meeting they booked. A friendly text the next day, then a call to rebook if they don’t reply.',
+    triggers: ['follow_up_appointment_canceled'],
+    steps: () => [
+      { actionType: 'sms', delayMinutes: DAY, messageTemplate: 'Hi {{firstName}}, sorry we missed you! Would you like to pick a new time to meet with {{brokerage}}?', maxAttempts: 1 },
+      { actionType: 'voice', delayMinutes: 2 * DAY, voicePrompt: 'They cancelled their meeting with us. Ask if they would like to rebook, and offer times.', maxAttempts: 1, onlyIf: { noReply: true }, voicemail: 'leave' },
     ],
   },
 ];

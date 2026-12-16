@@ -71,15 +71,23 @@ export function unmetCondition(onlyIf: StepConditions | undefined, facts: Journe
 export interface ContactLimits {
   callsPerDay: number;
   smsPerDay: number;
-  /** Between two calls, or two texts, from us. A text may follow a call sooner, as speed to lead needs. */
-  minGapMinutes: number;
   /** After a call the lead declined or was busy for, the next call waits this long (a callback they asked for does not). */
   redialGapMinutes: number;
   /** A follow-up sequence step waits this long after the lead's last text, so it never lands in a chat. */
   chatQuietMinutes: number;
 }
 
-export const DEFAULT_LIMITS: ContactLimits = { callsPerDay: 2, smsPerDay: 3, minGapMinutes: 10, redialGapMinutes: 30, chatQuietMinutes: 30 };
+export const DEFAULT_LIMITS: ContactLimits = { callsPerDay: 2, smsPerDay: 3, redialGapMinutes: 30, chatQuietMinutes: 30 };
+
+/**
+ * The least time between two calls, or two texts, to one phone number from two
+ * different lead records (a person who filled in two forms): each record runs
+ * its own journey, and without this both would reach them in the same minute.
+ * Not a setting, and never applied within one lead, whose step waits already
+ * space its touches: it used to be one ("minGapMinutes"), and it stretched the
+ * waits people had set, a text 5 minutes after another became 10.
+ */
+export const DUPLICATE_GAP_MINUTES = 10;
 
 const whole = (value: unknown, max: number, fallback: number): number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max ? value : fallback;
@@ -90,7 +98,6 @@ export function limitsOf(raw: unknown): ContactLimits {
   return {
     callsPerDay: whole(v.callsPerDay, 20, DEFAULT_LIMITS.callsPerDay),
     smsPerDay: whole(v.smsPerDay, 20, DEFAULT_LIMITS.smsPerDay),
-    minGapMinutes: whole(v.minGapMinutes, 1440, DEFAULT_LIMITS.minGapMinutes),
     redialGapMinutes: whole(v.redialGapMinutes, 1440, DEFAULT_LIMITS.redialGapMinutes),
     chatQuietMinutes: whole(v.chatQuietMinutes, 1440, DEFAULT_LIMITS.chatQuietMinutes),
   };
@@ -106,25 +113,27 @@ export function skipDaysOf(raw: unknown): number[] {
 }
 
 /**
- * When the next touch on one channel may happen: now, once the gap since the
- * last one has passed, or (the day's limit used up) at `tomorrow`, the start
- * of the next day's contact window. A deferred step waits; it is never lost.
+ * When the next touch on one channel may happen: now; (the day's limit used up)
+ * at `tomorrow`, the start of the next day's contact window; or once
+ * DUPLICATE_GAP_MINUTES have passed since `otherLeadAt`, the last touch on this
+ * channel to the same number on ANOTHER lead. A deferred step waits; it is never lost.
  */
 export function limitSlot(input: {
   channel: 'sms' | 'voice';
   now: Date;
   limits: ContactLimits;
   sentToday: number;
-  lastAt: Date | null;
+  otherLeadAt: Date | null;
   tomorrow: Date;
 }): { at: Date; reason: string | null } {
-  const { channel, now, limits, sentToday, lastAt, tomorrow } = input;
+  const { channel, now, limits, sentToday, otherLeadAt, tomorrow } = input;
   const limit = channel === 'voice' ? limits.callsPerDay : limits.smsPerDay;
   const noun = channel === 'voice' ? 'calls' : 'texts';
-  if (limit > 0 && sentToday >= limit) return { at: tomorrow, reason: `Daily limit of ${limit} ${noun} reached` };
-  const gapMs = limits.minGapMinutes * 60_000;
-  if (gapMs > 0 && lastAt && lastAt.getTime() + gapMs > now.getTime()) {
-    return { at: new Date(lastAt.getTime() + gapMs), reason: `Less than ${limits.minGapMinutes} min since the last of our ${noun}` };
+  const counted = channel === 'voice' ? (limit === 1 ? 'AI call' : 'AI calls') : limit === 1 ? 'text' : 'texts';
+  if (limit > 0 && sentToday >= limit) return { at: tomorrow, reason: `Daily limit of ${limit} ${counted} reached` };
+  const gapMs = DUPLICATE_GAP_MINUTES * 60_000;
+  if (otherLeadAt && otherLeadAt.getTime() + gapMs > now.getTime()) {
+    return { at: new Date(otherLeadAt.getTime() + gapMs), reason: `Another lead with this number was sent one of our ${noun} less than ${DUPLICATE_GAP_MINUTES} min ago` };
   }
   return { at: now, reason: null };
 }

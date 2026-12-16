@@ -746,13 +746,30 @@ export const api = {
 
   /** The homepage's "Call me now": RealtyVA's AI calls this number once, like a new lead. */
   demoCall: (body: DemoCallInput) => apiFetch<{ success: true }>('/demo-call', { method: 'POST', body }),
+  /** The scenarios the demo call form offers, in order (the first is the default): from demo_scenarios. */
+  demoScenarios: () => apiFetch<{ scenarios: DemoScenarioOption[] }>('/demo-call/scenarios'),
 };
+
+/** One demo call scenario as the form shows it. */
+export interface DemoScenarioOption {
+  slug: string;
+  label: string;
+  /** One short line under the option's name in the dropdown. */
+  summary?: string;
+  description: string;
+  /** What the visitor might say on the call. */
+  example: string;
+  /** An icon name (scenarioIcon); an unknown one shows a phone. */
+  icon: string;
+}
 
 export interface DemoCallInput {
   firstName: string;
   lastName?: string;
   /** The visitor's company: the AI calls on its behalf. */
   company?: string;
+  /** The picked scenario's slug; left out, the server uses its default. */
+  scenario?: string;
   /** With the country code. */
   phone: string;
   email?: string;

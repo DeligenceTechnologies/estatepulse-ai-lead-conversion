@@ -123,34 +123,38 @@ export class FollowupService {
   }
 
   /**
-   * When our next call or text to the lead may go: now, once the gap since the
-   * last one on that channel has passed, or in the next day's contact window
-   * when today's limit is used. Texts count the journey's own (strategy and
-   * sequence steps), not the AI's chat replies; calls count every call placed.
-   * Both count per phone, across every lead with it: a person who filled in
-   * two forms still gets one day's worth. The day a limit counts, and the day
-   * it rolls over to, are the LEAD's; the organization's only while the lead
-   * has no usable zone.
+   * When our next call or text to the lead may go: now, or in the next day's
+   * contact window when today's limit is used, or a few minutes on when the
+   * same number on another lead was just reached (DUPLICATE_GAP_MINUTES). Texts
+   * count the journey's own (strategy and sequence steps), not the AI's chat
+   * replies; calls count every call placed. Both count per phone, across every
+   * lead with it: a person who filled in two forms still gets one day's worth.
+   * The day a limit counts, and the day it rolls over to, are the LEAD's; the
+   * organization's only while the lead has no usable zone.
    */
   async contactSlot(orgId: string, leadId: string, channel: 'sms' | 'voice', now = new Date()): Promise<{ at: Date; reason: string | null }> {
     const g = await this.guardrailsFor(orgId);
-    if (!(channel === 'voice' ? g.limits.callsPerDay : g.limits.smsPerDay) && !g.limits.minGapMinutes) return { at: now, reason: null };
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { timezone: true, normalizedPhone: true } });
+    const limit = channel === 'voice' ? g.limits.callsPerDay : g.limits.smsPerDay;
+    // No limit to count and no other lead that could share the number: nothing to wait for.
+    if (!limit && !lead?.normalizedPhone) return { at: now, reason: null };
     const timeZone = (lead && contactZone(leadZone(lead))) ?? g.timeZone;
     const dayStart = new Date(now.getTime() - minutesOfDay(timeZone, now) * 60_000 - (now.getTime() % 60_000));
     const who = lead?.normalizedPhone ? { lead: { orgId, normalizedPhone: lead.normalizedPhone } } : { leadId };
+    // The same number on another lead record: the only touches the duplicate gap looks at.
+    const others = lead?.normalizedPhone ? { lead: { orgId, normalizedPhone: lead.normalizedPhone }, leadId: { not: leadId } } : null;
     const [sentToday, last] =
       channel === 'voice'
         ? await Promise.all([
-            this.prisma.call.count({ where: { ...who, providerCallId: { not: null }, createdAt: { gte: dayStart } } }),
-            this.prisma.call.findFirst({ where: { ...who, providerCallId: { not: null } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+            limit ? this.prisma.call.count({ where: { ...who, providerCallId: { not: null }, createdAt: { gte: dayStart } } }) : 0,
+            others ? this.prisma.call.findFirst({ where: { ...others, providerCallId: { not: null } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }) : null,
           ])
         : await Promise.all([
-            this.prisma.leadEvent.count({ where: { ...who, type: 'step_sent', channel: 'sms', createdAt: { gte: dayStart } } }),
-            this.prisma.leadEvent.findFirst({ where: { ...who, type: 'step_sent', channel: 'sms' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+            limit ? this.prisma.leadEvent.count({ where: { ...who, type: 'step_sent', channel: 'sms', createdAt: { gte: dayStart } } }) : 0,
+            others ? this.prisma.leadEvent.findFirst({ where: { ...others, type: 'step_sent', channel: 'sms' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }) : null,
           ]);
     const tomorrow = nextContactAt(timeZone, g.quiet, g.skipDays, nextLocalMidnight(timeZone, now));
-    return limitSlot({ channel, now, limits: g.limits, sentToday, lastAt: last?.createdAt ?? null, tomorrow });
+    return limitSlot({ channel, now, limits: g.limits, sentToday, otherLeadAt: last?.createdAt ?? null, tomorrow });
   }
 
   /** Not every follow-up reason has a trigger (a canceled meeting has none yet); those find no sequence. */
@@ -206,6 +210,20 @@ export class FollowupService {
     return count;
   }
 
+  /**
+   * The lead talked on a call: the sequence they were in ends now, as the runner would end it at its
+   * next step ('lead_talked'), so the call's score can move them into the sequence for what they said
+   * (a lead is in one sequence at a time). Only one that began before the call: the same call can be
+   * scored twice, and the sequence its first score started keeps running.
+   */
+  async stopForConversation(orgId: string, leadId: string, callStartedAt: Date): Promise<number> {
+    const { count } = await this.prisma.sequenceEnrollment.updateMany({
+      where: { orgId, leadId, status: { in: LIVE }, enrolledAt: { lt: callStartedAt } },
+      data: { status: EnrollmentStatus.stopped, stoppedAt: new Date(), stoppedReason: 'lead_talked', nextActionAt: null },
+    });
+    return count;
+  }
+
   async pauseForLead(orgId: string, leadId: string, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<number> {
     const { count } = await db.sequenceEnrollment.updateMany({
       where: { orgId, leadId, status: EnrollmentStatus.active },
@@ -229,7 +247,11 @@ export class FollowupService {
     assertNoNewHotTrigger(triggers);
     const created = await this.prisma.$transaction(async (tx) => {
       await lockOrganization(tx, orgId);
-      const existing = await tx.sequence.findFirst({ where: { orgId, code: input.code }, select: { name: true, status: true } });
+      // No code given: one is made from the name, with a number added when the organization already uses it.
+      const code =
+        input.code ??
+        freeCode(codeFromName(input.name), new Set((await tx.sequence.findMany({ where: { orgId }, select: { code: true } })).map((s) => s.code)));
+      const existing = await tx.sequence.findFirst({ where: { orgId, code }, select: { name: true, status: true } });
       if (existing) {
         throw new AppError(
           'CONFLICT',
@@ -242,7 +264,7 @@ export class FollowupService {
       return tx.sequence.create({
         data: {
           orgId,
-          code: input.code,
+          code,
           name: input.name,
           description: input.description ?? null,
           status,
@@ -527,6 +549,30 @@ export class FollowupService {
   }
 }
 
+/** "Open house follow-up" -> "OPEN_HOUSE_FOLLOW_UP": the code rule's shape, at most 50 characters. */
+export function codeFromName(name: string): string {
+  const words = name
+    .normalize('NFKD')
+    .replace(/[^A-Za-z0-9]+/g, ' ')
+    .trim()
+    .toUpperCase()
+    .split(' ')
+    .filter(Boolean)
+    .join('_');
+  const code = /^[A-Z]/.test(words) ? words : `SEQ_${words}`;
+  return (code.length >= 2 ? code : 'SEQUENCE').slice(0, 50).replace(/_+$/, '');
+}
+
+/** `base`, or `base_2`, `base_3`... whichever the organization does not use yet. */
+export function freeCode(base: string, taken: Set<string>): string {
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const suffix = `_${n}`;
+    const code = `${base.slice(0, 50 - suffix.length)}${suffix}`;
+    if (!taken.has(code)) return code;
+  }
+}
+
 function toSteps(steps: ReplaceStepsDto['steps']): SequenceStep[] {
   return steps.map((s, i) => {
     const onlyIf = fitConditions(s.onlyIf, steps[i - 1]?.actionType);
@@ -534,7 +580,7 @@ function toSteps(steps: ReplaceStepsDto['steps']): SequenceStep[] {
       actionType: s.actionType,
       delayMinutes: s.delayMinutes,
       messageTemplate: s.actionType === 'sms' ? (s.messageTemplate ?? null) : null,
-      voicePrompt: s.actionType === 'voice' ? (s.voicePrompt ?? null) : null,
+      voicePrompt: s.actionType === 'voice' ? s.voicePrompt?.trim() || null : null,
       maxAttempts: s.maxAttempts ?? 1,
       ...(onlyIf ? { onlyIf } : {}),
       ...(s.actionType === 'voice' && s.voicemail && s.voicemail !== 'default' ? { voicemail: s.voicemail } : {}),

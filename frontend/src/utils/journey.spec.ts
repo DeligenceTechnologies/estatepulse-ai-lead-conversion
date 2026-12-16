@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SEQUENCE_PRESETS, STRATEGY_PRESETS, allowedConditions, fitConditions, fitSteps } from './journey';
+import { DEFAULT_LIMITS, SEQUENCE_PRESETS, STRATEGY_PRESETS, allowedConditions, dailyLimitClash, fitConditions, fitSteps } from './journey';
+import { runningTotals, toMinutes } from './duration';
 
 describe('step conditions follow the step before', () => {
   it('the first step has none; after a text only "no reply", after a call only "not answered"', () => {
@@ -29,6 +30,55 @@ describe('step conditions follow the step before', () => {
     for (const preset of SEQUENCE_PRESETS) {
       const steps = preset.steps();
       expect(fitSteps(steps, (s) => s.actionType)).toEqual(steps);
+    }
+  });
+});
+
+describe('steps that plan more on one day than the daily limits', () => {
+  const DAY = 24 * 60;
+  const limits = { callsPerDay: 2, smsPerDay: 3 };
+
+  it('says which day, what, and that the extra waits for the next day', () => {
+    const steps = [
+      { channel: 'voice' as const, at: 0 },
+      { channel: 'voice' as const, at: 60 },
+      { channel: 'voice' as const, at: 120 },
+    ];
+    expect(dailyLimitClash(steps, limits)).toBe(
+      'Day 1 has up to 3 AI calls, but your contact rules allow 2 a day, so the last one waits until the next day.',
+    );
+  });
+
+  it('counts each day on its own, and says "the last 2" when two are over', () => {
+    const steps = [
+      { channel: 'sms' as const, at: 0 },
+      { channel: 'sms' as const, at: DAY + 1 },
+      { channel: 'sms' as const, at: DAY + 2 },
+      { channel: 'sms' as const, at: DAY + 3 },
+      { channel: 'sms' as const, at: DAY + 4 },
+      { channel: 'sms' as const, at: DAY + 5 },
+    ];
+    expect(dailyLimitClash(steps, limits)).toBe(
+      'Day 2 has up to 5 texts, but your contact rules allow 3 a day, so the last 2 wait until the next day.',
+    );
+  });
+
+  it('is quiet when the steps fit, or when the limit is 0 (no limit)', () => {
+    const three = [0, 1, 2].map((at) => ({ channel: 'voice' as const, at }));
+    expect(dailyLimitClash(three.slice(0, 2), limits)).toBeNull();
+    expect(dailyLimitClash(three, { callsPerDay: 0, smsPerDay: 0 })).toBeNull();
+  });
+
+  it('no template plans more than the default limits allow', () => {
+    for (const p of STRATEGY_PRESETS) {
+      const steps = p.steps();
+      const totals = runningTotals(steps.map((s) => toMinutes({ value: s.after.value, unit: s.after.unit === 'seconds' ? 'minutes' : s.after.unit })));
+      expect(dailyLimitClash(steps.map((s, i) => ({ channel: s.channel, at: totals[i] })), DEFAULT_LIMITS), p.key).toBeNull();
+    }
+    for (const p of SEQUENCE_PRESETS) {
+      const steps = p.steps();
+      const totals = runningTotals(steps.map((s) => s.delayMinutes));
+      expect(dailyLimitClash(steps.map((s, i) => ({ channel: s.actionType, at: totals[i] })), DEFAULT_LIMITS), p.key).toBeNull();
     }
   });
 });

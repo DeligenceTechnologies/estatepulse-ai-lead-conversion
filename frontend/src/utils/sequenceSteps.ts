@@ -8,10 +8,11 @@ import type { StepDraft } from './sequencesApi';
  */
 export const STEP_RULES = {
   maxSteps: 20,
-  minDelayMinutes: 1,
+  minDelayMinutes: 0,
   maxDelayMinutes: 525_600,
   maxSmsChars: 1600,
-  maxPromptChars: 2000,
+  /** The AI is given at most this much of a call's reason (CALL_CONTEXT_MAX_CHARS on the server). */
+  maxPromptChars: 500,
   maxAttempts: 10,
 } as const;
 
@@ -20,9 +21,8 @@ const chars = (n: number) => n.toLocaleString('en-US');
 /** What is wrong with one step, in words for the person editing it; null when it is fine. */
 export function stepProblem(step: StepDraft): string | null {
   const delay = step.delayMinutes;
-  if (!Number.isInteger(delay)) return 'Set the wait before this step in whole minutes.';
-  if (delay < STEP_RULES.minDelayMinutes) return 'Wait at least 1 minute before this step.';
-  if (delay > STEP_RULES.maxDelayMinutes) return 'Wait at most 365 days (525,600 minutes) before this step.';
+  if (!Number.isInteger(delay) || delay < STEP_RULES.minDelayMinutes) return 'Set how long to wait before this step, as a whole number.';
+  if (delay > STEP_RULES.maxDelayMinutes) return 'A step can wait at most 365 days.';
 
   if (step.actionType === 'sms') {
     const text = (step.messageTemplate ?? '').trim();
@@ -32,12 +32,11 @@ export function stepProblem(step: StepDraft): string | null {
     }
   } else if (step.actionType === 'voice') {
     const prompt = (step.voicePrompt ?? '').trim();
-    if (!prompt) return 'Say why the AI is calling on this step.';
     if (prompt.length > STEP_RULES.maxPromptChars) {
-      return `Shorten the reason for the call to ${chars(STEP_RULES.maxPromptChars)} characters or fewer (it has ${chars(prompt.length)}).`;
+      return `The AI reads at most ${chars(STEP_RULES.maxPromptChars)} characters of the reason for a call. Shorten it (it has ${chars(prompt.length)}).`;
     }
   } else {
-    return 'Choose SMS or AI callback for this step.';
+    return 'Choose a text message or an AI call for this step.';
   }
 
   const attempts = step.maxAttempts;

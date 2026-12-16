@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONTACT_COUNTRIES, NumberNotAllowedError, contactCountries, contactCountry, destinationRefusal } from './destinations';
+import { DEFAULT_CONTACT_COUNTRIES, NumberNotAllowedError, contactCountries, contactCountry, contactOnly, contactOnlyRefusal, destinationRefusal, isJunkRefusal } from './destinations';
 
 const US = '+15125550188';
 const CA = '+12895550100';
@@ -70,5 +70,37 @@ describe('NumberNotAllowedError', () => {
     expect(new NumberNotAllowedError({ kind: 'premium', reason: 'x' }).junk).toBe(true);
     expect(new NumberNotAllowedError({ kind: 'invalid', reason: 'x' }).junk).toBe(true);
     expect(new NumberNotAllowedError({ kind: 'country', reason: 'x' }).junk).toBe(false);
+  });
+});
+
+describe('test mode (CONTACT_ONLY_NUMBERS)', () => {
+  it('is off when unset or empty', () => {
+    expect(contactOnly(undefined)).toBeNull();
+    expect(contactOnly(' , ')).toBeNull();
+    expect(contactOnlyRefusal(US, 'voice', null)).toBeNull();
+  });
+
+  it('reads E.164 numbers, and "sms:" ones as text only', () => {
+    expect(contactOnly(`${US}, sms:${CA}`)).toEqual({ numbers: [US, CA], textOnly: [CA] });
+  });
+
+  it('lets only listed numbers through, matching however the lead number is written', () => {
+    const only = contactOnly(US);
+    expect(contactOnlyRefusal('(512) 555-0188', 'voice', only)).not.toBeNull(); // no country code: not E.164, refused
+    expect(contactOnlyRefusal('+1 512 555 0188', 'voice', only)).toBeNull();
+    expect(contactOnlyRefusal(CA, 'sms', only)?.kind).toBe('test_only');
+  });
+
+  it('a text-only number may be texted but never called', () => {
+    const only = contactOnly(`sms:${CA}`);
+    expect(contactOnlyRefusal(CA, 'sms', only)).toBeNull();
+    expect(contactOnlyRefusal(CA, 'voice', only)?.reason).toMatch(/texted but not called/);
+  });
+
+  it('is never junk: the lead is not marked invalid for it', () => {
+    expect(isJunkRefusal({ kind: 'test_only' })).toBe(false);
+    expect(isJunkRefusal({ kind: 'country' })).toBe(false);
+    expect(isJunkRefusal({ kind: 'premium' })).toBe(true);
+    expect(new NumberNotAllowedError({ kind: 'test_only', reason: 'x' }).junk).toBe(false);
   });
 });
