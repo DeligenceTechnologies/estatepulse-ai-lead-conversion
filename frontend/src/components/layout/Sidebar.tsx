@@ -17,6 +17,7 @@ import {
   // CreditCard, (used by Plans & Billing, hidden for now)
   Sparkles,
   LifeBuoy,
+  BookOpen,
 } from 'lucide-react';
 import { useAssistant } from '../assistant/AssistantProvider';
 import type { AppView } from '../../context/AppContext';
@@ -29,7 +30,11 @@ import { useSupportUnread } from '../../utils/useSupportUnread';
 import { importReviewEnabled } from '../../utils/fileImportApi';
 import type { NavGroup, NavItem } from './DashboardSidebar';
 
-type OwnerNavItem = NavItem & { id: AppView };
+/** A view in the app, or (with href) a page outside it such as the product guide. */
+/** The product guide (/guide), opened in a new tab. Shared with the agent sidebar. */
+export const GUIDE_ITEM: NavItem & { href: string } = { id: 'guide', label: 'Guide', icon: BookOpen, href: '/guide', hint: 'How to set up and use RealtyVA, step by step (opens in a new tab)' };
+
+type OwnerNavItem = (NavItem & { id: AppView }) | (NavItem & { href: string });
 
 /**
  * The owner app's navigation, ordered by how often each page is opened: the
@@ -100,11 +105,20 @@ export function useOwnerNav(): NavGroup[] {
 
   const groups: { label?: string; items: OwnerNavItem[] }[] = [
     {
-      label: 'Overview',
+      label: 'Home',
       items: [
         // The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard.
         ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask RealtyVA', icon: Sparkles, hint: 'Ask questions about your leads, calls and team in plain English' }] : []),
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Today at a glance: new leads, calls, bookings and conversion' },
+      ],
+    },
+    {
+      // Setting up the AI and where leads come from, right after Home.
+      label: 'Build',
+      items: [
+        // The AI that calls and texts leads (formerly "AI Call Agent"); the view id stays so /ai-settings links keep working.
+        { id: 'ai_settings', label: 'Call Assistant', icon: Bot, hint: 'Voice, script and rules for the AI that calls and texts leads' },
+        { id: 'integrations', label: 'Integrations', icon: Plug, hint: 'Connect lead sources, CRMs and calendars' },
       ],
     },
     {
@@ -113,8 +127,6 @@ export function useOwnerNav(): NavGroup[] {
       label: 'Leads',
       items: [
         { id: 'leads', label: 'All Leads', icon: Users, hint: 'Every lead from every source, with status and next step', badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
-        { id: 'conversations', label: 'Conversations', icon: MessageSquare, hint: 'Every SMS and email thread with your leads' },
-        { id: 'calls', label: 'AI Calls', icon: PhoneCall, hint: 'Calls the AI agent made, with recordings, transcripts and outcomes' },
         { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
         ...(importsOn
           ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Imported leads, and leads added by hand, to approve before the AI contacts them' }]
@@ -124,6 +136,14 @@ export function useOwnerNav(): NavGroup[] {
         ...(canMerge
           ? [{ id: 'duplicates' as const, label: 'Duplicates', icon: Copy, hint: 'Possible duplicate leads to review and merge', badgeTone: 'warning' as const, badge: duplicates, badgeTitle: `${duplicates} possible duplicate${duplicates === 1 ? '' : 's'} to review` }]
           : []),
+      ],
+    },
+    {
+      // The record of every call and message with leads.
+      label: 'Data',
+      items: [
+        { id: 'calls', label: 'Call History', icon: PhoneCall, hint: 'Calls the AI agent made, with recordings, transcripts and outcomes' },
+        { id: 'conversations', label: 'Chat History', icon: MessageSquare, hint: 'Every SMS and email thread with your leads' },
       ],
     },
     {
@@ -141,37 +161,28 @@ export function useOwnerNav(): NavGroup[] {
       ],
     },
     {
-      label: 'Team',
+      // How the office itself is set up: its settings, its people and what each role may do.
+      label: 'System',
       items: [
-        // Every user in the organization (owners, agents, custom roles), not
-        // only agents — hence "Team Members". The view id stays `agents` so
-        // existing /agents links keep working.
-        { id: 'agents', label: 'Team Members', icon: UserCheck, hint: 'Owners, agents and their lead assignments' },
+        // Plans & Billing is hidden for now; it comes back later. Uncomment to show it again.
+        // { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' },
+        { id: 'settings', label: 'Settings', icon: Settings, hint: 'Organization, calendar and appearance' },
+        // Every user in the organization (owners, agents, custom roles), not only agents. The view id
+        // stays `agents` so existing /agents links keep working.
+        { id: 'agents', label: 'Team', icon: UserCheck, hint: 'Owners, agents and their lead assignments' },
         { id: 'roles', label: 'Roles & Permissions', icon: ShieldCheck, hint: 'Who can see and do what' },
       ],
     },
     {
-      label: 'Lead Sources',
-      items: [{ id: 'integrations', label: 'Integrations', icon: Plug, hint: 'Connect lead sources, CRMs and calendars' }],
-    },
-    {
-      label: 'Setup',
-      items: [
-        // "AI Call Agent" is the AI that calls and texts leads. The label changed so it is not mixed up with
-        // Ask RealtyVA, the assistant for staff; the view id stays so /ai-settings links keep working.
-        { id: 'ai_settings', label: 'AI Call Agent', icon: Bot, hint: 'Voice, script and rules for the AI that calls and texts leads' },
-        // Plans & Billing is hidden for now; it comes back later. Uncomment to show it again.
-        // { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' },
-        { id: 'settings', label: 'Settings', icon: Settings, hint: 'Organization, calendar, phone numbers and appearance' },
-      ],
-    },
-    {
       label: 'Help',
-      items: [{ id: 'support', label: 'Help & Support', icon: LifeBuoy, hint: 'Ask the RealtyVA team for help and follow your requests', badge: supportUnread, badgeTitle: `${supportUnread} new repl${supportUnread === 1 ? 'y' : 'ies'} from RealtyVA` }],
+      items: [
+        { id: 'support', label: 'Help & Support', icon: LifeBuoy, hint: 'Ask the RealtyVA team for help and follow your requests', badge: supportUnread, badgeTitle: `${supportUnread} new repl${supportUnread === 1 ? 'y' : 'ies'} from RealtyVA` },
+        GUIDE_ITEM,
+      ],
     },
   ];
 
   return groups
-    .map((group) => ({ ...group, items: group.items.filter((item) => canOpenView(item.id, permissions)) }))
+    .map((group) => ({ ...group, items: group.items.filter((item) => !!item.href || canOpenView(item.id as AppView, permissions)) }))
     .filter((group) => group.items.length > 0);
 }

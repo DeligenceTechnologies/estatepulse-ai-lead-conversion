@@ -359,8 +359,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     title: 'How do I connect Telnyx and a phone number so the AI can call and text?',
     keywords: ['telnyx', 'phone number', 'connect telnyx', 'api key', 'buy number', 'from number', 'ai assistant', 'calling setup'],
     who: 'Owners; needs integration.update.',
-    where: 'Settings > Telnyx; AI Call Agent > Agent & prompt > Phone Number',
-    body: 'Open Settings > Telnyx and click Connect Telnyx. In Connect account enter your API key and Verify, choose the From number, add the Public key, and click Connect Telnyx. Then in the AI assistant step attach an existing assistant or Create a new one. Numbers can also be bought or picked in AI Call Agent > Agent & prompt > Phone Number (Search & buy, My numbers). Without a number, outreach steps wait instead of being used up.',
+    where: 'Call Assistant (top of the page); Call Assistant > Agent & prompt > Phone Number',
+    body: 'Open Call Assistant (under Build in the sidebar) and click Connect Telnyx at the top of the page. In Connect account enter your API key and Verify, choose the From number, add the Public key, and click Connect Telnyx. Then in the AI assistant step attach an existing assistant or Create a new one. Numbers can also be bought or picked in AI Call Agent > Agent & prompt > Phone Number (Search & buy, My numbers). Without a number, outreach steps wait instead of being used up.',
   },
   {
     id: 'my-availability',
@@ -440,7 +440,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['reconnect', 'disconnected', 'not syncing', 'broken connection', 'connected apps', 'calendar disconnected', 'telnyx disconnected', 'red dot'],
     who: 'Everyone sees the status; Reconnect needs Connect and manage lead sources and accounts (integration.update).',
     where: 'Sidebar > Connected apps > Reconnect',
-    body: 'The Connected apps list at the bottom of the sidebar shows each app with a dot: Connected, Syncing…, Not syncing or Disconnected. Click Reconnect next to a broken app; it opens the page where it is fixed, Settings > Telnyx or Integrations. On Integrations, the broken account has a Reconnect button: click it and sign in again. Owners are also emailed when a connection breaks.',
+    body: 'The Connected apps list at the bottom of the sidebar shows each app with a dot: Connected, Syncing…, Not syncing or Disconnected. Click Reconnect next to a broken app; it opens the page where it is fixed, Call Assistant (for Telnyx) or Integrations. On Integrations, the broken account has a Reconnect button: click it and sign in again. Owners are also emailed when a connection breaks.',
   },
   {
     id: 'lead-opted-out-stop',

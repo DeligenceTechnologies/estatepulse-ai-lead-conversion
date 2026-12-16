@@ -272,7 +272,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             Keys. The account needs at least one phone number. If it has none, buy one in the Telnyx portal first.
           </li>
           <li>
-            In RealtyVA, go to <strong>Settings → Telnyx</strong> and click <strong>Connect Telnyx</strong>.
+            In RealtyVA, go to <strong>Call Assistant</strong> (under Build in the sidebar) and click <strong>Connect Telnyx</strong>.
           </li>
           <li>
             Paste your API key and click <strong>Verify</strong>. Then choose the <strong>From number</strong> your
@@ -1270,7 +1270,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <ol className="lp-guide-check">
           <li>Create your account and confirm your email.</li>
           <li>Set your time zone and business hours in Settings → General.</li>
-          <li>Connect Telnyx in Settings → Telnyx and check that calls and texts are ready.</li>
+          <li>Connect Telnyx in Call Assistant and check that calls and texts are ready.</li>
           <li>Connect Calendly or Cal.com, and check that each agent's calendar email matches their RealtyVA email.</li>
           <li>Read through the AI Call Agent: greeting, outreach steps, contact hours and questions.</li>
           <li>Add your agents on Team Members.</li>

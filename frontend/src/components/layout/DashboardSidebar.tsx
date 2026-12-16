@@ -1,6 +1,6 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { ExternalLink, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { BrandLogo } from '../common/BrandLogo';
 import { IconButton } from '../common/Button';
 
@@ -19,6 +19,8 @@ export interface NavItem {
   badgeTone?: BadgeTone;
   /** Navigable but not built yet. */
   soon?: boolean;
+  /** A page outside the app (e.g. the product guide): opens in a new tab instead of switching views. */
+  href?: string;
 }
 
 export interface NavGroup {
@@ -54,9 +56,12 @@ const NavRow: React.FC<{ item: NavItem; active: boolean; collapsed: boolean; onC
   const Icon = item.icon;
   const tone = item.badgeTone ?? 'brand';
   const tooltip = collapsed ? [item.label, item.hint].filter(Boolean).join(' — ') : item.hint;
+  // An outside page is a real link, in a new tab, so the app stays where it was.
+  const Tag = item.href ? 'a' : 'button';
+  const linkProps = item.href ? { href: item.href, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button' as const };
   return (
-    <button
-      type="button"
+    <Tag
+      {...linkProps}
       onClick={onClick}
       title={tooltip}
       aria-current={active ? 'page' : undefined}
@@ -85,6 +90,7 @@ const NavRow: React.FC<{ item: NavItem; active: boolean; collapsed: boolean; onC
         <Icon className="w-4 h-4" strokeWidth={active ? 2.4 : 2} />
       </span>
       <span className={`flex-1 text-left truncate ${collapsed ? 'lg:sr-only' : ''}`}>{item.label}</span>
+      {item.href && <ExternalLink aria-hidden className={`w-3.5 h-3.5 shrink-0 text-slate-500 ${collapsed ? 'lg:hidden' : ''}`} />}
       {item.soon && (
         <span
           className={`text-2xs font-semibold px-1.5 rounded-md bg-slate-800 text-slate-400 ${collapsed ? 'lg:hidden' : ''}`}
@@ -110,7 +116,7 @@ const NavRow: React.FC<{ item: NavItem; active: boolean; collapsed: boolean; onC
           )}
         </>
       )}
-    </button>
+    </Tag>
   );
 };
 
@@ -182,7 +188,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
                     active={activeId === item.id}
                     collapsed={collapsed}
                     onClick={() => {
-                      onSelect(item.id);
+                      if (!item.href) onSelect(item.id);
                       onMobileClose();
                     }}
                   />

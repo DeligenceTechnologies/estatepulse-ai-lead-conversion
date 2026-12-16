@@ -125,7 +125,7 @@ const CARDS: Array<{ title: string; body: string; Icon: LucideIcon; Visual: Reac
   },
   {
     title: 'Your number, your account',
-    body: 'Calls and texts go out through your own Telnyx account. Connect it in Settings and buy a local number without leaving RealtyVA.',
+    body: 'Calls and texts go out through your own Telnyx account. Connect it in Call Assistant and buy a local number without leaving RealtyVA.',
     Icon: Smartphone,
     Visual: NumberVisual,
   },

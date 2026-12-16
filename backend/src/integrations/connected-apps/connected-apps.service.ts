@@ -101,7 +101,7 @@ export class ConnectedAppsService {
         lastSyncAt: iso(i.lastVerifiedAt),
         message: broken ? `Telnyx stopped accepting the connection. ${TELNYX_IMPACT}` : null,
         impact: broken ? TELNYX_IMPACT : null,
-        reconnectPath: '/settings?tab=telnyx',
+        reconnectPath: '/ai-settings',
       };
     });
 

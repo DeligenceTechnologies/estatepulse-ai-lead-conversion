@@ -437,128 +437,130 @@ export const AgentsView: React.FC = () => {
         )}
       </div>
 
-      {/* The list: the only part that scrolls */}
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-        <div className="px-6 pb-4 max-w-7xl w-full mx-auto">
-          {forbidden ? (
-            <EmptyState icon={<ShieldCheck className="w-6 h-6 text-slate-600" />}>
-              Your role does not include viewing team members. Ask your organization owner if you need access.
-            </EmptyState>
-          ) : error && result === null ? (
-            // In place of the list, never beside "No team members yet".
-            <LoadError title="Couldn't load your team" message={error} onRetry={() => void load()} retrying={loading} />
-          ) : result === null && loading && view === 'grid' ? (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {Array.from({ length: 6 }, (_, i) => (
-                <div key={i} className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-4 animate-pulse">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-full bg-slate-800" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-3 w-32 rounded bg-slate-800" />
-                      <div className="h-2.5 w-20 rounded bg-slate-800/70" />
+      {/* The list and its pagination in one box: the list scrolls inside it, the pagination is its footer. */}
+      <div className="flex-1 min-h-0 px-6 pb-4 max-w-7xl w-full mx-auto flex flex-col">
+        <div className="flex-1 min-h-0 flex flex-col bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+            {forbidden ? (
+              <EmptyState icon={<ShieldCheck className="w-6 h-6 text-slate-600" />}>
+                Your role does not include viewing team members. Ask your organization owner if you need access.
+              </EmptyState>
+            ) : error && result === null ? (
+              // In place of the list, never beside "No team members yet".
+              <div className="p-4">
+                <LoadError title="Couldn't load your team" message={error} onRetry={() => void load()} retrying={loading} />
+              </div>
+            ) : result === null && loading && view === 'grid' ? (
+              <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-4 animate-pulse">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-full bg-slate-800" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-3 w-32 rounded bg-slate-800" />
+                        <div className="h-2.5 w-20 rounded bg-slate-800/70" />
+                      </div>
                     </div>
-                  </div>
-                  <div className="h-14 rounded-lg bg-slate-800/60" />
-                  <div className="grid grid-cols-2 gap-2">
                     <div className="h-14 rounded-lg bg-slate-800/60" />
-                    <div className="h-14 rounded-lg bg-slate-800/60" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="h-14 rounded-lg bg-slate-800/60" />
+                      <div className="h-14 rounded-lg bg-slate-800/60" />
+                    </div>
+                    <div className="h-6 w-48 rounded bg-slate-800/60" />
                   </div>
-                  <div className="h-6 w-48 rounded bg-slate-800/60" />
-                </div>
-              ))}
-            </div>
-          ) : result === null && loading ? (
-            <div className="bg-slate-900/80 border border-slate-800 rounded-xl divide-y divide-slate-800">
-              {Array.from({ length: 5 }, (_, i) => (
-                <div key={i} className="flex items-center gap-3 px-4 py-3.5 animate-pulse">
-                  <div className="w-9 h-9 rounded-full bg-slate-800" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-3 w-40 rounded bg-slate-800" />
-                    <div className="h-2.5 w-56 rounded bg-slate-800/70" />
-                  </div>
-                  <div className="h-5 w-16 rounded-full bg-slate-800" />
-                </div>
-              ))}
-            </div>
-          ) : members.length === 0 ? (
-            <EmptyState icon={<Users className="w-6 h-6 text-slate-600" />}>
-              {hasFilters ? (
-                <>
-                  No members match these filters.{' '}
-                  <Button variant="link" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                </>
-              ) : (
-                'No team members yet. Add your first member to get started.'
-              )}
-            </EmptyState>
-          ) : (
-            <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
-              {/* List: tablets and up, when chosen. Phones always get cards. */}
-              {view === 'list' && (
-                <div className="hidden md:block bg-slate-900/80 border border-slate-800 rounded-xl overflow-x-auto custom-scrollbar">
-                  <table className="w-full text-xs min-w-[880px]">
-                    <thead className="text-2xs uppercase text-slate-500 bg-slate-950/70 border-b border-slate-800">
-                      <tr className="text-left">
-                        <th className="px-4 py-3 font-semibold tracking-wider">Member</th>
-                        <th className="px-4 py-3 font-semibold tracking-wider">Roles</th>
-                        <th className="px-4 py-3 font-semibold tracking-wider">Status</th>
-                        <th className="px-4 py-3 font-semibold tracking-wider whitespace-nowrap">Mobile number</th>
-                        <th className="px-4 py-3 font-semibold tracking-wider whitespace-nowrap">Last login</th>
-                        {joinedHeader}
-                        <th className="px-4 py-3 font-semibold tracking-wider text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/80">
-                      {members.map((member) => (
-                        <MemberRow
-                          key={member.id}
-                          member={member}
-                          isSelf={member.id === user?.id}
-                          onOpen={() => setOpenId(member.id)}
-                          actions={rowActions(member)}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {/* Grid: always on phones; on larger screens when chosen */}
-              <div
-                className={`grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 ${view === 'list' ? 'md:hidden' : ''}`}
-              >
-                {members.map((member) => (
-                  <MemberCard
-                    key={member.id}
-                    member={member}
-                    isSelf={member.id === user?.id}
-                    onOpen={() => setOpenId(member.id)}
-                    actions={rowActions(member)}
-                  />
                 ))}
               </div>
+            ) : result === null && loading ? (
+              <div className="divide-y divide-slate-800">
+                {Array.from({ length: 5 }, (_, i) => (
+                  <div key={i} className="flex items-center gap-3 px-4 py-3.5 animate-pulse">
+                    <div className="w-9 h-9 rounded-full bg-slate-800" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3 w-40 rounded bg-slate-800" />
+                      <div className="h-2.5 w-56 rounded bg-slate-800/70" />
+                    </div>
+                    <div className="h-5 w-16 rounded-full bg-slate-800" />
+                  </div>
+                ))}
+              </div>
+            ) : members.length === 0 ? (
+              <EmptyState icon={<Users className="w-6 h-6 text-slate-600" />}>
+                {hasFilters ? (
+                  <>
+                    No members match these filters.{' '}
+                    <Button variant="link" onClick={clearFilters}>
+                      Clear filters
+                    </Button>
+                  </>
+                ) : (
+                  'No team members yet. Add your first member to get started.'
+                )}
+              </EmptyState>
+            ) : (
+              <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
+                {/* List: tablets and up, when chosen. Phones always get cards. */}
+                {view === 'list' && (
+                  <div className="hidden md:block overflow-x-auto custom-scrollbar">
+                    <table className="w-full text-xs min-w-[880px]">
+                      <thead className="text-2xs uppercase text-slate-500 bg-slate-950/70 border-b border-slate-800">
+                        <tr className="text-left">
+                          <th className="px-4 py-3 font-semibold tracking-wider">Member</th>
+                          <th className="px-4 py-3 font-semibold tracking-wider">Roles</th>
+                          <th className="px-4 py-3 font-semibold tracking-wider">Status</th>
+                          <th className="px-4 py-3 font-semibold tracking-wider whitespace-nowrap">Mobile number</th>
+                          <th className="px-4 py-3 font-semibold tracking-wider whitespace-nowrap">Last login</th>
+                          {joinedHeader}
+                          <th className="px-4 py-3 font-semibold tracking-wider text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/80">
+                        {members.map((member) => (
+                          <MemberRow
+                            key={member.id}
+                            member={member}
+                            isSelf={member.id === user?.id}
+                            onOpen={() => setOpenId(member.id)}
+                            actions={rowActions(member)}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Grid: always on phones; on larger screens when chosen */}
+                <div
+                  className={`grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 ${view === 'list' ? 'md:hidden' : ''}`}
+                >
+                  {members.map((member) => (
+                    <MemberCard
+                      key={member.id}
+                      member={member}
+                      isSelf={member.id === user?.id}
+                      onOpen={() => setOpenId(member.id)}
+                      actions={rowActions(member)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Pagination: the box's footer, always under the list */}
+          {!forbidden && meta && (
+            <div className="shrink-0 border-t border-slate-800 bg-slate-950/40 px-4 py-2.5">
+              <Pagination
+                meta={meta}
+                itemLabel={meta.total === 1 ? 'member' : 'members'}
+                disabled={loading}
+                onPageChange={setPage}
+                onPageSizeChange={changePageSize}
+                pageSizes={PAGE_SIZES}
+              />
             </div>
           )}
         </div>
       </div>
-
-      {/* Pagination: always pinned to the bottom */}
-      {!forbidden && meta && (
-        <div className="shrink-0 border-t border-slate-800 bg-slate-900/95 backdrop-blur">
-          <div className="px-6 py-3 max-w-7xl w-full mx-auto">
-            <Pagination
-              meta={meta}
-              itemLabel={meta.total === 1 ? 'member' : 'members'}
-              disabled={loading}
-              onPageChange={setPage}
-              onPageSizeChange={changePageSize}
-              pageSizes={PAGE_SIZES}
-            />
-          </div>
-        </div>
-      )}
 
       {openMember && (
         <MemberDrawer
@@ -598,7 +600,7 @@ export const AgentsView: React.FC = () => {
 };
 
 const EmptyState: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => (
-  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-10 text-center space-y-3">
+  <div className="p-10 text-center space-y-3">
     <div className="flex justify-center">{icon}</div>
     <div className="text-xs text-slate-400 leading-relaxed max-w-md mx-auto">{children}</div>
   </div>

@@ -4,7 +4,8 @@ import { readTool, type AssistantTool } from './tool';
 
 /** The screen a connection is fixed on, as the user finds it in the app. */
 const SCREEN: Record<string, string> = {
-  '/settings?tab=telnyx': 'Settings > Telnyx',
+  '/ai-settings': 'Call Assistant',
+  '/settings?tab=telnyx': 'Call Assistant', // old path, still in saved links
   '/settings?tab=calendar': 'Settings > Calendar',
   '/integrations': 'Lead Integrations',
 };

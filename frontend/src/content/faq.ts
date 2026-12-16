@@ -103,7 +103,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'phone-provider',
     question: 'Do I need my own phone number?',
     answer:
-      'Yes. Calls and texts go out through your own Telnyx account, which you connect in Settings. Once it is connected you can buy a number from inside RealtyVA. Numbers and usage are billed to you by Telnyx.',
+      'Yes. Calls and texts go out through your own Telnyx account, which you connect in Call Assistant. Once it is connected you can buy a number from inside RealtyVA. Numbers and usage are billed to you by Telnyx.',
   },
   {
     id: 'crm',

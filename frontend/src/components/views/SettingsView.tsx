@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CalendarDays,
@@ -9,7 +9,6 @@ import {
   LocateFixed,
   Mail,
   Palette,
-  PhoneCall,
   RotateCcw,
   Save,
   Settings2,
@@ -20,6 +19,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
+import { pathForView } from '../../context/AppContext';
 import { messageFor } from '../../lib/api';
 import {
   getOrgSettings,
@@ -38,7 +38,6 @@ import {
 } from '../../utils/workingHours';
 import { TimezoneSelect } from '../common/TimezoneSelect';
 import { ConnectCalendar } from '../calendar/connect/ConnectCalendar';
-import { TelnyxCard } from '../integrations/TelnyxCard';
 import { WorkingHoursEditor, invalidDay } from '../team/WorkingHoursEditor';
 import { Button } from '../common/Button';
 import { AppearanceSettings } from '../settings/AppearanceSettings';
@@ -47,12 +46,11 @@ import { AssistantSettings } from '../settings/AssistantSettings';
 import { browserTimeZone } from '../../lib/validation';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
-type SettingsTab = 'general' | 'telnyx' | 'calendar' | 'assistant' | 'billing' | 'appearance';
+type SettingsTab = 'general' | 'calendar' | 'assistant' | 'billing' | 'appearance';
 
 const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ElementType }[] = [
   { id: 'general', label: 'General', hint: 'Timezone & business hours', icon: Settings2 },
   { id: 'calendar', label: 'Calendar', hint: 'Calendly or Cal.com, and booked meetings', icon: CalendarDays },
-  { id: 'telnyx', label: 'Telnyx', hint: 'Calling & phone numbers', icon: PhoneCall },
   { id: 'assistant', label: 'Ask RealtyVA', hint: 'On or off, monthly limit, microphone, log', icon: Sparkles },
   // Billing is hidden for now, like Plans & Billing in the sidebar; it comes back later. Uncomment to show it again.
   // { id: 'billing', label: 'Billing', hint: 'Plan, usage & invoices', icon: CreditCard },
@@ -505,8 +503,9 @@ const GeneralSettings: React.FC = () => {
 /**
  * Settings: everything about how the organization runs, in one place, one
  * section at a time — General (timezone, business hours), Calendar (Calendly
- * or Cal.com) and Telnyx (calling). The open section is in the URL
- * (?tab=telnyx) so it can be linked to and survives a reload.
+ * or Cal.com) and the rest. The open section is in the URL (?tab=calendar) so
+ * it can be linked to and survives a reload. Telnyx moved to Call Assistant; old
+ * ?tab=telnyx links land there.
  */
 export const SettingsView: React.FC = () => {
   const [params, setParams] = useSearchParams();
@@ -521,11 +520,13 @@ export const SettingsView: React.FC = () => {
     setParams(id === 'general' ? {} : { tab: id }, { replace: true });
   };
 
+  if (requested === 'telnyx') return <Navigate to={pathForView('ai_settings')} replace />;
+
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto text-slate-100">
       <div className="mb-6">
         <h2 className="text-xl font-bold text-white tracking-tight">Settings</h2>
-        <p className="text-xs text-slate-400">Your organization’s timezone, business hours, calling and calendar.</p>
+        <p className="text-xs text-slate-400">Your organization’s timezone, business hours and calendar.</p>
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6">
@@ -573,12 +574,6 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {tab === 'general' && <GeneralSettings />}
-
-          {tab === 'telnyx' && (
-            <div className="grid grid-cols-1 gap-5">
-              <TelnyxCard />
-            </div>
-          )}
 
           {tab === 'calendar' && <ConnectCalendar />}
           {tab === 'assistant' && <AssistantSettings />}

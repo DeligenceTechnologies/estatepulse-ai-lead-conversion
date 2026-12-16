@@ -35,6 +35,7 @@ import {
 } from '../../utils/assistantApi';
 import { TelnyxAccounts } from './TelnyxAccounts';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { FromNumberSelect, useNumberLookup } from './FromNumberSelect';
 import { RichSelect } from './RichSelect';
 import { IconButton, Button } from '../common/Button';
@@ -105,6 +106,13 @@ const ApiKeyInput: React.FC<{
       <div className="relative flex-1 min-w-0">
         <input
           type="password"
+          // A key, not this user's login: without these the browser offers to save it, and fills the saved
+          // login email into the next text box (Account name).
+          autoComplete="new-password"
+          name="telnyx-api-key"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
           value={value}
           autoFocus={autoFocus}
           onChange={(e) => onChange(e.target.value)}
@@ -151,6 +159,12 @@ const NumberLocked: React.FC = () => (
   </div>
 );
 
+/** The server's limit for an account name (TelnyxCredentialsDto.label). */
+const LABEL_MAX = 100;
+
+/** For text boxes beside the API key: keep browsers and password managers from filling in a login. */
+const NO_AUTOFILL = { autoComplete: 'off', 'data-1p-ignore': true, 'data-lpignore': 'true', 'data-bwignore': true } as const;
+
 /**
  * Bring-Your-Own-Telnyx: enter credentials, then create or attach an assistant.
  *
@@ -171,7 +185,11 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   // Not a secret — it is what Telnyx signs its webhooks with, so it is shown plainly.
   const [publicKey, setPublicKey] = useState('');
   const [fromNumber, setFromNumber] = useState(status.fromNumber || '');
-  const [label, setLabel] = useState(status.label || '');
+  // The first account is named after the organization unless it already has a name; a connected
+  // account keeps what was saved (even blank), so a rename is never undone by opening this.
+  const orgName = (useAuth().organization?.name ?? '').trim().slice(0, LABEL_MAX);
+  const defaultLabel = status.label || (status.connected ? '' : orgName);
+  const [label, setLabel] = useState(defaultLabel);
   // Both ids are detected from the API key, so they are an override, not a
   // question — folded away unless someone actually needs to pin a specific pair.
   const [advanced, setAdvanced] = useState(false);
@@ -248,11 +266,11 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   // the edit fields follow it rather than keeping the previous account's values.
   useEffect(() => {
     setFromNumber(status.fromNumber || '');
-    setLabel(status.label || '');
+    setLabel(defaultLabel);
     setApiKey('');
     setPublicKey('');
     setReplacingKey(false);
-  }, [status.accountId, status.fromNumber, status.label]);
+  }, [status.accountId, status.fromNumber, status.label, defaultLabel]);
 
   // A stored key already works, so its numbers are read straight away.
   const { verify, reset } = lookup;
@@ -521,7 +539,15 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
 
               {/* Named, because an org with three of these cannot tell them apart by a masked key. */}
               <Field label="Account name">
-                <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Optional, e.g. Austin office" className={input} />
+                <input
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="Optional, e.g. Austin office"
+                  maxLength={LABEL_MAX}
+                  {...NO_AUTOFILL}
+                  name="telnyx-account-name"
+                  className={input}
+                />
               </Field>
 
               <div className="md:col-span-2">
@@ -529,6 +555,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                   <input
                     value={publicKey}
                     onChange={(e) => setPublicKey(e.target.value)}
+                    {...NO_AUTOFILL}
                     placeholder={status.hasPublicKey ? 'Saved. Paste a new one to replace it' : 'e.g. AbCd…='}
                     className={`${input} font-mono`}
                   />
@@ -615,13 +642,22 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                         )}
                       </Field>
                       <Field label="Account name">
-                        <input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="e.g. Dallas office" className={input} />
+                        <input
+                          value={newLabel}
+                          onChange={(e) => setNewLabel(e.target.value)}
+                          placeholder="e.g. Dallas office"
+                          maxLength={LABEL_MAX}
+                          {...NO_AUTOFILL}
+                          name="telnyx-new-account-name"
+                          className={input}
+                        />
                       </Field>
                       <div className="md:col-span-2">
                         <Field label="Public key" required hint={<PublicKeyHint />}>
                           <input
                             value={newPublicKey}
                             onChange={(e) => setNewPublicKey(e.target.value)}
+                            {...NO_AUTOFILL}
                             placeholder="e.g. AbCd…="
                             className={`${input} font-mono`}
                           />

@@ -263,29 +263,30 @@ export class SupportService {
     return { reopened };
   }
 
-  /** The customer says it is sorted. */
+  /** The customer says it is sorted: the request closes straight away. */
   async resolve(auth: AuthContext, id: string) {
     const ticket = await this.find(auth, id);
-    if (ticket.status === 'resolved' || ticket.status === 'closed') return { status: ticket.status };
+    if (ticket.status === 'closed') return { status: ticket.status };
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: auth.userId },
       select: { firstName: true, lastName: true },
     });
+    const now = new Date();
     await this.prisma.$transaction([
       this.prisma.supportMessage.create({
         data: {
           ticketId: id,
           authorType: 'system',
           authorName: 'RealtyVA',
-          body: `Marked as solved by ${`${user.firstName} ${user.lastName}`.trim()}.`,
+          body: `Marked as solved and closed by ${`${user.firstName} ${user.lastName}`.trim()}.`,
         },
       }),
       this.prisma.supportTicket.update({
         where: { id },
-        data: { status: 'resolved', resolvedAt: new Date() },
+        data: { status: 'closed', resolvedAt: ticket.resolvedAt ?? now, closedAt: now },
       }),
     ]);
-    return { status: 'resolved' as const };
+    return { status: 'closed' as const };
   }
 
   /** Solved requests nobody touched for AUTO_CLOSE_DAYS close themselves. */

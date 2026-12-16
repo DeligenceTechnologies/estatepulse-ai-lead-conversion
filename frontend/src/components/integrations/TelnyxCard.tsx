@@ -21,8 +21,8 @@ const Fact: React.FC<{ label: string; value: string; mono?: boolean }> = ({ labe
   </div>
 );
 
-/** The credentials + assistant flow, in the same overlay the other cards use. */
-const TelnyxConnectModal: React.FC<{
+/** The credentials + assistant flow, in the same overlay the other cards use. Call Assistant opens it too. */
+export const TelnyxConnectModal: React.FC<{
   status: TelnyxStatus;
   onClose: () => void;
   onChange: () => void;

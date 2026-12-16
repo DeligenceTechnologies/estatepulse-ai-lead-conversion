@@ -106,7 +106,7 @@ export class TelnyxCredentialsService {
       providerLabel: 'Telnyx',
       account: row.label || row.phoneNumber,
       impact: 'AI calls and text messages to leads are failing.',
-      reconnectPath: '/settings?tab=telnyx',
+      reconnectPath: '/ai-settings',
       brokenAt,
     });
   }

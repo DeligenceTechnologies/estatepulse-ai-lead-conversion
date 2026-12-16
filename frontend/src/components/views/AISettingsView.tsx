@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import {
   Sliders,
   Sparkles,
@@ -12,8 +12,6 @@ import {
   Loader2,
   RefreshCw,
   PhoneCall,
-  Plug,
-  ArrowRight,
   Plus,
   Pencil,
   Trash2,
@@ -31,7 +29,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { confirmToast } from '../../lib/toast';
-import { pathForView } from '../../context/AppContext';
+import { TelnyxConnectModal } from '../integrations/TelnyxCard';
+import { ProviderConnect } from '../integrations/ProviderConnect';
 
 /** The tone added to the prompt on save; read back from the live agent's instructions. */
 type Tone = 'Conversational' | 'Professional' | 'Friendly' | 'Concise';
@@ -137,9 +136,9 @@ const TabIntro: React.FC<{ tab: TabId }> = ({ tab }) => {
 };
 
 export const AISettingsView: React.FC = () => {
-  const navigate = useNavigate();
-  /** The Telnyx connection lives in Settings → Telnyx. */
-  const openTelnyxSettings = () => navigate({ pathname: pathForView('settings'), search: '?tab=telnyx' });
+  /** Telnyx is connected and managed right here, in the same dialog Settings used to open. */
+  const [telnyxOpen, setTelnyxOpen] = useState(false);
+  const openTelnyxSettings = () => setTelnyxOpen(true);
 
   // Filled from the live agent (loadAgent); nothing here is saved until it has loaded.
   const [tone, setTone] = useState<Tone>('Conversational');
@@ -662,7 +661,7 @@ export const AISettingsView: React.FC = () => {
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-white tracking-tight">AI Assistant</h2>
+          <h2 className="text-xl font-bold text-white tracking-tight">Call Assistant</h2>
           <p className="text-xs text-slate-400">
             How your AI agent talks, sounds and reaches out to leads.
           </p>
@@ -670,9 +669,10 @@ export const AISettingsView: React.FC = () => {
 
       </div>
 
-      {/* The connection itself is made in Settings → Telnyx. This page
-          only reports what that connection is, and sends you there if there
-          isn't one — a prompt editor should not open on a credentials form. */}
+      {/* Connecting Telnyx happens here: the button below opens the connect dialog over this page. */}
+      {telnyxOpen && status && (
+        <TelnyxConnectModal status={status} onClose={() => setTelnyxOpen(false)} onChange={refreshStatus} />
+      )}
       {status === null && !statusError && (
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl text-xs text-slate-400 flex items-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" /> Checking your Telnyx connection…
@@ -695,37 +695,17 @@ export const AISettingsView: React.FC = () => {
         </div>
       )}
 
-      {status && !(status.connected && status.hasAssistant) && (
-        <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-6 shadow-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-300 flex items-center justify-center border border-amber-500/25 shrink-0">
-              <Plug className="w-5 h-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h3 className="text-base font-bold text-white">
-                {status.connected ? 'Add an AI assistant in Telnyx' : 'Connect Telnyx to get started'}
-              </h3>
-              <p className="text-xs text-slate-400 mt-1">
-                {status.connected
-                  ? 'Telnyx is connected, but no assistant is set up yet. Add one, then come back here.'
-                  : 'Your AI agent calls and texts through Telnyx. Connect it once, then set up the voice and prompt here.'}
-              </p>
-            </div>
-            <Button onClick={openTelnyxSettings} iconRight={<ArrowRight />} className="shrink-0">
-              {status.connected ? 'Open Telnyx settings' : 'Connect Telnyx'}
-            </Button>
-          </div>
-        </div>
-      )}
+      {/* Not set up yet: the Telnyx connection form right here, no extra click. Once the account and its
+          assistant are in, it gives way to the agent settings below. */}
+      {status && !(status.connected && status.hasAssistant) && <ProviderConnect status={status} onChange={refreshStatus} />}
 
       {/* Not a <form>: the cards on these tabs save on their own, and Enter in any of their
           fields must not deploy the whole agent. Save changes is the only way to deploy. */}
       {status && status.connected && status.hasAssistant && (
       <div className="space-y-5">
 
-        {/* What the agent runs on, in one slim bar. Read-only: the credentials are
-            edited in Settings → Telnyx. The agent switcher stays — picking which
-            assistant you are editing is part of editing it. */}
+        {/* What the agent runs on, in one slim bar. Manage opens the Telnyx dialog here.
+            The agent switcher stays — picking which assistant you are editing is part of editing it. */}
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3 shadow-xl flex flex-wrap items-center gap-x-4 gap-y-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-violet-600/20 text-violet-300 flex items-center justify-center border border-violet-500/30 shrink-0">
@@ -780,7 +760,7 @@ export const AISettingsView: React.FC = () => {
                 {switching && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />}
               </label>
             )}
-            <Button variant="outline" size="sm" onClick={openTelnyxSettings} iconRight={<ArrowRight />}>
+            <Button variant="outline" size="sm" onClick={openTelnyxSettings}>
               Manage
             </Button>
           </div>

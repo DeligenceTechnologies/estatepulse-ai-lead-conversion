@@ -47,6 +47,17 @@
 .custom-scrollbar::-webkit-scrollbar-thumb {
   border-radius: 9999px;
 }
+/* A thinner one, for panels that scroll inside a page (chat, side lists). */
+.thin-scrollbar::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .thin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-slate-700) transparent;
+  }
+}
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;

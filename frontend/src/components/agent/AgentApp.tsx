@@ -5,6 +5,7 @@ import { AssistantHome } from '../assistant/AssistantHome';
 import { useAssistant } from '../assistant/AssistantProvider';
 import { AppShell } from '../layout/AppShell';
 import { SupportView } from '../views/SupportView';
+import { GUIDE_ITEM } from '../layout/Sidebar';
 import { useSupportUnread } from '../../utils/useSupportUnread';
 import type { NavItem } from '../layout/DashboardSidebar';
 import { AgentAppointments } from './AgentAppointments';
@@ -58,7 +59,7 @@ export const AgentApp: React.FC = () => {
 
   return (
     <AppShell
-      groups={[...(availability === 'ready' ? [{ items: [ASSISTANT_ITEM] }] : []), { label: 'My Workspace', items: NAV_ITEMS }, { label: 'Help', items: [{ ...SUPPORT_ITEM, badge: supportUnread, badgeTitle: `${supportUnread} new repl${supportUnread === 1 ? 'y' : 'ies'} from RealtyVA` }] }]}
+      groups={[...(availability === 'ready' ? [{ items: [ASSISTANT_ITEM] }] : []), { label: 'My Workspace', items: NAV_ITEMS }, { label: 'Help', items: [{ ...SUPPORT_ITEM, badge: supportUnread, badgeTitle: `${supportUnread} new repl${supportUnread === 1 ? 'y' : 'ies'} from RealtyVA` }, GUIDE_ITEM] }]}
       activeId={view}
       onNavigate={(id) => id !== view && navigate(`/${id}`)}
     >
