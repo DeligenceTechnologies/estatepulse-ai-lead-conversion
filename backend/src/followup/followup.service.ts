@@ -16,7 +16,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { contactZone, leadZone } from '@/common/utils/lead-timezone';
 import { minutesOfDay, nextContactAt, nextLocalMidnight, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
 import { LeadStateService } from '@/lead/lead-state.service';
-import { IN_STRATEGY_STATUSES, callbackPending, isLeadStatus } from '@/lead/lead-status';
+import { IN_STRATEGY_STATUSES, OUTCOME_STATUSES, callbackPending, isLeadStatus } from '@/lead/lead-status';
 import { fullName } from '@/lead/lead-scope';
 import { StrategyStoreService } from '@/telnyx/strategy-store.service';
 import type { CreateSequenceDto, EnrollLeadsDto, LeadFilterDto, ReplaceStepsDto, UpdateSequenceDto } from './dto/sequence.dto';
@@ -56,11 +56,19 @@ export interface Guardrails {
 export interface EnrollSkip {
   leadId: string;
   leadName: string;
-  reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked';
+  reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked' | 'finished' | 'callback_pending';
 }
 
 const MAX_ENROLL_PER_CALL = 500;
 const LIVE: EnrollmentStatus[] = [EnrollmentStatus.active, EnrollmentStatus.paused];
+
+/**
+ * A person may put a lead that went silent back into a sequence: it moves to follow-up and is
+ * contacted again. A lead with any other outcome (booked, interested, not interested, a wrong
+ * number, closed) is not: the runner would stop it on its first look, so it is refused up front.
+ */
+const REENGAGE_FROM: LeadStatus[] = [LeadStatus.unresponsive];
+const FINISHED: LeadStatus[] = OUTCOME_STATUSES.filter((s) => !REENGAGE_FROM.includes(s));
 
 /** A hot lead goes straight to an agent (interested ends automation), so a sequence on this trigger never sends. */
 export const HOT_TRIGGER_NOTE = 'Hot leads go straight to an agent, so a sequence for "Qualified as hot" never sends anything.';
@@ -163,7 +171,12 @@ export class FollowupService {
     return sequence?.code;
   }
 
-  /** Enrols one lead, unless it is do-not-contact, still in the strategy, or already in a sequence. */
+  /**
+   * Enrols one lead, unless it is do-not-contact, still in the strategy, or waiting for a callback.
+   * Something new happened to the lead (a call was scored, a meeting canceled), so a sequence it is
+   * still in gives way to this one: only one sequence is live per lead, and the newest situation wins.
+   * Without that, the lead who answered a sequence's call would be left in no sequence at all.
+   */
   async enroll(orgId: string, leadId: string, code: string): Promise<boolean> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, orgId },
@@ -182,10 +195,16 @@ export class FollowupService {
 
     const due = await this.dueAt(orgId, first.delayMinutes);
     try {
-      await this.prisma.sequenceEnrollment.create({
-        data: { orgId, leadId, sequenceId: sequence.id, currentStep: 1, status: EnrollmentStatus.active, nextActionAt: due },
+      const replaced = await this.prisma.$transaction(async (tx) => {
+        const stopped = await this.stopForLead(orgId, leadId, `replaced_by_${code}`, tx);
+        await tx.sequenceEnrollment.create({
+          data: { orgId, leadId, sequenceId: sequence.id, currentStep: 1, status: EnrollmentStatus.active, nextActionAt: due },
+        });
+        return stopped;
       });
+      if (replaced) this.logger.log(`lead ${leadId}: ${replaced} live enrolment(s) replaced by ${code}`);
     } catch (error) {
+      // Two enrolments raced for the lead and the other one won: the lead is in a sequence either way.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false;
       throw error;
     }
@@ -353,7 +372,17 @@ export class FollowupService {
         where,
         orderBy: { createdAt: 'desc' },
         take: MAX_ENROLL_PER_CALL,
-        select: { id: true, firstName: true, lastName: true, dncStatus: true, status: true, firstContactAt: true, automationPaused: true, consentStatus: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          dncStatus: true,
+          status: true,
+          firstContactAt: true,
+          automationPaused: true,
+          consentStatus: true,
+          callbackAt: true,
+        },
       }),
       this.prisma.lead.count({ where }),
     ]);
@@ -366,7 +395,9 @@ export class FollowupService {
     const eligible = matchedRows.filter((lead) => {
       if (lead.dncStatus) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'dnc' });
       else if (lead.consentStatus === ConsentStatus.revoked) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'consent_revoked' });
+      else if (FINISHED.includes(lead.status)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'finished' });
       else if (isInStrategy(lead)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'in_strategy' });
+      else if (callbackPending(lead)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'callback_pending' });
       else return true;
       return false;
     });
@@ -398,7 +429,8 @@ export class FollowupService {
       await this.state.moveMany([...insertedIds], LeadStatus.follow_up, {
         source: 'followup',
         reason: `Added to ${sequence.code} by hand`,
-        onlyFrom: IN_STRATEGY_STATUSES,
+        alsoFrom: REENGAGE_FROM,
+        onlyFrom: [...IN_STRATEGY_STATUSES, ...REENGAGE_FROM],
         actor: { type: userId ? 'user' : 'system', id: userId },
         data: { followUpReason: FollowUpReason.needs_time },
       });
@@ -506,7 +538,7 @@ export class FollowupService {
       orgId,
       dncStatus: false,
       ...(f.temperature ? { temperature: f.temperature } : {}),
-      ...(f.status && isLeadStatus(f.status) ? { status: f.status } : {}),
+      status: f.status && isLeadStatus(f.status) ? { equals: f.status, notIn: FINISHED } : { notIn: FINISHED },
       ...(f.sourceId ? { leadSourceId: f.sourceId } : {}),
       ...(f.createdFrom || f.createdTo
         ? { createdAt: { ...(f.createdFrom ? { gte: new Date(f.createdFrom) } : {}), ...(f.createdTo ? { lte: new Date(f.createdTo) } : {}) } }

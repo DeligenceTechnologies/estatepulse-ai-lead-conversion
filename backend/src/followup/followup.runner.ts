@@ -285,7 +285,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       this.prisma.leadEvent.findFirst({
         where: { leadId: row.lead_id, source: 'followup', type: 'step_sent', channel: 'voice', createdAt: { gte: since } },
         orderBy: { createdAt: 'desc' },
-        select: { createdAt: true },
+        select: { createdAt: true, payload: true },
       }),
       this.prisma.message.findFirst({ where: { leadId: row.lead_id, channel: 'sms', direction: 'inbound', createdAt: { gte: since } }, select: { id: true } }),
       this.prisma.leadEvent.findFirst({
@@ -296,7 +296,15 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     ]);
     const live = !!latest && (latest.status === CallStatus.ringing || latest.status === CallStatus.in_progress) && latest.createdAt >= holdFrom;
     // A call we queued that has not been placed yet (waiting for a slot, quiet hours or the redial gap).
-    const notPlaced = !!queued && queued.createdAt >= holdFrom && (!latest || latest.createdAt < queued.createdAt);
+    // The queue knows, however long the wait: a call held overnight must still hold the next step,
+    // or the lead gets the text after it first and the late call on top. Only when the queue cannot
+    // be asked does a call queued over CALL_HOLD_MAX_MS ago stop holding it.
+    let notPlaced = false;
+    if (queued && (!latest || latest.createdAt < queued.createdAt)) {
+      const queuedStep = (queued.payload as { step?: number } | null)?.step;
+      const pending = typeof queuedStep === 'number' ? await this.calls.isPending(`followup:${row.id}:${queuedStep}`) : null;
+      notPlaced = pending ?? queued.createdAt >= holdFrom;
+    }
     const logged = lastStep?.payload as { sequenceId?: string; step?: number } | null | undefined;
     const previousSkipped = lastStep?.type === 'step_skipped' && logged?.sequenceId === row.sequence_id && logged?.step === row.current_step - 1;
     return {

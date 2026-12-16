@@ -20,8 +20,27 @@ export class CallQueue {
     return this.add(data, dedupeKey, Math.max(0, at.getTime() - Date.now()));
   }
 
+  /**
+   * Whether the call queued under this key is still waiting to be dialed (queued, delayed for quiet
+   * hours, a redial gap or a free slot, or being dialed now). Null when the queue cannot be asked.
+   */
+  async isPending(dedupeKey: string): Promise<boolean | null> {
+    try {
+      const job = await this.queue.getJob(this.jobIdOf(dedupeKey));
+      if (!job) return false;
+      const state = await job.getState();
+      return state === 'waiting' || state === 'delayed' || state === 'active' || state === 'prioritized' || state === 'waiting-children';
+    } catch {
+      return null;
+    }
+  }
+
+  private jobIdOf(dedupeKey: string): string {
+    return `call-${sha256Hex(dedupeKey).slice(0, 40)}`;
+  }
+
   private async add(data: CallJobData, dedupeKey: string, delay: number): Promise<string> {
-    const add = this.queue.add(CallJob.Dial, data, { jobId: `call-${sha256Hex(dedupeKey).slice(0, 40)}`, ...(delay ? { delay } : {}) });
+    const add = this.queue.add(CallJob.Dial, data, { jobId: this.jobIdOf(dedupeKey), ...(delay ? { delay } : {}) });
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new ServiceUnavailableException('The call queue is unavailable')), ENQUEUE_TIMEOUT_MS);

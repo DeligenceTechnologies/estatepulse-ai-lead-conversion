@@ -258,7 +258,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       async preview({ auth, refs }, input) {
         const orgId = auth.organizationId;
         const [lead, sequenceId] = await Promise.all([
-          findVisibleLead(prisma, auth, refs, input.lead, { id: true, firstName: true, lastName: true, automationPaused: true, updatedAt: true }),
+          findVisibleLead(prisma, auth, refs, input.lead, { id: true, firstName: true, lastName: true, status: true, automationPaused: true, updatedAt: true }),
           refs.resolve('sequence', input.sequence),
         ]);
         const sequence = await deps.followup.getSequence(orgId, sequenceId);
@@ -274,6 +274,8 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
         const skip = check.skipped[0];
         if (skip?.reason === 'dnc') throw new AppError('CONFLICT', 'This lead asked not to be contacted.');
         if (skip?.reason === 'consent_revoked') throw new AppError('CONFLICT', 'This lead withdrew consent to be contacted.');
+        if (skip?.reason === 'finished') throw new AppError('CONFLICT', `${leadName(lead)} already has an outcome (${lead.status.replace(/_/g, ' ')}), so a sequence would send nothing.`);
+        if (skip?.reason === 'callback_pending') throw new AppError('CONFLICT', `${leadName(lead)} asked to be called back at a set time; nothing else reaches them before it.`);
         if (skip?.reason === 'in_strategy') {
           throw new AppError('CONFLICT', 'The lead is still in the AI outreach strategy, so it cannot join a sequence yet. Moving it to follow-up ends the strategy.');
         }

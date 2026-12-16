@@ -311,6 +311,10 @@ export class InboundSmsService {
     void this.assistants.ensureKnowledge(orgId);
     await this.prisma.lead.update({ where: { id: leadId }, data: { lastContactAt: new Date(), ...(isFirst ? { firstResponseAt: new Date() } : {}) } });
     await this.state.move(leadId, LeadStatus.engaged, { source: 'sms_reply', reason: 'Replied by SMS; the AI is answering', channel: 'sms' });
+    // A reply ends the follow-up sequence: the lead is in a conversation now, and pre-written texts
+    // or calls after it would talk over it. The conversation (the AI, a booking, a person) decides what's next.
+    const stopped = await this.followup.stopForLead(orgId, leadId, 'lead_replied');
+    if (stopped) this.state.quietly({ orgId, leadId, type: 'sequence_stopped', source: 'sms_reply', channel: 'sms', reason: 'The lead replied by text' });
 
     const result = await this.readIntent(orgId, leadId, text, receivedAt);
     if (!result) return this.unchecked(orgId, leadId);

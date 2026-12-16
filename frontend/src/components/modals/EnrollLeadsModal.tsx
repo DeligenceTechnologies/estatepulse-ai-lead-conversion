@@ -53,6 +53,8 @@ const SKIP_REASONS: Record<string, string> = {
   in_strategy: 'still in the strategy',
   not_found: 'not found',
   consent_revoked: 'withdrew consent',
+  finished: 'already booked, closed or not interested',
+  callback_pending: 'waiting for a callback they asked for',
 };
 
 /**

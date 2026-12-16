@@ -1,199 +1,189 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
-import {
-  ArrowDown,
-  ArrowUp,
-  Info,
-  Lock,
-  MessageSquare,
-  PhoneCall,
-  Plus,
-  Route,
-  Settings2,
-  Trash2,
-  Users,
-  X,
-  Zap,
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, FileText, MessageSquare, PhoneCall, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { messageFor } from '../../lib/api';
 import {
   CLOSE_OUT_HOURS,
+  ENROLL_TRIGGERS,
   createSequence,
   formatDelay,
   replaceSteps,
   updateSequence,
   type ActionType,
-  type Sequence,
-  type SequenceStatus,
-  type StepDraft,
-  ENROLL_TRIGGERS,
   type EnrollTrigger,
+  type Sequence,
+  type StepDraft,
 } from '../../utils/sequencesApi';
-import { SEQUENCE_PRESETS, fitSteps } from '../../utils/journey';
-import { AlwaysOnRules, StepRules } from '../journey/StepRules';
-import { SmsPreview } from '../journey/SmsPreview';
-import { getBusinessDetails, type BusinessDetailsView } from '../../utils/smsConversationApi';
-import { confirmToast } from '../../lib/toast';
 import { firstStepProblem, stepProblem } from '../../utils/sequenceSteps';
 import { IconButton, Button } from '../common/Button';
 import { useConfirmClose } from '../common/SheetModal';
 
 /**
- * Author a nurture sequence.
+ * Build a follow-up sequence: a name, who joins it automatically, and a short list of steps.
  *
- * Two server calls on save when editing, not one: the sequence's own fields
- * are a PATCH and its steps are a PUT that replaces the whole list. They are
- * separate endpoints because renaming a sequence and rewriting what it sends
- * are different-sized decisions, and the steps call has to clamp live
- * enrolments afterwards. The steps are checked here with the server's rules
- * before either call, so a bad step never leaves the details saved without them.
+ * Kept deliberately small, the way the simplest CRMs do drips. A step is a text or an AI call
+ * and a wait before it ("Day 3"). There are no per-step conditions: a sequence stops on its own
+ * when the lead replies, books, talks to the AI on a call, opts out or is taken over, so a text
+ * after a call only ever goes when the call was missed. Contact hours and limits are one
+ * org-wide setting on AI Settings, not part of a sequence.
  *
- * Laid out in two columns rather than one long scroll: what the sequence IS
- * (name, code, status) and what PUTS LEADS IN IT are separate decisions that
- * get read side by side, and stacking them pushed the conditions below the
- * fold where nobody found them. Steps run full width underneath, because a
- * step's message needs the room and the list is the part that grows.
- *
- * The delay on each step is the gap from the PREVIOUS step, while the column
- * on the right shows the cumulative day it lands on — that is the number the
- * spec and any human actually reason about, and it is easy to get wrong when
- * editing the middle of a list.
+ * Saving an edited sequence is two calls (details, then steps); the steps are checked here with
+ * the server's rules first so a bad step never leaves the details saved without them.
  */
 
 const DAY = 1440;
+const HOUR = 60;
+
+type Unit = 'minutes' | 'hours' | 'days';
+const UNIT_MINUTES: Record<Unit, number> = { minutes: 1, hours: HOUR, days: DAY };
+
+/** A step's wait in the largest unit that divides it evenly: 2880 reads "2 days", 90 reads "90 minutes". */
+const splitDelay = (minutes: number): { value: number; unit: Unit } => {
+  if (minutes > 0 && minutes % DAY === 0) return { value: minutes / DAY, unit: 'days' };
+  if (minutes > 0 && minutes % HOUR === 0) return { value: minutes / HOUR, unit: 'hours' };
+  return { value: minutes, unit: 'minutes' };
+};
+
+/** The situations a sequence can claim. "Hot" is left out: a hot lead goes straight to an agent. */
+const SITUATIONS = ENROLL_TRIGGERS.filter((t) => t.value !== 'qualified_hot');
+
+interface Template {
+  key: string;
+  name: string;
+  description: string;
+  triggers: EnrollTrigger[];
+  steps: StepDraft[];
+}
+
+const sms = (delayMinutes: number, messageTemplate: string): StepDraft => ({ actionType: 'sms', delayMinutes, messageTemplate, maxAttempts: 1 });
+const call = (delayMinutes: number, voicePrompt: string): StepDraft => ({ actionType: 'voice', delayMinutes, voicePrompt, maxAttempts: 1 });
+
+const TEMPLATES: Template[] = [
+  {
+    key: 'no-answer',
+    name: 'Never reached',
+    description: 'A call every few days for leads who never picked up, with a short text when a call is missed.',
+    triggers: ['follow_up_no_answer'],
+    steps: [
+      call(DAY, 'We have not reached them yet. Introduce yourself and ask about their home search.'),
+      sms(5, 'Hi {{firstName}}, just tried calling from {{brokerage}}. Reply here whenever suits you.'),
+      call(3 * DAY, 'Another try; we still have not reached them. Keep it short.'),
+      sms(5, "Hi {{firstName}}, tried you once more. I'll stop reaching out for now. Reply anytime if you want help finding a home."),
+    ],
+  },
+  {
+    key: 'not-ready',
+    name: 'Not ready yet',
+    description: 'Friendly check-ins over a month for leads who talked to us but are months away.',
+    triggers: ['follow_up_not_ready', 'qualified_warm'],
+    steps: [
+      sms(7 * DAY, 'Hi {{firstName}}, great chatting the other day. Anything new on your home search?'),
+      sms(14 * DAY, 'Hi {{firstName}}, a few new homes just came on the market. Want me to send some over?'),
+      call(9 * DAY, 'They said they were months away. Check whether their timeline has moved and offer a consultation.'),
+    ],
+  },
+  {
+    key: 'callback',
+    name: 'Call me later',
+    description: 'For leads who asked to be called back but did not give a time: a call the next day, then a text if missed.',
+    triggers: ['follow_up_callback_requested'],
+    steps: [
+      call(DAY, 'They asked us to call back later. Mention that, and ask if now suits them.'),
+      sms(5, 'Hi {{firstName}}, tried you as promised. When is a good time to talk?'),
+    ],
+  },
+];
+
+const BLANK: Template = {
+  key: 'blank',
+  name: '',
+  description: 'Start with one text and build it yourself.',
+  triggers: [],
+  steps: [sms(DAY, '')],
+};
+
+/** A permanent code for a new sequence, from its name. Never shown: it only has to be unique. */
+const codeFor = (name: string) => {
+  const base = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${/^[A-Z]/.test(base) ? base : `SEQ_${base}`}_${suffix}`.replace(/_+/g, '_').slice(0, 50);
+};
+
+const input =
+  'w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-600';
+const sectionTitle = 'text-xs font-bold text-slate-100';
+const sectionHint = 'text-2xs text-slate-400 mt-0.5';
 
 interface Props {
   /** Null creates a new sequence; a sequence edits it. */
   sequence: Sequence | null;
+  /** Situations other active sequences already claim, with the claiming sequence's name. */
+  claimed: Partial<Record<EnrollTrigger, string>>;
   onClose: () => void;
   onSaved: () => void;
 }
 
-const fit = (steps: StepDraft[]) => fitSteps(steps, (s) => s.actionType);
-
-const blankStep = (): StepDraft => ({
-  actionType: 'sms',
-  delayMinutes: DAY,
-  messageTemplate: '',
-  voicePrompt: '',
+/** What an existing step looks like in the editor: only what it shows. */
+const draftOf = (s: Sequence['steps'][number]): StepDraft => ({
+  actionType: s.actionType,
+  delayMinutes: s.delayMinutes,
+  messageTemplate: s.messageTemplate ?? '',
+  voicePrompt: s.voicePrompt ?? '',
   maxAttempts: 1,
 });
 
-const label = 'block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1';
-const input =
-  'w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-600';
-const card = 'bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl';
-
-const GROUPS = [
-  {
-    key: 'qualified' as const,
-    title: 'The AI reached them and reported back',
-    dot: 'bg-emerald-400',
-  },
-  {
-    key: 'follow_up' as const,
-    title: 'The lead moved to Follow-up because',
-    dot: 'bg-slate-500',
-  },
-];
-
-export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSaved }) => {
+export const SequenceEditorModal: React.FC<Props> = ({ sequence, claimed, onClose, onSaved }) => {
   const isNew = sequence === null;
-
+  // A new sequence starts by picking a template (or a blank one); an existing one opens on its form.
+  const [picked, setPicked] = useState(!isNew);
   const [name, setName] = useState(sequence?.name ?? '');
-  const [code, setCode] = useState(sequence?.code ?? '');
-  const [description, setDescription] = useState(sequence?.description ?? '');
-  const [status, setStatus] = useState<SequenceStatus>(sequence?.status ?? 'active');
-  const [triggers, setTriggers] = useState<EnrollTrigger[]>(sequence?.enrollTriggers ?? []);
-  const [details, setDetails] = useState<BusinessDetailsView | null>(null);
-  useEffect(() => {
-    getBusinessDetails()
-      .then(setDetails)
-      .catch(() => undefined);
-  }, []);
-  const [closeOutHours, setCloseOutHours] = useState<number>(sequence?.closeOutHours ?? CLOSE_OUT_HOURS.default);
-  const [closeOutUnresponsive, setCloseOutUnresponsive] = useState<boolean>(sequence?.closeOutUnresponsive ?? true);
-  const closeOutValid = Number.isInteger(closeOutHours) && closeOutHours >= CLOSE_OUT_HOURS.min && closeOutHours <= CLOSE_OUT_HOURS.max;
-  const [steps, setStepsRaw] = useState<StepDraft[]>(() =>
-    fit(
-      sequence?.steps.map((s) => ({
-        actionType: s.actionType,
-        delayMinutes: s.delayMinutes,
-        messageTemplate: s.messageTemplate ?? '',
-        voicePrompt: s.voicePrompt ?? '',
-        maxAttempts: s.maxAttempts,
-        onlyIf: s.onlyIf,
-        voicemail: s.voicemail,
-      })) ?? [blankStep()],
-    ),
-  );
-  /** A step's condition depends on the step before it, so every change refits them all. */
-  const setSteps = (next: (prev: StepDraft[]) => StepDraft[]) => setStepsRaw((prev) => fit(next(prev)));
+  const [active, setActive] = useState(sequence ? sequence.status === 'active' : true);
+  const [triggers, setTriggers] = useState<EnrollTrigger[]>(sequence?.enrollTriggers.filter((t) => t !== 'qualified_hot') ?? []);
+  const [steps, setSteps] = useState<StepDraft[]>(sequence?.steps.map(draftOf) ?? []);
+  const [markUnresponsive, setMarkUnresponsive] = useState(sequence?.closeOutUnresponsive ?? true);
   const [saving, setSaving] = useState(false);
   // Problems show on each step once a save was tried, not on a blank step just added.
   const [checked, setChecked] = useState(false);
 
-  /**
-   * Status is a toggle, but the column holds three values.
-   *
-   * Switching OFF a sequence that arrived archived must leave it archived
-   * rather than quietly reviving it as merely inactive — opening the editor to
-   * fix a typo should not resurrect something that was deliberately retired.
-   * Switching ON is unambiguous either way.
-   */
-  const isArchived = status === 'archived';
-  const isActive = status === 'active';
-  const pausedStatus: SequenceStatus = sequence?.status === 'archived' ? 'archived' : 'inactive';
-
-  /**
-   * What was on screen when the editor opened. Compared against, rather than a
-   * boolean flipped on every keystroke, so that typing a character and deleting
-   * it again correctly leaves the sequence unchanged.
-   */
-  const snapshot = () =>
-    JSON.stringify({ n: name, d: description, s: status, t: [...triggers].sort(), st: steps, co: closeOutHours, cu: closeOutUnresponsive });
-  const initial = useMemo(
-    snapshot,
-    // Deliberately empty: this is the snapshot at open, not a live value.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-  const dirty = snapshot() !== initial;
+  const snapshot = () => JSON.stringify({ name, active, triggers: [...triggers].sort(), steps, markUnresponsive });
+  // The state when the form opened, so typing and deleting a character leaves it unchanged.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const initial = useMemo(snapshot, [picked]);
+  const dirty = picked && snapshot() !== initial;
   const requestClose = useConfirmClose(dirty, onClose);
 
-  const patchStep = (i: number, patch: Partial<StepDraft>) =>
-    setSteps((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+  const start = (t: Template) => {
+    setName(t.name);
+    // A situation another active sequence holds is left for it: saving would be refused otherwise.
+    setTriggers(t.triggers.filter((x) => !claimed[x]));
+    setSteps(t.steps.map((s) => ({ ...s })));
+    setPicked(true);
+  };
 
+  const patchStep = (i: number, patch: Partial<StepDraft>) => setSteps((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
   const move = (i: number, by: number) =>
     setSteps((prev) => {
-      const next = [...prev];
       const j = i + by;
-      if (j < 0 || j >= next.length) return prev;
+      if (j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
       [next[i], next[j]] = [next[j], next[i]];
       return next;
     });
-
-  const toggle = (value: EnrollTrigger) =>
-    setTriggers((prev) =>
-      prev.includes(value) ? prev.filter((x) => x !== value) : [...prev, value],
-    );
+  const addStep = (actionType: ActionType) =>
+    setSteps((prev) => [...prev, actionType === 'sms' ? sms(prev.length ? 2 * DAY : DAY, '') : call(prev.length ? 2 * DAY : DAY, '')]);
+  const toggle = (t: EnrollTrigger) => setTriggers((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
 
   let running = 0;
-  const cumulative = steps.map((s) => {
-    running += s.delayMinutes || 0;
-    return running;
-  });
-  const totalDays = Math.round((cumulative[cumulative.length - 1] / DAY) * 10) / 10;
-  // '1 days' reads as a bug in a screen whose whole job is scheduling.
-  const daysLabel = `${totalDays} day${totalDays === 1 ? '' : 's'}`;
-
-  // Read back in the catalogue's order rather than tick order, so the sentence
-  // reads the same however the boxes were clicked.
-  const chosen = ENROLL_TRIGGERS.filter((t) => triggers.includes(t.value));
-  const smsCount = steps.filter((s) => s.actionType === 'sms').length;
-  const voiceCount = steps.length - smsCount;
+  const landsOn = steps.map((s) => (running += s.delayMinutes || 0));
+  const dayOf = (minutes: number) => Math.floor(minutes / DAY) + 1;
+  const totalDays = steps.length ? dayOf(landsOn[landsOn.length - 1]) : 0;
 
   const save = async () => {
+    if (!name.trim()) {
+      setChecked(true);
+      toast.error('Give the sequence a name.');
+      return;
+    }
     const problem = firstStepProblem(steps);
     if (problem) {
       setChecked(true);
@@ -201,44 +191,31 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
       return;
     }
     setSaving(true);
+    // Only what a step shows is sent: no conditions, no per-step voicemail (the AI Settings one applies).
+    const payloadSteps: StepDraft[] = steps.map((s) => ({
+      actionType: s.actionType,
+      delayMinutes: s.delayMinutes,
+      maxAttempts: 1,
+      ...(s.actionType === 'sms' ? { messageTemplate: s.messageTemplate ?? '' } : { voicePrompt: s.voicePrompt ?? '' }),
+    }));
+    // Switching off keeps an archived sequence archived rather than reviving it as merely paused.
+    const status = active ? 'active' : sequence?.status === 'archived' ? 'archived' : 'inactive';
     try {
-      const payloadSteps: StepDraft[] = steps.map((s, i) => ({
-        actionType: s.actionType,
-        delayMinutes: s.delayMinutes,
-        maxAttempts: s.maxAttempts ?? 1,
-        // Send only the field the channel uses. The server nulls the other one
-        // regardless; not sending it keeps the failing field unambiguous when
-        // validation rejects an empty message.
-        ...(s.actionType === 'sms'
-          ? { messageTemplate: s.messageTemplate ?? '' }
-          : { voicePrompt: s.voicePrompt ?? '', ...(s.voicemail && s.voicemail !== 'default' ? { voicemail: s.voicemail } : {}) }),
-        ...(i > 0 && (s.onlyIf?.lastCallMissed || s.onlyIf?.noReply) ? { onlyIf: s.onlyIf } : {}),
-      }));
-
       if (isNew) {
         await createSequence({
-          name,
-          code,
-          description: description || undefined,
+          name: name.trim(),
+          code: codeFor(name),
           status,
           enrollTriggers: triggers,
-          closeOutHours,
-          closeOutUnresponsive,
+          closeOutHours: CLOSE_OUT_HOURS.default,
+          closeOutUnresponsive: markUnresponsive,
           steps: payloadSteps,
         });
       } else {
-        await updateSequence(sequence.id, {
-          name,
-          description: description || null,
-          status,
-          enrollTriggers: triggers,
-          closeOutHours,
-          closeOutUnresponsive,
-        });
+        await updateSequence(sequence.id, { name: name.trim(), status, enrollTriggers: triggers, closeOutUnresponsive: markUnresponsive });
         try {
           await replaceSteps(sequence.id, payloadSteps);
         } catch (e) {
-          // The details did save: say so, refresh the list, and keep the editor open for the steps.
           onSaved();
           toast.error(`The details were saved, but the steps were not. ${messageFor(e)}`);
           return;
@@ -255,561 +232,255 @@ export const SequenceEditorModal: React.FC<Props> = ({ sequence, onClose, onSave
   };
 
   return (
-    // The dialog is height-capped and scrolls INTERNALLY. Letting the backdrop
-    // scroll instead put the footer's containing block taller than the viewport,
-    // so `sticky bottom-0` pinned it to the bottom of the SCREEN and it floated
-    // across the middle of the steps. A flex column with one scrolling child is
-    // what actually keeps a footer at the bottom of a tall dialog.
     <div className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] flex items-center justify-center p-3 md:p-6">
-      <div className="bg-slate-950 border border-slate-800 rounded-2xl w-full max-w-6xl shadow-2xl flex flex-col max-h-full">
+      <div className="bg-slate-950 border border-slate-800 rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-full">
         {/* Header */}
-        <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-800">
+        <div className="shrink-0 flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-800">
           <div className="min-w-0">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h3 className="text-base font-bold text-white truncate">
-                {isNew ? 'New follow-up sequence' : name || sequence.name}
-              </h3>
-              {!isNew && (
-                <>
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-2xs font-bold uppercase border ${
-                      status === 'active'
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                        : 'bg-slate-800 text-slate-400 border-slate-700'
-                    }`}
-                  >
-                    {status === 'active' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    )}
-                    {status}
-                  </span>
-                  <span className="text-xs text-slate-400 font-mono bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                    {sequence.code}
-                  </span>
-                </>
-              )}
-            </div>
-            <p className="text-xs text-slate-400 mt-1">
-              Steps run in order. Each delay is measured from the step before it.
+            <h3 className="text-base font-bold text-white truncate">{isNew ? 'New follow-up sequence' : sequence.name}</h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {picked ? 'Texts and AI calls that go out over the days after a lead joins.' : 'Start from a template. You can change everything after.'}
             </p>
           </div>
           <IconButton onClick={requestClose} aria-label="Close" className="shrink-0" icon={<X />} />
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-5 md:p-6 space-y-5">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* ---- Left: what the sequence is ----
-                Sticky because it is the shorter column: it stays beside the
-                conditions as they scroll instead of leaving dead space. */}
-            <section className="lg:col-span-5 space-y-4 lg:sticky lg:top-2">
-              <div className={`${card} space-y-4`}>
-                <div className="border-b border-slate-800 pb-3">
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Settings2 className="w-4 h-4 text-emerald-400" />
-                    Sequence details
-                  </h4>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    What it is called and whether it is running.
-                  </p>
-                </div>
-
-                <div>
-                  <label className={label}>Name</label>
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-5 md:p-6 space-y-6">
+          {!picked ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[...TEMPLATES, BLANK].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => start(t)}
+                  className="text-left bg-slate-900/80 border border-slate-800 hover:border-emerald-600/60 rounded-xl p-4 transition-colors cursor-pointer space-y-2"
+                >
+                  <span className="flex items-center gap-2 text-sm font-bold text-white">
+                    {t.key === 'blank' ? <Plus className="w-4 h-4 text-emerald-400" /> : <FileText className="w-4 h-4 text-emerald-400" />}
+                    {t.key === 'blank' ? 'Start from scratch' : t.name}
+                  </span>
+                  <span className="block text-xs text-slate-400 leading-relaxed">{t.description}</span>
+                  {t.key !== 'blank' && (
+                    <span className="block text-2xs text-slate-500">
+                      {t.steps.filter((s) => s.actionType === 'voice').length} calls · {t.steps.filter((s) => s.actionType === 'sms').length} texts
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
+              {/* Name and on/off */}
+              <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                <label className="flex-1 block">
+                  <span className={sectionTitle}>Name</span>
                   <input
-                    className={input}
+                    className={`${input} mt-1.5 ${checked && !name.trim() ? '!border-rose-500/70' : ''}`}
                     value={name}
                     maxLength={100}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Open house follow-up"
+                    placeholder="e.g. Not ready yet"
+                    autoFocus={isNew}
                   />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className={label.replace('mb-1', '')}>Code</label>
-                    {!isNew && (
-                      <span className="text-2xs text-amber-400 font-semibold flex items-center gap-1">
-                        <Lock className="w-3 h-3" />
-                        Permanent
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    className={`${input} font-mono ${isNew ? '' : 'opacity-60 cursor-not-allowed'}`}
-                    value={code}
-                    disabled={!isNew}
-                    onChange={(e) =>
-                      setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))
-                    }
-                    placeholder="OPEN_HOUSE"
-                  />
-                  <p className="text-2xs text-slate-500 mt-1">
-                    {isNew
-                      ? 'UPPER_SNAKE_CASE. Permanent once saved.'
-                      : 'A code is the stable handle for a sequence and cannot be changed.'}
-                  </p>
-                </div>
-
-                <div>
-                  <label className={label}>Description</label>
-                  <textarea
-                    className={`${input} h-20 resize-none leading-relaxed`}
-                    maxLength={2000}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="When should somebody be put in this?"
-                  />
-                </div>
-
-                <div className="pt-3 border-t border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setStatus(isActive ? pausedStatus : 'active')}
-                    aria-pressed={isActive}
-                    className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800 hover:border-slate-700 transition cursor-pointer text-left"
-                  >
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            isActive ? 'bg-emerald-400' : 'bg-slate-600'
-                          }`}
-                        />
-                        <span
-                          className={`text-xs font-bold ${
-                            isActive ? 'text-white' : 'text-slate-300'
-                          }`}
-                        >
-                          {isArchived ? 'Archived' : isActive ? 'Active Status' : 'Paused'}
-                        </span>
-                      </span>
-                      <span className="block text-xs text-slate-500 mt-0.5 leading-normal">
-                        {isActive
-                          ? 'Can send sequences and accept new incoming leads'
-                          : isArchived
-                            ? 'Archived and stopped. Switching on makes it active again.'
-                            : 'Keeps the leads it has, sends nothing, and releases its conditions'}
-                      </span>
-                    </span>
-                    <span
-                      className={`w-10 h-5 rounded-full relative shrink-0 transition-colors ${
-                        isActive ? 'bg-emerald-500' : 'bg-slate-700'
-                      }`}
-                    >
-                      <span
-                        className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent transition-all ${
-                          isActive ? 'left-[22px]' : 'left-0.5'
-                        }`}
-                      />
-                    </span>
-                  </button>
-                </div>
+                </label>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={active}
+                  onClick={() => setActive((v) => !v)}
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/60 text-xs font-semibold cursor-pointer"
+                  title={active ? 'Sending. Switch off to stop sending and stop new leads joining.' : 'Off: sends nothing and takes no new leads.'}
+                >
+                  <span className={`w-9 h-5 rounded-full relative shrink-0 transition-colors ${active ? 'bg-emerald-600' : 'bg-slate-700'}`}>
+                    <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent shadow transition-all ${active ? 'left-[18px]' : 'left-0.5'}`} />
+                  </span>
+                  <span className={active ? 'text-emerald-300' : 'text-slate-400'}>{active ? 'On' : 'Off'}</span>
+                </button>
               </div>
 
-              {/* A plain-English read-back of the two halves of this form.
-                  The conditions are ticked in the right-hand column and the
-                  steps are further down the page, so without this nobody ever
-                  sees the whole rule in one place — which is exactly the thing
-                  they are trying to get right. */}
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-3">
-                <h5 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                  <Route className="w-3.5 h-3.5 text-sky-400" />
-                  In plain English
-                </h5>
-
-                <div className="flex gap-2.5">
-                  <span className="text-2xs font-bold text-slate-600 font-mono mt-0.5 shrink-0">01</span>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    {chosen.length === 0 ? (
-                      <>A lead joins <span className="text-slate-200 font-semibold">only when you add it by hand</span>.</>
-                    ) : (
-                      <>
-                        A lead joins when{' '}
-                        {chosen.map((t, i) => (
-                          <React.Fragment key={t.value}>
-                            {i > 0 && (i === chosen.length - 1 ? ', or ' : ', ')}
-                            <span className="text-slate-200 font-semibold">
-                              {t.label.toLowerCase()}
-                            </span>
-                          </React.Fragment>
-                        ))}
-                        .
-                      </>
-                    )}
-                  </p>
-                </div>
-
-                <div className="flex gap-2.5">
-                  <span className="text-2xs font-bold text-slate-600 font-mono mt-0.5 shrink-0">02</span>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    It then gets{' '}
-                    <span className="text-slate-200 font-semibold">
-                      {smsCount > 0 && `${smsCount} text${smsCount === 1 ? '' : 's'}`}
-                      {smsCount > 0 && voiceCount > 0 && ' and '}
-                      {voiceCount > 0 && `${voiceCount} AI call${voiceCount === 1 ? '' : 's'}`}
-                    </span>{' '}
-                    over <span className="text-slate-200 font-semibold">{daysLabel}</span>, the
-                    first {formatDelay(steps[0]?.delayMinutes || 0)} after joining.
-                  </p>
-                </div>
-
-                <div className="flex gap-2.5">
-                  <span className="text-2xs font-bold text-slate-600 font-mono mt-0.5 shrink-0">03</span>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    {isActive ? (
-                      <>
-                        Sending is <span className="text-emerald-300 font-semibold">on</span>. Quiet
-                        hours and do-not-contact still apply.
-                      </>
-                    ) : (
-                      <>
-                        Sending is <span className="text-slate-300 font-semibold">off</span>, so
-                        nothing goes out and the conditions above are released.
-                      </>
-                    )}
-                  </p>
-                </div>
-              </div>
-
-              {/* Real counts, only where they exist. A brand new sequence has
-                  none, and showing a zero would read as a measurement. */}
-              {!isNew && (
-                <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
-                      <Users className="w-4.5 h-4.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-slate-400">
-                        Leads in this sequence
-                      </div>
-                      <div className="text-lg font-bold text-white leading-tight">
-                        {sequence.activeCount}
-                        <span className="text-xs font-normal text-slate-500 ml-1.5">
-                          active
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right text-xs text-slate-500 shrink-0">
-                    <div>{sequence.completedCount} completed</div>
-                    <div>{sequence.stoppedCount} stopped</div>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* ---- Right: what puts leads in it ---- */}
-            <section className="lg:col-span-7 space-y-4">
-              <div className={card}>
-                <div className="border-b border-slate-800 pb-3 mb-4">
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-amber-400" />
-                    Add leads automatically when…
-                  </h4>
-                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                    Nothing ticked means this sequence only ever takes leads you add by hand. Only
-                    one active sequence can claim each condition.
-                  </p>
-                </div>
-
-                {GROUPS.map((group) => {
-                  const items = ENROLL_TRIGGERS.filter((t) => t.group === group.key);
-                  return (
-                    <div key={group.key} className="mb-5 last:mb-0">
-                      <div className="flex items-center justify-between mb-2">
-                        <h5 className="text-2xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                          <span className={`w-1.5 h-1.5 rounded-full ${group.dot}`} />
-                          {group.title}
-                        </h5>
-                        <span className="text-2xs text-slate-500 font-medium">
-                          {items.length} conditions
-                        </span>
-                      </div>
-
-                      <div className="space-y-2">
-                        {items.map((t) => {
-                          const on = triggers.includes(t.value);
-                          // A hot lead goes straight to an agent, so this trigger never sends; one already set can be removed.
-                          const hot = t.value === 'qualified_hot';
-                          const locked = hot && !on;
-                          return (
-                            <label
-                              key={t.value}
-                              className={`flex items-start gap-3 p-3 rounded-xl border transition ${
-                                locked
-                                  ? 'bg-slate-950/40 border-slate-800/60 opacity-60 cursor-not-allowed'
-                                  : on
-                                    ? 'bg-emerald-950/25 border-emerald-700/60 cursor-pointer'
-                                    : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 cursor-pointer'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={on}
-                                disabled={locked}
-                                onChange={() => toggle(t.value)}
-                                className="mt-0.5 w-4 h-4 accent-emerald-500 shrink-0 cursor-pointer disabled:cursor-not-allowed"
-                              />
-                              <span className="min-w-0 flex-1">
-                                <span className="flex items-center gap-2 flex-wrap">
-                                  <span
-                                    className={`text-xs font-semibold ${
-                                      on ? 'text-emerald-200' : 'text-slate-200'
-                                    }`}
-                                  >
-                                    {t.label}
-                                  </span>
-                                  {t.badge && (
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-2xs font-bold tracking-wider border ${t.badge.className}`}
-                                    >
-                                      {t.badge.text}
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="block text-xs text-slate-500 mt-0.5 leading-normal">
-                                  {hot ? 'Hot leads go straight to an agent, so a sequence here never sends anything.' : t.hint}
-                                </span>
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* The order is not cosmetic: a lead who never picked up satisfies
-                  several of these at once, so saying which one wins is the
-                  difference between a predictable setup and a surprising one. */}
-              {triggers.filter((t) => !t.startsWith('qualified_')).length > 1 && (
-                <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-slate-400">
-                  <Info className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
-                  <p className="leading-relaxed">
-                    <span className="text-slate-200 font-semibold">More than one can match.</span>{' '}
-                    A lead who never picked up also never replied. The most specific condition
-                    wins, in the order listed above — so
-                    {' "'}finished the strategy without qualifying{'" '}
-                    acts as the catch-all.
-                  </p>
-                </div>
-              )}
-
-              {/* Says what actually happens, which is a refusal rather than a
-                  silent takeover: claiming a condition another active sequence
-                  holds is rejected and names the holder. */}
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-slate-400">
-                <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  <span className="text-slate-200 font-semibold">One sequence per condition.</span>{' '}
-                  If another active sequence already claims one of these, saving is refused and
-                  tells you which one — nothing is detached behind your back.
-                </p>
-              </div>
-            </section>
-          </div>
-
-          {/* ---- Steps, full width ---- */}
-          <div className={card}>
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+              {/* Who joins */}
               <div>
-                <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                  <MessageSquare className="w-4 h-4 text-emerald-400" />
-                  Steps
-                </h4>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {steps.length} step{steps.length === 1 ? '' : 's'} over {daysLabel}.
-                </p>
-              </div>
-              <select
-                value=""
-                onChange={async (e) => {
-                  const preset = SEQUENCE_PRESETS.find((p) => p.key === e.target.value);
-                  if (!preset) return;
-                  const question = `Replace the ${steps.length} step${steps.length === 1 ? '' : 's'} with the "${preset.name}" template? Nothing changes until you save.`;
-                  if (await confirmToast(question, 'Replace')) setSteps(() => preset.steps());
-                }}
-                className="ml-auto mr-2 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-300 text-xs focus:outline-none focus:border-emerald-500"
-                aria-label="Start from a template"
-              >
-                <option value="">Start from a template…</option>
-                {SEQUENCE_PRESETS.map((p) => (
-                  <option key={p.key} value={p.key} title={p.description}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <Button variant="outline" size="sm" onClick={() => setSteps((p) => [...p, blankStep()])} icon={<Plus />}>
-                Add step
-              </Button>
-            </div>
-
-            <AlwaysOnRules className="mb-3" />
-
-            <div className="space-y-2">
-              {steps.map((step, i) => {
-                const problem = checked ? stepProblem(step) : null;
-                return (
-                <div
-                  key={i}
-                  className={`bg-slate-950/70 border rounded-xl p-3 space-y-2 ${problem ? 'border-rose-500/60' : 'border-slate-800/60'}`}
-                >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="w-5 h-5 rounded-full bg-slate-800 text-2xs font-bold font-mono text-emerald-400 flex items-center justify-center shrink-0">
-                      {i + 1}
-                    </span>
-
-                    <select
-                      className={`${input} w-auto`}
-                      value={step.actionType}
-                      onChange={(e) => patchStep(i, { actionType: e.target.value as ActionType })}
-                    >
-                      <option value="sms">SMS</option>
-                      <option value="voice">AI callback</option>
-                    </select>
-
-                    <span className="text-xs text-slate-500">after</span>
-                    <input
-                      type="number"
-                      min={1}
-                      className={`${input} w-24`}
-                      value={step.delayMinutes}
-                      onChange={(e) => patchStep(i, { delayMinutes: Number(e.target.value) })}
-                    />
-                    <span className="text-xs text-slate-500">
-                      min ({formatDelay(step.delayMinutes || 0)})
-                    </span>
-
-                    <span className="text-xs text-amber-400 ml-auto">
-                      lands day {Math.round((cumulative[i] / DAY) * 10) / 10}
-                    </span>
-
-                    <IconButton size="sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up" icon={<ArrowUp />} />
-                    <IconButton size="sm" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label="Move down" icon={<ArrowDown />} />
-                    <IconButton
-                      size="sm"
-                      className="hover:text-rose-300!"
-                      onClick={() => setSteps((p) => p.filter((_, idx) => idx !== i))}
-                      disabled={steps.length === 1}
-                      aria-label="Remove step"
-                      icon={<Trash2 />}
-                    />
-                  </div>
-
-                  <StepRules
-                    channel={step.actionType}
-                    onlyIf={step.onlyIf}
-                    voicemail={step.voicemail}
-                    previous={steps[i - 1]?.actionType}
-                    onChange={(patch) => patchStep(i, patch)}
-                  />
-
-                  {step.actionType === 'sms' ? (
-                    <div>
-                      <textarea
-                        className={`${input} h-16 resize-none`}
-                        value={step.messageTemplate ?? ''}
-                        onChange={(e) => patchStep(i, { messageTemplate: e.target.value })}
-                        placeholder="Hi {{firstName}}, ..."
-                      />
-                      <p className="text-2xs text-slate-500 mt-1 flex items-center gap-1">
-                        <MessageSquare className="w-3 h-3" />
-                        {'{{firstName}} and {{brokerage}} are substituted when it sends.'}
-                      </p>
-                      <div className="mt-2">
-                        <SmsPreview template={step.messageTemplate ?? ''} first={false} details={details} />
-                      </div>
-                    </div>
-                  ) : (
-                    <div>
-                      <textarea
-                        className={`${input} h-16 resize-none`}
-                        value={step.voicePrompt ?? ''}
-                        onChange={(e) => patchStep(i, { voicePrompt: e.target.value })}
-                        placeholder="Why is the AI calling this time? e.g. second try, check if their timeline moved"
-                      />
-                      <p className="text-2xs text-slate-500 mt-1 flex items-center gap-1">
-                        <PhoneCall className="w-3 h-3" />
-                        Given to the AI as its reason for this call. The next step waits until the call has ended.
-                      </p>
-                    </div>
-                  )}
-
-                  {problem && (
-                    <p role="alert" className="text-2xs text-rose-300">
-                      {problem}
-                    </p>
-                  )}
+                <p className={sectionTitle}>Who joins automatically</p>
+                <p className={sectionHint}>Leads in these situations are added on their own. You can also add leads by hand at any time.</p>
+                <div className="flex flex-wrap gap-2 mt-2.5">
+                  {SITUATIONS.map((t) => {
+                    const on = triggers.includes(t.value);
+                    const holder = claimed[t.value];
+                    const locked = !!holder && !on;
+                    return (
+                      <button
+                        key={t.value}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={locked}
+                        onClick={() => toggle(t.value)}
+                        title={locked ? `Already used by "${holder}". A situation can belong to one active sequence.` : t.hint}
+                        className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${
+                          locked
+                            ? 'border-slate-800 text-slate-600 cursor-not-allowed'
+                            : on
+                              ? 'border-emerald-600/60 bg-emerald-600/15 text-emerald-300 cursor-pointer'
+                              : 'border-slate-800 text-slate-300 hover:border-slate-700 cursor-pointer'
+                        }`}
+                      >
+                        {t.group === 'qualified' ? t.label.replace('Qualified as ', '').replace(/^./, (c) => c.toUpperCase()) + ' lead' : t.label}
+                      </button>
+                    );
+                  })}
                 </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-4 pt-4 border-t border-slate-800 space-y-2">
-              <h5 className="text-xs font-semibold text-slate-200">When the sequence ends</h5>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                <span>After the last step, give the lead</span>
-                <input
-                  id="sequence-close-out-hours"
-                  type="number"
-                  min={CLOSE_OUT_HOURS.min}
-                  max={CLOSE_OUT_HOURS.max}
-                  className={`${input} w-20`}
-                  value={closeOutHours}
-                  onChange={(e) => setCloseOutHours(Number(e.target.value))}
-                  aria-label="Hours the lead has to reply after the last step"
-                />
-                <span>hours ({formatDelay(Math.max(0, closeOutHours) * 60)}) to reply, then</span>
-                <select
-                  id="sequence-close-out-action"
-                  className={`${input} w-auto`}
-                  value={closeOutUnresponsive ? 'unresponsive' : 'keep'}
-                  onChange={(e) => setCloseOutUnresponsive(e.target.value === 'unresponsive')}
-                >
-                  <option value="unresponsive">mark them Unresponsive</option>
-                  <option value="keep">leave them in Follow-up</option>
-                </select>
+                {triggers.length === 0 && <p className="text-2xs text-slate-500 mt-2">Nothing picked: leads only join when you add them.</p>}
               </div>
-              {!closeOutValid && (
-                <p className="text-2xs text-rose-300">Use {CLOSE_OUT_HOURS.min} to {CLOSE_OUT_HOURS.max} hours (30 days).</p>
-              )}
-              <p className="text-2xs text-slate-500">
-                A lead who replied or talked on a call during the sequence is never marked Unresponsive. Default: 48 hours, then
-                Unresponsive.
-              </p>
-            </div>
-          </div>
+
+              {/* Steps */}
+              <div>
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <p className={sectionTitle}>Steps</p>
+                    <p className={sectionHint}>
+                      {steps.length} step{steps.length === 1 ? '' : 's'} over {totalDays} day{totalDays === 1 ? '' : 's'}. Each wait counts from the step before.
+                    </p>
+                  </div>
+                </div>
+
+                <ol className="mt-3 space-y-3">
+                  {steps.map((step, i) => {
+                    const problem = checked ? stepProblem(step) : null;
+                    const { value, unit } = splitDelay(step.delayMinutes);
+                    const isText = step.actionType === 'sms';
+                    return (
+                      <li key={i} className={`bg-slate-900/70 border rounded-xl p-3.5 space-y-3 ${problem ? 'border-rose-500/60' : 'border-slate-800'}`}>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-2xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-full px-2 py-0.5 shrink-0">
+                            Day {dayOf(landsOn[i])}
+                          </span>
+
+                          {/* Text or AI call */}
+                          <div className="inline-flex rounded-lg border border-slate-800 p-0.5 bg-slate-950">
+                            {(['sms', 'voice'] as const).map((type) => (
+                              <button
+                                key={type}
+                                type="button"
+                                aria-pressed={step.actionType === type}
+                                onClick={() => patchStep(i, { actionType: type })}
+                                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-semibold cursor-pointer ${
+                                  step.actionType === type ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {type === 'sms' ? <MessageSquare className="w-3 h-3" /> : <PhoneCall className="w-3 h-3" />}
+                                {type === 'sms' ? 'Text' : 'AI call'}
+                              </button>
+                            ))}
+                          </div>
+
+                          <span className="text-xs text-slate-400">{i === 0 ? 'after joining, wait' : 'then wait'}</span>
+                          <input
+                            type="number"
+                            min={1}
+                            aria-label="Wait"
+                            className={`${input} !w-16 text-center !py-1`}
+                            value={value || ''}
+                            onChange={(e) => patchStep(i, { delayMinutes: Math.round(Number(e.target.value) * UNIT_MINUTES[unit]) })}
+                          />
+                          <select
+                            aria-label="Unit"
+                            className={`${input} !w-auto !py-1`}
+                            value={unit}
+                            onChange={(e) => patchStep(i, { delayMinutes: Math.max(1, value) * UNIT_MINUTES[e.target.value as Unit] })}
+                          >
+                            <option value="minutes">minutes</option>
+                            <option value="hours">hours</option>
+                            <option value="days">days</option>
+                          </select>
+
+                          <span className="ml-auto flex items-center">
+                            <IconButton size="sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up" icon={<ArrowUp />} />
+                            <IconButton size="sm" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label="Move down" icon={<ArrowDown />} />
+                            <IconButton
+                              size="sm"
+                              className="hover:text-rose-300!"
+                              onClick={() => setSteps((p) => p.filter((_, idx) => idx !== i))}
+                              disabled={steps.length === 1}
+                              aria-label="Remove step"
+                              icon={<Trash2 />}
+                            />
+                          </span>
+                        </div>
+
+                        <textarea
+                          className={`${input} h-16 resize-none leading-relaxed`}
+                          value={(isText ? step.messageTemplate : step.voicePrompt) ?? ''}
+                          onChange={(e) => patchStep(i, isText ? { messageTemplate: e.target.value } : { voicePrompt: e.target.value })}
+                          placeholder={isText ? 'Hi {{firstName}}, …' : 'What should the AI talk about? e.g. check if their timeline has moved'}
+                        />
+                        <p className="text-2xs text-slate-500">
+                          {isText
+                            ? '{{firstName}} and {{brokerage}} are filled in when it sends.'
+                            : 'The AI uses your agent setup and is told this as the reason for the call.'}
+                          {i > 0 && steps[i - 1].actionType === 'voice' && isText && ' Goes only if the call before was not answered.'}
+                        </p>
+                        {problem && (
+                          <p role="alert" className="text-2xs text-rose-300">
+                            {problem}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+
+                <div className="flex gap-2 mt-3">
+                  <Button variant="outline" size="sm" onClick={() => addStep('sms')} icon={<MessageSquare />}>
+                    Add text
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => addStep('voice')} icon={<PhoneCall />}>
+                    Add AI call
+                  </Button>
+                </div>
+              </div>
+
+              {/* What always happens, and the one choice at the end */}
+              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-3">
+                <p className="text-xs text-slate-300 flex items-start gap-2 leading-relaxed">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <span>
+                    Stops on its own when the lead replies, books a meeting, talks to the AI on a call, opts out, or an agent takes
+                    over. Steps only go out in your contact hours.
+                  </span>
+                </p>
+                <label className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                  <span>If they never respond, {formatDelay((sequence?.closeOutHours ?? CLOSE_OUT_HOURS.default) * 60)} after the last step</span>
+                  <select
+                    className={`${input} !w-auto !py-1`}
+                    value={markUnresponsive ? 'unresponsive' : 'keep'}
+                    onChange={(e) => setMarkUnresponsive(e.target.value === 'unresponsive')}
+                  >
+                    <option value="unresponsive">mark them Unresponsive</option>
+                    <option value="keep">keep them in Follow-up</option>
+                  </select>
+                </label>
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Footer. Sticky to the modal's own bottom so the save button stays
-            reachable however long the step list grows. */}
+        {/* Footer */}
         <div className="shrink-0 flex items-center justify-between gap-4 px-6 py-3.5 border-t border-slate-800 bg-slate-950 rounded-b-2xl">
-          <p className="text-xs text-slate-500 flex items-center gap-2 min-w-0">
-            {dirty ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-                <span className="truncate">
-                  Unsaved changes
-                  {!isNew && (
-                    <span className="text-slate-300 font-semibold font-mono"> {sequence.code}</span>
-                  )}
-                </span>
-              </>
-            ) : (
-              <span className="truncate">
-                {steps.length} step{steps.length === 1 ? '' : 's'} over {daysLabel}
-              </span>
-            )}
-          </p>
-          <div className="flex items-center gap-2 shrink-0">
+          {picked && isNew ? (
+            <Button variant="ghost" onClick={() => setPicked(false)}>
+              Back to templates
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={requestClose}>
               Cancel
             </Button>
-            <Button onClick={() => void save()} disabled={!name.trim() || (isNew && !code.trim()) || !closeOutValid} loading={saving}>
-              {saving ? 'Saving…' : isNew ? 'Create sequence' : 'Save changes'}
-            </Button>
+            {picked && (
+              <Button onClick={() => void save()} loading={saving}>
+                {saving ? 'Saving…' : isNew ? 'Create sequence' : 'Save changes'}
+              </Button>
+            )}
           </div>
         </div>
       </div>

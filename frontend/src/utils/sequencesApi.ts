@@ -173,10 +173,13 @@ export interface EnrollResult {
     leadId: string;
     leadName: string;
     /** 'in_strategy' — the strategy engine is still contacting them. */
-    reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked';
+    reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked' | 'finished' | 'callback_pending';
   }[];
   dryRun: boolean;
 }
+
+/** Whether this server sends follow-up steps at all. Off, enrolments wait and nothing goes out. */
+export const getSequenceSending = () => apiFetch<{ sending: boolean }>('/v1/sequences/status', { auth: true });
 
 export const listSequences = (): Promise<Sequence[]> =>
   apiFetch<Sequence[]>('/v1/sequences', { auth: true });

@@ -1,14 +1,26 @@
+import { ConfigService } from '@nestjs/config';
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import { CreateSequenceDto, EnrollLeadsDto, LeadFilterDto, ReplaceStepsDto, UpdateSequenceDto } from './dto/sequence.dto';
+import type { IntegrationEnv } from '@/common/utils/interface';
 import { FollowupService } from './followup.service';
 
 @Controller('v1/sequences')
 export class FollowupController {
-  constructor(private readonly followup: FollowupService) {}
+  constructor(
+    private readonly followup: FollowupService,
+    private readonly config: ConfigService<IntegrationEnv, true>,
+  ) {}
+
+  /** Whether this server sends follow-up steps at all; off, enrolments wait and the screen says so. */
+  @Get('status')
+  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  status(): { sending: boolean } {
+    return { sending: !!this.config.get('STRATEGY_ENGINE', { infer: true }) };
+  }
 
   @Get()
   @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
