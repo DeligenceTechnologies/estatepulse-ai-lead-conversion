@@ -87,7 +87,9 @@ const Stat: React.FC<{ icon: React.ReactNode; label: string; value: number; tone
   </span>
 );
 
-const GRID = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+// As many columns as fit with each card at least 18rem wide: enough room for the whole name and
+// status beside the Connect button, so a narrow screen gets fewer columns instead of cut-off names.
+const GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))]';
 
 const Section: React.FC<{ title: string; count: number; children: React.ReactNode }> = ({ title, count, children }) => (
   <section className="space-y-3">

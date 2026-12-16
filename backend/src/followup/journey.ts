@@ -33,6 +33,18 @@ export function fitConditions(onlyIf: StepConditions | undefined, previous: 'sms
 export type StepVoicemail = 'default' | 'leave' | 'skip';
 export const STEP_VOICEMAILS: readonly StepVoicemail[] = ['default', 'leave', 'skip'];
 
+/**
+ * The lead details a sequence text may use, as {{name}} (fillTemplate with ActivityService.leadVariables).
+ * Anything else in braces would be dropped from the text without a word, so a step is refused with it.
+ */
+export const MESSAGE_VARIABLES = ['firstName', 'lastName', 'fullName', 'brokerage', 'location', 'budget', 'bedrooms', 'timeline', 'financingStatus'] as const;
+
+/** The {{names}} in a text that are not lead details we fill in, each once. */
+export function unknownMessageVariables(text: string): string[] {
+  const known = new Set<string>(MESSAGE_VARIABLES);
+  return [...new Set([...text.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]))].filter((name) => !known.has(name));
+}
+
 /** What the AI is told about why it is calling, at most this long. */
 export const CALL_CONTEXT_MAX_CHARS = 500;
 

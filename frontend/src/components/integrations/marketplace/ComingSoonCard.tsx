@@ -21,8 +21,8 @@ export const ComingSoonCard: React.FC<{ integration: CustomIntegration }> = ({ i
     <IntegrationTile
       dashed
       logo={
-        <span className="w-10 h-10 rounded-xl grid place-items-center bg-slate-800 text-slate-300 border border-slate-700/60 shrink-0">
-          <Icon className="w-5 h-5" aria-hidden />
+        <span className="w-10 h-10 grid place-items-center text-slate-300 shrink-0">
+          <Icon className="w-7 h-7" aria-hidden />
         </span>
       }
       name={integration.name}

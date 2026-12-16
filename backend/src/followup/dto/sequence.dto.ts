@@ -39,6 +39,11 @@ export class StepConditionsDto {
 }
 
 export class SequenceStepDto {
+  /** The step's id as the server gave it; left out on a new step, which gets one. */
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
   @IsIn(['sms', 'voice'])
   actionType!: 'sms' | 'voice';
 

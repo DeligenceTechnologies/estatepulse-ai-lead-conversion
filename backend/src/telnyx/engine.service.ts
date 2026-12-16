@@ -4,7 +4,7 @@ import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { isOrgSuspended } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
-import { TZ_RECHECK_MS, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
+import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
 import { FollowupService } from '@/followup/followup.service';
 import { skipDaysOf, unmetCondition } from '@/followup/journey';
 import { CONSENT_WITHDRAWN, mayContact } from '@/lead/consent';
@@ -44,9 +44,7 @@ export const STEP_RETRY_MAX_MS = 5 * 60_000;
 export const MAX_STEP_FAILURES = 5;
 /** The review flag on a lead whose strategy was parked because a step kept failing. */
 export const STEP_FAILED_REVIEW = 'Outreach stopped: a strategy step kept failing';
-/** A step held this long for a time zone nobody sets is handed to a person instead of re-checked forever. */
-const TZ_HOLD_MAX_MS = 3 * 24 * 60 * 60_000;
-export const ZONE_HELD_REVIEW = 'Outreach paused: the lead has no usable time zone';
+export { ZONE_HELD_REVIEW } from '@/common/utils/quiet-hours';
 
 /** While the organization has nothing to send from, a step looks again this often. */
 export const SENDER_RECHECK_MS = 60_000;
@@ -382,7 +380,8 @@ export class EngineService implements OnModuleDestroy {
     try {
       // Scored from a call: the sequence the lead was in ends now, not at its next step, or it would
       // block the sequence for what they said (a lead is in one at a time).
-      if (opts.callStartedAt && (await this.followup.stopForConversation(orgId, leadId, opts.callStartedAt))) {
+      const left = opts.callStartedAt ? await this.followup.stopForConversation(orgId, leadId, opts.callStartedAt) : [];
+      if (left.length > 0) {
         this.state.quietly({
           orgId,
           leadId,
@@ -395,7 +394,8 @@ export class EngineService implements OnModuleDestroy {
       const code =
         (!isHot ? await this.followup.sequenceForTrigger(orgId, `follow_up_${reason}` as SequenceTrigger) : undefined) ??
         (await this.followup.sequenceForTrigger(orgId, `qualified_${temperature}` as SequenceTrigger));
-      if (code) await this.followup.enroll(orgId, leadId, code);
+      // Scored into the very sequence the call ended: it goes on from where it was, not from step 1.
+      if (code) await this.followup.enroll(orgId, leadId, code, { resume: left });
     } catch (error) {
       this.logger.error(`auto-enrol ${leadId} (${temperature}): ${(error as Error).message}`);
     }

@@ -1,7 +1,7 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger, forwardRef, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { CallDisposition, CallStatus, EnrollmentStatus, LeadStatus } from '@prisma/client';
+import { CallDisposition, CallStatus, EnrollmentStatus, LeadStatus, SequenceStatus } from '@prisma/client';
 import { DelayedError, UnrecoverableError, type Job } from 'bullmq';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { QueueEnv } from '@/common/utils/interface';
@@ -28,6 +28,8 @@ const LIVE_CALL_WAIT_MS = 30_000;
 const LIVE_CALL_MAX_AGE_MS = 30 * 60_000;
 /** How often a call queued for a suspended organization looks again. */
 const SUSPENDED_RECHECK_MS = 30 * 60_000;
+/** How often a call its sequence queued looks again while that sequence is switched off. */
+export const SEQUENCE_OFF_RECHECK_MS = 15 * 60_000;
 /** Our public webhook URL is down (tunnel or deploy): nothing was dialed, so the call waits this long and looks again. */
 export const WEBHOOK_WAIT_MS = 2 * 60_000;
 /** Telnyx or the network failing the dial (not the lead, not the number) is tried once more after this. */
@@ -117,9 +119,15 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       return this.delay(job, due, token);
     }
     // Queued by a strategy or sequence the lead has since left (it ended, was stopped or swapped).
-    if (!(await this.stillEnrolled(job.data, lead.status))) {
+    const enrolled = await this.stillEnrolled(job.data, lead.status);
+    if (enrolled === 'left') {
       this.logger.log(`Call for lead ${leadId} dropped: the lead has left the ${job.data.source ?? 'journey'} that queued it`);
       return;
+    }
+    // Its sequence was switched off: the call waits with the rest of it, and goes once it is on again.
+    if (enrolled === 'off') {
+      this.logger.log(`Call for lead ${leadId} waits: its sequence is switched off`);
+      return this.delay(job, Date.now() + SEQUENCE_OFF_RECHECK_MS, token);
     }
     if (await hasUpcomingMeeting(this.prisma, orgId, leadId)) {
       this.logger.log(`Call for lead ${leadId} dropped: a meeting with the lead is on the calendar`);
@@ -213,15 +221,19 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
     }
   }
 
-  /** A strategy call needs the lead still in the strategy; a sequence call, its enrolment still active. A callback has its own check. */
-  private async stillEnrolled(data: CallJobData, status: LeadStatus): Promise<boolean> {
-    if (data.source === 'strategy') return IN_STRATEGY_STATUSES.includes(status);
-    if (data.source !== 'followup' || !data.sequenceId) return true;
+  /**
+   * A strategy call needs the lead still in the strategy; a sequence call, its enrolment still active,
+   * and waits ('off') while the sequence is switched off. A callback has its own check.
+   */
+  private async stillEnrolled(data: CallJobData, status: LeadStatus): Promise<'yes' | 'left' | 'off'> {
+    if (data.source === 'strategy') return IN_STRATEGY_STATUSES.includes(status) ? 'yes' : 'left';
+    if (data.source !== 'followup' || !data.sequenceId) return 'yes';
     const enrolment = await this.prisma.sequenceEnrollment.findFirst({
       where: { leadId: data.leadId, sequenceId: data.sequenceId, status: EnrollmentStatus.active },
-      select: { id: true },
+      select: { sequence: { select: { status: true } } },
     });
-    return enrolment !== null;
+    if (!enrolment) return 'left';
+    return enrolment.sequence.status === SequenceStatus.inactive ? 'off' : 'yes';
   }
 
   private async delay(job: Job<CallJobData>, until: number, token?: string): Promise<never> {

@@ -81,6 +81,10 @@ export function nextContactAt(timeZone: string, quiet: QuietHours | undefined, s
 
 /** How long a lead whose zone is unknown or disputed waits before the gate looks again. */
 export const TZ_RECHECK_MS = 60 * 60_000;
+/** A step held this long for a time zone nobody sets is handed to a person instead of re-checked forever (strategy and sequences alike). */
+export const TZ_HOLD_MAX_MS = 3 * 24 * 60 * 60_000;
+/** The review flag on a lead whose outreach was paused for that. */
+export const ZONE_HELD_REVIEW = 'Outreach paused: the lead has no usable time zone';
 
 /** The organization's part of the contact window; the law's part comes from the lead's jurisdiction. */
 export interface ContactRules {

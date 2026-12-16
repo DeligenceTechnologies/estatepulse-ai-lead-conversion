@@ -343,7 +343,7 @@ export const FollowUpsView: React.FC = () => {
                         aria-label={`${seq.name}: ${on ? 'on' : 'off'}`}
                         disabled={busyId === seq.id}
                         onClick={() => void onToggle(seq)}
-                        title={on ? 'On: new leads join it. Click to switch off.' : 'Off: no new leads join it. Click to switch on.'}
+                        title={on ? 'On: leads join it and get its steps. Click to switch off.' : 'Off: nothing is sent; leads in it wait. Click to switch on.'}
                         className="flex items-center gap-2 text-2xs font-semibold cursor-pointer rounded-lg px-1 py-0.5 shrink-0 disabled:opacity-50 disabled:cursor-wait focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                       >
                         <span className={on ? 'text-emerald-300' : 'text-slate-400'}>{SEQUENCE_STATUS_LABEL[seq.status]}</span>
@@ -502,7 +502,7 @@ export const FollowUpsView: React.FC = () => {
                   {rows.map((e) => {
                     const seq = sequenceOf(e, byCode);
                     const progress = progressOf(e, seq.total);
-                    const line = statusLine(e, now);
+                    const line = statusLine(e, now, seq.off);
                     const phone = phoneDisplay(e.leadPhone);
                     const seqName = e.sequenceName ?? 'A deleted sequence';
                     return (

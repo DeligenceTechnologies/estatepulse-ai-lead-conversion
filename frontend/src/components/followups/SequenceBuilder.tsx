@@ -124,7 +124,7 @@ const PanelHeading: React.FC<{ icon: React.ReactNode; title: string; hint?: stri
 
 const StopRules: React.FC = () => (
   <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2">
-    <p className="text-xs font-semibold text-slate-300">It stops by itself when the lead…</p>
+    <p className="text-xs font-semibold text-slate-300">The sequence stops automatically when the lead:</p>
     <ul className="flex flex-wrap gap-1.5">
       {STOP_RULES.map((s) => (
         <li key={s} className="text-2xs text-slate-300 bg-slate-900 border border-slate-800 rounded-md px-2 py-1">
@@ -326,7 +326,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
   /** The first thing that stops a save, with where to fix it; null when it can go. */
   const firstProblem = (): { message: string; fix: () => void } | null => {
     if (!name.trim()) return { message: 'Give the sequence a name.', fix: editDetails };
-    if (triggers.length === 0) return { message: 'Pick who should receive this sequence.', fix: () => pick('audience') };
+    if (triggers.length === 0) return { message: 'No categories selected. Choose at least one lead category to continue.', fix: () => pick('audience') };
     if (steps.length === 0) {
       return {
         message: 'Add at least one step: an AI call or a text message.',
@@ -343,7 +343,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
         fix: () => sp.index >= 0 && steps[sp.index] && pick(steps[sp.index].key),
       };
     }
-    if (!closeOutValid) return { message: 'If they never reply: use a whole number from 1 hour to 30 days.', fix: () => pick('end') };
+    if (!closeOutValid) return { message: 'If the lead doesn’t respond: use a whole number from 1 hour to 30 days.', fix: () => pick('end') };
     if (clashing.length) {
       const holder = owners.get(clashing[0])?.name;
       return {
@@ -452,15 +452,15 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
     <div className="space-y-4">
       <PanelHeading
         icon={<UserPlus className="w-4 h-4" />}
-        title="Who should receive this sequence?"
-        hint="A lead joins by itself when it reaches one of these. Pick one or more."
+        title="Choose which leads enter this sequence"
+        hint="Automatically add leads when they match any of the selected categories."
         onClose={closePanel}
       />
-      <div className="space-y-1.5" role="group" aria-label="Who should receive this sequence">
+      <div className="space-y-1.5" role="group" aria-label="Choose which leads enter this sequence">
         {ENROLL_TRIGGERS.filter((t) => !t.legacy || triggers.includes(t.value)).map((t) => {
           const on = triggers.includes(t.value);
           const owner = owners.get(t.value);
-          // Taken only matters while this one is on: each category can be in one sequence that is on.
+          // Taken only matters while this one is on: each lead category can be in one active sequence at a time.
           const locked = !on && isActive && !!owner;
           const Icon = situationIcon(t.value);
           return (
@@ -493,16 +493,16 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
           );
         })}
       </div>
-      <p className="text-2xs text-slate-500">Each category can be in only one sequence that is on.</p>
+      <p className="text-2xs text-slate-500">Each lead category can only be assigned to one active sequence at a time.</p>
     </div>
   );
 
   const endPanel = (
     <div className="space-y-5">
-      <PanelHeading icon={<Flag className="w-4 h-4" />} title="If they never reply" hint="What happens after the last step, for leads who never respond." onClose={closePanel} />
+      <PanelHeading icon={<Flag className="w-4 h-4" />} title="If the lead doesn’t respond" hint="Choose what happens after the final follow-up if the lead doesn’t respond." onClose={closePanel} />
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-          <span>Give them</span>
+          <span>Wait</span>
           <DurationInput
             value={closeOut.value}
             unit={closeOut.unit}
@@ -512,19 +512,19 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
             ariaLabel="Time to reply after the last step"
             onChange={(value, unit) => setCloseOut({ value, unit })}
           />
-          <span>to reply, then</span>
+          <span>for a response, then</span>
           <Select
             className={selectClass}
             value={closeOutUnresponsive ? 'unresponsive' : 'keep'}
             onChange={(e) => setCloseOutUnresponsive(e.target.value === 'unresponsive')}
             aria-label="Then"
           >
-            <option value="unresponsive">mark them Unresponsive</option>
-            <option value="keep">keep them in Follow-up</option>
+            <option value="unresponsive">Mark as Unresponsive</option>
+            <option value="keep">Keep in Follow-up</option>
           </Select>
         </div>
         {closeOutValid ? (
-          <p className="text-2xs text-slate-500">A lead who replied or talked to the AI is never marked Unresponsive.</p>
+          <p className="text-2xs text-slate-500">Leads who respond or speak with the AI won’t be marked as unresponsive.</p>
         ) : (
           <p role="alert" className="text-2xs font-semibold text-rose-300">
             Use a whole number from 1 hour to 30 days.
@@ -575,7 +575,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
     ) : null;
 
   // ----------------------------------------------------------- page
-  const statusNote = isNew ? 'Not created yet' : dirty ? 'Unsaved changes' : 'All changes saved';
+  const statusNote = isNew ? 'Draft' : dirty ? 'Unsaved changes' : 'All changes saved';
 
   return createPortal(
     <div
@@ -584,14 +584,14 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
       className="fixed inset-0 z-50 bg-slate-950 flex flex-col text-slate-100 outline-none"
       role="dialog"
       aria-modal="true"
-      aria-label={isNew ? 'New sequence' : `Edit ${sequence.name}`}
+      aria-label={isNew ? 'Create follow-up sequence' : `Edit ${sequence.name}`}
     >
       {/* Top bar: the name (edited in Details), whether it is saved, Preview, on or off, and the one button that saves. */}
       <header className="shrink-0 border-b border-slate-800 bg-slate-950">
         <div className="max-w-[1320px] mx-auto px-4 md:px-6 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <IconButton onClick={requestClose} aria-label="Back to Follow-ups" title="Back to Follow-ups" icon={<ArrowLeft />} />
           <div className="min-w-0 flex-1 basis-56">
-            <p className="text-2xs text-slate-500">{isNew ? (scratch ? 'New sequence · from scratch' : 'New sequence · from a template') : 'Follow-ups'}</p>
+            <p className="text-2xs text-slate-500">{isNew ? 'Create follow-up sequence' : 'Follow-ups'}</p>
             <button
               type="button"
               onClick={editDetails}
@@ -601,7 +601,9 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
               <span className={`text-base font-bold truncate ${name.trim() ? 'text-white' : 'text-slate-500 italic'}`}>{name.trim() || 'Untitled sequence'}</span>
               <Pencil aria-hidden className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-300 shrink-0" />
             </button>
-            <p className="text-2xs text-slate-400">{planSummary(steps)}</p>
+            <p className="text-2xs text-slate-400">
+              {isNew ? 'Build an automated follow-up plan for your leads using AI calls and text messages.' : planSummary(steps)}
+            </p>
           </div>
 
           <span className="hidden md:flex items-center gap-1.5 text-2xs text-slate-400" aria-live="polite">
@@ -617,7 +619,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
             aria-checked={isActive}
             onClick={() => setStatus(isActive ? offStatus : 'active')}
             className="flex items-center gap-2 text-xs font-semibold cursor-pointer rounded-lg px-1 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
-            title={isActive ? 'On: new leads join it' : 'Off: no new leads join it'}
+            title={isActive ? 'On: leads join it and get its steps' : 'Off: nothing is sent. Leads in it wait, and carry on when you switch it on'}
           >
             <span className={`w-9 h-5 rounded-full relative shrink-0 transition-colors ${isActive ? 'bg-emerald-600' : 'bg-slate-700'}`}>
               <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent shadow transition-all ${isActive ? 'left-[18px]' : 'left-0.5'}`} />
@@ -656,7 +658,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
                   className={timelineCard(shown === 'audience', checked && triggers.length === 0)}
                 >
                   <span className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-white">Who should receive this sequence?</span>
+                    <span className="text-sm font-semibold text-white">Choose which leads enter this sequence</span>
                     <span className="ml-auto text-2xs font-semibold text-emerald-300 shrink-0">Change</span>
                   </span>
                   <span className="flex flex-wrap gap-1.5 mt-1.5">
@@ -670,7 +672,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
                         </span>
                       ))
                     ) : (
-                      <span className="text-xs text-amber-300">No one yet. Pick at least one lead category.</span>
+                      <span className="text-xs text-amber-300">No categories selected. Choose at least one lead category to continue.</span>
                     )}
                   </span>
                 </button>
@@ -678,8 +680,8 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
                   <div role="alert" className="mt-2 flex items-start gap-2 text-2xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg px-3 py-2">
                     <AlertTriangle aria-hidden className="w-3.5 h-3.5 shrink-0 mt-px" />
                     <span className="flex-1">
-                      “{owners.get(clashing[0])?.name}” already goes to “{situationLabels([clashing[0]])[0]}” and is on. Each category can be in one sequence that
-                      is on.
+                      “{owners.get(clashing[0])?.name}” already goes to “{situationLabels([clashing[0]])[0]}” and is on. Each lead category can only be assigned to one
+                      active sequence at a time.
                     </span>
                     <button type="button" onClick={() => setStatus(offStatus)} className="font-semibold text-amber-200 underline underline-offset-2 cursor-pointer shrink-0">
                       Switch this one off
@@ -717,8 +719,8 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
                     }`}
                   >
                     <div>
-                      <p className="text-sm font-semibold text-white">No steps added yet.</p>
-                      <p className="text-xs text-slate-400 mt-0.5">Add the first action. You can add more, in any order, and reorder them later.</p>
+                      <p className="text-sm font-semibold text-white">Build your follow-up plan</p>
+                      <p className="text-xs text-slate-400 mt-0.5">Choose how you’d like to follow up with your leads. Add AI calls, text messages, or both.</p>
                     </div>
                     <div className="flex items-center justify-center gap-2 flex-wrap">
                       <Button size="sm" onClick={() => addStep('voice')} icon={<PhoneCall />}>
@@ -728,6 +730,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
                         Add Text Message
                       </Button>
                     </div>
+                    <p className="text-2xs text-slate-500">You can add multiple actions and rearrange them anytime.</p>
                   </div>
                 </li>
               )}
@@ -799,10 +802,14 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
                   className={timelineCard(shown === 'end', !closeOutValid)}
                 >
                   <span className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-white">If they never reply</span>
-                    {steps.length > 0 && <span className="ml-auto text-2xs font-semibold text-slate-400 shrink-0">After {dayLabel(summary.span)}</span>}
+                    <span className="text-sm font-semibold text-white">Set what happens if there’s no response</span>
+                    {/* "Change", as on the card above, so it reads as something to click. */}
+                    <span className="ml-auto flex items-center gap-3 text-2xs font-semibold shrink-0">
+                      {steps.length > 0 && <span className="text-slate-400">After {dayLabel(summary.span)}</span>}
+                      <span className="text-emerald-300">Change</span>
+                    </span>
                   </span>
-                  <span className="block text-xs text-slate-400 mt-1">After the last step, {closeOutSentence(closeOutHours, closeOutUnresponsive)}.</span>
+                  <span className="block text-xs text-slate-400 mt-1">{closeOutSentence(closeOutHours, closeOutUnresponsive)}</span>
                 </button>
                 {inline('end')}
               </li>

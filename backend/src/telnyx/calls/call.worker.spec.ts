@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { callIntent } from './call.types';
 import { DEFAULT_LIMITS } from '@/followup/journey';
 import { NumberNotAllowedError } from '../destinations';
-import { CallWorker, isCapacityError, isInvalidNumberError, isTransientDialError } from './call.worker';
+import { CallWorker, SEQUENCE_OFF_RECHECK_MS, isCapacityError, isInvalidNumberError, isTransientDialError } from './call.worker';
 
 const ORG = 'org-1';
 const LEAD = 'lead-1';
@@ -29,7 +29,7 @@ function setup(
       findFirst: vi.fn().mockResolvedValue(overrides.lastCall ?? null),
     },
     calendarMeeting: { count: vi.fn().mockResolvedValue(overrides.meetings ?? 0) },
-    sequenceEnrollment: { findFirst: vi.fn().mockResolvedValue(overrides.enrolment === undefined ? { id: 'enr-1' } : overrides.enrolment) },
+    sequenceEnrollment: { findFirst: vi.fn().mockResolvedValue(overrides.enrolment === undefined ? { sequence: { status: 'active' } } : overrides.enrolment) },
     organizationSetting: { findUnique: vi.fn().mockResolvedValue({ maxConcurrentCalls: 2 }) },
   };
   const config = { get: vi.fn() };
@@ -241,6 +241,15 @@ describe('CallWorker', () => {
       const live = setup({ lead: { phone: '+1', status: 'follow_up', dncStatus: false, automationPaused: false } });
       await live.worker.process(followup(live.job), 'tok');
       expect(live.voice.placeCall).toHaveBeenCalled();
+    });
+
+    it('holds a sequence call, without dialing or dropping it, while its sequence is switched off', async () => {
+      const off = setup({ lead: { phone: '+1', status: 'follow_up', dncStatus: false, automationPaused: false }, enrolment: { sequence: { status: 'inactive' } } });
+      const job = { ...off.job, data: { ...off.job.data, source: 'followup', sequenceId: 'seq-1' } };
+      await expect(off.worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
+      expect(off.voice.placeCall).not.toHaveBeenCalled();
+      const [until] = off.job.moveToDelayed.mock.calls[0] as unknown as [number];
+      expect(Math.abs(until - (Date.now() + SEQUENCE_OFF_RECHECK_MS))).toBeLessThan(1000);
     });
 
     it('drops any call while a meeting with the lead is on the calendar, whatever the status says', async () => {
