@@ -138,7 +138,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
       {open && (
         <section
           aria-label="Ask RealtyVA"
-          className="fixed z-50 inset-0 sm:inset-auto sm:right-5 sm:bottom-0 sm:w-[420px] sm:h-[min(640px,calc(100vh-4.5rem))] flex flex-col bg-slate-950 border border-slate-800 sm:border-b-0 sm:rounded-t-2xl shadow-2xl overflow-hidden animate-slide-in-up"
+          className="fixed z-50 inset-0 sm:inset-auto sm:right-5 sm:bottom-0 sm:w-[26.25rem] sm:h-[min(40rem,calc(100vh-4.5rem))] flex flex-col bg-slate-950 border border-slate-800 sm:border-b-0 sm:rounded-t-2xl shadow-2xl overflow-hidden animate-slide-in-up"
         >
           <header className="flex items-center gap-1.5 px-4 h-12 border-b border-slate-800 shrink-0">
             <Sparkles className="w-4 h-4 text-emerald-400" aria-hidden />

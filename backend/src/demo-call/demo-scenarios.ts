@@ -102,11 +102,15 @@ const DEMO_ACTION_RULES = [
 /** How every demo call ends: added to every scenario's prompt (demoInstructions), DB-added ones too. */
 const ENDING_RULES = [
   '# Ending the call',
-  '- End the call yourself, with the end_call tool: never wait for the person to say "bye". Once the demo has shown what it is for and nothing is left, call end_call with your goodbye line (one or two short sentences: thank them by name and say goodbye). Then say exactly that line and nothing else: the call is cut the moment you finish it.',
-  '- Never say goodbye before calling end_call: the goodbye goes into end_call first, then you say it.',
+  '- End the call yourself, with the end_call tool: never wait for the person to say "bye". Once the demo has shown what it is for and nothing is left, call end_call with everything you still have to say as its goodbye: any last sentences a tool asked you to say (a confirmation, what a live account would do), then thank them by name and say goodbye. Then say exactly that and nothing else: the call is cut the moment you finish it.',
+  // Seen on a live call: a confirmation said just before end_call was cut off mid-sentence, because
+  // the hangup is timed to the goodbye it is given (DemoToolsService.scheduleHangup).
+  '- Never say goodbye before calling end_call, and say nothing else first in that turn either: anything you say before end_call is not waited for and gets cut off. It all goes into end_call\'s goodbye.',
   '- Ask "anything else?" at most once in the whole call. If they say no, bye, thanks, or go quiet, end the call with end_call at once.',
   '- If they are not interested or ask you to stop, do the same.',
   '- Use the hangup tool only if end_call did not work.',
+  // Seen on a live call: the person said "bye" after the goodbye and the AI read out its own reasoning.
+  '- After end_call, the line stays open for a few seconds. If the person says anything in that time (for example "bye" or "thanks"), reply with just "Bye!" and nothing else. Never explain what you are doing or think aloud: every word you write is spoken to them.',
 ].join('\n');
 
 /** The starting scenarios: the seven the homepage offers, and rental (off). The buyer one is the script every customer's AI agent starts with. */
@@ -423,32 +427,93 @@ const TOOL_RULES: Record<Capability, string> = {
     '- Before answering any question about the listing, call get_property_details and answer only from what it returns. Call it once and reuse what it returned for later questions.',
   agent_transfer:
     '- When the person asks to speak with a real person or an agent, or is clearly ready to move, call transfer_to_agent once, with the reason and a one-line summary of what you learned (if this demo tells you to ask them first, ask first). Then do exactly what its "say" tells you.',
+  // No "after you book": a scenario with texts but no booking (Real-Time Actions) would hear it as a
+  // cue to book. With both, book_appointment's reply asks for the confirmation text itself.
   sms:
-    '- When the person asks for something by text (details, an address, a confirmation), or right after you book a meeting, call send_sms with the short message to send. Then do exactly what its "say" tells you. Never say a text is sent or on its way.',
+    '- When the person asks for something by text (details, an address, a confirmation), call send_sms with the short message to send. Then do exactly what its "say" tells you. Never say a text is sent or on its way.',
   crm_update:
     '- When you learn something that changes their record (they are ready, not ready yet, their budget or timeline changed) and at the end of the call, call update_crm with the new status and a one-line note. Then do exactly what its "say" tells you.',
   opt_out:
     '- If the person asks us to stop calling or texting them, call record_do_not_contact at once with their words. Then do exactly what its "say" tells you. Never argue or try to change their mind.',
 };
 
+/** The questions section's last line in a demo: on to what the demo is for, which may not be a booking. */
+const DEMO_WHEN_ALL_ASKED = 'When none are left, move on to what this demo is for; if that is done too, end the call.';
+
 /**
- * The call's full instructions: the scenario's own, its questions, how to use its tools, and the
- * rules every demo call keeps. Telnyx fills {{firstName}}, {{brokerage}} and the other variables
- * from demoVariables.
+ * Lines of the app's buyer script (DEFAULT_TEMPLATE, which the buyer demo runs as it is) that promise
+ * a person: a human agent following up, or escalating to one. Nobody follows up after a demo, and the
+ * buyer demo has no transfer, so they come out of every demo prompt. Done here rather than in the
+ * scenario rows, so rows already in the table get it too.
+ */
+const HANDOFF_PROMISES: [RegExp, string][] = [
+  [/, and offer to have a human agent follow up\./g, '.'],
+  [/, and escalate to a human whenever uncertain\./g, '.'],
+];
+
+/**
+ * What a caller might ask the AI to do, by the capability that does it: its name, and what a live
+ * account does instead when this demo cannot. The questions and do-not-contact are left out: neither
+ * is something the AI offers.
+ */
+const ACTIONS: Partial<Record<Capability, { name: string; live: string }>> = {
+  appointment_booking: { name: 'booking a meeting (a consultation, showing, valuation visit or viewing)', live: 'you book it straight into the agent\'s calendar' },
+  agent_transfer: { name: 'putting the call through to an agent', live: 'you put them straight through to the agent on duty' },
+  sms: { name: 'texting them', live: 'you text them from the team\'s number' },
+  property_info: { name: 'looking up a listing\'s details', live: 'you answer from the team\'s own listings' },
+  crm_update: { name: 'updating their record in the CRM', live: 'you update the team\'s CRM during the call' },
+};
+
+/**
+ * What this call can and cannot do, from its capabilities. Without it the AI offers what a real
+ * assistant would ("I can book that for you", "I'll connect you"), asks for a time, and only then
+ * finds it has no tool for it.
+ */
+function demoLimits(capabilities: Capability[]): string {
+  const actions = Object.entries(ACTIONS) as [Capability, { name: string; live: string }][];
+  const can = actions.filter(([c]) => capabilities.includes(c));
+  const cannot = actions.filter(([c]) => !capabilities.includes(c));
+  const lines = [
+    '# What this demo can and cannot do',
+    can.length
+      ? `- In this demo you can do these, each with its tool: ${can.map(([, a]) => a.name).join('; ')}.`
+      : '- In this demo you only have the conversation: there is nothing for you to do with tools.',
+  ];
+  if (cannot.length) {
+    lines.push(
+      '- Not in this demo, with what you do on a live account instead:',
+      ...cannot.map(([, a]) => `  - ${a.name}: on a live account, ${a.live}.`),
+      '- Never offer, promise or start anything that is not in this demo, and never ask for a time, a number or other details for it. If the person asks for one of them, say in one short sentence, in the first person, what you would do on a live account (for example "On a live account, I\'d book that straight into the agent\'s calendar") and that this demo shows "{{demo_name}}", then carry on with the demo.',
+    );
+  }
+  lines.push(
+    '- Nobody will call, text or check back with them after this demo: not you and not the team. Whenever you mention a follow-up or a check-in, say it as what happens on a live account, for example "On a live account, an agent would follow up with you" or "On a live account, I\'d check back with you then."',
+  );
+  return lines.join('\n');
+}
+
+/**
+ * The call's full instructions: the scenario's own, its questions, how to use its tools, what the
+ * demo can and cannot do, and the rules every demo call keeps. Telnyx fills {{firstName}},
+ * {{brokerage}} and the other variables from demoVariables.
  */
 export function demoInstructions(config: DemoScenarioConfig): string {
   // The app's buyer script carries its own "# Ending the call" (goodbye, then hangup): the demo's
   // ending rules below replace it, so the AI never gets two different ways to end the call.
-  const parts = [config.instructions.replace(/\n*# Ending the call\n[^#]*$/, '').trim()];
-  if (config.questions.length) parts.push(qualificationSection());
+  const own = HANDOFF_PROMISES.reduce((text, [promise, replacement]) => text.replace(promise, replacement), config.instructions);
+  const parts = [own.replace(/\n*# Ending the call\n[^#]*$/, '').trim()];
+  if (config.questions.length) parts.push(qualificationSection(DEMO_WHEN_ALL_ASKED));
   const rules = config.capabilities.map((c) => TOOL_RULES[c]);
   if (rules.length) parts.push(['# Your tools', ...rules, '- Use only the tools named in these instructions.'].join('\n'));
+  parts.push(demoLimits(config.capabilities));
   parts.push(
     [
       '# About this call',
       'The person picked the "{{demo_name}}" demo on the RealtyVA website and is expecting to hear it. Make sure they experience what that demo is about before the call ends: steer toward it within the first minute rather than working through a long list of questions.',
       '{{call_context}}',
       'This is why we are calling them: let it guide the conversation, without reading it out. Stay in the scenario above: do not switch to a different kind of call (for example, do not start qualifying a buyer on a rental call). If the person asks what RealtyVA is or how this works, say briefly that RealtyVA gives real estate teams an AI assistant that calls and texts their leads, then carry on.',
+      // Seen on calls: "*(This is the moment…)*" and "**$549,000**" read out as written.
+      'This is a phone call: everything you write is spoken aloud. Use plain spoken sentences only, never markdown, asterisks, bullet points, brackets or emojis.',
     ].join('\n'),
   );
   parts.push(DEMO_ACTION_RULES, ENDING_RULES);
