@@ -596,7 +596,7 @@ export const LeadDetailModal: React.FC = () => {
                         onChange={(next) => void saveZone(next)}
                         disabled={savingZone}
                         shape="py-1.5 rounded-lg"
-                        className="w-[230px] max-w-full"
+                        className="w-[14.375rem] max-w-full"
                       />
                       {tz.source === 'provided' && (
                         <Button variant="link" onClick={() => void saveZone(null)} disabled={savingZone}>

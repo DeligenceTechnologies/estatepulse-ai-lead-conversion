@@ -10,19 +10,40 @@
   --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Space Grotesk', ui-monospace, SFMono-Regular, monospace;
 
-  /* Readability floor: nothing below 12.5px, with comfortable line heights.
-     Half a step above the old scale: clearer to read without feeling zoomed.
-     Only the type scale changed; spacing (rem) is the same, so layouts keep
-     their shape. */
-  --text-2xs: 0.78125rem;
+  /* Readability floor: nothing below 12.5px at a 16px root, with comfortable
+     line heights. Half a step above the old scale: clearer to read without
+     feeling zoomed. Only the type scale changed; spacing (rem) is the same, so
+     layouts keep their shape. The fluid root below shrinks a small laptop
+     window to 14px, so the two smallest sizes also keep a pixel floor
+     (11.5px and 12px) instead of following it all the way down. */
+  --text-2xs: max(0.78125rem, 11.5px);
   --text-2xs--line-height: 1.125rem;
-  --text-xs: 0.84375rem;
+  --text-xs: max(0.84375rem, 12px);
   --text-xs--line-height: 1.3125rem;
   --text-sm: 0.90625rem;
   --text-sm--line-height: 1.4375rem;
 
   /* Button corners (`rounded-button`). Settings → Appearance → Button shape. */
   --radius-button: 0.5rem;
+}
+
+/*
+ * Fluid size: the whole app fits the window. Text, spacing, widths and icons
+ * are all in rem, so the root font size works like an automatic zoom:
+ *   ~14px  on a 1280 × 720 laptop window
+ *    16px  at 1920 × 1080 (a 1080p window is about 950px tall inside Chrome)
+ *    18px  at most, on large monitors
+ * The smaller of the width and the height curve wins, so a short window also
+ * gets more room. Below 1024px (phones, tablets) the root stays at the
+ * browser's 16px, for touch targets; the side menu appears at that same width,
+ * so the change is not seen as a jump. The ends are in rem, not px, so a
+ * larger default font in the browser, or browser zoom, still makes it bigger.
+ * Media queries are unaffected: they measure rem from the browser default.
+ */
+@media (min-width: 64rem) {
+  html {
+    font-size: clamp(0.875rem, min(0.625rem + 0.3125vw, 0.525rem + 0.8vh), 1.125rem);
+  }
 }
 
 /* Not tied to :root, so a preview in Settings can carry its own data-shape. */
