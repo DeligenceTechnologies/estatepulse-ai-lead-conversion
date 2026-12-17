@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  KeyRound,
   AlertTriangle,
   Sparkles,
   Link2,
@@ -12,11 +11,9 @@ import {
   X,
   ExternalLink,
   Lock,
-  ShieldCheck,
   Bot,
   PhoneCall,
   RefreshCw,
-  Info,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -35,7 +32,6 @@ import {
 } from '../../utils/assistantApi';
 import { TelnyxAccounts } from './TelnyxAccounts';
 import { useApp } from '../../context/AppContext';
-import { useAuth } from '../../context/AuthContext';
 import { FromNumberSelect, useNumberLookup } from './FromNumberSelect';
 import { RichSelect } from './RichSelect';
 import { IconButton, Button } from '../common/Button';
@@ -44,9 +40,13 @@ import { confirmToast } from '../../lib/toast';
 const input =
   'w-full h-11 bg-slate-950 border border-slate-800 rounded-xl px-3.5 text-sm text-white placeholder:text-slate-600 transition-colors focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15';
 
-/** Where each key lives in the Telnyx portal. */
-const API_KEY_PATH = 'Telnyx → Account Settings → API Keys';
-const PUBLIC_KEY_PATH = 'Telnyx → Account Settings → API Keys → Public Key';
+/** Telnyx pages: where each key is found, and what the advanced ids are. */
+const TELNYX = {
+  apiKeys: 'https://portal.telnyx.com/#/app/api-keys',
+  publicKey: 'https://portal.telnyx.com/#/api-keys/public-key',
+  voiceApps: 'https://developers.telnyx.com/docs/voice/programmable-voice/voice-api-fundamentals',
+  messagingProfiles: 'https://developers.telnyx.com/docs/messaging/messages/messaging-profiles-overview',
+};
 
 /** A labelled form field with an optional one-line hint. */
 const Field: React.FC<{ label: string; required?: boolean; hint?: React.ReactNode; children: React.ReactNode }> = ({
@@ -65,25 +65,26 @@ const Field: React.FC<{ label: string; required?: boolean; hint?: React.ReactNod
   </div>
 );
 
-/** A portal path, shown as breadcrumb chips so it reads at a glance. */
-const PortalPath: React.FC<{ path: string }> = ({ path }) => (
-  <span className="inline-flex flex-wrap items-center gap-1">
-    {path.split(' → ').map((part, i) => (
-      <React.Fragment key={part}>
-        {i > 0 && <ChevronRight className="w-3 h-3 text-slate-600" />}
-        <span className="px-1.5 py-0.5 rounded-md bg-slate-800/80 border border-slate-700/60 text-slate-300 font-medium">{part}</span>
-      </React.Fragment>
-    ))}
-  </span>
+/** A link to a Telnyx page, opened in a new tab. */
+const TelnyxLink: React.FC<{ href: string; children: React.ReactNode }> = ({ href, children }) => (
+  <a
+    href={href}
+    target="_blank"
+    rel="noopener noreferrer"
+    className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300 hover:underline"
+  >
+    {children}
+    <ExternalLink className="w-3 h-3 shrink-0" />
+  </a>
 );
 
-/** Where the public key lives, and why it is asked for, on one line. */
+/** Where the API key comes from. */
+const ApiKeyHint: React.FC = () => <TelnyxLink href={TELNYX.apiKeys}>Get your API key from Telnyx</TelnyxLink>;
+
+/** Where the public key comes from, and why it is asked for. */
 const PublicKeyHint: React.FC = () => (
-  <span className="inline-flex flex-wrap items-center gap-2">
-    <PortalPath path={PUBLIC_KEY_PATH} />
-    <span className="inline-flex items-center gap-1 text-slate-500">
-      <Info className="w-3 h-3 shrink-0" /> Confirms call and SMS events really come from Telnyx. Not a secret.
-    </span>
+  <span>
+    Not a secret: it confirms updates come from Telnyx. <TelnyxLink href={TELNYX.publicKey}>Get it from Telnyx</TelnyxLink>
   </span>
 );
 
@@ -107,7 +108,7 @@ const ApiKeyInput: React.FC<{
         <input
           type="password"
           // A key, not this user's login: without these the browser offers to save it, and fills the saved
-          // login email into the next text box (Account name).
+          // login email into the next text box (Connection display name).
           autoComplete="new-password"
           name="telnyx-api-key"
           data-1p-ignore
@@ -122,17 +123,16 @@ const ApiKeyInput: React.FC<{
               onVerify();
             }
           }}
-          placeholder="KEY0123…"
+          placeholder="Paste your Telnyx API key (starts with KEY)"
           className={`${input} font-mono pr-9 ${verified ? 'border-green-500/50' : error ? 'border-rose-500/50' : ''}`}
         />
         {verified && <CheckCircle2 className="w-4 h-4 text-green-400 absolute right-3 top-1/2 -translate-y-1/2" />}
       </div>
       <Button
         variant={verified ? 'outline' : 'primary'}
-        className="h-11!"
+        className="h-10! px-3.5!"
         disabled={!value.trim() || verifying || verified}
         loading={verifying}
-        icon={verified ? <CheckCircle2 /> : <ShieldCheck />}
         onClick={onVerify}
       >
         {verifying ? 'Verifying…' : verified ? 'Verified' : 'Verify'}
@@ -159,8 +159,12 @@ const NumberLocked: React.FC = () => (
   </div>
 );
 
-/** The server's limit for an account name (TelnyxCredentialsDto.label). */
+/** The server's limit for a connection display name (TelnyxCredentialsDto.label). */
 const LABEL_MAX = 100;
+
+/** The connection display name is the user's own label, not something from Telnyx. */
+const DISPLAY_NAME_PLACEHOLDER = 'Any name, e.g. Main office';
+const DISPLAY_NAME_HINT = 'Optional. Your own name for this connection, not from Telnyx.';
 
 /** For text boxes beside the API key: keep browsers and password managers from filling in a login. */
 const NO_AUTOFILL = { autoComplete: 'off', 'data-1p-ignore': true, 'data-lpignore': 'true', 'data-bwignore': true } as const;
@@ -185,11 +189,8 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   // Not a secret — it is what Telnyx signs its webhooks with, so it is shown plainly.
   const [publicKey, setPublicKey] = useState('');
   const [fromNumber, setFromNumber] = useState(status.fromNumber || '');
-  // The first account is named after the organization unless it already has a name; a connected
-  // account keeps what was saved (even blank), so a rename is never undone by opening this.
-  const orgName = (useAuth().organization?.name ?? '').trim().slice(0, LABEL_MAX);
-  const defaultLabel = status.label || (status.connected ? '' : orgName);
-  const [label, setLabel] = useState(defaultLabel);
+  // The user's own name for this connection. Nothing is filled in for them: it does not come from Telnyx.
+  const [label, setLabel] = useState(status.label || '');
   // Both ids are detected from the API key, so they are an override, not a
   // question — folded away unless someone actually needs to pin a specific pair.
   const [advanced, setAdvanced] = useState(false);
@@ -266,11 +267,11 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   // the edit fields follow it rather than keeping the previous account's values.
   useEffect(() => {
     setFromNumber(status.fromNumber || '');
-    setLabel(defaultLabel);
+    setLabel(status.label || '');
     setApiKey('');
     setPublicKey('');
     setReplacingKey(false);
-  }, [status.accountId, status.fromNumber, status.label, defaultLabel]);
+  }, [status.accountId, status.fromNumber, status.label]);
 
   // A stored key already works, so its numbers are read straight away.
   const { verify, reset } = lookup;
@@ -458,7 +459,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3.5">
               <div className="md:col-span-2">
-                <Field label="API key" required={!status.connected} hint={!usingStored && <PortalPath path={API_KEY_PATH} />}>
+                <Field label="API key" required={!status.connected} hint={!usingStored && <ApiKeyHint />}>
                   {usingStored ? (
                     <div className="space-y-1.5">
                       <div className="h-11 flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3.5 text-xs">
@@ -513,7 +514,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                         status.connected && (
                           <Button
                             variant="ghost"
-                            className="h-11!"
+                            className="h-10!"
                             onClick={() => {
                               setReplacingKey(false);
                               setApiKey('');
@@ -538,11 +539,11 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
               </Field>
 
               {/* Named, because an org with three of these cannot tell them apart by a masked key. */}
-              <Field label="Account name">
+              <Field label="Connection display name" hint={DISPLAY_NAME_HINT}>
                 <input
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  placeholder="Optional, e.g. Austin office"
+                  placeholder={DISPLAY_NAME_PLACEHOLDER}
                   maxLength={LABEL_MAX}
                   {...NO_AUTOFILL}
                   name="telnyx-account-name"
@@ -556,7 +557,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                     value={publicKey}
                     onChange={(e) => setPublicKey(e.target.value)}
                     {...NO_AUTOFILL}
-                    placeholder={status.hasPublicKey ? 'Saved. Paste a new one to replace it' : 'e.g. AbCd…='}
+                    placeholder={status.hasPublicKey ? 'Saved. Paste a new one to replace it' : 'Paste your Telnyx public key'}
                     className={`${input} font-mono`}
                   />
                 </Field>
@@ -577,23 +578,39 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
 
               {advanced && (
                 <div className="mt-3 space-y-3">
-                  <p className="text-2xs text-slate-400">
-                    We detect these from your API key. Fill them in only if calls must use a specific connection. Leave blank to auto-detect.
+                  <p className="text-2xs text-slate-400 leading-relaxed">
+                    Found automatically from your API key. Fill in only to use a specific Voice app or messaging profile.
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <Field label="Voice connection ID">
+                    <Field
+                      label="Voice connection ID"
+                      hint={
+                        <span>
+                          Your Voice API app's Application ID.{' '}
+                          <TelnyxLink href={TELNYX.voiceApps}>Learn more</TelnyxLink>
+                        </span>
+                      }
+                    >
                       <input
                         value={connectionId}
                         onChange={(e) => setConnectionId(e.target.value)}
-                        placeholder={status.connectionId || 'Auto-detect'}
+                        placeholder={status.connectionId || 'Auto-detected if left blank'}
                         className={`${input} font-mono`}
                       />
                     </Field>
-                    <Field label="Messaging profile ID">
+                    <Field
+                      label="Messaging profile ID"
+                      hint={
+                        <span>
+                          The profile your texts are sent from.{' '}
+                          <TelnyxLink href={TELNYX.messagingProfiles}>Learn more</TelnyxLink>
+                        </span>
+                      }
+                    >
                       <input
                         value={messagingProfileId}
                         onChange={(e) => setMessagingProfileId(e.target.value)}
-                        placeholder={status.messagingProfileId || 'Auto-detect (none means texts are off)'}
+                        placeholder={status.messagingProfileId || 'Auto-detected if left blank'}
                         className={`${input} font-mono`}
                       />
                     </Field>
@@ -619,7 +636,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3.5">
                       <div className="md:col-span-2">
-                        <Field label="API key" required hint={<PortalPath path={API_KEY_PATH} />}>
+                        <Field label="API key" required hint={<ApiKeyHint />}>
                           <ApiKeyInput
                             value={newApiKey}
                             onChange={(v) => {
@@ -641,11 +658,11 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                           <NumberLocked />
                         )}
                       </Field>
-                      <Field label="Account name">
+                      <Field label="Connection display name" hint={DISPLAY_NAME_HINT}>
                         <input
                           value={newLabel}
                           onChange={(e) => setNewLabel(e.target.value)}
-                          placeholder="e.g. Dallas office"
+                          placeholder={DISPLAY_NAME_PLACEHOLDER}
                           maxLength={LABEL_MAX}
                           {...NO_AUTOFILL}
                           name="telnyx-new-account-name"
@@ -658,7 +675,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                             value={newPublicKey}
                             onChange={(e) => setNewPublicKey(e.target.value)}
                             {...NO_AUTOFILL}
-                            placeholder="e.g. AbCd…="
+                            placeholder="Paste your Telnyx public key"
                             className={`${input} font-mono`}
                           />
                         </Field>
@@ -838,10 +855,9 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
             <Button
               disabled={(busy !== null && busy !== 'save') || missing.length > 0}
               loading={busy === 'save'}
-              icon={<KeyRound />}
               onClick={save}
             >
-              {status.connected ? 'Save changes' : 'Connect Telnyx'}
+              {status.connected ? 'Save changes' : 'Connect'}
             </Button>
           </>
         ) : (

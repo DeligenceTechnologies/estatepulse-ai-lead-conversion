@@ -87,7 +87,7 @@ export const TelnyxAccounts: React.FC<{
                         if (e.key === 'Enter') commitRename(a.id);
                         if (e.key === 'Escape') setRenaming(null);
                       }}
-                      placeholder="Account name"
+                      placeholder="Connection display name"
                       className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-emerald-500"
                     />
                     <IconButton

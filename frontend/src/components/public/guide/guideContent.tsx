@@ -296,7 +296,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         />
         <Fig
           name="05b-telnyx-connect"
-          alt="The Telnyx connection window with the API key, from number, account name and public key"
+          alt="The Telnyx connection window with the API key, from number, connection display name and public key"
           caption={<>The connection window. The public key confirms that call and text events really come from Telnyx. It is not a secret.</>}
         />
         <Note>
