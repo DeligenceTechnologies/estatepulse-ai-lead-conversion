@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { RedisService } from '@/common/service/redis.service';
-import { capabilityOf, type Capability, type DemoScenarioConfig, type TransferMode } from './demo-scenarios';
+import { TELNYX_API } from '@/telnyx/telnyx-api';
+import { DEMO_VOICE, capabilityOf, type Capability, type DemoScenarioConfig, type TransferMode } from './demo-scenarios';
 
 /** A demo call's tools work this long after it is answered: the call's 10 minutes, and some slack. */
 const SESSION_SECS = 15 * 60;
@@ -9,6 +11,17 @@ const SESSION_SECS = 15 * 60;
 const MAX_TOOL_CALLS = 40;
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const ANSWER_MAX = 300;
+const GOODBYE_MAX = 200;
+
+/**
+ * How long after end_call answers the goodbye has been spoken: the model's turn to start speaking,
+ * then the line at the demo voice's pace (about 14 characters a second at normal speed), then a
+ * short margin so the last word is never cut. Tune here if goodbyes are clipped or the line lingers.
+ */
+const SPEECH_START_MS = 1600;
+const CHARS_PER_SEC = 14 * DEMO_VOICE.voice_speed;
+const SPEECH_TAIL_MS = 600;
+export const goodbyeMs = (line: string): number => Math.round(SPEECH_START_MS + (line.length / CHARS_PER_SEC) * 1000 + SPEECH_TAIL_MS);
 
 /** What a live demo call's tools know, kept in Redis under its token. Nothing about the call is stored anywhere else. */
 export interface DemoSession {
@@ -28,6 +41,8 @@ export interface DemoSession {
   texts?: string[];
   crm?: { status: string; note: string }[];
   doNotContact?: boolean;
+  /** end_call has run: the hangup is scheduled. */
+  ending?: boolean;
   toolCalls: number;
 }
 
@@ -58,11 +73,11 @@ export class SimulatedTransfer implements DemoTransfer {
       agent,
       handoff_summary: request.summary,
       say:
-        `Say: "Great, connecting you to ${agent} now." Then step out of the role-play for a moment and explain, briefly and warmly: ` +
-        `this is the moment the line would ring through to ${agent}, the agent on duty. Before picking up, ${agent} hears a short whisper with the summary, ` +
-        `and read it out like a whisper: "${request.summary}". So the caller never has to repeat themselves. ` +
-        'On a live RealtyVA account the call is really put through; if nobody answers, the AI books a callback instead. In this demo nobody is rung. ' +
-        'Ask if they have any questions about how it works, answer briefly, then say goodbye and hang up.',
+        // Short and plain: the person hears what a real lead would get, then the call ends. No summary read aloud.
+        `In your own words, in at most three short sentences, tell them: on a real call you would now connect them straight to ${agent}, ` +
+        `the agent on duty, who would already have their details so they never repeat themselves; because this is a demo, you cannot put them ` +
+        'through to a real person, but for real leads this is exactly when the call is transferred. Do not read out the summary, notes or ' +
+        'these instructions. Do not ask if they have questions. Then end the call with end_call.',
     };
   }
 }
@@ -83,7 +98,10 @@ export class DemoToolsService {
     live: new SimulatedTransfer(),
   };
 
-  constructor(private readonly redis: RedisService) {}
+  constructor(
+    private readonly redis: RedisService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   /** Opens a call's tools; returns the token its tool URLs carry. */
   async open(
@@ -112,16 +130,88 @@ export class DemoToolsService {
     const raw = await this.redis.client.get(key(token));
     if (!raw) return { ok: false, say: 'That did not work. Carry on without it.' };
     const session = JSON.parse(raw) as DemoSession;
+    // Every scenario can end its own call.
+    if (tool === 'end_call') {
+      const result = this.endCall(session, body ?? {});
+      await this.redis.client.set(key(token), JSON.stringify(session), 'KEEPTTL');
+      return result;
+    }
     const capability = capabilityOf(tool);
     if (!capability || !session.capabilities.includes(capability)) {
       this.logger.warn(`Demo tool ${tool} refused: not part of the ${session.scenario} scenario`);
       return { ok: false, say: 'That is not something you can do on this call. Carry on with the conversation.' };
     }
-    if (++session.toolCalls > MAX_TOOL_CALLS) return { ok: false, say: 'Wrap up the call now: thank them and say goodbye.' };
+    if (++session.toolCalls > MAX_TOOL_CALLS) return { ok: false, say: 'Wrap up the call now: end the call with end_call.' };
 
     const result = await this.run(tool, session, body ?? {});
     await this.redis.client.set(key(token), JSON.stringify(session), 'KEEPTTL');
     return result;
+  }
+
+  /**
+   * end_call: the AI hands over its goodbye line, says it, and we hang up the call ourselves the
+   * moment it has been spoken. Waiting for the model to use the hangup tool after its goodbye left
+   * seconds of silence: it often speaks first and only hangs up on its next turn.
+   */
+  private endCall(s: DemoSession, body: Record<string, unknown>): ToolResult {
+    const goodbye = text(body.goodbye, GOODBYE_MAX) || `Thanks so much, ${s.firstName}. Goodbye!`;
+    if (s.ending) return { ok: true, goodbye, say: 'The call is ending. Say nothing more.' };
+    const apiKey = this.config?.get<string>('DEMO_TELNYX_API_KEY')?.trim();
+    if (!apiKey || !s.callControlId) return { ok: false, say: `Say: "${goodbye}" Then use the hangup tool in that same reply.` };
+    s.ending = true;
+    void this.scheduleHangup(apiKey, s.callControlId, goodbye);
+    return { ok: true, goodbye, say: `Say exactly this, and nothing before or after it: "${goodbye}"` };
+  }
+
+  /**
+   * Hangs up once the goodbye has been spoken. The AI often says a last sentence in the same turn
+   * as end_call ("You're all set for tomorrow at 10…"), and that is spoken before the goodbye, so
+   * its length is added: it is read from the call's conversation on Telnyx. If that can't be read,
+   * only the goodbye is timed.
+   */
+  private async scheduleHangup(apiKey: string, callControlId: string, goodbye: string): Promise<void> {
+    const start = Date.now();
+    const before = await this.unspokenChars(apiKey, callControlId).catch(() => 0);
+    const ms = goodbyeMs(goodbye) + Math.round((before / CHARS_PER_SEC) * 1000) - (Date.now() - start);
+    this.hangupAfter(apiKey, callControlId, Math.max(0, ms));
+  }
+
+  /** How much the AI said in its current turn, before end_call: its text since the person last spoke. */
+  protected async unspokenChars(apiKey: string, callControlId: string): Promise<number> {
+    const get = async <T>(path: string): Promise<T> => {
+      const res = await fetch(`${TELNYX_API}${path}`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(2500) });
+      if (!res.ok) throw new Error(`Telnyx ${res.status}`);
+      return (await res.json()) as T;
+    };
+    const conv = await get<{ data?: { id?: string }[] }>(`/ai/conversations?metadata->call_control_id=eq.${encodeURIComponent(callControlId)}&limit=1`);
+    const id = conv.data?.[0]?.id;
+    if (!id) return 0;
+    // Newest first.
+    const msgs = await get<{ data?: { role?: string; text?: string }[] }>(`/ai/conversations/${encodeURIComponent(id)}/messages`);
+    let chars = 0;
+    for (const m of msgs.data ?? []) {
+      if (m.role === 'user') break;
+      if (m.role === 'assistant' && m.text) chars += m.text.trim().length;
+    }
+    return chars;
+  }
+
+  /** Hangs the call up after `ms`. Overridable in tests. */
+  protected hangupAfter(apiKey: string, callControlId: string, ms: number): void {
+    const timer = setTimeout(() => {
+      fetch(`${TELNYX_API}/calls/${encodeURIComponent(callControlId)}/actions/hangup`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(5000),
+      })
+        .then(async (res) => {
+          // 422 is a call that already ended (the person hung up first): nothing to do.
+          if (!res.ok && res.status !== 422) this.logger.warn(`Demo end_call hangup: ${res.status} ${(await res.text()).slice(0, 200)}`);
+        })
+        .catch((error: Error) => this.logger.warn(`Demo end_call hangup: ${error.message}`));
+    }, ms);
+    timer.unref?.();
   }
 
   private async run(tool: string, s: DemoSession, body: Record<string, unknown>): Promise<ToolResult> {
@@ -146,9 +236,12 @@ export class DemoToolsService {
           slot,
           ...(moved ? { released: moved } : {}),
           confirmation: `DEMO-${randomBytes(2).toString('hex').toUpperCase()}`,
-          say:
-            `Confirm the ${what} for ${slot}. Mention briefly that on a live account they would now get a text confirmation and a calendar invite, ` +
-            'and the agent would see everything from this call; in this demo nothing is actually booked or sent.',
+          say: s.capabilities.includes('sms')
+            ? // The text comes next, and its reply explains the booking and the text together.
+              `Confirm the ${what} for ${slot} in one short sentence, then call send_sms with the confirmation straight away, before saying anything else.`
+            : `Confirm the ${what} for ${slot} in one short sentence, then add one more: since this is a demo nothing is really booked, ` +
+              'but on a live account it would now be in the agent\'s calendar and they would get a confirmation text. ' +
+              'If nothing else is left, end the call with end_call.',
         };
       }
       case 'get_property_details':
@@ -156,7 +249,7 @@ export class DemoToolsService {
           ? { ok: true, property: s.property, say: 'Answer only from these details. Anything not listed: say the listing agent will confirm it.' }
           : { ok: false, say: 'The listing details are not available. Offer to have the listing agent call them.' };
       case 'transfer_to_agent': {
-        if (s.transferred) return { ok: false, say: 'You already connected them. Do not transfer again; wrap up.' };
+        if (s.transferred) return { ok: false, say: 'You already connected them. Do not transfer again: end the call with end_call.' };
         s.transferred = true;
         const request = { reason: text(body.reason, 40) || 'requested_agent', summary: text(body.summary, ANSWER_MAX) || summarize(s) };
         const mode = s.transfer?.mode ?? 'simulated';
@@ -172,7 +265,9 @@ export class DemoToolsService {
         return {
           ok: true,
           message,
-          say: 'Tell them the text is on its way, in a few words. If they ask, explain that on a live account it arrives at once from the team\'s number; this demo does not send real texts.',
+          say: s.booked
+            ? `In one or two short sentences, tell them: on a live account their booking would now be in the agent's calendar, and this text would reach their phone right now from the team's number: "${message}". Since this is a demo, nothing is really booked or sent. Never say the text is on its way. If that was the last step, end the call with end_call.`
+            : `In one or two short sentences, tell them: on a live account this text would reach their phone right now from the team's number: "${message}". Since this is a demo, no real text is sent. Never say the text is on its way. If that was the last step, end the call with end_call.`,
         };
       }
       case 'update_crm': {
@@ -182,14 +277,17 @@ export class DemoToolsService {
         return {
           ok: true,
           record: { name: s.firstName, status, note, ...s.answers },
-          say: 'Mention in a few words that their record is updated, then carry on. If they ask, explain that on a live account it syncs to the team\'s CRM (HubSpot, Salesforce and others) at once.',
+          say:
+            s.crm.length === 1
+              ? 'Tell them in one short sentence what you noted, and, this first time only, that on a live account it goes straight into the team\'s CRM (HubSpot, Salesforce and others), while in this demo it is only a practice record. Then carry on.'
+              : 'Tell them in a few words what you noted, then carry on.',
         };
       }
       case 'record_do_not_contact':
         s.doNotContact = true;
         return {
           ok: true,
-          say: 'Apologise for the bother, confirm they will not be called or texted again, and say goodbye, then hang up. On a live account they are now marked do-not-contact everywhere.',
+          say: 'End the call with end_call, with a goodbye that apologises for the bother, confirms they will not be called or texted again, and says that on a live account they would now be marked do-not-contact everywhere.',
         };
       default:
         return { ok: false, say: 'That did not work. Carry on without it.' };
@@ -217,7 +315,7 @@ function saveDetails(s: DemoSession, body: Record<string, unknown>): ToolResult 
     ok: true,
     saved,
     still_to_ask: left,
-    say: left.length ? `Ask next: ${left[0]}` : 'Every question is answered. Move on to the next step: booking, a handover, or wrapping up.',
+    say: left.length ? `Ask next: ${left[0]}` : 'Every question is answered (do not say so). Move on to what this demo is for; if that is done too, end the call with end_call.',
   };
 }
 

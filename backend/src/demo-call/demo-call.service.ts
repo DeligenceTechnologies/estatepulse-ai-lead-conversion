@@ -11,7 +11,6 @@ import { normalizePhone } from '@/telnyx/phone';
 import { safeName } from '@/telnyx/lead-data';
 import { withQualificationSection } from '@/telnyx/qualification';
 import { TELNYX_API, telnyx } from '@/telnyx/telnyx-api';
-import { DEFAULT_VOICE_ID } from '@/telnyx/voices/voice-catalog';
 import type { DemoCallDto } from './demo-call.dto';
 import { DemoScenarioService } from './demo-scenario.service';
 import {
@@ -24,6 +23,7 @@ import {
   toPublic,
   type DemoScenarioRecord,
   type PublicDemoScenario,
+  DEMO_VOICE,
 } from './demo-scenarios';
 import { DemoToolsService } from './demo-tools.service';
 import { DemoCallLogService, type DemoRefusal, type DemoVisitor } from './demo-call-log.service';
@@ -109,6 +109,8 @@ export class DemoCallService {
   private readonly logger = new Logger(DemoCallService.name);
   private connectionId: string | null = null;
   private creatingAssistant: Promise<string> | null = null;
+  /** The assistant whose voice was brought in line with DEMO_VOICE in this process. */
+  private voiceSynced: string | null = null;
 
   constructor(
     private readonly redis: RedisService,
@@ -230,6 +232,7 @@ export class DemoCallService {
       this.logger.error(`Demo assistant unavailable: ${error.message}`);
       return null;
     });
+    if (assistant) await this.syncVoice(env.apiKey, assistant);
     const token =
       assistant &&
       (await this.tools.open(scenario.slug, scenario.config, { firstName: state.firstName, brokerage, callControlId: ccid }).catch((error: Error) => {
@@ -374,6 +377,26 @@ export class DemoCallService {
     return this.creatingAssistant;
   }
 
+  /**
+   * Gives an existing demo assistant the demo voice and speed, once per process. Best effort: if
+   * Telnyx refuses, the call still goes ahead in the assistant's current voice.
+   */
+  private async syncVoice(apiKey: string, id: string): Promise<void> {
+    if (this.voiceSynced === id) return;
+    try {
+      const res = await fetch(`${TELNYX_API}/ai/assistants/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voice_settings: DEMO_VOICE }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) throw new Error(`Telnyx ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      this.voiceSynced = id;
+    } catch (error) {
+      this.logger.warn(`Demo assistant voice not updated: ${(error as Error).message}`);
+    }
+  }
+
   private async createAssistant(apiKey: string): Promise<string> {
     let lastError = 'no model was available';
     for (const model of ASSISTANT_MODELS) {
@@ -386,7 +409,7 @@ export class DemoCallService {
           instructions: withQualificationSection(DEFAULT_TEMPLATE.instructions),
           greeting: DEFAULT_TEMPLATE.greeting,
           dynamic_variables: demoVariables(BUYER.config, 'there', BRAND, BUYER.label),
-          voice_settings: { voice: DEFAULT_VOICE_ID },
+          voice_settings: DEMO_VOICE,
           tools: [HANGUP_TOOL],
         }),
       });

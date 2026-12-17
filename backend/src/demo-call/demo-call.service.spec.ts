@@ -62,7 +62,7 @@ function setup(
       createMany: vi.fn(),
     },
   };
-  const tools = new DemoToolsService(redis);
+  const tools = new DemoToolsService(redis, config as any);
   const service = new DemoCallService(redis, config as any, new DemoScenarioService(prisma as any), tools);
   const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part));
   /** The URL and parsed JSON body of the nth request to a path. */
