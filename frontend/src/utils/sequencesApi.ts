@@ -51,18 +51,18 @@ export const ENROLL_TRIGGERS: Array<{
   badge?: { text: string; className: string };
   legacy?: true;
 }> = [
-  { value: 'follow_up_no_answer', label: 'Never picked up or replied',
-    hint: 'New-lead outreach couldn’t reach them, or they missed a callback.' },
+  { value: 'follow_up_no_answer', label: 'No response',
+    hint: 'The lead didn’t answer the call or respond to previous outreach.' },
   { value: 'qualified_warm', label: 'Warm lead',
-    hint: 'Talked to the AI. Interested, but not ready yet.',
+    hint: 'The lead showed interest but isn’t ready to move forward yet.',
     badge: { text: 'WARM', className: 'bg-amber-500/15 text-amber-400 border-amber-500/30' } },
   { value: 'qualified_cold', label: 'Cold lead',
-    hint: 'Talked to the AI. No plans right now.',
+    hint: 'The lead isn’t currently interested or ready to take action.',
     badge: { text: 'COLD', className: 'bg-sky-500/15 text-sky-400 border-sky-500/30' } },
-  { value: 'follow_up_callback_requested', label: 'Wants a call back later',
-    hint: 'Asked the AI to call later, without a set time.' },
-  { value: 'follow_up_appointment_canceled', label: 'Cancelled their meeting',
-    hint: 'Cancelled a meeting they had booked.' },
+  { value: 'follow_up_callback_requested', label: 'Requested a callback',
+    hint: 'The lead asked to be contacted again but didn’t specify a time.' },
+  { value: 'follow_up_appointment_canceled', label: 'Cancelled meeting',
+    hint: 'The lead cancelled a previously scheduled meeting.' },
   { value: 'follow_up_not_ready', label: 'Talked, but not ready', legacy: true,
     hint: 'No longer offered: it takes warm and cold leads before Warm lead and Cold lead. Untick it and tick those instead.' },
   { value: 'follow_up_needs_time', label: 'Needs more time', legacy: true,
@@ -75,6 +75,8 @@ export const ENROLL_TRIGGERS: Array<{
 ];
 
 export interface SequenceStep {
+  /** Stable across edits: the server keeps each lead's place by it. Older steps may have none until saved. */
+  id?: string;
   stepOrder: number;
   actionType: ActionType;
   /** Gap before this step, measured from the PREVIOUS step (the first: from joining). 0 is right away. */
@@ -87,8 +89,9 @@ export interface SequenceStep {
   voicemail?: StepVoicemail;
 }
 
-/** What the editor sends. `stepOrder` is absent: the server uses array order. */
+/** What the editor sends. `stepOrder` is absent: the server uses array order. A new step has no id. */
 export interface StepDraft {
+  id?: string;
   actionType: ActionType;
   delayMinutes: number;
   messageTemplate?: string | null;
@@ -211,6 +214,7 @@ const STOP_REASONS: Record<string, string> = {
   lead_unresponsive: 'Marked unresponsive',
   lead_invalid: 'Wrong or invalid number',
   number_not_allowed: 'Number can’t be contacted',
+  not_reached: 'Nothing reached them',
   callback_requested: 'Asked for a callback',
   agent_takeover: 'Taken over by an agent',
   removed_by_user: 'Removed by hand',

@@ -962,8 +962,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>
         <p>
           A follow-up sequence keeps in touch with leads who need a follow-up, with texts and AI calls over days
-          or weeks. Leads join a sequence by themselves: you tick the situations it is for, such as "Never picked
-          up or replied", "Warm lead" or "Cold lead".
+          or weeks. Leads join a sequence by themselves: you tick the situations it is for, such as "No response",
+          "Warm lead" or "Cold lead".
         </p>
         <Fig
           name="22-followups"
@@ -992,7 +992,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           </li>
           <li>
             <strong>Never responds.</strong> After the last step they get a little time to reply, then are marked
-            Unresponsive.
+            Unresponsive. If none of the texts was delivered and no call went through, they are not marked
+            Unresponsive: the lead is flagged so you can check the number or your texting setup.
           </li>
         </ul>
         <p>
@@ -1027,15 +1028,18 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           </li>
         </Steps>
         <p>
-          <strong>Who should receive this sequence?</strong> at the top can take more than one lead category. Each
-          category can be in only one sequence that is switched on; if another one already has it, the page tells you.{' '}
-          <strong>If they never reply</strong> at the bottom sets what happens after the last step: by default a lead
+          <strong>Choose which leads enter this sequence</strong> at the top can take more than one lead category. Each
+          lead category can only be assigned to one active sequence at a time; if another one already has it, the page
+          tells you. <strong>If the lead doesn't respond</strong> at the bottom sets what happens after the last step: by default a lead
           gets 2 days to reply and is then marked Unresponsive. A lead who replied or talked on a call is never marked
-          Unresponsive. Day 1 is the day a lead joins, so a step 14 days after joining is on Day 15.
+          Unresponsive; if nothing was booked, the lead is flagged for an agent to reach out. Day 1 is the day a lead
+          joins, so a step 14 days after joining is on Day 15.
         </p>
         <p>
-          To switch a sequence on or off, use the switch on its card. Off stops new leads joining; leads already in it
-          still get their steps. To change it, click <strong>Edit</strong>; the
+          To switch a sequence on or off, use the switch on its card. Off sends nothing: new leads don't join, and leads
+          already in it wait where they are. Switch it back on and they carry on from there. If you edit the steps
+          while leads are in it, each lead keeps its place and never gets a step twice. To change it, click{' '}
+          <strong>Edit</strong>; the
           same page opens, with <strong>Save changes</strong> at the top. It says Unsaved changes until you save. To remove it, click the bin icon: every
           lead in it stops getting it, and the leads table keeps their history.
         </p>

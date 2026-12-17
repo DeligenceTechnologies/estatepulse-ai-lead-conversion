@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { OptedOutError } from '@/telnyx/sms.service';
+import { ZONE_HELD_REVIEW } from '@/common/utils/quiet-hours';
+import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, NOT_REACHED_REVIEW } from './followup.service';
 import { FollowupRunner } from './followup.runner';
 import { DEFAULT_LIMITS } from './journey';
 
@@ -19,20 +21,26 @@ function setup(steps: unknown[], currentStep: number) {
   };
   const prisma = {
     // timezone UTC: the lead's clock is the test clock, so the contact window never gets in the way here.
-    lead: { findUnique: vi.fn(async () => ({ firstName: 'Ana', phone: '+12895550100', timezone: 'UTC', status: 'follow_up', dncStatus: false, consentStatus: 'granted', automationPaused: false })) },
-    leadEvent: { create: vi.fn(async () => ({})), findFirst: vi.fn(async () => null as { createdAt: Date } | null), count: vi.fn(async () => 0) },
-    message: { findFirst: vi.fn(async (_args?: any): Promise<any> => null) },
-    call: { findFirst: vi.fn(async () => null as Record<string, unknown> | null) },
-    sequence: { findUnique: vi.fn(async () => ({ steps, closeOutHours: 48, closeOutUnresponsive: true })) },
+    lead: {
+      findUnique: vi.fn(async () => ({ firstName: 'Ana', phone: '+12895550100', timezone: 'UTC', status: 'follow_up', dncStatus: false, consentStatus: 'granted', automationPaused: false })),
+      update: vi.fn(async () => ({})),
+    },
+    leadEvent: { create: vi.fn(async () => ({})), findFirst: vi.fn(async (_args?: any) => null as { createdAt: Date } | null), count: vi.fn(async () => 0) },
+    // One text of the sequence got to the lead (not reported failed): the lead was reached.
+    message: { findFirst: vi.fn(async (_args?: any): Promise<any> => null), count: vi.fn(async () => 1) },
+    call: { findFirst: vi.fn(async () => null as Record<string, unknown> | null), count: vi.fn(async () => 0) },
+    sequence: { findUnique: vi.fn(async () => ({ steps, status: 'active', closeOutHours: 48, closeOutUnresponsive: true })) },
     organization: { findUnique: vi.fn(async () => ({ name: 'Acme Realty' })) },
     organizationSetting: { findUnique: vi.fn(async () => null as { contactCountries: string[] } | null) },
     calendarMeeting: { count: vi.fn(async () => 0) },
-    sequenceEnrollment: { update: vi.fn(async () => ({})) },
+    // updateMany: the claim check (stillMine); count 1 = still ours.
+    sequenceEnrollment: { update: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 1 })) },
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   };
   const followup = {
     guardrailsFor: vi.fn(async () => ({ timeZone: 'UTC', quiet: undefined, skipDays: [] as number[], limits: { ...DEFAULT_LIMITS } })),
     holdOnce: vi.fn(async () => undefined),
+    flagForPerson: vi.fn(async () => undefined),
     dueAt: vi.fn(async () => NOW),
     // As the real one: free to go is "now", read from its own clock unless it is handed one. Its own clock
     // is a little later than the run's (the time its queries took), here 1 ms with the test clock frozen.
@@ -43,9 +51,10 @@ function setup(steps: unknown[], currentStep: number) {
   const activity = { recordSms: vi.fn(), recordCallFailed: vi.fn(), markInvalid: vi.fn(async () => undefined), leadVariables: vi.fn(async () => ({ firstName: 'Ana', location: 'Austin' })) };
   const conversations = { appendOurMessage: vi.fn(async () => undefined) };
   const optOuts = { optOut: vi.fn(async () => ['lead-1']) };
+  const config = { get: vi.fn((key: string) => (key === 'FOLLOWUP_BATCH_SIZE' ? 20 : key === 'FOLLOWUP_POLL_MS' ? 60_000 : undefined)) };
   const runner = new FollowupRunner(
     prisma as any,
-    { get: vi.fn() } as any,
+    config as any,
     followup as any,
     sms as any,
     calls as any,
@@ -57,7 +66,7 @@ function setup(steps: unknown[], currentStep: number) {
   const row = { id: 'enr-1', organization_id: 'org-1', lead_id: 'lead-1', sequence_id: 'seq-1', current_step: currentStep, attempts: 1, enrolled_at: new Date('2026-10-25T10:00:00Z') };
   const execute = () => (runner as any).execute(row) as Promise<void>;
   const events = () => prisma.leadEvent.create.mock.calls.map((c: any[]) => c[0].data);
-  return { execute, prisma, tx, sms, calls, followup, conversations, optOuts, activity, events };
+  return { execute, runner, prisma, tx, sms, calls, followup, conversations, optOuts, activity, events };
 }
 
 describe('FollowupRunner last step', () => {
@@ -350,7 +359,7 @@ describe('FollowupRunner journey rules', () => {
     );
   });
 
-  it('does not close out as unresponsive a lead who talked on the last call', async () => {
+  it('does not close out as unresponsive a lead who talked on the last call, and asks a person to pick it up', async () => {
     const s = setup([voiceStep()], 2);
     s.prisma.call.findFirst.mockResolvedValue({ status: 'completed', disposition: 'connected', endedAt: NOW, createdAt: NOW });
     await s.execute();
@@ -358,6 +367,143 @@ describe('FollowupRunner journey rules', () => {
     expect(s.prisma.sequenceEnrollment.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'completed' }) }),
     );
+    expect(s.followup.flagForPerson).toHaveBeenCalledWith('lead-1', ANSWERED_REVIEW);
+  });
+
+  it('a lead who replied and then went quiet is flagged for a person, unless a callback they asked for is ahead', async () => {
+    const replied = setup([smsStep('one')], 2);
+    // An inbound text since the enrolment began.
+    replied.prisma.message.findFirst.mockImplementation(async (args: any) => (args?.where?.direction === 'inbound' && args.where.createdAt ? { id: 'm-1' } : null));
+    await replied.execute();
+    expect(replied.tx.lead.updateMany).not.toHaveBeenCalled();
+    expect(replied.followup.flagForPerson).toHaveBeenCalledWith('lead-1', ANSWERED_REVIEW);
+
+    const callback = setup([smsStep('one')], 2);
+    callback.prisma.message.findFirst.mockImplementation(async (args: any) => (args?.where?.direction === 'inbound' && args.where.createdAt ? { id: 'm-1' } : null));
+    callback.prisma.lead.findUnique.mockResolvedValue({ firstName: 'Ana', phone: '+1', timezone: 'UTC', status: 'follow_up', dncStatus: false, consentStatus: 'granted', automationPaused: false, callbackAt: new Date(NOW.getTime() + 86_400_000) } as any);
+    await callback.execute();
+    expect(callback.followup.flagForPerson).not.toHaveBeenCalled();
+  });
+
+  it('never marks unresponsive a lead no text or call reached; stops and flags it instead', async () => {
+    const s = setup([smsStep('one'), voiceStep()], 3);
+    s.prisma.message.count.mockResolvedValue(0); // every text reported failed (no 10DLC, blocked by the carrier...)
+    s.prisma.call.count.mockResolvedValue(0); // the dial failed
+    await s.execute();
+    expect(s.tx.lead.updateMany).not.toHaveBeenCalled();
+    expect(s.prisma.sequenceEnrollment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'stopped', stoppedReason: 'not_reached' }) }),
+    );
+    expect(s.followup.flagForPerson).toHaveBeenCalledWith('lead-1', NOT_REACHED_REVIEW);
+    // Delivered or not yet reported counts; failed does not.
+    expect(s.prisma.message.count).toHaveBeenCalledWith({ where: expect.objectContaining({ direction: 'outbound', deliveryStatus: { not: 'failed' } }) });
+  });
+
+  it('a pick-up the analysis never scored stops the sequence and goes to a person, not into silence', async () => {
+    const s = setup([voiceStep(), smsStep('two')], 2);
+    // Ended 11 minutes ago, past the wait for the analysis, and still no score.
+    s.prisma.call.findFirst.mockResolvedValue({ status: 'completed', disposition: 'connected', endedAt: new Date(NOW.getTime() - 11 * 60_000), createdAt: NOW, extractedIntel: null });
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.prisma.sequenceEnrollment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'stopped', stoppedReason: 'lead_talked' }) }),
+    );
+    expect(s.followup.flagForPerson).toHaveBeenCalledWith('lead-1', CALL_UNSCORED_REVIEW);
+  });
+});
+
+describe('FollowupRunner switched off, edited, or run by two servers', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('only claims steps of sequences that are on', async () => {
+    const s = setup([smsStep('one')], 1);
+    const queryRaw = vi.fn(async () => []);
+    (s.prisma as any).$queryRaw = queryRaw;
+    await (s.runner as any).claim();
+    const sql = (queryRaw.mock.calls[0] as unknown as [TemplateStringsArray])[0].join('?');
+    expect(sql).toContain("sequence_id IN (SELECT id FROM sequences WHERE status = 'active')");
+  });
+
+  it('a sequence switched off after the claim sends nothing, and the step stays due for when it is on again', async () => {
+    const s = setup([smsStep('one')], 1);
+    s.prisma.sequence.findUnique.mockResolvedValue({ steps: [smsStep('one')], status: 'inactive', closeOutHours: 48, closeOutUnresponsive: true } as any);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.prisma.sequenceEnrollment.update).toHaveBeenCalledWith({ where: { id: 'enr-1' }, data: { nextActionAt: NOW, attempts: 0, lockedBy: null, lockedAt: null } });
+  });
+
+  it('leaves a row alone when another server took its claim back while it waited in the batch', async () => {
+    const s = setup([smsStep('one')], 1);
+    s.prisma.sequenceEnrollment.updateMany.mockResolvedValue({ count: 0 });
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.prisma.sequenceEnrollment.update).not.toHaveBeenCalled();
+  });
+
+  it('checks the claim again right before sending', async () => {
+    const s = setup([smsStep('one')], 1);
+    s.prisma.sequenceEnrollment.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+  });
+
+  it('does not send a step the lead already got, after the steps were reordered', async () => {
+    const s = setup([{ ...smsStep('one'), id: 'step-a' }, { ...smsStep('two'), id: 'step-b' }], 2);
+    s.prisma.leadEvent.findFirst.mockImplementation(async (args: any) =>
+      args?.where?.type === 'step_sent' && JSON.stringify(args.where.AND ?? []).includes('step-b') ? ({ id: 'ev-1' } as any) : null,
+    );
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.events().some((e: any) => e.type === 'step_skipped' && /already got/.test(e.reason))).toBe(true);
+  });
+
+  it("logs the step's id with what it sent, so an edit can tell it was sent", async () => {
+    const s = setup([{ ...smsStep('one'), id: 'step-a' }, smsStep('two')], 1);
+    await s.execute();
+    await vi.waitFor(() => expect(s.events().find((e: any) => e.type === 'step_sent')?.payload).toEqual({ sequenceId: 'seq-1', step: 1, stepId: 'step-a' }));
+  });
+
+  it('a text that comes out empty is logged as skipped, not passed over in silence', async () => {
+    const s = setup([smsStep('{{lastName}}'), smsStep('two')], 1);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(s.events().some((e: any) => e.type === 'step_skipped' && /came out empty/.test(e.reason))).toBe(true));
+  });
+
+  it('after three days with no usable time zone the sequence pauses and the lead goes to a person', async () => {
+    const s = setup([smsStep('one')], 1);
+    s.prisma.lead.findUnique.mockResolvedValue({ firstName: 'Ana', phone: '+18005550100', normalizedPhone: '+18005550100', timezone: null, status: 'follow_up', dncStatus: false, consentStatus: 'granted', automationPaused: false } as any);
+    s.prisma.leadEvent.findFirst.mockImplementation(async (args: any) =>
+      args?.where?.type === 'contact_held' ? ({ createdAt: new Date(NOW.getTime() - 3 * 86_400_000 - 60_000) } as any) : null,
+    );
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.prisma.lead.update).toHaveBeenCalledWith({ where: { id: 'lead-1' }, data: { automationPaused: true } });
+    expect(s.followup.flagForPerson).toHaveBeenCalledWith('lead-1', ZONE_HELD_REVIEW);
+    expect(s.prisma.sequenceEnrollment.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'paused' }) }));
+  });
+
+  it('claims batch after batch while a full one comes back, up to a bound, so a bulk add goes out in minutes', async () => {
+    const s = setup([smsStep('one')], 1);
+    const row = (i: number) => ({ id: `enr-${i}`, organization_id: 'org-1', lead_id: 'lead-1', sequence_id: 'seq-1', current_step: 1, attempts: 1, enrolled_at: NOW });
+    const full = Array.from({ length: 20 }, (_, i) => row(i));
+    const claim = vi.spyOn(s.runner as any, 'claim').mockResolvedValueOnce(full).mockResolvedValueOnce(full).mockResolvedValueOnce([row(99)]);
+    const execute = vi.spyOn(s.runner as any, 'execute').mockResolvedValue(undefined);
+    vi.spyOn(s.runner as any, 'requeueStuck').mockResolvedValue(undefined);
+    await (s.runner as any).tick();
+    expect(claim).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(41);
+
+    const busy = setup([smsStep('one')], 1);
+    const always = vi.spyOn(busy.runner as any, 'claim').mockResolvedValue(full);
+    vi.spyOn(busy.runner as any, 'execute').mockResolvedValue(undefined);
+    vi.spyOn(busy.runner as any, 'requeueStuck').mockResolvedValue(undefined);
+    await (busy.runner as any).tick();
+    expect(always).toHaveBeenCalledTimes(5);
   });
 });
 

@@ -114,6 +114,8 @@ export const ENROLLMENT_STATUS_LABEL: Record<string, string> = { active: 'Runnin
 export const statusLine = (
   e: Pick<Enrollment, 'status' | 'currentStep' | 'awaitingReply' | 'nextActionAt' | 'stoppedReason' | 'lastError'>,
   now: number,
+  /** Its sequence is switched off: nothing goes out, the lead waits where it is. */
+  sequenceOff = false,
 ): StatusLine => {
   const tone: StatusTone = e.status === 'paused' || e.status === 'completed' || e.status === 'stopped' ? e.status : 'active';
   const label = ENROLLMENT_STATUS_LABEL[e.status] ?? e.status;
@@ -124,6 +126,7 @@ export const statusLine = (
   }
   // Paused means outreach is paused for the lead, not that the sequence is off.
   if (e.status === 'paused') return { label, tone, detail: 'Outreach is paused for this lead' };
+  if (sequenceOff) return { label: 'On hold', tone: 'paused', detail: 'The sequence is switched off' };
   const when = relative(e.nextActionAt, now);
   const title = e.nextActionAt ? new Date(e.nextActionAt).toLocaleString() : undefined;
   if (e.awaitingReply) return { label: 'Waiting for reply', tone: 'waiting', detail: `All sent · closes ${when}`, title };
@@ -133,5 +136,5 @@ export const statusLine = (
 /** The sequence a row belongs to, and whether it was deleted since. */
 export const sequenceOf = (e: Pick<Enrollment, 'sequenceCode'>, byCode: ReadonlyMap<string, Pick<Sequence, 'status' | 'steps'>>) => {
   const seq = e.sequenceCode ? byCode.get(e.sequenceCode) : undefined;
-  return { total: seq ? seq.steps.length : null, deleted: !seq || seq.status === 'archived' };
+  return { total: seq ? seq.steps.length : null, deleted: !seq || seq.status === 'archived', off: seq?.status === 'inactive' };
 };

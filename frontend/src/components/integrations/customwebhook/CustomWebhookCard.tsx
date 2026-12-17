@@ -19,8 +19,8 @@ export const CustomWebhookCard: React.FC<{
   return (
     <IntegrationTile
       logo={
-        <span className="w-10 h-10 rounded-xl grid place-items-center bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
-          <Webhook className="w-5 h-5" aria-hidden />
+        <span className="w-10 h-10 grid place-items-center text-amber-400 shrink-0">
+          <Webhook className="w-7 h-7" aria-hidden />
         </span>
       }
       name="Webhook"

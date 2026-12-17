@@ -424,7 +424,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['follow-up', 'followups', 'nurture', 'drip', 'sequence', 'add leads to sequence', 'archive sequence', 'delete sequence', 'warm lead sequence', 'cold lead sequence', 'sequence template', 'start from scratch', 'custom sequence'],
     who: 'Owners create and edit (owner app); needs automation.update.',
     where: 'Leads > Follow-ups',
-    body: "Open Follow-ups and click New sequence. Pick a template (each shows who it is for and its plan) or Start from scratch. The page shows who receives it, each step with its day, and If they never reply; click any of them to change it in the panel on the right (wait, only-if, message or call instructions, voicemail; move, duplicate, delete). Add step adds an AI call or a text. Preview shows what the lead gets. Click Create sequence. Leads join by themselves. Cards have an On/Off switch, Edit (then Save changes) and Delete.",
+    body: "Open Follow-ups and click New sequence. Pick a template (each shows who it is for and its plan) or Start from scratch. The page shows who receives it, each step with its day, and If the lead doesn’t respond; click any of them to change it in the panel on the right (wait, only-if, message or call instructions, voicemail; move, duplicate, delete). Add step adds an AI call or a text. Preview shows what the lead gets. Click Create sequence. Leads join by themselves. Cards have an On/Off switch (Off sends nothing; leads in it wait), Edit (then Save changes) and Delete.",
   },
   {
     id: 'follow-up-lead-responds',
@@ -432,7 +432,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['lead answered', 'picked up', 'lead replied', 'call me later', 'text me later', 'message me', 'sequence stopped', 'sequence paused', 'callback'],
     who: 'Anyone who can open Follow-ups.',
     where: 'Guide (/guide) > Follow-ups > When the lead responds',
-    body: "Answers the AI call: the sequence stops and what they said decides what is next (hot to an agent, warm or cold to that sequence). Asks for a call or text later: the AI schedules it and nothing else is sent before then. Texts back: the AI replies and the next step waits for the chat to go quiet (with AI texting off, the sequence pauses and the team is told). Books a meeting, says STOP or not interested: everything stops. Never responds: after the last step they are marked Unresponsive.",
+    body: "Answers the AI call: the sequence stops and what they said decides what is next (hot to an agent, warm or cold to that sequence). Asks for a call or text later: the AI schedules it and nothing else is sent before then. Texts back: the AI replies and the next step waits for the chat to go quiet (with AI texting off, the sequence pauses and the team is told). Books a meeting, says STOP or not interested: everything stops. Never responds: after the last step they are marked Unresponsive, unless nothing reached them (then flagged). Replied but booked nothing: flagged for an agent.",
   },
   {
     id: 'reconnect-app',

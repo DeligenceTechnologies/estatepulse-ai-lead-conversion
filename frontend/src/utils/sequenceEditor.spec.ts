@@ -4,6 +4,7 @@ import type { Sequence, StepDraft } from './sequencesApi';
 import {
   blankStep,
   clockLabel,
+  duplicateStep,
   closeOutSentence,
   contactRulesOf,
   effectiveOnlyIf,
@@ -157,8 +158,8 @@ describe('sequence editor: reading it back', () => {
   });
 
   it('reads the close-out back', () => {
-    expect(closeOutSentence(48, true)).toBe('they get 2 days to reply, then they’re marked Unresponsive');
-    expect(closeOutSentence(5, false)).toBe('they get 5 hours to reply, then they stay in Follow-up');
+    expect(closeOutSentence(48, true)).toBe('Wait 2 days after the final follow-up. If the lead doesn’t respond, update their status to Unresponsive.');
+    expect(closeOutSentence(5, false)).toBe('Wait 5 hours after the final follow-up. If the lead doesn’t respond, keep them in Follow-up.');
   });
 });
 
@@ -187,5 +188,21 @@ describe('sequence editor: contact rules, read-only', () => {
     const none = contactRulesOf(null);
     expect(none.hours).toBe('8 AM to 9 PM');
     expect(none.limits).toMatchObject({ callsPerDay: 2, smsPerDay: 3 });
+  });
+});
+
+describe('step ids', () => {
+  const stored = (id?: string) => ({ ...(id ? { id } : {}), stepOrder: 1, actionType: 'sms' as const, delayMinutes: 60, messageTemplate: 'Hi', voicePrompt: null, maxAttempts: 1 });
+
+  it('sends each loaded step back with its id, so leads in the sequence keep their place', () => {
+    const steps = [toEditorStep(stored('a1')), toEditorStep(stored())];
+    const payload = toPayload(steps);
+    expect(payload[0].id).toBe('a1');
+    expect('id' in payload[1]).toBe(false);
+  });
+
+  it('a duplicated step is a new step, without the id of the one it copies', () => {
+    const steps = duplicateStep([toEditorStep(stored('a1'))], 0);
+    expect(toPayload(steps).map((s) => s.id)).toEqual(['a1', undefined]);
   });
 });

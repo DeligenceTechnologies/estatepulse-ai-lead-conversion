@@ -123,13 +123,20 @@ describe('phone and sequence', () => {
     expect(phoneDisplay(null)).toBe('');
   });
 
-  it('marks a row whose sequence was deleted', () => {
+  it('marks a row whose sequence was deleted, or is switched off', () => {
     const byCode = new Map([
       ['cold', { status: 'active' as const, steps: [{}, {}] as never[] }],
       ['old', { status: 'archived' as const, steps: [{}] as never[] }],
+      ['held', { status: 'inactive' as const, steps: [{}] as never[] }],
     ]);
-    expect(sequenceOf(row({ sequenceCode: 'cold' }), byCode)).toEqual({ total: 2, deleted: false });
-    expect(sequenceOf(row({ sequenceCode: 'old' }), byCode)).toEqual({ total: 1, deleted: true });
-    expect(sequenceOf(row({ sequenceCode: null }), byCode)).toEqual({ total: null, deleted: true });
+    expect(sequenceOf(row({ sequenceCode: 'cold' }), byCode)).toEqual({ total: 2, deleted: false, off: false });
+    expect(sequenceOf(row({ sequenceCode: 'old' }), byCode)).toEqual({ total: 1, deleted: true, off: false });
+    expect(sequenceOf(row({ sequenceCode: 'held' }), byCode)).toEqual({ total: 1, deleted: false, off: true });
+    expect(sequenceOf(row({ sequenceCode: null }), byCode)).toEqual({ total: null, deleted: true, off: false });
+  });
+
+  it('a running row of a sequence that is switched off reads On hold, not due', () => {
+    const line = statusLine({ status: 'active', currentStep: 2, awaitingReply: false, nextActionAt: '2026-01-01T00:00:00Z', stoppedReason: null, lastError: null }, Date.parse('2026-01-02T00:00:00Z'), true);
+    expect(line).toEqual({ label: 'On hold', tone: 'paused', detail: 'The sequence is switched off' });
   });
 });
