@@ -6,6 +6,12 @@ const sms = (patch: Partial<StepDraft> = {}): StepDraft => ({ actionType: 'sms',
 const call = (patch: Partial<StepDraft> = {}): StepDraft => ({ actionType: 'voice', delayMinutes: 60, voicePrompt: 'Second try', ...patch });
 
 describe('stepProblem', () => {
+  it('refuses a text with a detail we cannot fill in, as the server does', () => {
+    expect(stepProblem(sms({ messageTemplate: 'Hi {{ firstName }}, {{brokerage}} here about {{location}}' }))).toBeNull();
+    expect(stepProblem(sms({ messageTemplate: 'Hi {{first_name}}' }))).toBe('{{first_name}} isn’t a detail we can fill in. Use the buttons under the message to add one.');
+    expect(stepProblem(sms({ messageTemplate: 'Hi {{name}} from {{agent}}' }))).toMatch(/^\{\{name\}\}, \{\{agent\}\} aren’t details/);
+  });
+
   it('passes steps the server takes', () => {
     expect(stepProblem(sms())).toBeNull();
     expect(stepProblem(call({ maxAttempts: 3 }))).toBeNull();

@@ -108,8 +108,8 @@ export const SequencePreview: React.FC<{
           <Flag className="w-3.5 h-3.5" />
         </span>
         <div className="min-w-0 pt-0.5">
-          <p className="text-xs font-semibold text-slate-100">If they never reply</p>
-          <p className="text-2xs text-slate-400 mt-0.5">After the last step, {closeOutSentence(p.closeOutHours, p.closeOutUnresponsive)}.</p>
+          <p className="text-xs font-semibold text-slate-100">If the lead doesn’t respond</p>
+          <p className="text-2xs text-slate-400 mt-0.5">{closeOutSentence(p.closeOutHours, p.closeOutUnresponsive)}</p>
         </div>
       </li>
     </ol>
@@ -117,7 +117,7 @@ export const SequencePreview: React.FC<{
     <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2">
       <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
         <OctagonX className="w-3.5 h-3.5 text-rose-300" />
-        It stops by itself when the lead…
+        The sequence stops automatically when the lead:
       </p>
       <ul className="flex flex-wrap gap-1.5">
         {STOP_RULES.map((s) => (

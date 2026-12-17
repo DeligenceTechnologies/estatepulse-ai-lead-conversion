@@ -10,7 +10,9 @@ import { isSyncActive } from '../../../utils/integrationsApi';
 import { formatDate } from '../../../lib/datetime';
 
 /**
- * The provider's logo from Nango's catalog. When there is none (catalog
+ * The provider's logo from Nango's catalog, on the card itself: no tile behind
+ * it, so it sits the same on the light and the dark theme (a bg-white tile
+ * turns near-black on the light theme). When there is none (catalog
  * unreachable) or it fails to load, its initials — never a guessed image.
  */
 export const ProviderLogo: React.FC<{ name: string; logoUrl: string | null; size?: 'sm' | 'md' | 'lg' }> = ({
@@ -20,7 +22,8 @@ export const ProviderLogo: React.FC<{ name: string; logoUrl: string | null; size
 }) => {
   const [failed, setFailed] = useState(false);
   const box = { sm: 'w-8 h-8 rounded-lg', md: 'w-10 h-10 rounded-xl', lg: 'w-14 h-14 rounded-2xl' }[size];
-  const img = { sm: 'w-5 h-5', md: 'w-6 h-6', lg: 'w-9 h-9' }[size];
+  const img = { sm: 'w-7 h-7', md: 'w-9 h-9', lg: 'w-12 h-12' }[size];
+  const showImage = Boolean(logoUrl) && !failed;
   const initials = name
     .split(/[\s.-]+/)
     .filter(Boolean)
@@ -28,10 +31,10 @@ export const ProviderLogo: React.FC<{ name: string; logoUrl: string | null; size
     .map((w) => w[0]!.toUpperCase())
     .join('');
   return (
-    <span className={`${box} shrink-0 flex items-center justify-center bg-white border border-slate-700/60 shadow-sm overflow-hidden`}>
-      {logoUrl && !failed ? (
+    <span className={`${box} shrink-0 flex items-center justify-center ${showImage ? '' : 'border border-slate-700/60'}`}>
+      {showImage ? (
         <img
-          src={logoUrl}
+          src={logoUrl ?? undefined}
           alt=""
           className={`${img} object-contain`}
           loading="lazy"
@@ -39,7 +42,7 @@ export const ProviderLogo: React.FC<{ name: string; logoUrl: string | null; size
           onError={() => setFailed(true)}
         />
       ) : (
-        <span className="text-xs font-bold text-slate-700" aria-hidden>
+        <span className="text-xs font-bold text-slate-300" aria-hidden>
           {initials || '?'}
         </span>
       )}
@@ -226,10 +229,11 @@ export const IntegrationTile: React.FC<{
     )}
     {logo}
     <div className="min-w-0 flex-1">
-      <h3 className="text-sm font-semibold text-white truncate">{name}</h3>
+      {/* The whole name and status, never cut short: a long one wraps onto a second line. */}
+      <h3 className="text-sm font-semibold text-white leading-snug break-words">{name}</h3>
       <p className="mt-0.5 flex items-center gap-1.5 text-2xs text-slate-400 min-w-0" title={lineTitle}>
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${DOT[tone]}`} aria-hidden />
-        <span className="truncate">{line}</span>
+        <span className="min-w-0 break-words">{line}</span>
       </p>
     </div>
     {action && <div className="relative shrink-0">{action}</div>}

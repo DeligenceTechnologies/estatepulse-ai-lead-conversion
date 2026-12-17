@@ -18,6 +18,15 @@ export const STEP_RULES = {
 
 const chars = (n: number) => n.toLocaleString('en-US');
 
+/** The lead details a text can use as {{name}}: MESSAGE_VARIABLES in backend/src/followup/journey.ts. */
+export const MESSAGE_VARIABLES = ['firstName', 'lastName', 'fullName', 'brokerage', 'location', 'budget', 'bedrooms', 'timeline', 'financingStatus'] as const;
+
+/** The {{names}} in a text that are not lead details we fill in (a typo like {{first_name}}), each once. */
+export function unknownVariables(text: string): string[] {
+  const known = new Set<string>(MESSAGE_VARIABLES);
+  return [...new Set([...text.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]))].filter((name) => !known.has(name));
+}
+
 /** What is wrong with one step, in words for the person editing it; null when it is fine. */
 export function stepProblem(step: StepDraft): string | null {
   const delay = step.delayMinutes;
@@ -29,6 +38,11 @@ export function stepProblem(step: StepDraft): string | null {
     if (!text) return 'Write the text this step sends.';
     if (text.length > STEP_RULES.maxSmsChars) {
       return `Shorten the text to ${chars(STEP_RULES.maxSmsChars)} characters or fewer (it has ${chars(text.length)}).`;
+    }
+    const unknown = unknownVariables(text);
+    if (unknown.length) {
+      const names = unknown.map((v) => `{{${v}}}`).join(', ');
+      return `${names} ${unknown.length === 1 ? 'isn’t a detail' : 'aren’t details'} we can fill in. Use the buttons under the message to add one.`;
     }
   } else if (step.actionType === 'voice') {
     const prompt = (step.voicePrompt ?? '').trim();

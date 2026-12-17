@@ -36,11 +36,11 @@ const preset = (key: string) => SEQUENCE_PRESETS.find((p) => p.key === key)!;
 describe('New sequence: templates and lead categories', () => {
   it('has a template for each of the five lead categories offered, none for the retired ones', () => {
     expect(OFFERED_SITUATIONS.map((t) => t.label)).toEqual([
-      'Never picked up or replied',
+      'No response',
       'Warm lead',
       'Cold lead',
-      'Wants a call back later',
-      'Cancelled their meeting',
+      'Requested a callback',
+      'Cancelled meeting',
     ]);
     for (const t of OFFERED_SITUATIONS) expect(presetFor(t.value)).toBeDefined();
   });
@@ -192,7 +192,7 @@ describe('SequencePreview', () => {
     const html = text(
       renderToString(
         <SequencePreview
-          joiners={['Cancelled their meeting']}
+          joiners={['Cancelled meeting']}
           steps={steps}
           totals={summarizeSteps(steps).totals}
           closeOutHours={48}
@@ -205,9 +205,9 @@ describe('SequencePreview', () => {
     );
     expect(html).toContain('sorry we missed you! Would you like to pick a new time to meet with Oakline Realty?');
     expect(html).toContain('only if no reply yet');
-    expect(html).toContain('It stops by itself when the lead');
-    expect(html).toContain('Books a meeting');
-    expect(html).toContain('they get 2 days to reply, then they’re marked Unresponsive');
+    expect(html).toContain('The sequence stops automatically when the lead:');
+    expect(html).toContain('Books an appointment');
+    expect(html).toContain('Wait 2 days after the final follow-up. If the lead doesn’t respond, update their status to Unresponsive.');
     expect(html).toContain('Day 4');
   });
 

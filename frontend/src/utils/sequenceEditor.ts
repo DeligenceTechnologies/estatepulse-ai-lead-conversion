@@ -30,6 +30,8 @@ let counter = 0;
 const newKey = () => `k${(counter++).toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
 export const toEditorStep = (s: StepDraft): EditorStep => ({
+  // Kept so a save tells the server which step is which: leads in the sequence keep their place.
+  ...(s.id ? { id: s.id } : {}),
   actionType: s.actionType,
   delayMinutes: s.delayMinutes,
   // Both texts are kept whatever the type, so switching a step to a call and back loses nothing.
@@ -77,8 +79,10 @@ export function insertStep(steps: EditorStep[], step: EditorStep, at: number): E
 export function duplicateStep(steps: EditorStep[], i: number): EditorStep[] {
   const source = steps[i];
   if (!source) return steps;
+  // A copy is a new step: it gets its own id from the server.
+  const { id: _sourceId, ...rest } = source;
   const copy: EditorStep = {
-    ...source,
+    ...rest,
     key: newKey(),
     wait: { ...source.wait },
     ...(source.onlyIf ? { onlyIf: { ...source.onlyIf } } : {}),
@@ -120,6 +124,7 @@ export function toPayload(steps: EditorStep[]): StepDraft[] {
   return steps.map((s, i) => {
     const onlyIf = effectiveOnlyIf(steps, i);
     return {
+      ...(s.id ? { id: s.id } : {}),
       actionType: s.actionType,
       delayMinutes: s.delayMinutes,
       maxAttempts: s.maxAttempts ?? 1,
@@ -177,8 +182,8 @@ export function delayLabel(delayMinutes: number, index: number): string {
 }
 
 /** What always ends a sequence early, whatever its steps say (the engine's rules; not settings). */
-export const STOP_RULES: readonly string[] = ['Talks to the AI on a call', 'Books a meeting', 'Says STOP or that they’re not interested'];
-export const TEXT_BACK_NOTE = 'If they text back, the AI replies and the next step waits until the chat goes quiet.';
+export const STOP_RULES: readonly string[] = ['Speaks with the AI on a call', 'Books an appointment', 'Says STOP or that they’re not interested'];
+export const TEXT_BACK_NOTE = 'If the lead replies by text, the AI responds and pauses the next follow-up until the conversation ends.';
 
 /**
  * A step added by hand: a day after the one before, empty, and sent only while
@@ -209,10 +214,14 @@ export function freeName(base: string, taken: string[]): string {
   }
 }
 
-/** The close-out read back: "they get 2 days to reply, then they’re marked Unresponsive". */
+/**
+ * The close-out read back: "Wait 2 days after the final follow-up. If the lead doesn’t respond,
+ * update their status to Unresponsive."
+ */
 export function closeOutSentence(hours: number, unresponsive: boolean): string {
   const time = Number.isFinite(hours) && hours > 0 ? describeMinutes(hours * 60) : 'some time';
-  return `they get ${time} to reply, then ${unresponsive ? 'they’re marked Unresponsive' : 'they stay in Follow-up'}`;
+  const then = unresponsive ? 'update their status to Unresponsive' : 'keep them in Follow-up';
+  return `Wait ${time} after the final follow-up. If the lead doesn’t respond, ${then}.`;
 }
 
 // ------------------------------------------------------------- contact rules
