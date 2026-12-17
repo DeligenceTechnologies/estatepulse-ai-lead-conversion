@@ -386,7 +386,7 @@ Never: `prisma migrate dev`, `prisma migrate reset` or `prisma db push` against 
 - Secrets live only in the GitHub `production` environment and in `shared/.env` on EC2 (mode 600).
   The archive is checked for `.env` files, and no `.env` is ever uploaded.
 - To rotate the deploy key: generate a new key (3.1), add it on EC2, update `EC2_SSH_KEY`, then delete the old line from `authorized_keys`.
-- The database answers on a public IP (`3.110.163.11:5432`). Make sure its security group allows 5432 only from this
+- The database answers on a public IP. Make sure its security group allows 5432 only from this
   EC2 instance (and trusted admin IPs), not from `0.0.0.0/0`.
 - Keep `master` protected (3.4 step 5) so production deploys only reviewed code.
 
