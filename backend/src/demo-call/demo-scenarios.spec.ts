@@ -3,7 +3,7 @@ import { DemoCallService } from './demo-call.service';
 import { DemoScenarioService } from './demo-scenario.service';
 import { DEFAULT_TEMPLATE } from '@/telnyx/assistant.service';
 import { DEFAULT_SCENARIOS, demoInstructions, demoTools, parseConfig, type DemoScenarioRecord } from './demo-scenarios';
-import { DemoToolsService, openSlots } from './demo-tools.service';
+import { DemoToolsService, goodbyeMs, openSlots } from './demo-tools.service';
 
 vi.mock('@/common/utils/crypto', () => ({ verifyTelnyxSignature: () => true }));
 
@@ -62,7 +62,7 @@ function setup(rows: DemoScenarioRecord[] | Error = DEFAULT_SCENARIOS, env: Reco
   const config = { get: vi.fn((k: string) => values[k]) };
   const fetchMock = vi.fn(async (_url: string, _init: RequestInit = {}) => ({ ok: true, status: 200, text: async () => '{}', json: async () => ({}) }));
   vi.stubGlobal('fetch', fetchMock);
-  const tools = new DemoToolsService(redis);
+  const tools = new DemoToolsService(redis, config as any);
   const scenarios = new DemoScenarioService(fakePrisma(rows) as any);
   const service = new DemoCallService(redis, config as any, scenarios, tools);
   const bodies = (part: string) =>
@@ -148,6 +148,7 @@ describe('demo scenarios: one number, one assistant', () => {
       'save_lead_details',
       'check_availability',
       'book_appointment',
+      'end_call',
       'hangup',
     ]);
     expect(toolNames((await answer('property-inquiry', '+12895550102')).started)).toEqual([
@@ -155,14 +156,16 @@ describe('demo scenarios: one number, one assistant', () => {
       'check_availability',
       'book_appointment',
       'get_property_details',
+      'end_call',
       'hangup',
     ]);
-    expect(toolNames((await answer('call-transfer', '+12895550103')).started)).toEqual(['save_lead_details', 'transfer_to_agent', 'hangup']);
+    expect(toolNames((await answer('call-transfer', '+12895550103')).started)).toEqual(['save_lead_details', 'transfer_to_agent', 'end_call', 'hangup']);
     expect(toolNames((await answer('appointment-scheduling', '+12895550104')).started)).toEqual([
       'save_lead_details',
       'check_availability',
       'book_appointment',
       'send_sms',
+      'end_call',
       'hangup',
     ]);
     expect(toolNames((await answer('live-actions', '+12895550105')).started)).toEqual([
@@ -170,6 +173,7 @@ describe('demo scenarios: one number, one assistant', () => {
       'send_sms',
       'update_crm',
       'record_do_not_contact',
+      'end_call',
       'hangup',
     ]);
   });
@@ -186,7 +190,12 @@ describe('demo scenarios: one number, one assistant', () => {
     expect(started.greeting).toBe(
       'Hi Priya, this is an AI assistant calling on behalf of RealtyVA. This is your Buyer Lead Qualification demo: I’ll call you the way I call every new buyer lead. Are you looking to buy a home sometime soon?'.replace('’', "'"),
     );
-    expect(started.assistant.instructions.startsWith(DEFAULT_TEMPLATE.instructions)).toBe(true);
+    // The app's buyer script, minus its own ending (the demo's end_call rules replace it).
+    const script = DEFAULT_TEMPLATE.instructions.replace(/\n*# Ending the call\n[^#]*$/, '');
+    expect(started.assistant.instructions.startsWith(script)).toBe(true);
+    expect(started.assistant.instructions).toContain('# Wrap up');
+    expect(started.assistant.instructions.match(/# Ending the call/g)).toHaveLength(1);
+    expect(started.assistant.instructions).not.toContain('then use the hangup tool. Never stay silent');
     expect(started.dynamic_variables.questionsToAsk).toContain('price range');
   });
 
@@ -196,7 +205,9 @@ describe('demo scenarios: one number, one assistant', () => {
     for (const [i, s] of DEFAULT_SCENARIOS.filter((x) => x.enabled).entries()) {
       const { started } = await answer(s.slug, `+1289555020${i}`);
       const shortName = s.label.replace(' to Agent', '').replace(' & Nurturing', '').replace(' During Calls', '');
-      expect(started.greeting).toContain(`This is your ${shortName} demo`);
+      expect(started.greeting).toMatch(new RegExp(`(This is your|for your) ${shortName} demo`));
+      // Every call ends itself: the shared ending rules are in every prompt.
+      expect(started.assistant.instructions).toContain('never wait for the person to say "bye"');
       expect(started.dynamic_variables.demo_name).toBe(s.label);
       expect(started.assistant.instructions).toContain('{{demo_name}}');
       greetings.push(started.greeting);
@@ -207,7 +218,8 @@ describe('demo scenarios: one number, one assistant', () => {
   it('gets the transfer call to the transfer fast: a short question list and an offer to connect', () => {
     const transfer = DEFAULT_SCENARIOS.find((s) => s.slug === 'call-transfer')!.config;
     expect(transfer.questions.length).toBeLessThanOrEqual(3);
-    expect(transfer.instructions).toContain('connect you with an agent right now');
+    expect(transfer.instructions).toContain('connect you with one of our agents right now');
+    expect(transfer.instructions).toContain('do not mention transferring until then');
   });
 
   it('uses the first scenario when none is picked (an older form)', async () => {
@@ -241,7 +253,7 @@ describe('demo scenarios: one number, one assistant', () => {
     const { answer } = setup([...DEFAULT_SCENARIOS, extra]);
     const { started } = await answer('open-house-follow-up');
     expect(started.greeting).toBe('Hi Priya, thanks for visiting the open house!');
-    expect(toolNames(started)).toEqual(['check_availability', 'book_appointment', 'hangup']);
+    expect(toolNames(started)).toEqual(['check_availability', 'book_appointment', 'end_call', 'hangup']);
   });
 
   it('carries on with the built-in scenarios while the table cannot be read', async () => {
@@ -299,7 +311,12 @@ describe('demo call tools', () => {
     expect(slots).toHaveLength(12);
     const booked = await use('book_appointment', { slot: slots[0], meeting_type: 'viewing' });
     expect(booked).toMatchObject({ ok: true, slot: slots[0] });
-    expect(booked.say).toContain('nothing is actually booked');
+    // With texting, the booking goes straight to the confirmation text, which explains both.
+    expect(booked.say).toContain('call send_sms with the confirmation straight away');
+    const text = await use('send_sms', { message: 'Your viewing is booked for tomorrow at 10 AM.' });
+    expect(text.say).toContain('Since this is a demo, nothing is really booked or sent');
+    expect(text.say).toContain('Never say the text is on its way');
+    expect(text.say).toContain('"Your viewing is booked for tomorrow at 10 AM."');
     expect(await use('book_appointment', { slot: slots[2] })).toMatchObject({ ok: true, slot: slots[2], released: slots[0] });
   });
 
@@ -326,6 +343,53 @@ describe('demo call tools', () => {
     expect((await use('send_sms', { message: 'hi' })).ok).toBe(false);
   });
 
+  it('ends every scenario’s call itself, right after the goodbye is spoken', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const slug of DEFAULT_SCENARIOS.filter((x) => x.enabled).map((x) => x.slug)) {
+        const { use, fetchMock, started } = await call(slug);
+        // Every scenario has end_call, and its prompt says to use it before the goodbye.
+        expect(toolNames(started)).toContain('end_call');
+        expect(started.assistant.instructions).toContain('Never say goodbye before calling end_call');
+        const goodbye = 'Thanks so much, Priya. Have a great day, goodbye!';
+        const r = await use('end_call', { goodbye });
+        expect(r).toMatchObject({ ok: true, goodbye });
+        expect(r.say).toContain(`"${goodbye}"`);
+        const hangups = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/calls/ccid-1/actions/hangup')).length;
+        const before = hangups();
+        // Not before the line has been said…
+        await vi.advanceTimersByTimeAsync(goodbyeMs(goodbye) - 100);
+        expect(hangups()).toBe(before);
+        // …then at once.
+        await vi.advanceTimersByTimeAsync(200);
+        expect(hangups()).toBe(before + 1);
+        // A second end_call does not hang up twice.
+        expect((await use('end_call', { goodbye: 'Bye!' })).say).toContain('Say nothing more');
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(hangups()).toBe(before + 1);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('times the hangup to the goodbye’s length: a few seconds, never cut short', () => {
+    expect(goodbyeMs('Bye!')).toBeGreaterThan(1500);
+    expect(goodbyeMs('Thanks so much, Priya. Have a great day, goodbye!')).toBeLessThan(7000);
+    expect(goodbyeMs('a'.repeat(100))).toBeGreaterThan(goodbyeMs('a'.repeat(50)));
+  });
+
+  it('explains a booking without texting as a demo booking, and a first CRM note as a practice record', async () => {
+    const seller = await call('seller-qualification');
+    const slot = ((await seller.use('check_availability')).slots as string[])[0];
+    const booked = await seller.use('book_appointment', { slot, meeting_type: 'valuation visit' });
+    expect(booked.say).toContain('since this is a demo nothing is really booked');
+    expect(booked.say).toContain('end the call with end_call');
+    const live = await call('live-actions');
+    expect((await live.use('update_crm', { status: 'qualified', note: 'Needs a yard' })).say).toContain('only a practice record');
+    expect((await live.use('update_crm', { status: 'qualified', note: 'Budget 500k' })).say).not.toContain('practice record');
+  });
+
   it('answers listing questions from the scenario’s property', async () => {
     const { use } = await call('property-inquiry');
     const r = await use('get_property_details');
@@ -338,8 +402,13 @@ describe('demo call tools', () => {
     const before = fetchMock.mock.calls.length;
     const r = await use('transfer_to_agent', { reason: 'requested_agent', summary: 'Priya, pre-approved for 600k, wants a Saturday showing' });
     expect(r).toMatchObject({ ok: true, mode: 'simulated', agent: 'Sarah' });
-    expect(r.say).toContain('In this demo nobody is rung');
-    expect(r.say).toContain('Priya, pre-approved for 600k, wants a Saturday showing');
+    // Says plainly it's a demo that can't reach a real person, never reads the summary out, and ends the call.
+    expect(r.say).toContain('you cannot put them through to a real person');
+    expect(r.say).toContain('Do not read out the summary');
+    expect(r.say).toContain('end the call with end_call');
+    // The summary goes to the (future) agent, not into what the AI says.
+    expect(r.handoff_summary).toBe('Priya, pre-approved for 600k, wants a Saturday showing');
+    expect(r.say).not.toContain('Priya, pre-approved');
     expect(fetchMock.mock.calls.length).toBe(before);
     expect((await use('transfer_to_agent', { reason: 'requested_agent', summary: 'again' })).ok).toBe(false);
   });
@@ -381,7 +450,7 @@ describe('scenario config', () => {
     expect(text).toContain('transfer_to_agent');
     expect(text).not.toContain('book_appointment');
     expect(text).toContain('{{questionsToAsk}}');
-    expect(demoTools({ ...transfer, capabilities: [] }, 'https://x').map((t: any) => t.type)).toEqual(['hangup']);
+    expect(demoTools({ ...transfer, capabilities: [] }, 'https://x').map((t: any) => t.webhook?.name ?? t.type)).toEqual(['end_call', 'hangup']);
   });
 
   it('keeps every starting greeting within Telnyx’s 3000 characters and every question key tool-safe', () => {
