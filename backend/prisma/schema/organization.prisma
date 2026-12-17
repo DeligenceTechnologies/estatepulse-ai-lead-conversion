@@ -44,6 +44,8 @@ model Organization {
   assistantActionItems   AssistantActionItem[]
   assistantFeedback      AssistantFeedback[]
   assistantMemories      AssistantMemory[]
+  aiSetting              OrganizationAiSetting?
+  aiUsageEvents          AiUsageEvent[]
   leadNotes              LeadNote[]
   knowledgeSuggestions   KnowledgeSuggestion[]
   accountSuspensions     AccountSuspension[]

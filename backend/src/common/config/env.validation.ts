@@ -186,6 +186,10 @@ export const envValidationSchema = Joi.object({
       .empty('')
       .when('AI_PROVIDER', { is: 'openai', then: Joi.when('ASSISTANT_ENABLED', { is: true, then: Joi.required() }) }),
     OPENAI_MODEL: Joi.string().empty('').default('gpt-5'),
+    // Seals organizations' own AI API keys (bring your own key) with AES-256-GCM: 32 random bytes, base64.
+    // Unset = organizations cannot connect their own key and every request uses RealtyVA's. Changing it makes
+    // every saved organization key unreadable (owners are asked to connect theirs again).
+    AI_KEY_ENCRYPTION_KEY: Joi.string().base64().empty('').optional(),
     // Assistant tools to switch off without a deploy, comma-separated (e.g. "text_send,meeting_book").
     // They stay in the model's tool list, so the prompt cache holds, but answer "switched off for now".
     ASSISTANT_DISABLED_TOOLS: Joi.string().empty('').default(''),

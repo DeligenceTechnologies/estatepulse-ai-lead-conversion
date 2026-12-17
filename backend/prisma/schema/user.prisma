@@ -46,6 +46,7 @@ model User {
   assistantThreads    AssistantThread[]
   slackLinks          SlackUserLink[]
   assistantMemories   AssistantMemory[]
+  aiUsageEvents       AiUsageEvent[]
   leadNotes           LeadNote[]            @relation("LeadNoteAuthor")
   suggestedKnowledge  KnowledgeSuggestion[] @relation("KnowledgeSuggestedBy")
   decidedKnowledge    KnowledgeSuggestion[] @relation("KnowledgeDecidedBy")

@@ -48,7 +48,7 @@ export class AiKeys {
 
   info(provider: AiProvider): AiKeyInfo {
     const key = this.get(provider);
-    return { variable: AI_KEY_VARIABLE[provider], set: Boolean(key), hint: key ? hint(key) : null };
+    return { variable: AI_KEY_VARIABLE[provider], set: Boolean(key), hint: key ? keyHint(key) : null };
   }
 
   private refresh(): void {
@@ -82,7 +82,7 @@ export class AiKeys {
 }
 
 /** "sk-ant-api03-abc…xyz1" -> "sk-ant-…xyz1". */
-const hint = (key: string): string => {
+export const keyHint = (key: string): string => {
   const head = key.match(/^(sk-(?:ant-|proj-)?)/)?.[1] ?? key.slice(0, 3);
   return key.length <= 12 ? `${head}…` : `${head}…${key.slice(-4)}`;
 };

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
+  Gauge,
   Users,
   MessageSquare,
   PhoneCall,
@@ -110,6 +111,7 @@ export function useOwnerNav(): NavGroup[] {
         // The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard.
         ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask RealtyVA', icon: Sparkles, hint: 'Ask questions about your leads, calls and team in plain English' }] : []),
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Today at a glance: new leads, calls, bookings and conversion' },
+        { id: 'ai_usage', label: 'AI Usage', icon: Gauge, hint: 'Requests and tokens used by Ask RealtyVA' },
       ],
     },
     {

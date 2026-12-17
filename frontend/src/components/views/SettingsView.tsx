@@ -9,6 +9,7 @@ import {
   LocateFixed,
   Mail,
   Palette,
+  PlugZap,
   RotateCcw,
   Save,
   Settings2,
@@ -43,15 +44,17 @@ import { Button } from '../common/Button';
 import { AppearanceSettings } from '../settings/AppearanceSettings';
 import { BillingSettings } from '../billing/BillingSettings';
 import { AssistantSettings } from '../settings/AssistantSettings';
+import { AiConnectionSettings } from '../settings/AiConnectionSettings';
 import { browserTimeZone } from '../../lib/validation';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
-type SettingsTab = 'general' | 'calendar' | 'assistant' | 'billing' | 'appearance';
+type SettingsTab = 'general' | 'calendar' | 'assistant' | 'ai-connection' | 'billing' | 'appearance';
 
 const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ElementType }[] = [
   { id: 'general', label: 'General', hint: 'Timezone & business hours', icon: Settings2 },
   { id: 'calendar', label: 'Calendar', hint: 'Calendly or Cal.com, and booked meetings', icon: CalendarDays },
   { id: 'assistant', label: 'Ask RealtyVA', hint: 'On or off, monthly limit, microphone, log', icon: Sparkles },
+  { id: 'ai-connection', label: 'AI Connection', hint: "RealtyVA's AI or your own API key", icon: PlugZap },
   // Billing is hidden for now, like Plans & Billing in the sidebar; it comes back later. Uncomment to show it again.
   // { id: 'billing', label: 'Billing', hint: 'Plan, usage & invoices', icon: CreditCard },
   { id: 'appearance', label: 'Appearance', hint: 'Theme, brand color & buttons', icon: Palette },
@@ -521,6 +524,8 @@ export const SettingsView: React.FC = () => {
   };
 
   if (requested === 'telnyx') return <Navigate to={pathForView('ai_settings')} replace />;
+  // The old name of the AI Connection tab.
+  if (requested === 'ai-keys') return <Navigate to={`${pathForView('settings')}?tab=ai-connection`} replace />;
 
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto text-slate-100">
@@ -577,6 +582,7 @@ export const SettingsView: React.FC = () => {
 
           {tab === 'calendar' && <ConnectCalendar />}
           {tab === 'assistant' && <AssistantSettings />}
+          {tab === 'ai-connection' && <AiConnectionSettings />}
 
           {tab === 'billing' && <BillingSettings />}
 

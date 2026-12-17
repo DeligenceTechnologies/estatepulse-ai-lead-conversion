@@ -18,6 +18,7 @@ import { AssistantConfig } from './assistant.config';
 import { contextBlock } from './assistant.prompt';
 import { AssistantThreadService, MAX_THREAD_MESSAGES, toActionView } from './assistant-thread.service';
 import { AssistantUsageService } from './assistant-usage.service';
+import { AiConnectionService } from './byok/ai-connection.service';
 import { AiPlatformService } from './platform/ai-platform.service';
 import type { SendMessageDto } from './dto/send-message.dto';
 import type { EventSink } from './event-stream';
@@ -53,11 +54,18 @@ export class AssistantService {
     private readonly compactor: AssistantCompactor,
     private readonly memory: AssistantMemoryService,
     @Optional() private readonly platform?: AiPlatformService,
+    @Optional() private readonly connection?: AiConnectionService,
   ) {}
 
-  /** On for the server (.env) and in the admin console, with the provider's key in place. */
-  private async serverEnabled(): Promise<boolean> {
-    return this.config.enabled && (this.platform ? await this.platform.enabled() : true);
+  /**
+   * On for the server (.env) and in the admin console, with a key to answer: RealtyVA's own, or for an
+   * office that connected its own key, the office's (RealtyVA's need not be set for it).
+   */
+  private async serverEnabled(auth?: AuthContext): Promise<boolean> {
+    if (!this.config.enabled) return false;
+    if (!this.platform) return true;
+    if (auth && this.connection && (await this.connection.usesOwnKey(auth.organizationId))) return this.platform.switchesOn();
+    return this.platform.enabled();
   }
 
   async status(auth: AuthContext) {
@@ -65,7 +73,7 @@ export class AssistantService {
       this.entitlements.get(auth.organizationId),
       this.settings.get(auth.organizationId),
       this.usage.summary(auth.organizationId),
-      this.serverEnabled(),
+      this.serverEnabled(auth),
     ]);
     return {
       // On for this server and for this office.
@@ -238,11 +246,14 @@ export class AssistantService {
   }
 
   private async admit(auth: AuthContext): Promise<void> {
-    if (!(await this.serverEnabled())) throw new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
+    if (!(await this.serverEnabled(auth))) throw new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
     if (!(await this.settings.get(auth.organizationId)).enabled) {
       throw new AppError('ASSISTANT_OFF_FOR_OFFICE', 'Your office has turned the assistant off. An owner can turn it on in Settings > Ask RealtyVA.', undefined, 403);
     }
     await this.limits.consume(auth.userId);
+    // An office on its own key whose key is missing or was refused hears so now, before anything is sent,
+    // and never falls back to RealtyVA's key without a word.
+    if (this.connection) await this.connection.route(auth.organizationId);
     await this.usage.assertWithinBudget(auth.organizationId);
   }
 }

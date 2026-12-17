@@ -57,8 +57,9 @@ export class AssistantCompactor {
         messages: withSummaryRequest(replayed(notes, rows)),
         onText: () => undefined,
         signal,
+        context: { orgId, userId: auth.userId, feature: 'chat_summary' },
       });
-      await this.usage.record(orgId, turn.model, turn.usage);
+      if (turn.keyMode !== 'PERSONAL_KEY') await this.usage.record(orgId, turn.model, turn.usage);
 
       const summary = turn.content
         .flatMap((b) => (b.type === 'text' && typeof b.text === 'string' ? [b.text] : []))

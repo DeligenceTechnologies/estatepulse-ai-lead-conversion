@@ -12,6 +12,7 @@ import type { AuthRole, Role } from './api';
  */
 export const VIEW_PERMISSION: Partial<Record<AppView, string>> = {
   assistant: 'assistant.use', // /v1/assistant
+  ai_usage: 'assistant.use', // /v1/ai-usage, /v1/ai-settings
   dashboard: 'lead.read', // GET /dashboard
   leads: 'lead.read', // GET /v1/leads
   appointments: 'lead.read', // GET /appointments

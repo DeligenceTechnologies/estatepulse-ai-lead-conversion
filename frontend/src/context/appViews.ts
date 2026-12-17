@@ -38,6 +38,8 @@ const APP_VIEWS = [
   'pricing',
   // Live API: requests to the RealtyVA team (/api/v1/support). Everyone may open it.
   'support',
+  // Live API: AI token usage, with which AI the office runs on (/v1/ai-usage, /v1/ai-settings).
+  'ai_usage',
 ] as const;
 
 export type AppView = (typeof APP_VIEWS)[number];
@@ -51,6 +53,8 @@ const RENAMED_VIEWS: Record<string, AppView> = {
   calendar_members: 'agents',
   // Team Availability was removed; old links land on Appointments.
   team_availability: 'appointments',
+  // The AI connection moved to Settings › AI Connection; its old page link lands on AI Usage.
+  ai_connection: 'ai_usage',
 };
 
 const viewId = (pathname: string): string => pathname.replace(/^\/+|\/+$/g, '').replace(/-/g, '_');
