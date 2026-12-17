@@ -1,0 +1,96 @@
+/// Whose API key answers an organization's AI requests.
+enum AiKeyMode {
+  /// RealtyVA's own key (the .env's), counted against the organization's monthly allowance and, later, its credits.
+  APP_KEY
+  /// The organization's own provider key (bring your own key). Their provider bills them; no allowance or credits are used.
+  PERSONAL_KEY
+
+  @@map("ai_key_mode")
+}
+
+/// The result of the last check of an organization's own API key with its provider.
+enum AiKeyStatus {
+  /// Saved but not checked yet (never stays like this for long: saving checks it).
+  UNTESTED
+  CONNECTED
+  /// The provider refused the key (wrong, revoked or expired) or it may not use the chosen model.
+  INVALID
+  /// The check could not finish (provider down, rate limited, out of credit); the key may still be good.
+  ERROR
+
+  @@map("ai_key_status")
+}
+
+enum AiUsageStatus {
+  SUCCESS
+  FAILED
+
+  @@map("ai_usage_status")
+}
+
+/// One organization's AI connection: whose API key answers everyone in the organization (RealtyVA's, or the organization's
+/// own key: bring your own key). Set by an owner in Settings > AI Connection; every member uses it.
+/// The key is sealed with AES-256-GCM (AI_KEY_ENCRYPTION_KEY in the .env, never in the database) and bound
+/// to this organization and provider, so a sealed value copied to another row does not open. No route returns it.
+model OrganizationAiSetting {
+  id              String      @id @default(uuid(7)) @db.Uuid
+  orgId           String      @unique @map("organization_id") @db.Uuid
+  mode            AiKeyMode   @default(APP_KEY)
+  /// claude or openai; null until a key is saved.
+  provider        String?     @db.VarChar(20)
+  /// The model the organization's key answers with; null = the platform's model for that provider.
+  model           String?     @db.VarChar(64)
+  encryptedKey    String?     @map("encrypted_key")
+  /// What the settings screen may show of the key: "sk-ant-…x9Qa". Never more.
+  keyHint         String?     @map("key_hint") @db.VarChar(32)
+  status          AiKeyStatus @default(UNTESTED)
+  /// Why the last check or request with the key failed, in words for people. Never the key.
+  statusMessage   String?     @map("status_message") @db.VarChar(300)
+  lastValidatedAt DateTime?   @map("last_validated_at") @db.Timestamptz(6)
+  /// The owner who last changed the connection.
+  updatedBy       String?     @map("updated_by") @db.Uuid
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@map("organization_ai_settings")
+}
+
+/// One request to an AI provider: who made it, with whose key, on which model, and the tokens the provider
+/// reported. Never the prompt or the answer. Failed requests are kept with what went wrong and only the
+/// tokens the provider actually reported (none, usually). The basis of the usage screen and, later, credits.
+model AiUsageEvent {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  orgId            String        @map("organization_id") @db.Uuid
+  /// Null once the user is deleted; the organization keeps the record.
+  userId           String?       @map("user_id") @db.Uuid
+  provider         String        @db.VarChar(20)
+  model            String        @db.VarChar(64)
+  /// What asked: virtual_assistant (Ask RealtyVA) or chat_summary (its notes on a long chat).
+  feature          String        @db.VarChar(40)
+  mode             AiKeyMode
+  /// Every input token, whether billed fresh, read from the prompt cache or written to it.
+  inputTokens      Int           @default(0) @map("input_tokens")
+  outputTokens     Int           @default(0) @map("output_tokens")
+  /// Of inputTokens, read from the prompt cache.
+  cacheReadTokens  Int           @default(0) @map("cache_read_tokens")
+  /// Of inputTokens, written to the prompt cache.
+  cacheWriteTokens Int           @default(0) @map("cache_write_tokens")
+  totalTokens      Int           @default(0) @map("total_tokens")
+  /// What an APP_KEY request cost RealtyVA in US dollars × 1,000,000 at the price list of the day; null for PERSONAL_KEY.
+  costMicros       Int?          @map("cost_micros")
+  status           AiUsageStatus
+  /// On FAILED: invalid_key, permission_denied, model_not_found, rate_limited, out_of_credit, unavailable, cancelled or provider_error.
+  errorCategory    String?       @map("error_category") @db.VarChar(40)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([orgId, provider, model, createdAt])
+  @@index([orgId, mode, createdAt])
+  @@map("ai_usage_events")
+}
