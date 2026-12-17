@@ -174,8 +174,8 @@ export class DemoCallService {
 
     const rid = (await this.history?.placing(visitor)) ?? null;
     try {
-      // Ready before dialing, so the AI speaks the moment the call is answered.
-      await this.assistantId(env.apiKey);
+      // Ready before dialing, voice included, so the AI speaks the moment the call is answered.
+      await this.syncVoice(env.apiKey, await this.assistantId(env.apiKey));
       const connectionId = await this.connection(env.apiKey, env.fromNumber);
       const state: DemoState = { demo: 1, firstName, ...(company ? { company } : {}), scenario: scenario.slug, ...(rid ? { rid } : {}) };
       const placed = await telnyx<{ data?: { call_control_id?: string } }>(env.apiKey, '/calls', {
@@ -232,7 +232,6 @@ export class DemoCallService {
       this.logger.error(`Demo assistant unavailable: ${error.message}`);
       return null;
     });
-    if (assistant) await this.syncVoice(env.apiKey, assistant);
     const token =
       assistant &&
       (await this.tools.open(scenario.slug, scenario.config, { firstName: state.firstName, brokerage, callControlId: ccid }).catch((error: Error) => {
@@ -378,8 +377,9 @@ export class DemoCallService {
   }
 
   /**
-   * Gives an existing demo assistant the demo voice and speed, once per process. Best effort: if
-   * Telnyx refuses, the call still goes ahead in the assistant's current voice.
+   * Gives an existing demo assistant the demo voice and speed, once per process. Done before dialing
+   * (dial), never once the call is answered: the person would hear silence while Telnyx replies.
+   * Best effort: if Telnyx refuses, the call still goes ahead in the assistant's current voice.
    */
   private async syncVoice(apiKey: string, id: string): Promise<void> {
     if (this.voiceSynced === id) return;
@@ -418,6 +418,8 @@ export class DemoCallService {
         const id = json.data?.id ?? json.id;
         if (!id) throw new Error('Telnyx created the demo assistant but returned no id');
         await this.redis.client.set(ASSISTANT_KEY, id);
+        // Created with the demo voice already: nothing for syncVoice to do.
+        this.voiceSynced = id;
         this.logger.log(`Demo AI assistant created: ${id} (set DEMO_TELNYX_ASSISTANT_ID to keep it)`);
         return id;
       }

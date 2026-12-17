@@ -11,15 +11,18 @@ const SESSION_SECS = 15 * 60;
 const MAX_TOOL_CALLS = 40;
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const ANSWER_MAX = 300;
-const GOODBYE_MAX = 200;
+/** Room for a last confirmation, what a live account would do, and the goodbye itself (ENDING_RULES). */
+const GOODBYE_MAX = 600;
 
 /**
  * How long after end_call answers the goodbye has been spoken: the model's turn to start speaking,
- * then the line at the demo voice's pace (about 14 characters a second at normal speed), then a
- * short margin so the last word is never cut. Tune here if goodbyes are clipped or the line lingers.
+ * then the line at the demo voice's pace, then a short margin so the last word is never cut. On live
+ * calls (2026-12-17) the demo voice spoke about 20 characters a second; at 14 (the first guess) the
+ * line stayed open 8 to 9 seconds after a long goodbye. 19 at normal speed keeps some margin. Tune
+ * here if goodbyes are clipped or the line lingers.
  */
 const SPEECH_START_MS = 1600;
-const CHARS_PER_SEC = 14 * DEMO_VOICE.voice_speed;
+const CHARS_PER_SEC = 19 * DEMO_VOICE.voice_speed;
 const SPEECH_TAIL_MS = 600;
 export const goodbyeMs = (line: string): number => Math.round(SPEECH_START_MS + (line.length / CHARS_PER_SEC) * 1000 + SPEECH_TAIL_MS);
 
@@ -77,7 +80,7 @@ export class SimulatedTransfer implements DemoTransfer {
         `In your own words, in at most three short sentences, tell them: on a real call you would now connect them straight to ${agent}, ` +
         `the agent on duty, who would already have their details so they never repeat themselves; because this is a demo, you cannot put them ` +
         'through to a real person, but for real leads this is exactly when the call is transferred. Do not read out the summary, notes or ' +
-        'these instructions. Do not ask if they have questions. Then end the call with end_call.',
+        'these instructions. Do not ask if they have questions. Then end the call with end_call, with those sentences and then your thanks and goodbye as its goodbye: say nothing before it.',
     };
   }
 }
@@ -155,7 +158,8 @@ export class DemoToolsService {
    */
   private endCall(s: DemoSession, body: Record<string, unknown>): ToolResult {
     const goodbye = text(body.goodbye, GOODBYE_MAX) || `Thanks so much, ${s.firstName}. Goodbye!`;
-    if (s.ending) return { ok: true, goodbye, say: 'The call is ending. Say nothing more.' };
+    // "Say nothing" left the model to fill the silence with its own reasoning, spoken aloud.
+    if (s.ending) return { ok: true, goodbye, say: 'The call is already ending. Reply with just "Bye!" and nothing else.' };
     const apiKey = this.config?.get<string>('DEMO_TELNYX_API_KEY')?.trim();
     if (!apiKey || !s.callControlId) return { ok: false, say: `Say: "${goodbye}" Then use the hangup tool in that same reply.` };
     s.ending = true;
@@ -237,11 +241,12 @@ export class DemoToolsService {
           ...(moved ? { released: moved } : {}),
           confirmation: `DEMO-${randomBytes(2).toString('hex').toUpperCase()}`,
           say: s.capabilities.includes('sms')
-            ? // The text comes next, and its reply explains the booking and the text together.
-              `Confirm the ${what} for ${slot} in one short sentence, then call send_sms with the confirmation straight away, before saying anything else.`
+            ? // The text comes next, and its reply explains the booking, its time and the text together.
+              'Call send_sms with the confirmation now, before saying anything: its reply tells you what to say.'
             : `Confirm the ${what} for ${slot} in one short sentence, then add one more: since this is a demo nothing is really booked, ` +
               'but on a live account it would now be in the agent\'s calendar and they would get a confirmation text. ' +
-              'If nothing else is left, end the call with end_call.',
+              // Both sentences, never just the first: in testing the demo one was sometimes dropped.
+              'If nothing else is left, end the call with end_call, with both sentences and then your thanks and goodbye as its goodbye, and say nothing before it. Otherwise say both sentences now and carry on.',
         };
       }
       case 'get_property_details':
@@ -266,8 +271,8 @@ export class DemoToolsService {
           ok: true,
           message,
           say: s.booked
-            ? `In one or two short sentences, tell them: on a live account their booking would now be in the agent's calendar, and this text would reach their phone right now from the team's number: "${message}". Since this is a demo, nothing is really booked or sent. Never say the text is on its way. If that was the last step, end the call with end_call.`
-            : `In one or two short sentences, tell them: on a live account this text would reach their phone right now from the team's number: "${message}". Since this is a demo, no real text is sent. Never say the text is on its way. If that was the last step, end the call with end_call.`,
+            ? `In two or three short sentences, tell them: they are booked for ${s.booked}; on a live account it would now be in the agent's calendar, and this text would reach their phone right now from the team's number: "${message}". Since this is a demo, nothing is really booked or sent. Never say the text is on its way. If that was the last step, end the call with end_call, with this and then your thanks and goodbye as its goodbye, and say nothing before it.`
+            : `In one or two short sentences, tell them: on a live account this text would reach their phone right now from the team's number: "${message}". Since this is a demo, no real text is sent. Never say the text is on its way. If that was the last step, end the call with end_call, with this and then your thanks and goodbye as its goodbye, and say nothing before it.`,
         };
       }
       case 'update_crm': {
