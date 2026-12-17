@@ -1,5 +1,6 @@
 # Every pull request (and every push to master / master-staging) must type-check,
-# pass its unit tests and build, for the backend and the frontend.
+# pass its unit tests and build the frontend. The backend has its own workflow,
+# backend-ci.yml, which backend-deploy.yml also runs before every production deploy.
 #
 # Why the type check is its own step: `vite build` and vitest strip types without
 # checking them, so code that does not compile can still build and pass tests,
@@ -27,45 +28,6 @@ env:
   PNPM_VERSION: '9.15.0'
 
 jobs:
-  backend:
-    name: Backend
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: backend
-    env:
-      # The Prisma schema reads these; nothing in CI connects to a database.
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
-      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-          cache-dependency-path: backend/pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Generate Prisma client
-        run: pnpm prisma:generate
-
-      - name: Type check
-        run: pnpm lint
-
-      - name: Unit tests
-        run: pnpm test
-
-      - name: Build
-        run: pnpm build
-
   frontend:
     name: Frontend
     runs-on: ubuntu-latest

@@ -1,0 +1,172 @@
+# Backend CI: type check, unit tests, build, migration checks, and (when asked) the
+# release archive that backend-deploy.yml ships to EC2.
+#
+# Runs on pull requests and on pushes to master-staging that touch the backend. On
+# master it is not triggered directly: backend-deploy.yml calls it, so a deploy always
+# ships exactly the build this CI checked.
+#
+# npm, not pnpm: EC2 installs with `npm ci` from backend/package-lock.json, so CI does too.
+
+name: Backend CI
+
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-ci.yml'
+      - '.github/workflows/backend-deploy.yml'
+  push:
+    branches: [master-staging]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-ci.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      package:
+        description: Build and upload the release archive for deployment
+        type: boolean
+        default: false
+    outputs:
+      release-id:
+        description: YYYYmmddHHMMSS-<sha>, the release directory name on EC2
+        value: ${{ jobs.backend.outputs.release-id }}
+      artifact-name:
+        description: Name of the uploaded release archive artifact
+        value: ${{ jobs.backend.outputs.artifact-name }}
+
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Cancel superseded PR runs only; never a run that a deploy is waiting on.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    outputs:
+      release-id: ${{ steps.package.outputs.release-id }}
+      artifact-name: ${{ steps.package.outputs.artifact-name }}
+
+    # Throwaway database for the migration checks. Not production; nothing else uses it.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+      SHADOW_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_shadow
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: backend/.nvmrc
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      # `vite build` and vitest strip types without checking them; this is what catches a bad merge.
+      - name: Type check
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Check build output
+        run: |
+          test -f dist/server.js || { echo "::error::dist/server.js missing"; exit 1; }
+          for f in nanp-regions phone-timezones tz-aliases; do
+            test -f "dist/common/data/$f.json" || { echo "::error::dist/common/data/$f.json missing"; exit 1; }
+          done
+
+      # A schema change without a migration would reach production as a schema the
+      # database does not have. Both must agree before anything ships.
+      - name: Migrations match the schema
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE ci_shadow' >/dev/null
+          if ! npx prisma migrate diff \
+                --from-migrations prisma/migrations \
+                --to-schema-datamodel prisma/schema \
+                --shadow-database-url "$SHADOW_DATABASE_URL" \
+                --exit-code; then
+            echo "::error::prisma/schema and prisma/migrations differ. Create a migration with 'npx prisma migrate dev --name <change>' and commit it."
+            exit 1
+          fi
+
+      - name: Package release
+        id: package
+        if: inputs.package
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          release_id="$(date -u +%Y%m%d%H%M%S)-${SHA::12}"
+          # Only what runs in production. No src, tests, node_modules or .env:
+          # EC2 installs its own node_modules and keeps .env in shared/.
+          tar -czf "$RUNNER_TEMP/release.tgz" \
+            dist prisma prisma.config.ts package.json package-lock.json .nvmrc deploy
+          echo "release-id=$release_id" >>"$GITHUB_OUTPUT"
+          echo "artifact-name=backend-release-$release_id" >>"$GITHUB_OUTPUT"
+          echo "Release $release_id: $(du -h "$RUNNER_TEMP/release.tgz" | cut -f1)"
+          tar -tzf "$RUNNER_TEMP/release.tgz" | grep -vE '^(dist|prisma/migrations)/.+' || true
+
+      # Install the archive the way EC2 will (production dependencies only) and migrate a
+      # fresh database with it, so a missing file or dependency fails here, not on the server.
+      - name: Smoke test the release archive
+        if: inputs.package
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir smoke && tar -xzf release.tgz -C smoke && cd smoke
+          if find . -name '.env*' | grep -q .; then echo "::error::archive contains an .env file"; exit 1; fi
+          npm ci --omit=dev --no-audit --no-fund --loglevel=error
+          # typescript stays: it is an optional peer of prisma, which npm installs. vitest is dev-only.
+          test ! -e node_modules/vitest || { echo "::error::dev dependencies leaked into the production install"; exit 1; }
+          ./node_modules/.bin/prisma generate >/dev/null
+          ./node_modules/.bin/prisma migrate deploy
+          ./node_modules/.bin/prisma migrate diff \
+            --from-schema-datasource prisma/schema \
+            --to-schema-datamodel prisma/schema \
+            --exit-code
+          bash -n deploy/deploy.sh deploy/rollback.sh deploy/healthcheck.sh deploy/lib.sh
+          node -e "require('./deploy/ecosystem.config.cjs')"
+
+      - name: Upload release archive
+        if: inputs.package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.artifact-name }}
+          path: ${{ runner.temp }}/release.tgz
+          retention-days: 14
+          if-no-files-found: error

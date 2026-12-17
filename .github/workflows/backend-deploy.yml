@@ -1,0 +1,126 @@
+# Backend deploy: on every push to master that touches the backend, run Backend CI,
+# then ship its build to EC2 and switch production to it (backend/deploy/deploy.sh).
+#
+# - Only master deploys. A manual run from any other branch is refused.
+# - The deploy job uses the `production` environment: its secrets live there, and its
+#   required reviewer approves each deploy (docs/CICD_SETUP.md, step 4).
+# - One deploy at a time; a newer push waits for the running one instead of cancelling it.
+# - The build happens on GitHub. EC2 only unpacks, installs production dependencies,
+#   migrates, switches the symlink and reloads PM2.
+
+name: Backend Deploy
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-ci.yml'
+      - '.github/workflows/backend-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      cutover:
+        description: First deploy only. Replace the PM2 process that runs from the old git checkout.
+        type: boolean
+        default: false
+
+concurrency:
+  group: production-backend-deploy
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  APP_ROOT: /var/www/estatepulse
+
+jobs:
+  ci:
+    name: CI
+    if: github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/backend-ci.yml
+    with:
+      package: true
+    permissions:
+      contents: read
+
+  deploy:
+    name: Deploy to EC2
+    needs: ci
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      actions: read
+    env:
+      RELEASE_ID: ${{ needs.ci.outputs.release-id }}
+      CUTOVER: ${{ inputs.cutover && '1' || '0' }}
+    steps:
+      - name: Download release archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.ci.outputs.artifact-name }}
+          path: release
+
+      - name: Configure SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          [[ "$RELEASE_ID" =~ ^[0-9]{14}-[0-9a-f]{7,40}$ ]] || { echo "::error::bad release id '$RELEASE_ID' from CI"; exit 1; }
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY EC2_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || { echo "::error::secret $name is not set on the production environment"; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$EC2_SSH_KEY" >~/.ssh/deploy_key)
+          printf '%s\n' "$EC2_KNOWN_HOSTS" >~/.ssh/known_hosts
+          cat >~/.ssh/config <<EOF
+          Host ec2
+            HostName ${EC2_HOST}
+            User ${EC2_USER}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            ServerAliveInterval 30
+            ConnectTimeout 20
+          EOF
+          chmod 600 ~/.ssh/config ~/.ssh/known_hosts
+          ssh ec2 true
+
+      - name: Upload release to EC2
+        run: |
+          tar -xzf release/release.tgz -C release deploy
+          incoming="$APP_ROOT/incoming/$RELEASE_ID"
+          # shellcheck disable=SC2029
+          ssh ec2 "mkdir -p '$incoming'"
+          scp -q release/release.tgz release/deploy/deploy.sh release/deploy/lib.sh "ec2:$incoming/"
+
+      - name: Deploy on EC2
+        run: |
+          incoming="$APP_ROOT/incoming/$RELEASE_ID"
+          # shellcheck disable=SC2029
+          ssh ec2 "APP_ROOT='$APP_ROOT' CUTOVER='$CUTOVER' bash '$incoming/deploy.sh' '$RELEASE_ID' '$incoming/release.tgz'"
+
+      - name: Clean up upload
+        if: always()
+        run: |
+          [[ -f ~/.ssh/deploy_key && "$RELEASE_ID" =~ ^[0-9]{14}-[0-9a-f]{7,40}$ ]] || exit 0
+          # shellcheck disable=SC2029
+          ssh ec2 "rm -rf '$APP_ROOT/incoming/$RELEASE_ID'" || true
+          rm -f ~/.ssh/deploy_key
+
+      - name: Summary
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          {
+            echo "### Backend deploy: ${OUTCOME}"
+            echo "- Release: \`${RELEASE_ID}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            [[ "$OUTCOME" == "success" ]] || echo "- On a failure after go-live, deploy.sh rolled back to the previous release. Database migrations are never rolled back automatically."
+          } >>"$GITHUB_STEP_SUMMARY"
