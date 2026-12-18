@@ -19,6 +19,7 @@ import {
   type MessageRow,
 } from '../../utils/agentMeApi';
 import { Button } from '../common/Button';
+import { PageLoader } from '../common/PageLoader';
 
 const TEMP_STYLES: Record<string, string> = {
   hot: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
@@ -203,7 +204,7 @@ export const AgentConversations: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-2 shadow-xl max-h-[640px] overflow-y-auto custom-scrollbar">
-            {threadsQuery.data === null && <p className="text-xs text-slate-500 py-8 text-center">Loading…</p>}
+            {threadsQuery.data === null && <PageLoader size="sm" label="Loading conversations" />}
             {threads.map((t) => (
               <button
                 key={t.id}

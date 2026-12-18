@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CalendarClock, Clock, Loader2, Video } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Clock, Video } from 'lucide-react';
 import { ApiError, messageFor } from '../../lib/api';
 import { getMyAppointments, type Appointment } from '../../utils/calendarApi';
 import { formatDate, formatTime } from '../../lib/datetime';
+import { PageLoader } from '../common/PageLoader';
 
 /** Tone per appointment status, using the same palette as the rest of the shell. */
 function statusTone(status: string): string {
@@ -65,7 +66,8 @@ export const AgentAppointments: React.FC = () => {
       )}
 
       {rows === null ? (
-        <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+        // A failed first load says why in the banner above; no loader under it.
+        !error && <PageLoader label="Loading your appointments" />
       ) : rows.length === 0 ? (
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-8 text-center space-y-3">
           <CalendarClock className="w-6 h-6 text-slate-600 mx-auto" />

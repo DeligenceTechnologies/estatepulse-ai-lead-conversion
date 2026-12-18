@@ -10,6 +10,7 @@ import { VerifyEmailPage } from './components/auth/VerifyEmailPage';
 import { LandingPage } from './components/public/LandingPage';
 import { ContactPage } from './components/public/ContactPage';
 import { NotFoundPage } from './components/public/NotFoundPage';
+import { PageLoader } from './components/common/PageLoader';
 import { isAppPath } from './context/appViews';
 import { PrivacyPage } from './components/public/PrivacyPage';
 import { TermsPage } from './components/public/TermsPage';
@@ -18,8 +19,8 @@ import { useAuth } from './context/AuthContext';
 /**
  * The signed-in app (owner or agent shell, with the assistant), loaded only once
  * someone is signed in. The public pages never download it, which keeps the home
- * page's first load small. Nothing shows while it loads, as with RequireAuth's
- * 'loading' state.
+ * page's first load small. The full-screen loader shows while it downloads, as
+ * while RequireAuth waits for the session.
  */
 const RoleShell = React.lazy(() => import('./RoleShell'));
 const BillingSuccessPage = React.lazy(() =>
@@ -33,7 +34,7 @@ const SlackLinkPage = React.lazy(() => import('./components/slack/SlackLinkPage'
 const GuidePage = React.lazy(() => import('./components/public/guide/GuidePage').then((m) => ({ default: m.GuidePage })));
 
 const Lazy: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <React.Suspense fallback={<div className="min-h-screen bg-slate-950" />}>{children}</React.Suspense>
+  <React.Suspense fallback={<PageLoader fullScreen />}>{children}</React.Suspense>
 );
 
 /**
@@ -44,9 +45,9 @@ const Lazy: React.FC<{ children: React.ReactNode }> = ({ children }) => (
  * post-login target both auth pages navigate to — so neither of them, nor the
  * `from` redirect in RequireAuth, needs to know this page exists.
  *
- * 'loading' renders nothing on purpose, exactly as RequireAuth does: showing the
- * landing page for the moment it takes /me to answer would flash marketing copy
- * at a user who is already signed in.
+ * 'loading' shows the loader, exactly as RequireAuth does: showing the landing
+ * page for the moment it takes /me to answer would flash marketing copy at a
+ * user who is already signed in.
  *
  * Signed in, it redirects to /assistant, the home page of both shells, before
  * either shell mounts. That page sends anyone who cannot use the assistant (it
@@ -60,7 +61,7 @@ const Lazy: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const Home: React.FC = () => {
   const { status } = useAuth();
   const { search } = useLocation();
-  if (status === 'loading') return null;
+  if (status === 'loading') return <PageLoader fullScreen />;
   if (status !== 'authed') return <LandingPage />;
   return <Navigate to={{ pathname: search ? '/dashboard' : '/assistant', search }} replace />;
 };
@@ -75,7 +76,7 @@ const Home: React.FC = () => {
 const AppOrNotFound: React.FC = () => {
   const { status } = useAuth();
   const { pathname } = useLocation();
-  if (status === 'loading') return null;
+  if (status === 'loading') return <PageLoader fullScreen />;
   if (status !== 'authed' && !isAppPath(pathname)) return <NotFoundPage />;
   return (
     <RequireAuth>
@@ -109,7 +110,7 @@ export const Root: React.FC = () => (
     <Route
       path="/guide"
       element={
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<PageLoader fullScreen />}>
           <GuidePage />
         </React.Suspense>
       }

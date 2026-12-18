@@ -49,6 +49,8 @@ import {
   type StatusTone,
 } from '../../utils/enrollmentList';
 import { Button, IconButton } from '../common/Button';
+import { LoadError } from '../common/LoadError';
+import { PageLoader } from '../common/PageLoader';
 
 /**
  * Nurture sequences and the leads inside them.
@@ -293,30 +295,37 @@ export const FollowUpsView: React.FC = () => {
         </details>
       )}
 
+      {live.length === 0 &&
+        sequencesQuery.data === null &&
+        (sequencesQuery.error ? (
+          <LoadError
+            title="Couldn't load your follow-ups"
+            message={sequencesQuery.error}
+            onRetry={sequencesQuery.refresh}
+            retrying={sequencesQuery.refreshing}
+          />
+        ) : (
+          <PageLoader label="Loading follow-ups" />
+        ))}
+
       {/* No sequences yet: one button to start. Who it is for is the builder's first step. */}
-      {live.length === 0 && (
+      {live.length === 0 && sequencesQuery.data !== null && (
         <div className="border border-dashed border-slate-800 rounded-2xl py-14 px-6 text-center space-y-4">
-          {sequencesQuery.data === null ? (
-            <p className="text-xs text-slate-500">Loading…</p>
+          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mx-auto">
+            <GitFork className="w-5 h-5 text-emerald-400" />
+          </div>
+          <div className="space-y-1.5 max-w-md mx-auto">
+            <h3 className="text-sm font-bold text-white">No sequences yet</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              A sequence sends texts and AI calls over days or weeks to leads who need a follow-up. Start from a ready-made template.
+            </p>
+          </div>
+          {isOwner ? (
+            <Button onClick={() => create()} icon={<Plus />}>
+              Create a sequence
+            </Button>
           ) : (
-            <>
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mx-auto">
-                <GitFork className="w-5 h-5 text-emerald-400" />
-              </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <h3 className="text-sm font-bold text-white">No sequences yet</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  A sequence sends texts and AI calls over days or weeks to leads who need a follow-up. Start from a ready-made template.
-                </p>
-              </div>
-              {isOwner ? (
-                <Button onClick={() => create()} icon={<Plus />}>
-                  Create a sequence
-                </Button>
-              ) : (
-                <p className="text-xs text-slate-500">Ask an owner to set one up.</p>
-              )}
-            </>
+            <p className="text-xs text-slate-500">Ask an owner to set one up.</p>
           )}
         </div>
       )}

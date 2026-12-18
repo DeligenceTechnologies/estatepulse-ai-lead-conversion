@@ -138,29 +138,55 @@ const Inline: React.FC<{ text: string; refs: Record<string, RefLink> }> = ({ tex
 
 const NO_REFS: Record<string, RefLink> = {};
 
-export const RichText: React.FC<{ text: string; className?: string; refs?: Record<string, RefLink> }> = ({ text, className = '', refs = NO_REFS }) => (
-  <div className={`space-y-2 text-sm text-slate-200 leading-relaxed break-words ${className}`}>
-    {blocksOf(text).map((b, i) =>
-      b.kind === 'p' ? (
-        <p key={i} className="whitespace-pre-wrap">
-          {b.lines.map((line, j) => (
-            <React.Fragment key={j}>
-              {j > 0 && '\n'}
-              <Inline text={line} refs={refs} />
-            </React.Fragment>
-          ))}
-        </p>
-      ) : (
-        React.createElement(
-          b.kind,
-          { key: i, className: `${b.kind === 'ul' ? 'list-disc' : 'list-decimal'} pl-5 space-y-1 marker:text-slate-500` },
-          b.items.map((item, j) => (
-            <li key={j}>
-              <Inline text={item} refs={refs} />
-            </li>
-          )),
-        )
-      ),
-    )}
-  </div>
+/**
+ * A reply still being written can stop inside **bold**: close it for now, so the words show bold
+ * as they come instead of after two stars. A ** with nothing after it yet is left out.
+ */
+export function closeOpenBold(text: string): string {
+  if ((text.split('**').length - 1) % 2 === 0) return text;
+  return text.endsWith('**') ? text.slice(0, -2) : `${text}**`;
+}
+
+/** The bar at the end of a reply being written. */
+const Caret: React.FC = () => (
+  <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-[0.4em] translate-y-[0.18em] rounded-sm bg-emerald-400/80 motion-safe:animate-pulse" />
 );
+
+export const RichText: React.FC<{ text: string; className?: string; refs?: Record<string, RefLink>; caret?: boolean }> = ({
+  text,
+  className = '',
+  refs = NO_REFS,
+  caret = false,
+}) => {
+  const blocks = blocksOf(text);
+  // The caret sits after the last word: on the last line of the last paragraph, or in the last list item.
+  const caretAt = (block: number, line: number, lines: number) => caret && block === blocks.length - 1 && line === lines - 1;
+  return (
+    <div className={`space-y-2 text-sm text-slate-200 leading-relaxed break-words ${className}`}>
+      {blocks.map((b, i) =>
+        b.kind === 'p' ? (
+          <p key={i} className="whitespace-pre-wrap">
+            {b.lines.map((line, j) => (
+              <React.Fragment key={j}>
+                {j > 0 && '\n'}
+                <Inline text={line} refs={refs} />
+                {caretAt(i, j, b.lines.length) && <Caret />}
+              </React.Fragment>
+            ))}
+          </p>
+        ) : (
+          React.createElement(
+            b.kind,
+            { key: i, className: `${b.kind === 'ul' ? 'list-disc' : 'list-decimal'} pl-5 space-y-1 marker:text-slate-500` },
+            b.items.map((item, j) => (
+              <li key={j}>
+                <Inline text={item} refs={refs} />
+                {caretAt(i, j, b.items.length) && <Caret />}
+              </li>
+            )),
+          )
+        ),
+      )}
+    </div>
+  );
+};

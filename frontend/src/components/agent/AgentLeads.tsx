@@ -18,6 +18,7 @@ import { formatDate as formatDay } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
 import { useAssistantOpenLead } from '../assistant/AssistantProvider';
 import { LeadTeamNotes } from '../leads/LeadTeamNotes';
+import { PageLoader } from '../common/PageLoader';
 
 /** Same tones the owner's pipeline uses, so one lead reads the same on both screens. */
 const TEMPERATURE_TONE: Record<string, string> = {
@@ -229,9 +230,8 @@ export const AgentLeads: React.FC = () => {
       )}
 
       {leads === null ? (
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 text-xs text-slate-400 flex items-center gap-2">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading your leads…
-        </div>
+        // A failed first load says why in the banner above; no loader under it.
+        !error && <PageLoader label="Loading your leads" />
       ) : leads.length === 0 ? (
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-8 text-center space-y-3">
           <Inbox className="w-6 h-6 text-slate-600 mx-auto" />

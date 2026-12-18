@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Copy, GitMerge, Inbox, Loader2, MessageSquare, PhoneCall, RefreshCw, X } from 'lucide-react';
+import { ArrowRight, Check, Copy, GitMerge, Inbox, MessageSquare, PhoneCall, RefreshCw, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
 import { useOpenLead } from '../leads/useOpenLead';
@@ -16,6 +16,7 @@ import { errorText } from '../common/SheetModal';
 import { Button } from '../common/Button';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { appendPage } from '../../lib/paging';
+import { PageLoader } from '../common/PageLoader';
 
 const card = 'bg-slate-900/90 border border-slate-800 rounded-2xl shadow-lg';
 const PAGE = 20;
@@ -327,9 +328,7 @@ export const DuplicatesView: React.FC = () => {
       </div>
 
       {loading && items.length === 0 ? (
-        <div className="flex justify-center py-16 text-slate-400">
-          <Loader2 className="w-5 h-5 animate-spin" />
-        </div>
+        <PageLoader label="Loading duplicates" />
       ) : items.length === 0 ? (
         <div className={`${card} p-10 text-center space-y-2`}>
           {tab === 'open' ? <Copy className="w-6 h-6 mx-auto text-slate-500" /> : <Inbox className="w-6 h-6 mx-auto text-slate-500" />}

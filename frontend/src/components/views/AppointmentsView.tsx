@@ -5,7 +5,6 @@ import {
   CalendarClock,
   Clock,
   ExternalLink,
-  Loader2,
   RefreshCw,
   UserCheck,
   Video,
@@ -17,6 +16,7 @@ import { listAppointments, type Appointment } from '../../utils/calendarApi';
 import { formatDate, formatTime } from '../../lib/datetime';
 import { Button } from '../common/Button';
 import { useOpenLead } from '../leads/useOpenLead';
+import { PageLoader } from '../common/PageLoader';
 
 type Tab = 'upcoming' | 'past' | 'cancelled' | 'all';
 
@@ -191,7 +191,7 @@ export const AppointmentsView: React.FC = () => {
 
       {/* Body */}
       {data === null && !error ? (
-        <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+        <PageLoader label="Loading appointments" />
       ) : rows.length === 0 ? (
         <EmptyState onGoToAgents={() => setActiveView('agents')} />
       ) : filtered.length === 0 ? (

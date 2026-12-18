@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { ChevronRight, Menu, Sparkles } from 'lucide-react';
 import { ProfileMenu } from '../auth/ProfileMenu';
 import { DashboardSidebar, type NavGroup } from './DashboardSidebar';
-import { AppearanceButton } from './AppearanceButton';
+import { ThemeToggle } from './ThemeToggle';
 import { IconButton } from '../common/Button';
 import { AssistantDock, DOCK_SPACE } from '../assistant/AssistantDock';
 import { useAssistant } from '../assistant/AssistantProvider';
@@ -103,7 +103,8 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
                 <span className="hidden sm:inline">Ask RealtyVA</span>
               </button>
             )}
-            <AppearanceButton hasSettings={hasSettings} />
+            {/* Light/dark only; the rest of the look is in Settings → Appearance and the profile menu. */}
+            <ThemeToggle />
             <div className="w-px h-6 bg-slate-800 mx-1" aria-hidden />
             <ProfileMenu onOpenSettings={hasSettings ? () => onNavigate('settings') : undefined} />
           </div>

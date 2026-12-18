@@ -7,6 +7,7 @@ import { useAssistant } from './AssistantProvider';
 import { ChatMessages } from './ChatMessages';
 import { Composer, type ComposerHandle } from './Composer';
 import { ResumeLastChat } from './ResumeLastChat';
+import { PageLoader } from '../common/PageLoader';
 import { starterPrompts, whenShort } from './starterPrompts';
 import { speechSupported } from './useSpeechInput';
 
@@ -189,7 +190,9 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
             </div>
           ) : (
             <div className="flex-1 overflow-y-auto custom-scrollbar px-4 py-4">
-              {a.messages.length === 0 ? (
+              {a.loadingChat ? (
+                <PageLoader size="sm" label="Opening your chat" className="h-full" />
+              ) : a.messages.length === 0 ? (
                 <div className="space-y-3 pt-4">
                   <p className="text-sm font-semibold text-slate-200">
                     {screen ? `Ask about ${screen.toLowerCase()}, or anything else.` : 'Ask about your leads, or tell the assistant what to do.'}
@@ -236,7 +239,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
               voice={a.status?.voiceEnabled !== false}
               ref={composer}
               busy={a.busy}
-              disabled={a.overBudget}
+              disabled={a.overBudget || a.loadingChat}
               placeholder={a.openLead ? `Ask about ${a.openLead.name}…` : screen ? `Ask about ${screen.toLowerCase()}…` : 'Ask RealtyVA…'}
               onSend={(text) => {
                 setShowHistory(false);
