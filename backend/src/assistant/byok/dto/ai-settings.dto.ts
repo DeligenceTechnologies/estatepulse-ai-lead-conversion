@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { AiKeyMode, AiUsageStatus } from '@prisma/client';
 import type { AiProvider } from '../../platform/ai-keys';
 import { MODEL_ID } from '../ai-connection.service';
@@ -51,6 +51,11 @@ export class UsageQueryDto {
   @IsOptional()
   @IsIn(['me', 'organization'])
   scope?: 'me' | 'organization';
+
+  /** One member's requests instead (scope is then ignored). Anyone but the caller needs ai_usage.view_all. */
+  @IsOptional()
+  @IsUUID()
+  userId?: string;
 
   /** ISO date-time; default 30 days before `to`. */
   @IsOptional()

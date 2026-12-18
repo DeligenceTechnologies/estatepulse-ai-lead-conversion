@@ -13,6 +13,7 @@ import {
   PROVIDER_NAME,
   getAiSettings,
   getAiUsageHistory,
+  getAiUsageMembers,
   getAiUsageSummary,
   tokens,
   type AiKeyMode,
@@ -20,11 +21,11 @@ import {
   type TokenTotals,
   type UsageFilter,
   type UsageHistoryPage,
-  type UsageScope,
   type UsageSummary,
 } from '../../utils/aiKeysApi';
 import { ProviderAvatar, SHORT_PROVIDER, Segmented, StatusPill, inputClass, selectClass } from '../ai/aiUi';
 import { Button } from '../common/Button';
+import { UsageMemberPicker, type UsageMember, type Whose } from '../ai/UsageMemberPicker';
 
 /* ─────────────────────────────── Building blocks ─────────────────────────────── */
 
@@ -74,10 +75,19 @@ const PAGE_SIZE = 15;
  * (set by an owner in Settings › Ask RealtyVA). Everyone sees their own; owners can also see the whole organization.
  */
 export const AiUsageView: React.FC = () => {
-  const { can } = useAuth();
-  const canOrganization = can('organization.read');
+  const { can, user } = useAuth();
+  const canOrganization = can('ai_usage.view_all');
 
-  const [scope, setScope] = useState<UsageScope>('me');
+  // With the whole office's usage the page opens on everyone; anyone else sees only their own.
+  const [whose, setWhose] = useState<Whose>(canOrganization ? 'all' : 'me');
+  const [members, setMembers] = useState<UsageMember[]>([]);
+  useEffect(() => {
+    if (!canOrganization) return;
+    getAiUsageMembers()
+      .then(setMembers)
+      .catch(() => setMembers([]));
+  }, [canOrganization]);
+  const everyone = whose === 'all';
   const [preset, setPreset] = useState<RangePreset>('30');
   const today = isoDateOf(Date.now());
   const [fromDate, setFromDate] = useState(isoDateOf(addDays(startOfDay(Date.now()), -29)));
@@ -95,8 +105,9 @@ export const AiUsageView: React.FC = () => {
     const end = dayEndIso(toDate);
     if (!from || !end || from > end) return null;
     // The server's "to" is exclusive.
-    return { scope, from, to: new Date(new Date(end).getTime() + 1).toISOString(), tz: displayTimeZone() };
-  }, [scope, fromDate, toDate]);
+    const who = whose === 'all' ? { scope: 'organization' as const } : whose === 'me' ? { scope: 'me' as const } : { scope: 'me' as const, userId: whose };
+    return { ...who, from, to: new Date(new Date(end).getTime() + 1).toISOString(), tz: displayTimeZone() };
+  }, [whose, fromDate, toDate]);
 
   const applyPreset = (p: RangePreset): void => {
     setPreset(p);
@@ -152,21 +163,19 @@ export const AiUsageView: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canOrganization && (
-            <Segmented
-              label="Whose usage"
-              value={scope}
-              options={[
-                { value: 'me', label: 'Mine' },
-                { value: 'organization', label: 'Organization' },
-              ]}
-              onChange={(v) => {
-                setScope(v);
+            <UsageMemberPicker
+              value={whose}
+              members={members}
+              selfId={user?.id}
+              onChange={(next) => {
+                setWhose(next);
                 setPage(1);
               }}
             />
           )}
           <Segmented
             label="Period"
+            className="h-9"
             value={preset}
             options={[
               { value: '7', label: '7 days' },
@@ -187,7 +196,7 @@ export const AiUsageView: React.FC = () => {
                   setFromDate(e.target.value);
                   setPage(1);
                 }}
-                className={`${inputClass} w-auto! h-8! text-xs!`}
+                className={`${inputClass} w-auto! h-9! text-xs!`}
               />
               <span className="text-xs text-slate-600">to</span>
               <input
@@ -200,7 +209,7 @@ export const AiUsageView: React.FC = () => {
                   setToDate(e.target.value);
                   setPage(1);
                 }}
-                className={`${inputClass} w-auto! h-8! text-xs!`}
+                className={`${inputClass} w-auto! h-9! text-xs!`}
               />
             </div>
           )}
@@ -238,7 +247,7 @@ export const AiUsageView: React.FC = () => {
         <Card title="Daily tokens" icon={BarChart3} className="lg:col-span-2">
           {!summary ? <Spinner /> : <DailyChart summary={summary} fromDate={fromDate} toDate={toDate} />}
         </Card>
-        <BreakdownCard summary={summary} organization={scope === 'organization'} />
+        <BreakdownCard summary={summary} organization={everyone} />
       </div>
 
       {/* History, full width */}
@@ -287,7 +296,7 @@ export const AiUsageView: React.FC = () => {
         ) : history.items.length === 0 ? (
           <Empty text="No requests in this period." />
         ) : (
-          <HistoryTable page={history} organization={scope === 'organization'} />
+          <HistoryTable page={history} organization={everyone} />
         )}
         {history && history.totalPages > 1 && (
           <div className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-400">
@@ -343,7 +352,7 @@ const ConnectionStrip: React.FC = () => {
         </p>
         {problem && <p className="mt-0.5 text-xs text-rose-300">{problem}</p>}
       </div>
-      {can('organization.read') ? (
+      {can('assistant.manage') && can('organization.view') ? (
         <Link to={`${pathForView('settings')}?tab=assistant`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300">
           Manage <ArrowRight className="w-3.5 h-3.5" aria-hidden />
         </Link>

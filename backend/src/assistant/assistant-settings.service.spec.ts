@@ -4,7 +4,7 @@ import { AssistantSettingsService, assistantSettings } from './assistant-setting
 import { AssistantUsageService } from './assistant-usage.service';
 
 const ORG = 'org-1';
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['organization.read', 'organization.update'] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['organization.view', 'ai_usage.view_all', 'organization.edit', 'assistant.manage'] };
 
 function setup(stored: unknown = null, actions: object[] = []) {
   const tx = { organizationSetting: { upsert: vi.fn(async () => ({})) } };

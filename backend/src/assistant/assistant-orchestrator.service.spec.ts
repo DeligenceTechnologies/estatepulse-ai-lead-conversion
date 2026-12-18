@@ -4,7 +4,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AssistantOrchestrator, type AssistantEvent } from './assistant-orchestrator.service';
 import type { ModelTurn } from './providers/model-provider';
 
-const auth: AuthContext = { userId: 'user-1', organizationId: 'org-1', sessionId: 's', roleIds: [], permissions: ['lead.update'] };
+const auth: AuthContext = { userId: 'user-1', organizationId: 'org-1', sessionId: 's', roleIds: [], permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] };
 const usage = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, thinkingTokens: 0 };
 
 const answer = (text: string): ModelTurn => ({ content: [{ type: 'text', text }], toolCalls: [], stop: 'end', model: 'test-model', usage });

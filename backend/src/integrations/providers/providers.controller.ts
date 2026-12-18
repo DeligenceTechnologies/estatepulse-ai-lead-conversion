@@ -18,7 +18,7 @@ export class ProvidersController {
   ) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   async list(@CurrentAuth() auth: AuthContext, @Query() query: ListProvidersQueryDto): Promise<MarketplaceList> {
     // Accounts deleted in Nango's dashboard (no webhook) must not show as connected.
     await this.connections.reconcile(auth.organizationId);
@@ -26,7 +26,7 @@ export class ProvidersController {
   }
 
   @Get(':providerId')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   async detail(@CurrentAuth() auth: AuthContext, @Param('providerId') providerId: string): Promise<MarketplaceProviderDetail> {
     if (!PROVIDER_ID.test(providerId)) throw new BadRequestException('Unknown integration.');
     const detail = await this.providers.detail(auth.organizationId, providerId);

@@ -135,12 +135,11 @@ const Switch: React.FC<{ on: boolean; label: string; busy: boolean; disabled?: b
   </button>
 );
 
-const AGENT_ROLE = 'agent';
-
 const LeadAssignmentCard: React.FC = () => {
   const { roles, refreshSession } = useAuth();
   const [busy, setBusy] = useState(false);
-  const enabled = roles.some((role) => !role.isSystem && role.name.toLowerCase() === AGENT_ROLE);
+  // The same test as the server's lead assignment: a role of theirs, other than Owner, with lead.receive.
+  const enabled = roles.some((role) => !role.isSystem && role.permissions.includes('lead.receive'));
 
   const toggle = async (): Promise<void> => {
     if (busy) return;
@@ -160,7 +159,7 @@ const LeadAssignmentCard: React.FC = () => {
     <Card
       icon={<UserCheck className="w-4 h-4" />}
       title="Assign leads to me"
-      description={enabled ? 'You hold the Agent role and receive leads.' : 'Adds the Agent role to your account.'}
+      description={enabled ? 'You hold a role that gets leads, so leads can be assigned to you.' : 'Adds the Agent role to your account, so leads can be assigned to you.'}
       aside={<Switch on={enabled} label="Assign leads to me" busy={busy} onToggle={() => void toggle()} />}
     />
   );
@@ -278,7 +277,7 @@ const DailySummaryCard: React.FC<{
  */
 const GeneralSettings: React.FC = () => {
   const { can, roles } = useAuth();
-  const canEdit = can('organization.update');
+  const canEdit = can('organization.edit');
   const isOwner = roles.some((role) => role.isSystem);
 
   const [saved, setSaved] = useState<OrgSettings | null>(null);
@@ -387,7 +386,7 @@ const GeneralSettings: React.FC = () => {
       {!canEdit && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex items-center gap-2 text-xs text-amber-200">
           <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
-          View only. Changes need the “Edit organization settings” permission.
+          View only. Changes need the Settings › Edit permission.
         </div>
       )}
 
@@ -510,7 +509,7 @@ export const SettingsView: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const { can } = useAuth();
   // Billing only for those who may see it (the server checks billing.read itself).
-  const tabs = TABS.filter((t) => t.id !== 'billing' || can('billing.read'));
+  const tabs = TABS.filter((t) => t.id !== 'billing' || can('billing.view'));
   const requested = params.get('tab');
   const tab: SettingsTab = isTab(requested) && tabs.some((t) => t.id === requested) ? requested : 'general';
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];

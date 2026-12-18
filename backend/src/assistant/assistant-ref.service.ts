@@ -197,7 +197,7 @@ class ThreadRefs implements RefTable {
         // any contact of a CRM still connected to this office.
         const { sourceId, externalId } = parseCrmContactId(id);
         if ((await this.db.lead.count({ where: { leadSourceId: sourceId, externalLeadId: externalId, ...visibleLeads(this.auth) } })) > 0) return true;
-        if (!this.auth.permissions.includes(PERMISSIONS.INTEGRATION_READ)) return false;
+        if (!this.auth.permissions.includes(PERMISSIONS.INTEGRATION_VIEW)) return false;
         return (await this.db.leadSource.count({ where: { id: sourceId, orgId, archivedAt: null } })) > 0;
       }
       case 'email': {

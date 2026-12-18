@@ -31,6 +31,6 @@ export const getOrgSettings = (): Promise<OrgSettings> => apiFetch<OrgSettings>(
 export const updateOrgSettings = (input: OrgSettingsUpdate): Promise<OrgSettings> =>
   apiFetch<OrgSettings>('/org-settings', { method: 'PATCH', body: input, auth: true });
 
-/** Owner only: adds or removes the Agent role on the signed-in owner, so leads can be assigned to them. */
+/** Owner only: gives the signed-in owner a role that gets leads (lead.receive), or takes it away. */
 export const setLeadAssignment = (assignToMe: boolean): Promise<{ assignToMe: boolean }> =>
   apiFetch<{ assignToMe: boolean }>('/org-settings/lead-assignment', { method: 'PUT', body: { assignToMe }, auth: true });

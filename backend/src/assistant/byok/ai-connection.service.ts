@@ -32,7 +32,7 @@ export interface OrganizationKeyView {
 export interface AiConnectionView {
   /** APP_KEY: RealtyVA's AI. PERSONAL_KEY: the organization's own key. */
   mode: AiKeyMode;
-  /** The caller may change the connection (organization.update). */
+  /** The caller may change the connection (assistant.manage). */
   canManage: boolean;
   /** Own keys can be saved on this server (AI_KEY_ENCRYPTION_KEY is set). */
   personalKeysAvailable: boolean;
@@ -90,7 +90,7 @@ export class AiConnectionService {
   ) {}
 
   async view(auth: AuthContext): Promise<AiConnectionView> {
-    const canManage = auth.permissions.includes(PERMISSIONS.ORGANIZATION_UPDATE);
+    const canManage = auth.permissions.includes(PERMISSIONS.ASSISTANT_MANAGE);
     const [row, runtime, providers] = await Promise.all([
       this.find(auth.organizationId),
       this.platform.runtime(),

@@ -24,27 +24,27 @@ export class KnowledgeController {
 
   /** Facts team members suggested through Ask RealtyVA, waiting for an owner. */
   @Get('suggestions')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   pending(@CurrentAuth() auth: AuthContext) {
     return this.suggestions.pending(auth.organizationId);
   }
 
   /** Adds the suggested fact to the list (or updates the one with its title) and writes it into the AI's prompt. */
   @Post('suggestions/:id/approve')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   approve(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.suggestions.approve(auth, id);
   }
 
   @Post('suggestions/:id/decline')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   @HttpCode(HttpStatus.NO_CONTENT)
   async decline(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.suggestions.decline(auth, id);
   }
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
     return this.knowledge.status(auth.organizationId);
   }
@@ -55,7 +55,7 @@ export class KnowledgeController {
    * `ensureCallSetup` writes the section before the next call.
    */
   @Put()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async save(@CurrentAuth() auth: AuthContext, @Body() body: KnowledgeDto) {
     const orgId = auth.organizationId;
     const status = await this.knowledge.set(orgId, body.entries);

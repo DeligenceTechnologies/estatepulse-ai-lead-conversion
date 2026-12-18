@@ -11,64 +11,64 @@ export class FollowupController {
   constructor(private readonly followup: FollowupService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   list(@CurrentAuth() auth: AuthContext) {
     return this.followup.listSequences(auth.organizationId);
   }
 
   @Get('enrollments')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   enrollments(@CurrentAuth() auth: AuthContext, @Query('limit', new ParseIntPipe({ optional: true })) limit?: number) {
     return this.followup.listEnrollments(auth.organizationId, limit ?? 100);
   }
 
   @Get(':id')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   get(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.followup.getSequence(auth.organizationId, id);
   }
 
   @Post()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_CREATE)
   create(@CurrentAuth() auth: AuthContext, @Body() body: CreateSequenceDto) {
     return this.followup.createSequence(auth.organizationId, body);
   }
 
   @Patch(':id')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_EDIT)
   update(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateSequenceDto) {
     return this.followup.updateSequence(auth.organizationId, id, body);
   }
 
   @Put(':id/steps')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_EDIT)
   replaceSteps(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReplaceStepsDto) {
     return this.followup.replaceSteps(auth.organizationId, id, body);
   }
 
   @Delete(':id')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_DELETE)
   archive(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.followup.archiveSequence(auth.organizationId, id);
   }
 
   @Post('preview')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   preview(@CurrentAuth() auth: AuthContext, @Body() body: LeadFilterDto) {
     return this.followup.previewFilter(auth.organizationId, body);
   }
 
   @Post(':id/enroll')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_EDIT)
   enroll(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: EnrollLeadsDto) {
     return this.followup.enrollLeads(auth.organizationId, id, body, auth.userId);
   }
 
   @Post('enrollments/:id/stop')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_EDIT)
   stop(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.followup.stopEnrollment(auth.organizationId, id);
   }

@@ -18,7 +18,7 @@ export class CalendarSyncController {
 
   @Post('sync')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_CALENDAR)
   async syncNow(@CurrentAuth() auth: AuthContext): Promise<{ outcome: SyncOutcome; sync: SyncState }> {
     const outcome = await this.sync.syncNow(auth.organizationId);
     const connection = await this.prisma.calendarConnection.findFirst({

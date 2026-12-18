@@ -63,7 +63,7 @@ export class ConnectedAppsService {
 
   async list(auth: AuthContext): Promise<ConnectedAppsDTO> {
     const orgId = auth.organizationId;
-    const showAccount = auth.permissions.includes(PERMISSIONS.INTEGRATION_READ);
+    const showAccount = auth.permissions.includes(PERMISSIONS.INTEGRATION_VIEW);
     const [telnyx, connections, calendar] = await Promise.all([
       this.prisma.integration.findMany({
         where: { orgId, provider: 'telnyx', revokedAt: null, status: { in: [IntegrationStatus.active, IntegrationStatus.invalid] } },
@@ -152,6 +152,6 @@ export class ConnectedAppsService {
       });
     }
 
-    return { apps, canReconnect: auth.permissions.includes(PERMISSIONS.INTEGRATION_UPDATE) };
+    return { apps, canReconnect: auth.permissions.includes(PERMISSIONS.INTEGRATION_CONNECT) };
   }
 }

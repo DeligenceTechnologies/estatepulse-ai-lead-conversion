@@ -235,6 +235,12 @@ export class AiUsageLogService {
     }));
   }
 
+  /** Everyone in the organization, by name, for the AI Usage member picker. */
+  async members(orgId: string): Promise<{ id: string; name: string }[]> {
+    const users = await this.prisma.user.findMany({ where: { orgId }, select: { id: true, firstName: true, lastName: true, email: true } });
+    return users.map((u) => ({ id: u.id, name: fullName(u.firstName, u.lastName, u.email) })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   private async names(orgId: string, ids: (string | null)[]): Promise<Map<string, string>> {
     const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
     if (!wanted.length) return new Map();

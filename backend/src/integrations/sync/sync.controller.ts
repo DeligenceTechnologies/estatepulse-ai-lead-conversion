@@ -18,13 +18,13 @@ export class SyncController {
    */
   @Post('sync')
   @HttpCode(HttpStatus.ACCEPTED)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async trigger(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<{ run: SyncRunView; created: boolean }> {
     return this.sync.enqueue(auth.organizationId, id, 'manual', auth.userId);
   }
 
   @Get('sync-runs')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   runs(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Query() query: ListRunsQueryDto): Promise<SyncRunView[]> {
     return this.sync.runs(auth.organizationId, id, query.limit);
   }

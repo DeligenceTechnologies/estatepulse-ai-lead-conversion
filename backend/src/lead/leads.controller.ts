@@ -157,13 +157,13 @@ export class LeadsController {
 
   /** One lead added by hand. Same pipeline as a form submission, without a lead source. */
   @Post()
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.LEAD_CREATE)
   create(@CurrentAuth() auth: AuthContext, @Body() body: CreateLeadDto) {
     return this.manualLeads.create(auth.organizationId, auth.userId, body);
   }
 
   @Get()
-  @RequirePermissions(PERMISSIONS.LEAD_READ)
+  @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async list(@CurrentAuth() auth: AuthContext, @Query() query: ListQuery) {
     const orgId = auth.organizationId;
     // "Unassigned" is an absence, which the shared filters cannot express: it is read here and folded into the base where.
@@ -213,7 +213,7 @@ export class LeadsController {
 
   /** Tab counts and the filter options, over every lead in the list, not just the page on screen. */
   @Get('stats')
-  @RequirePermissions(PERMISSIONS.LEAD_READ)
+  @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async stats(@CurrentAuth() auth: AuthContext) {
     const orgId = auth.organizationId;
     const where = { orgId, mergedIntoId: null, ...OUTSIDE_CONSENT_REVIEW } satisfies Prisma.LeadWhereInput;
@@ -252,7 +252,7 @@ export class LeadsController {
    * Same visibility as the edit itself, and like the list, nothing still in import review.
    */
   @Get(':leadId')
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_EDIT)
   one(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string) {
     return this.row(auth, leadId);
   }
@@ -262,7 +262,7 @@ export class LeadsController {
    * Answers the lead as a row of the list, plus what changed and whether it is now do-not-contact.
    */
   @Patch(':leadId')
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_EDIT)
   async update(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string, @Body() body: UpdateLeadDto) {
     const { changed, becameDoNotContact } = await this.edits.update(auth, leadId, body);
     return { lead: await this.row(auth, leadId), changed: Object.keys(changed), becameDoNotContact };
@@ -310,7 +310,7 @@ export class LeadsController {
   /** A person has looked at a lead flagged for review: its reasons clear and, if it can be contacted, outreach starts. */
   @Post(':leadId/review/approve')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   async approveReview(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string) {
     // An agent only on their own leads, an admin on any: the same rule as viewing the lead.
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...visibleLeads(auth) }, select: { id: true } });
@@ -320,7 +320,7 @@ export class LeadsController {
 
   /** PUT: the lead's own time zone, or null to let their phone number decide again. Answers the zone as the list shows it. */
   @Put(':leadId/timezone')
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_EDIT)
   async setTimezone(
     @CurrentAuth() auth: AuthContext,
     @Param('leadId', ParseUUIDPipe) leadId: string,

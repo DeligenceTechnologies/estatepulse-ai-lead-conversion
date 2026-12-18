@@ -25,15 +25,16 @@ export class OrganizationService {
   }
 
   /**
-   * Everything in the organization goes with it, so "Edit organization settings" is not enough:
-   * the caller must hold the Owner role and type their password again.
+   * Everything in the organization goes with it, so it is its own permission (organization.delete,
+   * checked on the route; the Owner role has it, anyone else only when given it) and the caller must
+   * type their password again.
    */
   async remove(id: string, userId: string, password: string) {
     const owner = await this.prisma.user.findFirst({
-      where: { id: userId, orgId: id, roles: { some: { role: { isSystem: true } } } },
+      where: { id: userId, orgId: id },
       select: { password: true },
     });
-    if (!owner) throw new ForbiddenException('Only an Owner can delete the organization.');
+    if (!owner) throw new ForbiddenException('You can only delete your own organization.');
     if (!(await verifyPassword(password, owner.password))) {
       throw new ForbiddenException('That password is not right. The organization was not deleted.');
     }

@@ -203,7 +203,17 @@ async function buildDemo(prisma) {
     data: { orgId: org.id, name: 'Owner', description: 'Full access to everything in the organization.', isSystem: true, permissions: [] },
   });
   const agentRole = await prisma.role.create({
-    data: { orgId: org.id, name: 'Agent', description: 'Works leads assigned to them.', isSystem: false, permissions: [] },
+    // DEFAULT_ROLES.AGENT in src/role/permissions.ts.
+    data: {
+      orgId: org.id,
+      name: 'Agent',
+      description: 'Works the leads assigned to them.',
+      isSystem: false,
+      permissions: [
+        'assistant.use', 'dashboard.view', 'ai_usage.view', 'lead.view', 'lead.receive', 'call.view', 'conversation.view',
+        'conversation.takeover', 'appointment.view', 'availability.view', 'availability.edit',
+      ],
+    },
   });
 
   const verified = ago(30 * DAY);

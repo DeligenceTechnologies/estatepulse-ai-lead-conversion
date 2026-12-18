@@ -38,7 +38,11 @@ export const GUIDE_ITEM: NavItem & { href: string } = { id: 'guide', label: 'Gui
 type OwnerNavItem = (NavItem & { id: AppView }) | (NavItem & { href: string });
 
 /**
- * The owner app's navigation, ordered by how often each page is opened: the
+ * The app's navigation, the same for everyone and built from what they hold: each page is listed only
+ * for someone holding the permission its API needs (lib/access VIEW_PERMISSION). Leads, Chat History,
+ * Call History, Appointments and the Dashboard show an agent their own leads and an owner the whole
+ * office: one page each, no copies. Give an agent a role with Integrations and Integrations joins
+ * their sidebar. Ordered by how often each page is opened: the
  * overview, then the daily lead work, then scheduling, then the team, and the
  * one-time setup last with Settings at the very bottom. Within a group the
  * most-used page leads. Short labels — the page itself carries the full
@@ -48,16 +52,15 @@ type OwnerNavItem = (NavItem & { id: AppView }) | (NavItem & { href: string });
  * (lib/access VIEW_PERMISSION), so a custom role sees the pages its
  * permissions open and no page that would answer "no permission".
  */
-export function useOwnerNav(): NavGroup[] {
-  const { role, agentProfileId, can, permissions } = useAuth();
-  const isOwner = role === 'owner';
-  const canImport = can('lead.import');
+export function useAppNav(): NavGroup[] {
+  const { can, access } = useAuth();
+  const canImport = can('import.view');
   const [consentOn, setConsentOn] = useState(false);
   const [importsOn, setImportsOn] = useState(false);
   // Import Review is open while file import is switched on (its "Consent needed" tab holds manual leads
   // awaiting consent). With imports off, Consent Review shows while a lead added by hand waits there.
   useEffect(() => {
-    if (!isOwner || !canImport) return;
+    if (!canImport) return;
     const check = () =>
       void Promise.all([importReviewEnabled(), consentReviewCount()]).then(([imports, awaiting]) => {
         setImportsOn(imports);
@@ -66,11 +69,11 @@ export function useOwnerNav(): NavGroup[] {
     check();
     window.addEventListener(LEADS_CHANGED_EVENT, check);
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, check);
-  }, [isOwner, canImport]);
+  }, [canImport]);
 
-  // The All Leads badge counts only leads still at New, across every lead (not just the page loaded),
+  // The Leads badge counts only leads still at New, across every lead they see (not just the page loaded),
   // from the same stats the Leads tabs use. Kept current on every lead change and once a minute.
-  const canReadLeads = can('lead.read');
+  const canReadLeads = can('lead.view');
   const [newLeads, setNewLeads] = useState(0);
   useEffect(() => {
     if (!canReadLeads) return;
@@ -91,7 +94,7 @@ export function useOwnerNav(): NavGroup[] {
   }, [canReadLeads]);
 
   // Duplicates to review, for the badge; only for someone who sees every lead (merging moves history between them).
-  const canMerge = can('lead.read');
+  const canMerge = can('duplicate.view');
   const [duplicates, setDuplicates] = useState(0);
   useEffect(() => {
     if (!canMerge) return;
@@ -111,7 +114,6 @@ export function useOwnerNav(): NavGroup[] {
         // The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard.
         ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask RealtyVA', icon: Sparkles, hint: 'Ask questions about your leads, calls and team in plain English' }] : []),
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Today at a glance: new leads, calls, bookings and conversion' },
-        { id: 'ai_usage', label: 'AI Usage', icon: Gauge, hint: 'Requests and tokens used by Ask RealtyVA' },
       ],
     },
     {
@@ -128,7 +130,7 @@ export function useOwnerNav(): NavGroup[] {
       // arrives, the AI messages and calls it, then nurtures it.
       label: 'Leads',
       items: [
-        { id: 'leads', label: 'All Leads', icon: Users, hint: 'Every lead from every source, with status and next step', badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
+        { id: 'leads', label: 'Leads', icon: Users, hint: 'Your leads (or every lead, with Whole office), with status and next step', badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
         { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
         ...(importsOn
           ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Imported leads, and leads added by hand, to approve before the AI contacts them' }]
@@ -146,6 +148,7 @@ export function useOwnerNav(): NavGroup[] {
       items: [
         { id: 'calls', label: 'Call History', icon: PhoneCall, hint: 'Calls the AI agent made, with recordings, transcripts and outcomes' },
         { id: 'conversations', label: 'Chat History', icon: MessageSquare, hint: 'Every SMS and email thread with your leads' },
+        { id: 'ai_usage', label: 'AI Usage', icon: Gauge, hint: 'Requests and tokens used by Ask RealtyVA' },
       ],
     },
     {
@@ -155,11 +158,7 @@ export function useOwnerNav(): NavGroup[] {
       label: 'Scheduling',
       items: [
         { id: 'appointments', label: 'Appointments', icon: CalendarCheck, hint: 'Meetings booked with leads, by you or the AI agent' },
-        // Only for an owner who takes leads: an agent profile is what the screen
-        // reads and writes, and an owner without one has no hours to set.
-        ...(isOwner && agentProfileId
-          ? [{ id: 'my_availability' as const, label: 'My Availability', icon: Clock, hint: 'The hours leads can book you' }]
-          : []),
+        { id: 'my_availability', label: 'Availability', icon: Clock, hint: 'The hours leads can book you' },
       ],
     },
     {
@@ -185,6 +184,6 @@ export function useOwnerNav(): NavGroup[] {
   ];
 
   return groups
-    .map((group) => ({ ...group, items: group.items.filter((item) => !!item.href || canOpenView(item.id as AppView, permissions)) }))
+    .map((group) => ({ ...group, items: group.items.filter((item) => !!item.href || canOpenView(item.id as AppView, access)) }))
     .filter((group) => group.items.length > 0);
 }

@@ -19,19 +19,19 @@ export class UserController {
   }
 
   @Get()
-  @RequirePermissions(PERMISSIONS.USER_READ)
+  @RequirePermissions(PERMISSIONS.USER_VIEW)
   findAll(@Query() query: ListQuery, @CurrentAuth() auth: AuthContext) {
     return this.userService.findAll(query, auth);
   }
 
   @Get(':id')
-  @RequirePermissions(PERMISSIONS.USER_READ)
+  @RequirePermissions(PERMISSIONS.USER_VIEW)
   findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() auth: AuthContext) {
     return this.userService.findOne(id, auth.organizationId);
   }
 
   @Patch(':id')
-  @RequirePermissions(PERMISSIONS.USER_UPDATE)
+  @RequirePermissions(PERMISSIONS.USER_EDIT)
   update(@Param('id', ParseUUIDPipe) id: string, @Body() updateUserDto: UpdateUserDto, @CurrentAuth() auth: AuthContext) {
     return this.userService.update(id, auth.organizationId, updateUserDto, auth);
   }

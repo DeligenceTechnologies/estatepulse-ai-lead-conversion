@@ -20,7 +20,7 @@ import { Button } from '../common/Button';
 
 /**
  * The AI connection, in Settings › Ask RealtyVA: whose API key answers everyone in the organization, RealtyVA's or the organization's
- * own (bring your own key). Owners (organization.update) change it; anyone else who can open Settings
+ * own (bring your own key). Whoever has Manage Ask RealtyVA (assistant.manage) changes it; anyone else who can open Settings
  * sees it read-only. The server checks the permission itself.
  */
 export const AiConnectionSettings: React.FC = () => {

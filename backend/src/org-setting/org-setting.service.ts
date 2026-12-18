@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { rethrowPrismaError } from '@/common/prisma/prisma-errors';
 import { toWorkingHoursJson } from '@/common/utils/working-hours';
-import { AGENT_ROLE_WHERE } from '@/lead/lead-scope';
+import { LEAD_TAKER_ROLE_WHERE } from '@/lead/lead-scope';
 import { DEFAULT_CALL_LIMIT } from '@/telnyx/calls/call.types';
 import { contactCountry } from '@/telnyx/destinations';
 import { UpdateOrgSettingDto } from './dto/update-org-setting.dto';
@@ -67,25 +67,30 @@ export class OrgSettingService {
     }
   }
 
+  /**
+   * An owner takes leads by also holding a role with lead.receive: the Agent role when there is one,
+   * else the first such role. Turning it off takes every such role from them.
+   */
   async setLeadAssignment(orgId: string, userId: string, assignToMe: boolean) {
-    const [owner, agentRole] = await Promise.all([
+    const [owner, takerRoles] = await Promise.all([
       this.prisma.user.findFirst({
         where: { id: userId, orgId, roles: { some: { role: { isSystem: true } } } },
         select: { id: true },
       }),
-      this.prisma.role.findFirst({ where: { orgId, ...AGENT_ROLE_WHERE }, select: { id: true } }),
+      this.prisma.role.findMany({ where: { orgId, ...LEAD_TAKER_ROLE_WHERE }, select: { id: true, name: true }, orderBy: { createdAt: 'asc' } }),
     ]);
     if (!owner) {
       throw new ForbiddenException('Only an owner can take leads from this setting');
     }
-    if (!agentRole) {
-      throw new ConflictException('This organization has no "Agent" role. Create it under Roles, then try again.');
-    }
 
     if (assignToMe) {
-      await this.prisma.userRole.createMany({ data: [{ userId, roleId: agentRole.id }], skipDuplicates: true });
+      const role = takerRoles.find((r) => r.name.trim().toLowerCase() === 'agent') ?? takerRoles[0];
+      if (!role) {
+        throw new ConflictException('No role gets leads yet. Give a role "Get leads assigned" under Roles, then try again.');
+      }
+      await this.prisma.userRole.createMany({ data: [{ userId, roleId: role.id }], skipDuplicates: true });
     } else {
-      await this.prisma.userRole.deleteMany({ where: { userId, roleId: agentRole.id } });
+      await this.prisma.userRole.deleteMany({ where: { userId, roleId: { in: takerRoles.map((r) => r.id) } } });
     }
     return { assignToMe };
   }

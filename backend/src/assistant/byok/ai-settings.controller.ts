@@ -20,7 +20,7 @@ const DAY_MS = 86_400_000;
  * is never sent back: responses carry a hint ("sk-ant-…x9Qa"), and only to those who manage it.
  */
 @Controller('v1/ai-settings')
-@RequirePermissions(PERMISSIONS.ORGANIZATION_UPDATE)
+@RequirePermissions(PERMISSIONS.ASSISTANT_MANAGE)
 export class AiSettingsController {
   constructor(private readonly connection: AiConnectionService) {}
 
@@ -61,22 +61,29 @@ export class AiSettingsController {
 }
 
 /**
- * Tokens used per request, as the providers reported them. scope=organization (everyone in the organization) needs
- * organization.read; the default is the caller's own requests.
+ * Tokens used per request, as the providers reported them. The default is the caller's own requests;
+ * scope=organization (everyone) and userId=<another member> need ai_usage.view_all.
  */
 @Controller('v1/ai-usage')
-@RequirePermissions(PERMISSIONS.ASSISTANT_USE)
+@RequirePermissions(PERMISSIONS.AI_USAGE_VIEW)
 export class AiUsageController {
   constructor(private readonly usage: AiUsageLogService) {}
 
   @Get('summary')
   summary(@CurrentAuth() auth: AuthContext, @Query() query: UsageQueryDto) {
-    return this.usage.summary(auth.organizationId, auth.userId, usageQuery(auth, query), timeZone(query.tz));
+    return this.usage.summary(auth.organizationId, whose(auth, query), usageQuery(auth, query), timeZone(query.tz));
+  }
+
+  /** The members whose usage can be picked one by one: everyone in the organization, by name. */
+  @Get('members')
+  @RequirePermissions(PERMISSIONS.AI_USAGE_VIEW_ALL)
+  members(@CurrentAuth() auth: AuthContext) {
+    return this.usage.members(auth.organizationId);
   }
 
   @Get('history')
   history(@CurrentAuth() auth: AuthContext, @Query() query: UsageHistoryQueryDto) {
-    return this.usage.history(auth.organizationId, auth.userId, {
+    return this.usage.history(auth.organizationId, whose(auth, query), {
       ...usageQuery(auth, query),
       page: query.page ?? 1,
       pageSize: query.pageSize ?? 20,
@@ -86,10 +93,17 @@ export class AiUsageController {
   }
 }
 
+/** Whose requests: one member's when asked for (scoped to the organization by the service), else the caller's. */
+function whose(auth: AuthContext, query: UsageQueryDto): string {
+  return query.userId ?? auth.userId;
+}
+
 function usageQuery(auth: AuthContext, query: UsageQueryDto): UsageQuery {
-  const scope = query.scope ?? 'me';
-  if (scope === 'organization' && !auth.permissions.includes(PERMISSIONS.ORGANIZATION_READ)) {
-    throw new AppError('FORBIDDEN', "You can see your own AI usage only. The organization's usage needs the View organization permission.");
+  // A member picked by id is that member's own usage, whatever scope says.
+  const scope = query.userId ? 'me' : (query.scope ?? 'me');
+  const others = scope === 'organization' || (query.userId !== undefined && query.userId !== auth.userId);
+  if (others && !auth.permissions.includes(PERMISSIONS.AI_USAGE_VIEW_ALL)) {
+    throw new AppError('FORBIDDEN', "You can see your own AI usage only. Everyone else's needs the View the whole office's AI usage permission.");
   }
   const to = query.to ? new Date(query.to) : new Date();
   const from = query.from ? new Date(query.from) : new Date(to.getTime() - DEFAULT_RANGE_DAYS * DAY_MS);

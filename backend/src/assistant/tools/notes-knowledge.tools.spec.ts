@@ -7,7 +7,7 @@ import type { WriteTool } from './tool';
 
 const ORG = 'org-1';
 const LEAD = '0197a1b2-0000-7000-8000-000000000001';
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.read', 'automation.update'] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'call_assistant.edit', 'followup.create', 'followup.edit', 'followup.delete'] };
 const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['assistant.use'] };
 
 async function chat() {

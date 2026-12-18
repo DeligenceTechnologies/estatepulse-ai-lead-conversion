@@ -69,8 +69,9 @@ export const AppointmentsView: React.FC = () => {
       setOpening(null);
     }
   };
-  // Set when the owner also takes leads: their own bookings get a "Mine" entry.
-  const { agentProfileId } = useAuth();
+  // The signed-in user's own bookings get a "Mine" entry (an appointment's agentId is its host's user id).
+  const { user } = useAuth();
+  const me = user?.id ?? null;
   const [tab, setTab] = useState<Tab>('upcoming');
   const [agentId, setAgentId] = useState<string>('all');
 
@@ -86,11 +87,11 @@ export const AppointmentsView: React.FC = () => {
   // reader's own bookings, when they take leads, are listed first as "Mine".
   const agents = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const r of rows) seen.set(r.agentId, r.agentId === agentProfileId ? 'Mine' : r.agentName);
+    for (const r of rows) seen.set(r.agentId, r.agentId === me ? 'Mine' : r.agentName);
     return [...seen.entries()].sort(
-      (a, b) => Number(b[0] === agentProfileId) - Number(a[0] === agentProfileId) || a[1].localeCompare(b[1]),
+      (a, b) => Number(b[0] === me) - Number(a[0] === me) || a[1].localeCompare(b[1]),
     );
-  }, [rows, agentProfileId]);
+  }, [rows, me]);
 
   const filtered = useMemo(() => {
     const now = Date.now();

@@ -67,7 +67,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       label: 'Preparing the text',
       description:
         "Send a lead an SMS from the office number, in the user's name. Write the exact words; the user sees them on the card. Only within texting hours on the lead's clock, and never to a lead who opted out.",
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_OUTREACH],
       input: z
         .object({
           lead: leadRef,
@@ -102,7 +102,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       label: 'Preparing status change',
       description:
         "Move a lead to another pipeline status, as a person would on the lead's page. Statuses that end or pause the journey stop AI outreach.",
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_EDIT],
       input: z
         .object({
           lead: leadRef,
@@ -139,7 +139,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       name: 'outreach_start',
       label: 'Preparing outreach',
       description: "Start the office's AI outreach strategy (calls and texts) for a lead that has not been contacted yet.",
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_OUTREACH],
       input: z.object({ lead: leadRef }).strict(),
       async preview({ auth, refs }, input) {
         const orgId = auth.organizationId;
@@ -184,7 +184,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       label: 'Preparing to pause outreach',
       description:
         "Pause a lead's AI outreach: the strategy's next steps, its follow-up sequences and any text the AI promised. Nothing is lost; outreach_resume carries each on where it stopped. If the lead texts meanwhile, the AI still answers.",
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_OUTREACH],
       input: z.object({ lead: leadRef, reason: z.string().trim().max(300).optional() }).strict(),
       async preview({ auth, refs }, input) {
         const leadId = await refs.resolve('lead', input.lead);
@@ -210,7 +210,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       label: 'Preparing to resume outreach',
       description:
         "Lift a pause on a lead's AI outreach, whoever or whatever paused it: the strategy goes on from its next step (or starts, for a lead never contacted), paused sequences go on, and a promised text still ahead is put back.",
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_OUTREACH],
       input: z.object({ lead: leadRef }).strict(),
       async preview({ auth, refs }, input) {
         const leadId = await refs.resolve('lead', input.lead);
@@ -232,7 +232,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       name: 'sequence_list',
       label: 'Looking up sequences',
       description: "The office's follow-up sequences: what each sends and when, whether it is active, and how many leads are in it.",
-      permissions: [PERMISSIONS.AUTOMATION_READ],
+      permissions: [PERMISSIONS.FOLLOWUP_VIEW],
       input: z.object({}).strict(),
       async run({ auth, refs }) {
         const sequences = await deps.followup.listSequences(auth.organizationId);
@@ -253,7 +253,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       name: 'sequence_enroll',
       label: 'Preparing the sequence',
       description: 'Add one lead to an active follow-up sequence from sequence_list. A lead can be in one sequence at a time, and not while the outreach strategy is still running.',
-      permissions: [PERMISSIONS.AUTOMATION_UPDATE],
+      permissions: [PERMISSIONS.FOLLOWUP_EDIT],
       input: z.object({ lead: leadRef, sequence: sequenceRef }).strict(),
       async preview({ auth, refs }, input) {
         const orgId = auth.organizationId;

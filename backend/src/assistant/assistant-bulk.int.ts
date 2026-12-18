@@ -24,7 +24,7 @@ const pause = vi.fn(async (_auth: AuthContext, leadId: string) => {
   ran.push(leadId);
 });
 const [pauseTool] = bulkTools({ prisma: guarded, assignments: {}, engine: {}, followup: {}, control: { pause, resume: vi.fn() } } as never).filter((t) => t.name === 'leads_outreach_pause');
-const registry = { get: () => pauseTool, allows: () => true, entityVersion: async () => null, switchedOff: () => false };
+const registry = { get: () => pauseTool, allows: () => true, denial: async () => null, entityVersion: async () => null, switchedOff: () => false };
 const runner = { start: vi.fn() };
 const actions = new AssistantActionService(guarded, registry as never, {} as never, { quietly: vi.fn() } as never, refService, runner as never);
 const worker = new AssistantBulkRunner(guarded, prisma, registry as never, refService);
@@ -44,7 +44,7 @@ beforeAll(async () => {
   // The job looks the approver's permissions up again, as a request would: the owner holds the system role.
   const role = await prisma.role.create({ data: { orgId, name: 'Owner', isSystem: true } });
   await prisma.userRole.create({ data: { userId: o.id, roleId: role.id } });
-  owner = { userId: o.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.read', 'lead.update', 'assistant.bulk'] };
+  owner = { userId: o.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'assistant.bulk'] };
   // 12 warm leads in Austin (one already paused), 2 cold ones elsewhere.
   for (let i = 0; i < 12; i++) {
     await prisma.lead.create({ data: { orgId, firstName: 'Warm', lastName: `${i}`, temperature: 'warm', location: 'Austin, TX', automationPaused: i === 0, assignedToId: i === 1 ? a.id : null } });

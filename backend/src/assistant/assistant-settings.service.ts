@@ -135,6 +135,6 @@ export class AssistantSettingsService {
   }
 
   canEdit(auth: AuthContext): boolean {
-    return auth.permissions.includes(PERMISSIONS.ORGANIZATION_UPDATE);
+    return auth.permissions.includes(PERMISSIONS.ASSISTANT_MANAGE);
   }
 }

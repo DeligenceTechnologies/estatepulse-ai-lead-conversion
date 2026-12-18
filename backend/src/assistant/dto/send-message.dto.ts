@@ -15,7 +15,7 @@ export class SendMessageDto {
   @MaxLength(4000)
   text!: string;
 
-  /** The page the user is on, e.g. "All Leads", so "these leads" means something. */
+  /** The page the user is on, e.g. "Leads", so "these leads" means something. */
   @Transform(trim)
   @IsOptional()
   @IsString()

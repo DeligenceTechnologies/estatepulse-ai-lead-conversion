@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, ChevronRight, Loader2, Lock, Pencil, Plus, RotateCcw, Save, Search, Shield, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Loader2, Lock, Search, Shield, ShieldCheck, Users, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ApiError, messageFor } from '../../lib/api';
 import { confirmToast } from '../../lib/toast';
@@ -27,9 +27,6 @@ const draftFor = (role: Role | null): Draft => ({
 
 const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && a.every((p) => b.includes(p));
 
-/** Lead assignment finds the Agent role by its name (the server keeps it), so it cannot be renamed or deleted. */
-const isAgentRole = (role: Role | null): boolean => !!role && !role.isSystem && role.name.trim().toLowerCase() === 'agent';
-
 /**
  * Roles & permissions: a few figures on top, the roles on the left (with a search), and the chosen
  * one on the right: who has it and a matrix of what it allows, area by area (View / Create / Edit /
@@ -41,7 +38,7 @@ const isAgentRole = (role: Role | null): boolean => !!role && !role.isSystem && 
 export const RolesView: React.FC = () => {
   const { can, refreshSession, roles: myRoles } = useAuth();
   const canCreate = can('role.create');
-  const canUpdate = can('role.update');
+  const canUpdate = can('role.edit');
   const canDelete = can('role.delete');
 
   const [roles, setRoles] = useState<Role[]>([]);
@@ -93,7 +90,6 @@ export const RolesView: React.FC = () => {
 
   const selected = roles.find((r) => r.id === selectedId) ?? null;
   const isOwnerRole = selected?.isSystem ?? false;
-  const agentRole = isAgentRole(selected);
   const readOnly = isOwnerRole || !canUpdate;
 
   const allKeys = useMemo(() => groups.flatMap((g) => g.permissions.map((p) => p.key)), [groups]);
@@ -259,9 +255,8 @@ export const RolesView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void startNew()}
-                className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 py-2 text-xs font-medium text-slate-400 hover:text-emerald-300 hover:border-emerald-500/50 transition-colors cursor-pointer"
+                className="w-full rounded-xl border border-dashed border-slate-700 py-2 text-xs font-medium text-slate-400 hover:text-emerald-300 hover:border-emerald-500/50 transition-colors cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" aria-hidden />
                 New role
               </button>
             </div>
@@ -283,7 +278,7 @@ export const RolesView: React.FC = () => {
             <>
               {/* Who it is and who has it */}
               <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 space-y-3">
-                <Button variant="ghost" size="sm" className="lg:hidden -ml-2" onClick={() => setMobileEditor(false)} icon={<ArrowLeft />}>
+                <Button variant="ghost" size="sm" className="lg:hidden -ml-2" onClick={() => setMobileEditor(false)}>
                   All roles
                 </Button>
                 <div className="flex flex-wrap items-start gap-3">
@@ -299,15 +294,15 @@ export const RolesView: React.FC = () => {
                         }`}
                       >
                         {isOwnerRole && <Lock className="w-3 h-3" aria-hidden />}
-                        {isOwnerRole || agentRole ? 'Built-in' : 'Custom'}
+                        {isOwnerRole ? 'Built-in' : 'Custom'}
                       </span>
                       {!readOnly && !editingDetails && (
                         <button
                           type="button"
                           onClick={() => setEditingDetails(true)}
-                          className="inline-flex items-center gap-1 text-2xs font-medium text-slate-400 hover:text-emerald-300 cursor-pointer"
+                          className="text-2xs font-medium text-slate-400 hover:text-emerald-300 cursor-pointer"
                         >
-                          <Pencil className="w-3 h-3" aria-hidden /> Edit
+                          Edit
                         </button>
                       )}
                     </div>
@@ -316,7 +311,7 @@ export const RolesView: React.FC = () => {
                         <Users className="w-3.5 h-3.5" aria-hidden />
                         {selected._count.users} {selected._count.users === 1 ? 'member' : 'members'}
                       </span>
-                      {can('user.read') && (
+                      {can('user.view') && (
                         <Link to={pathForView('agents')} className="font-semibold text-emerald-400 hover:text-emerald-300">
                           Manage
                         </Link>
@@ -334,24 +329,24 @@ export const RolesView: React.FC = () => {
 
                   {!isOwnerRole && (
                     <div className="flex items-center gap-2 shrink-0">
-                      {canDelete && !agentRole && (
+                      {canDelete && (
                         <Button
                           variant="danger-soft"
                           size="sm"
                           onClick={() => void handleDelete()}
                           disabled={busy || selected._count.users > 0}
                           loading={deleting}
-                          aria-label="Delete role"
                           title={selected._count.users > 0 ? `Assigned to ${selected._count.users} member(s). Remove it from them first.` : 'Delete this role'}
-                          icon={<Trash2 />}
-                        />
+                        >
+                          Delete
+                        </Button>
                       )}
                       {!readOnly && (
                         <>
-                          <Button variant="secondary" size="sm" onClick={() => { setDraft(draftFor(selected)); setEditingDetails(false); }} disabled={busy || !dirty} icon={<RotateCcw />}>
+                          <Button variant="secondary" size="sm" onClick={() => { setDraft(draftFor(selected)); setEditingDetails(false); }} disabled={busy || !dirty}>
                             Discard
                           </Button>
-                          <Button size="sm" onClick={() => void handleSave()} disabled={busy || !dirty || !draft.name.trim()} loading={saving} icon={<Save />}>
+                          <Button size="sm" onClick={() => void handleSave()} disabled={busy || !dirty || !draft.name.trim()} loading={saving}>
                             Save
                           </Button>
                         </>
@@ -373,8 +368,7 @@ export const RolesView: React.FC = () => {
                         onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
                         placeholder="e.g. Team Lead"
                         maxLength={100}
-                        disabled={busy || agentRole}
-                        title={agentRole ? 'Lead assignment finds agents by this name, so it stays "Agent".' : undefined}
+                        disabled={busy}
                       />
                     </div>
                     <div>
@@ -452,7 +446,7 @@ const Header: React.FC<{ canCreate: boolean; onNew: () => void }> = ({ canCreate
       <p className="text-xs text-slate-400">Decide what each person can see and do.</p>
     </div>
     {canCreate && (
-      <Button onClick={onNew} icon={<Plus />}>
+      <Button onClick={onNew}>
         Add role
       </Button>
     )}

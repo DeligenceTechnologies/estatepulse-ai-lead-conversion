@@ -19,7 +19,7 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((c) 
  */
 export const ContactCountriesCard: React.FC = () => {
   const { can } = useAuth();
-  const editable = can('organization.update');
+  const editable = can('organization.edit');
   const [saved, setSaved] = useState<string[]>([]);
   const [countries, setCountries] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);

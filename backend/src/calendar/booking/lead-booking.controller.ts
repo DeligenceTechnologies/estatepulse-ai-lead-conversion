@@ -3,7 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { LeadBookingService } from './lead-booking.service';
 
-/** What each caller may see is decided by lead visibility: everyone with lead.read, others only their own leads. */
+/** What each caller may see is decided by lead visibility: everyone with lead.view_all, others only their own leads. */
 @Controller('leads')
 export class LeadBookingController {
   constructor(private readonly booking: LeadBookingService) {}

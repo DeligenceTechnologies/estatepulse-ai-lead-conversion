@@ -27,7 +27,7 @@ const CHAT_ROUTES = ['send', 'confirm', 'reject', 'list', 'thread', 'remove', 's
 
 describe('assistant.use', () => {
   it('a role without it cannot chat, approve, read chats or see the Activity panel', () => {
-    const agent = user(['lead.read', 'lead.update']);
+    const agent = user(['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge']);
     for (const route of CHAT_ROUTES) expect(call(route, agent), route).toBe(false);
   });
 
@@ -41,19 +41,19 @@ describe('assistant.use', () => {
   });
 
   it('the settings and the log stay for owners, whether or not they use the assistant', () => {
-    expect(call('getSettings', user(['organization.read']))).toBe(true);
-    expect(call('updateSettings', user(['organization.read']))).toBe(false);
-    expect(call('updateSettings', user(['organization.update']))).toBe(true);
+    expect(call('getSettings', user(['organization.view', 'ai_usage.view_all']))).toBe(true);
+    expect(call('updateSettings', user(['organization.view', 'ai_usage.view_all']))).toBe(false);
+    expect(call('updateSettings', user(['organization.edit', 'assistant.manage']))).toBe(true);
     expect(call('log', user(['assistant.use']))).toBe(false);
   });
 
   it('new offices give it to the Agent role, and it sits with assistant.bulk in its own Roles group', () => {
     expect(DEFAULT_ROLES.AGENT.permissions).toContain(PERMISSIONS.ASSISTANT_USE);
     const group = PERMISSION_GROUPS.find((g) => g.module === 'assistant');
-    expect(group?.permissions.map((p) => p.key)).toEqual([PERMISSIONS.ASSISTANT_USE, PERMISSIONS.ASSISTANT_BULK, PERMISSIONS.ASSISTANT_CRM_WRITE]);
+    expect(group?.permissions.map((p) => p.key)).toEqual([PERMISSIONS.ASSISTANT_USE, PERMISSIONS.ASSISTANT_BULK, PERMISSIONS.ASSISTANT_CRM_WRITE, PERMISSIONS.ASSISTANT_MANAGE]);
     // CRM edits from chat are the owner's to grant: never in the Agent role by default.
     expect(DEFAULT_ROLES.AGENT.permissions).not.toContain(PERMISSIONS.ASSISTANT_CRM_WRITE);
-    // Not under AI and automation, where ticking it would also tick automation.read.
-    expect(PERMISSION_GROUPS.find((g) => g.module === 'automation')?.permissions.map((p) => p.key)).not.toContain(PERMISSIONS.ASSISTANT_BULK);
+    // Not under Call Assistant, where ticking it would also tick call_assistant.view.
+    expect(PERMISSION_GROUPS.find((g) => g.module === 'call_assistant')?.permissions.map((p) => p.key)).not.toContain(PERMISSIONS.ASSISTANT_BULK);
   });
 });

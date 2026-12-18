@@ -5,7 +5,7 @@ import { MAX_PENDING, KnowledgeSuggestionsService } from './knowledge-suggestion
 import { ASSISTANT_NOT_UPDATED } from './portal.controller';
 
 const ORG = 'org-1';
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['automation.read', 'automation.update'] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['call_assistant.view', 'followup.view', 'call_assistant.edit', 'followup.create', 'followup.edit', 'followup.delete'] };
 const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['assistant.use'] };
 
 const FACTS = [{ title: 'Areas served', body: 'Plano and Frisco.' }];

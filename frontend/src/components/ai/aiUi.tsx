@@ -56,6 +56,7 @@ export function Segmented<T extends string>({
   onChange,
   disabled,
   full,
+  className = '',
 }: {
   label: string;
   value: T;
@@ -63,9 +64,11 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   disabled?: boolean;
   full?: boolean;
+  /** Extra classes for the group, e.g. a fixed height to line up with the controls beside it. */
+  className?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={`${full ? 'flex w-full' : 'inline-flex'} rounded-lg bg-slate-950/70 border border-slate-800 p-0.5`}>
+    <div role="radiogroup" aria-label={label} className={`${full ? 'flex w-full' : 'inline-flex'} rounded-lg bg-slate-950/70 border border-slate-800 p-0.5 ${className}`}>
       {options.map((o) => {
         const on = value === o.value;
         return (

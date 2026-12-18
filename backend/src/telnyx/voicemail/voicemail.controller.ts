@@ -12,13 +12,13 @@ export class VoicemailController {
   constructor(private readonly voicemail: VoicemailService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
     return this.voicemail.status(auth.organizationId);
   }
 
   @Put()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   update(@CurrentAuth() auth: AuthContext, @Body() body: UpdateVoicemailDto) {
     return this.voicemail.update(auth.organizationId, body);
   }

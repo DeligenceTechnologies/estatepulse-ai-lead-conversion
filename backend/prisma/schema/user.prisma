@@ -54,6 +54,8 @@ model User {
   accountSuspensions  AccountSuspension[]
 
   @@index([orgId])
+  /// One number, one member, in each organization. NULL (no phone, e.g. a calendar import) may repeat.
+  @@unique([orgId, phone])
   @@map("users")
 }
 

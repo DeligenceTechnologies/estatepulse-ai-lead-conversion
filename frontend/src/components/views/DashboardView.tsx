@@ -347,9 +347,10 @@ const AgentWorkload: React.FC<{ agents: OrganizationMember[] }> = ({ agents }) =
  * only Agent load. Each lands in state the moment it arrives, so the dashboard
  * never waits on the slower roster and a failed roster never blanks it.
  * `error` is the dashboard's, `membersError` the roster's. `loading` stays
- * true until both have settled.
+ * true until both have settled. `showTeam` is false for someone who sees only their own leads: the
+ * server then counts only those, and the roster (the team's workload) is not read at all.
  */
-export function useDashboardData() {
+export function useDashboardData(showTeam = true) {
   const [data, setData] = useState<OwnerDashboard | null>(null);
   const [members, setMembers] = useState<OrganizationMember[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -367,16 +368,18 @@ export function useDashboardData() {
         },
         (e) => setError(messageFor(e)),
       ),
-      listMembers().then(
-        (m) => {
-          setMembers(m);
-          setMembersError(null);
-        },
-        (e) => setMembersError(messageFor(e)),
-      ),
+      showTeam
+        ? listMembers().then(
+            (m) => {
+              setMembers(m);
+              setMembersError(null);
+            },
+            (e) => setMembersError(messageFor(e)),
+          )
+        : Promise.resolve(),
     ]);
     setLoading(false);
-  }, []);
+  }, [showTeam]);
 
   useEffect(() => {
     void load();
@@ -387,7 +390,7 @@ export function useDashboardData() {
     return () => window.clearInterval(id);
   }, [load]);
 
-  return { data, members, error, membersError, loading, load };
+  return { data, members, error, membersError, loading, load, showTeam };
 }
 
 /**
@@ -395,7 +398,10 @@ export function useDashboardData() {
  * records via GET /api/dashboard and GET /api/agents; zero is a real answer.
  */
 export const DashboardView: React.FC = () => {
-  const state = useDashboardData();
+  const { can } = useAuth();
+  // The whole office's numbers, and the team's workload, with Whole office; else one's own leads.
+  const wholeOffice = can('dashboard.view_all') || can('lead.view_all');
+  const state = useDashboardData(wholeOffice && (can('lead.view_all') || can('lead.assign')));
   return <DashboardContent {...state} />;
 };
 
@@ -403,12 +409,13 @@ export const DashboardView: React.FC = () => {
 const SOURCE_ROWS = 6;
 
 /** The view for a given state of the two reads; rendered on its own in tests. */
-export const DashboardContent: React.FC<ReturnType<typeof useDashboardData>> = ({
+export const DashboardContent: React.FC<Omit<ReturnType<typeof useDashboardData>, 'showTeam'> & { showTeam?: boolean }> = ({
   data,
   members,
   error,
   membersError,
   load,
+  showTeam = true,
 }) => {
   const { user, organization } = useAuth();
   const navigate = useNavigate();
@@ -740,23 +747,25 @@ export const DashboardContent: React.FC<ReturnType<typeof useDashboardData>> = (
             </Panel>
           </div>
 
-          <Panel title="Agent workload" icon={<UserCheck className="w-4 h-4" />} aside="Active leads per agent">
-            {membersError && <p className="text-xs text-rose-300 leading-relaxed">Could not load agents: {membersError}</p>}
-            {/* Not loaded yet is not "no agents": placeholders until the roster answers. */}
-            {members === null ? (
-              !membersError && (
-                <div aria-label="Loading agents" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-4 animate-pulse">
-                  {[0, 1, 2].map((i) => (
-                    <div key={i} className="h-7 rounded-md bg-slate-800" />
-                  ))}
-                </div>
-              )
-            ) : agents.length === 0 ? (
-              <Empty>No active agents yet. Add one from Team Members.</Empty>
-            ) : (
-              <AgentWorkload agents={agents} />
-            )}
-          </Panel>
+          {showTeam && (
+            <Panel title="Agent workload" icon={<UserCheck className="w-4 h-4" />} aside="Active leads per agent">
+              {membersError && <p className="text-xs text-rose-300 leading-relaxed">Could not load agents: {membersError}</p>}
+              {/* Not loaded yet is not "no agents": placeholders until the roster answers. */}
+              {members === null ? (
+                !membersError && (
+                  <div aria-label="Loading agents" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-4 animate-pulse">
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="h-7 rounded-md bg-slate-800" />
+                    ))}
+                  </div>
+                )
+              ) : agents.length === 0 ? (
+                <Empty>No active agents yet. Add one from Team Members.</Empty>
+              ) : (
+                <AgentWorkload agents={agents} />
+              )}
+            </Panel>
+          )}
         </>
       )}
     </div>

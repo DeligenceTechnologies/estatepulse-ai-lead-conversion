@@ -125,7 +125,7 @@ export class AssistantController {
   ) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   async get(@CurrentAuth() auth: AuthContext) {
     const assistant = await this.assistant.getAssistant(auth.organizationId);
     if (!assistant) throw new AppError('NOT_FOUND', 'No AI agent configured');
@@ -134,46 +134,46 @@ export class AssistantController {
 
   /** The assistant's settings pass through to Telnyx; the service forwards only the keys it knows. */
   @Patch()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async update(@CurrentAuth() auth: AuthContext, @Body() body: Record<string, unknown>) {
     return { assistant: await this.assistant.updateAssistant(auth.organizationId, body ?? {}) };
   }
 
   /** The voices an admin can pick from; any other voice id is a custom voice. */
   @Get('voices')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   async voices(@CurrentAuth() auth: AuthContext) {
     return { voices: await this.voiceCatalog.catalog(auth.organizationId) };
   }
 
   /** A short English sample of one card's voice, as base64 audio (made once, then cached). */
   @Get('voices/:key/preview')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   async voicePreview(@CurrentAuth() auth: AuthContext, @Param('key') key: string) {
     return this.voiceCatalog.preview(auth.organizationId, key);
   }
 
   @Get('models')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   async models(@CurrentAuth() auth: AuthContext) {
     return { models: await this.assistant.listModels(auth.organizationId) };
   }
 
   @Put('tools')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async setTools(@CurrentAuth() auth: AuthContext, @Body() body: SetToolsDto) {
     return { assistant: await this.assistant.setTools(auth.organizationId, body.tools) };
   }
 
   @Delete('tools/:toolId')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async detachTool(@CurrentAuth() auth: AuthContext, @Param('toolId') toolId: string) {
     return { assistant: await this.assistant.detachTool(auth.organizationId, encodeURIComponent(toolId)) };
   }
 
   @Post('tools/:toolId/test')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async testTool(@CurrentAuth() auth: AuthContext, @Param('toolId') toolId: string, @Body() body: TestToolDto) {
     return { result: await this.assistant.testTool(auth.organizationId, encodeURIComponent(toolId), body.arguments, body.dynamic_variables) };
   }
@@ -184,13 +184,13 @@ export class StrategyController {
   constructor(private readonly strategies: StrategyStoreService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   async get(@CurrentAuth() auth: AuthContext) {
     return { strategy: await this.strategies.getStrategy(auth.organizationId) };
   }
 
   @Put()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async save(@CurrentAuth() auth: AuthContext, @Body() body: StrategyDto) {
     return { strategy: await this.strategies.saveStrategy(auth.organizationId, body as Partial<Strategy>) };
   }
@@ -204,14 +204,14 @@ export class LeadScoringController {
   ) {}
 
   @Get('settings')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   async settings(@CurrentAuth() auth: AuthContext) {
     const s = await this.scoring.getSettings(auth.organizationId);
     return { hotThreshold: s.thresholds.hot, warmThreshold: s.thresholds.warm, points: s.points, defaultPoints: DEFAULT_POINTS };
   }
 
   @Put('settings')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async saveSettings(@CurrentAuth() auth: AuthContext, @Body() body: ThresholdsDto) {
     if (body.warmThreshold >= body.hotThreshold) {
       throw new AppError('VALIDATION_ERROR', 'The warm threshold must be lower than the hot threshold', [
@@ -237,14 +237,14 @@ export class QualificationQuestionsController {
   ) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   async get(@CurrentAuth() auth: AuthContext) {
     return { questions: await this.questions.get(auth.organizationId) };
   }
 
   /** Saves the list, then points the Insight and the assistant at it. */
   @Put()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async save(@CurrentAuth() auth: AuthContext, @Body() body: QualificationQuestionsDto) {
     const orgId = auth.organizationId;
     const questions = await this.questions.set(orgId, body.questions);
@@ -269,7 +269,7 @@ export class PortalLeadsController {
 
   /** What the lead already told us on calls and in texts; unanswered questions are what the AI asks next. */
   @Get(':id/memory')
-  @RequirePermissions(PERMISSIONS.LEAD_READ)
+  @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async memory(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     await this.requireVisible(auth, id);
     return this.questions.forLead(auth.organizationId, id);
@@ -277,7 +277,7 @@ export class PortalLeadsController {
 
   /** A person's correction of one custom answer; the AI never overrides it. A null value clears it. */
   @Put(':id/memory/:key')
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_EDIT)
   async setAnswer(
     @CurrentAuth() auth: AuthContext,
     @Param('id', ParseUUIDPipe) id: string,
@@ -294,7 +294,7 @@ export class PortalLeadsController {
   }
 
   @Get()
-  @RequirePermissions(PERMISSIONS.LEAD_READ)
+  @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async list(@CurrentAuth() auth: AuthContext) {
     const rows = await this.prisma.lead.findMany({
       where: { orgId: auth.organizationId, mergedIntoId: null, ...OUTSIDE_CONSENT_REVIEW },
@@ -307,7 +307,7 @@ export class PortalLeadsController {
 
   @Post(':id/enroll')
   @HttpCode(HttpStatus.ACCEPTED)
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_OUTREACH)
   async enroll(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     // An agent only on their own leads, an admin on any: the same rule as viewing the lead.
     await this.requireVisible(auth, id);
@@ -410,7 +410,7 @@ export class PortalLeadsController {
   }
 
   @Patch(':id/status')
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_EDIT)
   async setStatus(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: SetLeadStatusDto) {
     await this.requireVisible(auth, id);
     await this.engine.setStatus(auth.organizationId, id, body.status, body.reason, {
@@ -422,7 +422,7 @@ export class PortalLeadsController {
 
   @Post(':id/outcome')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_EDIT)
   async outcome(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: LeadOutcomeDto) {
     await this.requireVisible(auth, id);
     const optOut = body.outcome === 'dnc';
@@ -436,7 +436,7 @@ export class PortalLeadsController {
 
   @Post(':id/qualified')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_EDIT)
   async qualified(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: LeadQualifiedDto) {
     await this.requireVisible(auth, id);
     await this.engine.qualified(auth.organizationId, id, body.temperature, body.summary, { actor: { type: 'user', id: auth.userId } });

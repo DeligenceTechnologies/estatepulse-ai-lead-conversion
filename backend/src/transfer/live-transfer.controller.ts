@@ -50,20 +50,20 @@ export class LiveTransferController {
   ) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
     return this.settings.status(auth.organizationId);
   }
 
   @Put()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   update(@CurrentAuth() auth: AuthContext, @Body() body: UpdateLiveTransferDto) {
     return this.settings.update(auth.organizationId, body);
   }
 
   /** The latest transfers, newest first, with every agent rung; `leadId` narrows to one lead. */
   @Get('transfers')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   recent(@CurrentAuth() auth: AuthContext, @Query('leadId', new ParseUUIDPipe({ optional: true })) leadId?: string) {
     return this.transfers.recent(auth.organizationId, leadId);
   }

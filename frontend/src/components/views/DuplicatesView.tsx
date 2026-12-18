@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { ArrowRight, Check, Copy, GitMerge, Inbox, Loader2, MessageSquare, PhoneCall, RefreshCw, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
@@ -113,6 +114,8 @@ const LeadSide: React.FC<{
 };
 
 const PairCard: React.FC<{ pair: DuplicatePair; onDone: () => void }> = ({ pair, onDone }) => {
+  // Merging and dismissing need duplicate.merge; without it the pair is only shown.
+  const canMerge = useAuth().can('duplicate.merge');
   const openLead = useOpenLead();
   const [keep, setKeep] = useState(pair.suggestedSurvivorId);
   const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
@@ -195,20 +198,24 @@ const PairCard: React.FC<{ pair: DuplicatePair; onDone: () => void }> = ({ pair,
             <span className="hidden sm:inline">— texts, calls, meetings and sources move over; blanks are filled, nothing is overwritten.</span>
           </p>
           <div className="flex-1" />
-          <Button variant="ghost" size="sm" icon={<X />} loading={busy === 'dismiss'} disabled={busy !== null} onClick={() => void dismiss()}>
-            Not the same person
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<GitMerge />}
-            loading={busy === 'merge'}
-            disabled={busy !== null}
-            onClick={() => void merge()}
-            onBlur={() => setArmed(false)}
-          >
-            {armed ? 'Click again to merge' : 'Merge'}
-          </Button>
+          {canMerge && (
+            <>
+              <Button variant="ghost" size="sm" icon={<X />} loading={busy === 'dismiss'} disabled={busy !== null} onClick={() => void dismiss()}>
+                Not the same person
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<GitMerge />}
+                loading={busy === 'merge'}
+                disabled={busy !== null}
+                onClick={() => void merge()}
+                onBlur={() => setArmed(false)}
+              >
+                {armed ? 'Click again to merge' : 'Merge'}
+              </Button>
+            </>
+          )}
         </div>
       ) : (
         <p className="text-2xs text-slate-500 border-t border-slate-800 pt-3">
@@ -227,6 +234,7 @@ const PairCard: React.FC<{ pair: DuplicatePair; onDone: () => void }> = ({ pair,
  * A name alone never makes a pair: people are told apart by phone and email only.
  */
 export const DuplicatesView: React.FC = () => {
+  const canScan = useAuth().can('duplicate.merge');
   const [tab, setTab] = useState<DuplicateStatus>('open');
   const [items, setItems] = useState<DuplicatePair[]>([]);
   const [total, setTotal] = useState(0);
@@ -295,9 +303,9 @@ export const DuplicatesView: React.FC = () => {
             Leads that look like the same person. Merging keeps one lead with everyone's texts, calls and sources; it can be undone from the lead.
           </p>
         </div>
-        <Button variant="outline" size="sm" icon={<RefreshCw />} loading={scanning} onClick={() => void scan()} title="Look through every lead for duplicates now">
+        {canScan && <Button variant="outline" size="sm" icon={<RefreshCw />} loading={scanning} onClick={() => void scan()} title="Look through every lead for duplicates now">
           {scanning ? 'Scanning…' : 'Scan now'}
-        </Button>
+        </Button>}
       </div>
 
       <div role="tablist" className="inline-flex items-center gap-1 p-1 bg-slate-950/70 border border-slate-800 rounded-xl">

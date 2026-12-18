@@ -2,7 +2,7 @@ import { apiFetch } from '../lib/api';
 
 /**
  * Consent Review: leads added by hand without their
- * consent box ticked. They are not called or texted, and stay out of All Leads,
+ * consent box ticked. They are not called or texted, and stay out of Leads,
  * until the owner records the consent or rejects them.
  */
 const BASE = '/v1/leads/consent-review';

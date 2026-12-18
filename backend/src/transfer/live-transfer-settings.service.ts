@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { AGENT_ROLE_WHERE } from '@/lead/lead-scope';
+import { LEAD_TAKER_ROLE_WHERE } from '@/lead/lead-scope';
 import { normalizePhone } from '@/telnyx/phone';
 import { CallToolsService } from '@/telnyx/tools/call-tools.service';
 import type { UpdateLiveTransferDto } from './dto/live-transfer.dto';
@@ -38,7 +38,7 @@ export class LiveTransferSettingsService {
       this.read(orgId),
       this.callTools.settings(orgId),
       this.prisma.user.findMany({
-        where: { orgId, status: 'active', acceptsLiveTransfers: true, roles: { some: { role: AGENT_ROLE_WHERE } } },
+        where: { orgId, status: 'active', acceptsLiveTransfers: true, roles: { some: { role: LEAD_TAKER_ROLE_WHERE } } },
         select: { phone: true },
       }),
     ]);

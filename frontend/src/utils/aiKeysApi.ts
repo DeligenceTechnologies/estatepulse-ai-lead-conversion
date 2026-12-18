@@ -105,6 +105,8 @@ export interface UsageHistoryPage {
 
 export interface UsageFilter {
   scope: UsageScope;
+  /** One member's requests (scope is then ignored); anyone but oneself needs ai_usage.view_all. */
+  userId?: string;
   from: string;
   to: string;
   tz: string;
@@ -130,6 +132,9 @@ export const setAiUsageMode = (mode: AiKeyMode) => apiFetch<AiSettingsView>('/v1
 
 export const setAiModel = (model: string | null) =>
   apiFetch<{ view: AiSettingsView; result: ConnectionResult }>('/v1/ai-settings/model', { method: 'PATCH', auth: true, body: { model } });
+
+/** Everyone whose usage can be picked one by one (ai_usage.view_all). */
+export const getAiUsageMembers = () => apiFetch<{ id: string; name: string }[]>('/v1/ai-usage/members', { auth: true });
 
 export const getAiUsageSummary = (f: UsageFilter) => apiFetch<UsageSummary>(`/v1/ai-usage/summary?${qs({ ...f })}`, { auth: true });
 

@@ -6,20 +6,20 @@ import { PERMISSIONS } from '@/role/permissions';
 import { CALENDAR_ROUTE } from '../calendar.types';
 import { CalendarConnectionService } from './calendar-connection.service';
 
-/** The organization's calendar connection (Settings → Calendar). Changes need "Edit organization settings". */
+/** The organization's calendar connection (Settings → Calendar). Changes need organization.calendar. */
 @Controller(CALENDAR_ROUTE)
 export class CalendarConnectionController {
   constructor(private readonly connections: CalendarConnectionService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
     return this.connections.status(auth.organizationId);
   }
 
   @Delete()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_CALENDAR)
   disconnect(@CurrentAuth() auth: AuthContext) {
     return this.connections.disconnect(auth.organizationId);
   }

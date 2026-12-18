@@ -5,7 +5,7 @@ import { PERMISSIONS } from '@/role/permissions';
 import { OUTCOME_SQL, HistoryService, callOutcome, type CallOutcome } from './history.service';
 
 const ORG = 'org-1';
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: [PERMISSIONS.LEAD_READ] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: [PERMISSIONS.LEAD_VIEW, PERMISSIONS.LEAD_VIEW_ALL] };
 const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: [] };
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 9, minute));

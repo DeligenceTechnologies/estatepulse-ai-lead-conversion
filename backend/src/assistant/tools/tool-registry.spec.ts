@@ -35,7 +35,7 @@ describe('ToolRegistry: one tool list for everyone', () => {
 
   it('names the tools a role lacks, and none for a role that has every permission', async () => {
     const tools = registry();
-    const agent = (await tools.deniedFor(as([PERMISSIONS.LEAD_READ, PERMISSIONS.LEAD_UPDATE, PERMISSIONS.AUTOMATION_READ, PERMISSIONS.AUTOMATION_UPDATE]))).role;
+    const agent = (await tools.deniedFor(as([PERMISSIONS.LEAD_VIEW, PERMISSIONS.LEAD_EDIT, PERMISSIONS.CALL_ASSISTANT_VIEW, PERMISSIONS.CALL_ASSISTANT_EDIT]))).role;
     expect(agent).toEqual(expect.arrayContaining(['lead_assign', 'leads_assign']));
     expect(agent).not.toContain('lead_search');
     expect(agent).not.toContain('lead_update');

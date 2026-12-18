@@ -36,7 +36,7 @@ const STATUS: Record<AssistantLogEntry['status'], { label: string; className: st
  * Settings > Ask RealtyVA, everything about the assistant in one tab: the owner's switch for the
  * whole office and who may use it, which AI answers (RealtyVA's or the office's own key), this
  * month's spend with the monthly limit, the microphone, and a log of everything it did. Anyone
- * with organization.read can look; changing needs organization.update, which the server checks.
+ * with organization.view can look; changing needs assistant.manage, which the server checks.
  */
 export const AssistantSettings: React.FC = () => {
   const [view, setView] = useState<AssistantSettingsView | null>(null);
@@ -172,7 +172,7 @@ export const WhoCanUse: React.FC<{ roles?: string[] }> = ({ roles }) => {
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
       <span className="text-slate-400">Who can use it:</span>
       <span className="font-medium text-slate-200">{roles.length > 0 ? roles.join(', ') : 'No role yet'}</span>
-      {can('role.read') && (
+      {can('role.view') && (
         <Link to="/roles" className="ml-auto font-semibold text-emerald-400 hover:underline">
           Change in Roles
         </Link>

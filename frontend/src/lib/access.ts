@@ -1,75 +1,75 @@
 import type { AppView } from '../context/appViews';
 import type { Role as MemberRole } from '../utils/usersApi';
-import type { AuthRole, Role } from './api';
+import type { AuthRole } from './api';
+
+/** What decides which pages someone may open: their permissions. */
+export interface Access {
+  permissions: readonly string[];
+}
 
 /**
- * Which screens a signed-in person may open, read from their permissions rather than their role's
- * name: a custom role ("Transaction coordinator") opens exactly the screens its permissions reach.
+ * Which pages a signed-in person may open, from their permissions rather than their role's name: one
+ * app and one sidebar for everyone, holding exactly the pages their roles reach. Leads, Chat History,
+ * Call History, Appointments and the Dashboard are the same page for everyone; the server shows each
+ * person their own leads there, or the whole office with the page's view_all.
  *
- * Each office screen needs the permission the backend asks for on the route the screen loads from
- * (@RequirePermissions). A screen not listed reads only routes every signed-in user may call, which
- * the server scopes to the leads they may see (Conversations, AI Calls).
+ * Each page needs the permission the backend asks for on the route it loads from
+ * (@RequirePermissions). A page not listed reads only routes every signed-in user may call
+ * (Help & Support).
  */
 export const VIEW_PERMISSION: Partial<Record<AppView, string>> = {
+  // Home
   assistant: 'assistant.use', // /v1/assistant
-  ai_usage: 'assistant.use', // /v1/ai-usage, /v1/ai-settings
-  dashboard: 'lead.read', // GET /dashboard
-  leads: 'lead.read', // GET /v1/leads
-  appointments: 'lead.read', // GET /appointments
-  duplicates: 'lead.read', // GET /v1/duplicates
-  followups: 'automation.read', // GET /v1/sequences
-  import_review: 'lead.import', // /integrations/file-import/review
-  consent_review: 'lead.import', // /v1/leads/consent-review
-  agents: 'user.read', // GET /user
-  roles: 'role.read', // GET /roles
-  integrations: 'integration.read', // /integrations/connections, /telnyx/status
-  ai_settings: 'automation.read', // /strategy, /voicemail, /sms-conversation ...
-  settings: 'organization.read', // GET /org-settings
-  meetings: 'organization.read', // now Settings → Calendar
-  pricing: 'billing.read', // /billing/subscription
+  dashboard: 'dashboard.view', // GET /dashboard
+  // Build
+  ai_settings: 'call_assistant.view', // /assistant, /strategy, /voicemail, /sms-conversation ...
+  integrations: 'integration.view', // /integrations/connections, /telnyx/status
+  // Leads
+  leads: 'lead.view', // GET /v1/leads
+  followups: 'followup.view', // GET /v1/sequences
+  import_review: 'import.view', // /integrations/file-import/review
+  consent_review: 'import.view', // /v1/leads/consent-review
+  duplicates: 'duplicate.view', // GET /v1/duplicates
+  // Data
+  calls: 'call.view', // /v1/calls
+  conversations: 'conversation.view', // /v1/conversations
+  ai_usage: 'ai_usage.view', // /v1/ai-usage
+  // Scheduling
+  appointments: 'appointment.view', // GET /appointments
+  my_availability: 'availability.view', // /agents/me/availability
+  // System
+  pricing: 'billing.view', // /billing/subscription
+  settings: 'organization.view', // GET /org-settings
+  meetings: 'organization.view', // now Settings → Calendar
+  agents: 'user.view', // GET /user
+  roles: 'role.view', // GET /roles
 };
 
-export const canOpenView = (view: AppView, permissions: readonly string[]): boolean => {
+export const canOpenView = (view: AppView, access: Access): boolean => {
   const needed = VIEW_PERMISSION[view];
-  return needed === undefined || permissions.includes(needed);
+  return needed === undefined || access.permissions.includes(needed);
 };
 
-/** The office shell's screens in sidebar order: where it opens for someone who may not see the one asked for. */
-const OFFICE_ORDER: readonly AppView[] = [
+/** Pages in sidebar order: where someone lands when the page asked for is not theirs to open. */
+const LANDING_ORDER: readonly AppView[] = [
   'dashboard',
   'leads',
   'conversations',
   'calls',
   'followups',
   'appointments',
+  'my_availability',
   'agents',
   'roles',
   'integrations',
   'ai_settings',
   'pricing',
   'settings',
+  'assistant',
+  'support',
 ];
 
-export const firstOpenView = (permissions: readonly string[]): AppView =>
-  OFFICE_ORDER.find((view) => canOpenView(view, permissions)) ?? 'conversations';
-
-/**
- * Permissions that open an office screen the agent workspace has no version of. Ask RealtyVA is
- * in both shells, so assistant.use alone keeps someone in the agent workspace.
- */
-const OFFICE_PERMISSIONS = new Set(Object.values(VIEW_PERMISSION).filter((p) => p !== 'assistant.use'));
-
-/**
- * The shells a person may open. 'owner' is the office app (every screen, each shown when its
- * permission is held): with the Owner role, or with any permission that opens an office screen.
- * 'agent' is the agent workspace (their own leads): with any role other than Owner. The first is
- * where they land; holding both, they can switch.
- */
-export function profilesFor(roles: readonly Pick<AuthRole, 'isSystem'>[], permissions: readonly string[]): Role[] {
-  const office = roles.some((r) => r.isSystem) || permissions.some((p) => OFFICE_PERMISSIONS.has(p));
-  const agent = roles.some((r) => !r.isSystem);
-  return [...(office ? (['owner'] as const) : []), ...(agent ? (['agent'] as const) : [])];
-}
+export const firstOpenView = (access: Access): AppView => LANDING_ORDER.find((view) => canOpenView(view, access)) ?? 'support';
 
 /**
  * The roles the add/edit member form offers when the roles list (role.read) cannot be read: the

@@ -19,51 +19,51 @@ export class CustomWebhookController {
   constructor(private readonly service: CustomWebhookService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   list(@CurrentAuth() auth: AuthContext) {
     return this.service.list(auth.organizationId);
   }
 
   @Post()
   @HttpCode(201)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   create(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
     return this.service.create(who(auth), parse(createSchema, body, 'Invalid webhook'));
   }
 
   @Get(':id')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   get(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.get(auth.organizationId, id);
   }
 
   @Patch(':id')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   update(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.service.update(who(auth), id, parse(updateSchema, body, 'Invalid webhook settings'));
   }
 
   @Delete(':id')
   @HttpCode(204)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   async remove(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.service.remove(who(auth), id);
   }
 
   @Get(':id/sample')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   sample(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.sample(auth.organizationId, id);
   }
 
   @Get(':id/deliveries')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   deliveries(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.deliveries(auth.organizationId, id);
   }
 
   @Put(':id/mapping')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   saveMapping(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.service.saveMapping(who(auth), id, parse(saveMappingSchema, body, 'Invalid mapping'));
   }
@@ -71,35 +71,35 @@ export class CustomWebhookController {
   /** A dry run; writes nothing, so reading is enough. */
   @Post(':id/test')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   test(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.service.test(auth.organizationId, id, parse(testSchema, body ?? {}, 'Invalid mapping'));
   }
 
   @Post(':id/activate')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   activate(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.activate(who(auth), id);
   }
 
   @Post(':id/pause')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   pause(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.pause(who(auth), id);
   }
 
   @Post(':id/resume')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   resume(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.resume(who(auth), id);
   }
 
   @Post(':id/retry')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   retry(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.retry(who(auth), id);
   }
