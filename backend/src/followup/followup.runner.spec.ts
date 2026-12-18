@@ -310,6 +310,25 @@ describe('FollowupRunner journey rules', () => {
     expect(none.prisma.sequenceEnrollment.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ currentStep: 3 }) }));
   });
 
+  it('"text if the call was missed" is skipped once the lead has texted us since that call: the chat goes on instead', async () => {
+    const step = { ...smsStep('Sorry I missed you'), onlyIf: { lastCallMissed: true } };
+    const callAt = new Date(NOW.getTime() - 60 * 60_000);
+    const s = setup([voiceStep(), step, voiceStep()], 2);
+    s.prisma.call.findFirst.mockResolvedValue({ status: 'completed', disposition: 'no_answer', endedAt: callAt, createdAt: callAt });
+    // A text from the lead 50 minutes ago: after the call, and long enough ago that the chat is quiet.
+    s.prisma.message.findFirst.mockImplementation(async (args: any) => {
+      const after = args.where.createdAt?.gte as Date | undefined;
+      const textedAt = new Date(NOW.getTime() - 50 * 60_000);
+      if (after && textedAt < after) return null;
+      return args.select?.createdAt ? { createdAt: textedAt } : { id: 'm1' };
+    });
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.events().find((e: any) => e.type === 'step_skipped')?.reason).toMatch(/texted us since it/);
+    // The sequence goes on to its next step.
+    expect(s.prisma.sequenceEnrollment.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ currentStep: 3 }) }));
+  });
+
   it('a condition is about the step before: after a skipped call, an older missed call does not make "tried calling" true', async () => {
     const step = (onlyIf: object) => ({ ...smsStep('Tried you again'), onlyIf });
     const steps = [voiceStep(), step({ lastCallMissed: true }), { ...voiceStep(), onlyIf: { noReply: true } }, step({ lastCallMissed: true })];

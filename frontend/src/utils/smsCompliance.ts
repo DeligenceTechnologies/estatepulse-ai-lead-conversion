@@ -31,10 +31,22 @@ export function withOutreachFooter(input: { text: string; brokerage: string; our
 /** Sample lead details for the preview; a placeholder without one is shown as written. */
 const SAMPLE: Record<string, string> = { firstName: 'Ana', lastName: 'Lopez', location: 'Austin', timeline: '3 months' };
 
+/** The sample lead the follow-up builder shows ("What Sam sees"). */
+export const FOLLOW_UP_SAMPLE: Record<string, string> = {
+  firstName: 'Sam',
+  lastName: 'Lee',
+  fullName: 'Sam Lee',
+  location: 'Oakville',
+  budget: '$650,000',
+  bedrooms: '3',
+  timeline: '3 months',
+  financingStatus: 'pre-approved',
+};
+
 /** The template with the sample lead and the organization's name filled in, spaced as the server does. */
-export function previewTemplate(template: string, brokerage: string): string {
+export function previewTemplate(template: string, brokerage: string, sample: Record<string, string> = SAMPLE): string {
   return template
-    .replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, key: string) => (key === 'brokerage' ? brokerage : (SAMPLE[key] ?? whole)))
+    .replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, key: string) => (key === 'brokerage' ? brokerage : (sample[key] ?? whole)))
     .replace(/[ \t]+/g, ' ')
     .replace(/[ \t]+([,.!?])/g, '$1')
     .trim();

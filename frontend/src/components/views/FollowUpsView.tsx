@@ -21,11 +21,11 @@ import { useOpenLead } from '../leads/useOpenLead';
 import { messageFor } from '../../lib/api';
 import { useLiveQuery } from '../../lib/useLiveQuery';
 import { SequenceBuilder } from '../followups/SequenceBuilder';
-import { NewSequenceDialog, type NewSequenceStart } from '../followups/NewSequenceDialog';
 import {
   archiveSequence,
   listEnrollments,
   listSequences,
+  sequencePhase,
   stopEnrollment,
   TRIGGER_LABELS,
   updateSequence,
@@ -66,9 +66,10 @@ import { Button, IconButton } from '../common/Button';
  * Delete is the server's archive: the sequence leaves this page and every lead
  * in it stops, but its rows stay, so the table keeps its history.
  *
- * Off is not a pause: the server stops new leads joining an off sequence, but
- * leads already in it go on getting their steps. To stop them, remove them from
- * the table or delete the sequence.
+ * A sequence is a Draft until it is launched (in the builder), then Live. The
+ * card's switch pauses a live one: no new leads join and the leads in it wait,
+ * carrying on when it is switched back to Live. A draft has no switch: it goes
+ * live through the builder's Launch, which asks who starts.
  *
  * Authoring is owner-only server-side. The buttons are hidden from an agent as
  * a courtesy; the 403 is the actual boundary.
@@ -86,8 +87,9 @@ const STATUS_STYLES: Record<string, { pill: string; dot: string }> = {
   archived: { pill: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/25', dot: 'bg-zinc-400' },
 };
 
-/** What a status reads as. A sequence is "On" or "Off"; an enrolment's words come from enrollmentList. */
-const SEQUENCE_STATUS_LABEL: Record<string, string> = { active: 'On', inactive: 'Off', archived: 'Archived' };
+/** What a sequence's phase reads as; an enrolment's words come from enrollmentList. */
+const PHASE_LABEL = { live: 'Live', paused: 'Paused', draft: 'Draft' } as const;
+const PHASE_PILL = { live: 'active', paused: 'paused', draft: 'inactive' } as const;
 
 const StatusPill: React.FC<{ status: string; label?: string }> = ({ status, label }) => {
   const tone = STATUS_STYLES[status] ?? STATUS_STYLES.completed;
@@ -165,9 +167,8 @@ export const FollowUpsView: React.FC = () => {
   // role can reach this screen too, and an Owner holds every permission anyway.
   const isOwner = can('automation.update');
 
-  /** The builder: an existing sequence, or a new one from the template (or scratch) picked in the dialog. */
-  const [editing, setEditing] = useState<{ sequence: Sequence | null; start?: NewSequenceStart } | null>(null);
-  const [picking, setPicking] = useState(false);
+  /** The builder: an existing sequence, or a new one (which opens on the start page). */
+  const [editing, setEditing] = useState<{ sequence: Sequence | null } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   /** Null until someone picks a tab: then the table opens on "In progress" when there is any. */
   const [filter, setFilter] = useState<EnrollmentFilter | null>(null);
@@ -193,7 +194,7 @@ export const FollowUpsView: React.FC = () => {
     enrollmentsQuery.refresh();
   };
 
-  const create = () => setPicking(true);
+  const create = () => setEditing({ sequence: null });
   const edit = (sequence: Sequence) => setEditing({ sequence });
 
   const onDelete = async (seq: Sequence) => {
@@ -216,9 +217,9 @@ export const FollowUpsView: React.FC = () => {
   };
 
   /**
-   * On or off from the card, without opening the editor: the same PATCH the editor's switch
-   * saves. Switching on is refused by the server when another sequence that is on holds one of
-   * its situations; that message is shown as it comes.
+   * Pause or resume a sequence that was launched, from the card. Going live again is refused by
+   * the server when another live sequence holds one of its categories; that message is shown as
+   * it comes.
    */
   const onToggle = async (seq: Sequence) => {
     const next = seq.status === 'active' ? 'inactive' : 'active';
@@ -227,8 +228,8 @@ export const FollowUpsView: React.FC = () => {
       await updateSequence(seq.id, { status: next });
       toast.success(
         next === 'active'
-          ? `“${seq.name}” is on. New leads join it.`
-          : `“${seq.name}” is off. No new leads join; leads already in it still get their steps.`,
+          ? `“${seq.name}” is live again. New leads join it, and leads in it carry on.`
+          : `“${seq.name}” is paused. No new leads join, and leads in it wait until it is live again.`,
       );
       refreshAll();
     } catch (e) {
@@ -306,7 +307,7 @@ export const FollowUpsView: React.FC = () => {
               <div className="space-y-1.5 max-w-md mx-auto">
                 <h3 className="text-sm font-bold text-white">No sequences yet</h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  A sequence sends texts and AI calls over days or weeks to leads who need a follow-up. Start from a ready-made template.
+                  A sequence sends texts and AI calls over days or weeks to leads who need a follow-up. Start from scratch or pick a playbook.
                 </p>
               </div>
               {isOwner ? (
@@ -326,6 +327,7 @@ export const FollowUpsView: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {live.map((seq) => {
             const on = seq.status === 'active';
+            const phase = sequencePhase(seq);
             const inProgress = seq.activeCount + seq.pausedCount;
             return (
               <div
@@ -335,24 +337,24 @@ export const FollowUpsView: React.FC = () => {
                 <div className="p-4 space-y-3 flex-1">
                   <div className="flex items-start justify-between gap-3">
                     <h3 className="text-sm font-bold text-white truncate min-w-0 pt-0.5">{seq.name}</h3>
-                    {isOwner ? (
+                    {isOwner && phase !== 'draft' ? (
                       <button
                         type="button"
                         role="switch"
                         aria-checked={on}
-                        aria-label={`${seq.name}: ${on ? 'on' : 'off'}`}
+                        aria-label={`${seq.name}: ${on ? 'live' : 'paused'}`}
                         disabled={busyId === seq.id}
                         onClick={() => void onToggle(seq)}
-                        title={on ? 'On: leads join it and get its steps. Click to switch off.' : 'Off: nothing is sent; leads in it wait. Click to switch on.'}
+                        title={on ? 'Live: leads join it and get its steps. Click to pause.' : 'Paused: nothing is sent; leads in it wait. Click to make it live again.'}
                         className="flex items-center gap-2 text-2xs font-semibold cursor-pointer rounded-lg px-1 py-0.5 shrink-0 disabled:opacity-50 disabled:cursor-wait focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                       >
-                        <span className={on ? 'text-emerald-300' : 'text-slate-400'}>{SEQUENCE_STATUS_LABEL[seq.status]}</span>
+                        <span className={on ? 'text-emerald-300' : 'text-slate-400'}>{PHASE_LABEL[phase]}</span>
                         <span className={`w-9 h-5 rounded-full relative shrink-0 transition-colors ${on ? 'bg-emerald-600' : 'bg-slate-700'}`}>
                           <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
                         </span>
                       </button>
                     ) : (
-                      <StatusPill status={seq.status} label={SEQUENCE_STATUS_LABEL[seq.status]} />
+                      <StatusPill status={PHASE_PILL[phase]} label={PHASE_LABEL[phase]} />
                     )}
                   </div>
 
@@ -364,7 +366,7 @@ export const FollowUpsView: React.FC = () => {
                         </span>
                       ))
                     ) : (
-                      <span className="text-2xs text-amber-300">No one joins yet. Pick who gets it in Edit.</span>
+                      <span className="text-2xs text-amber-300">No one joins yet. Pick who gets it in {phase === 'draft' ? 'the builder' : 'Edit'}.</span>
                     )}
                   </div>
 
@@ -400,7 +402,7 @@ export const FollowUpsView: React.FC = () => {
                   {isOwner && (
                     <>
                       <Button variant="secondary" size="sm" onClick={() => edit(seq)} icon={<Pencil />}>
-                        Edit
+                        {phase === 'draft' ? 'Continue' : 'Edit'}
                       </Button>
                       <IconButton
                         variant="secondary"
@@ -581,26 +583,7 @@ export const FollowUpsView: React.FC = () => {
         </section>
       )}
 
-      {picking && (
-        <NewSequenceDialog
-          sequences={live}
-          onClose={() => setPicking(false)}
-          onStart={(start) => {
-            setPicking(false);
-            setEditing({ sequence: null, start });
-          }}
-        />
-      )}
-
-      {editing && (
-        <SequenceBuilder
-          sequence={editing.sequence}
-          start={editing.start}
-          sequences={sequences}
-          onClose={() => setEditing(null)}
-          onSaved={refreshAll}
-        />
-      )}
+      {editing && <SequenceBuilder sequence={editing.sequence} sequences={sequences} onClose={() => setEditing(null)} onSaved={refreshAll} />}
     </div>
   );
 };

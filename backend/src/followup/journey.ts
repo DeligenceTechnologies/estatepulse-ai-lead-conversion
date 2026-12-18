@@ -65,6 +65,8 @@ export interface JourneyFacts {
   replied: boolean;
   /** The step right before was skipped: what a condition would check never happened. */
   previousSkipped?: boolean;
+  /** The lead has texted us since the latest call began (a missed-call text would talk over that chat). */
+  textedSinceLastCall?: boolean;
 }
 
 /** Why a step's conditions are not met, for the step_skipped log line; null when it may run. */
@@ -74,6 +76,8 @@ export function unmetCondition(onlyIf: StepConditions | undefined, facts: Journe
   if (onlyIf?.lastCallMissed) {
     if (!facts.lastCall) return 'Only if the last call was not answered, and no call has ended yet';
     if (!MISSED_DISPOSITIONS.includes(facts.lastCall)) return `Only if the last call was not answered, and it was (${facts.lastCall})`;
+    // "I just tried to call you" after the lead has already texted us back would ignore what they said.
+    if (facts.textedSinceLastCall) return 'Only if the last call was not answered, and the lead has texted us since it, so the chat goes on instead';
   }
   if (onlyIf?.noReply && facts.replied) return 'Only if the lead has not replied, and they have';
   return null;

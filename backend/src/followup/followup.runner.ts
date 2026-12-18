@@ -409,6 +409,9 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
         select: { type: true, payload: true },
       }),
     ]);
+    const textedSinceLastCall = latest
+      ? (await this.prisma.message.findFirst({ where: { leadId: row.lead_id, channel: 'sms', direction: 'inbound', createdAt: { gte: latest.createdAt } }, select: { id: true } })) !== null
+      : false;
     const live = !!latest && (latest.status === CallStatus.ringing || latest.status === CallStatus.in_progress) && latest.createdAt >= holdFrom;
     // A call we queued that has not been placed yet (waiting for a slot, quiet hours or the redial gap).
     const notPlaced = !!queued && queued.createdAt >= holdFrom && (!latest || latest.createdAt < queued.createdAt);
@@ -421,6 +424,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       lastCallEndedAt: latest?.endedAt ?? null,
       replied: !!reply,
       previousSkipped,
+      textedSinceLastCall,
     };
   }
 

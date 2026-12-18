@@ -174,7 +174,7 @@ describe('lead memory from a text chat', () => {
   it('waits for the chat to go quiet, and a newer text restarts the wait', async () => {
     vi.useFakeTimers();
     const s = setup();
-    const read = vi.spyOn(s.service, 'readChat').mockResolvedValue();
+    const read = vi.spyOn(s.service, 'readChat').mockResolvedValue(null);
     s.service.onLeadText('org-1', 'lead-1', 1000);
     await vi.advanceTimersByTimeAsync(800);
     s.service.onLeadText('org-1', 'lead-1', 1000);
@@ -187,11 +187,37 @@ describe('lead memory from a text chat', () => {
   it('keeps a separate wait for each lead', async () => {
     vi.useFakeTimers();
     const s = setup();
-    const read = vi.spyOn(s.service, 'readChat').mockResolvedValue();
+    const read = vi.spyOn(s.service, 'readChat').mockResolvedValue(null);
     s.service.onLeadText('org-1', 'lead-1', 1000);
     s.service.onLeadText('org-1', 'lead-2', 1000);
     await vi.advanceTimersByTimeAsync(1100);
     expect(read.mock.calls.map((c) => c[1]).sort()).toEqual(['lead-1', 'lead-2']);
+  });
+
+  it('hands what the read found to the listeners, and a failing one does not stop the next', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const found = { orgId: 'org-1', leadId: 'lead-1', extraction: {} as never, chatFrom: new Date(0) };
+    vi.spyOn(s.service, 'readChat').mockResolvedValue(found);
+    const failing = vi.fn().mockRejectedValue(new Error('boom'));
+    const second = vi.fn().mockResolvedValue(undefined);
+    s.service.onChatRead(failing);
+    s.service.onChatRead(second);
+    s.service.onLeadText('org-1', 'lead-1', 1000);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(failing).toHaveBeenCalledWith(found);
+    expect(second).toHaveBeenCalledWith(found);
+  });
+
+  it('tells no listener when there was nothing new from the lead', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    vi.spyOn(s.service, 'readChat').mockResolvedValue(null);
+    const listener = vi.fn().mockResolvedValue(undefined);
+    s.service.onChatRead(listener);
+    s.service.onLeadText('org-1', 'lead-1', 1000);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it('logs a failed chat read instead of throwing from the timer', async () => {

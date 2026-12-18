@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, forwardRef } from '@nestjs/common';
-import { CallDisposition, CallStatus, FollowUpReason, LeadStatus, type LeadTemperature, type SequenceTrigger } from '@prisma/client';
+import { CallDisposition, CallStatus, FollowUpReason, LeadStatus, type LeadTemperature, type Prisma, type SequenceTrigger } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { isOrgSuspended } from '@/common/utils/org-suspension';
@@ -84,6 +84,14 @@ export function remainingSteps(
   });
   return { remaining, dueAt: enrolledAt + (firstIndex < 0 ? 0 : offsets[firstIndex]) };
 }
+
+/**
+ * The events that show a lead has left the strategy: it was stopped, or moved to a status outside it
+ * (follow-up, an outcome). A lead with one of these that is engaged again replied or talked later.
+ */
+export const LEFT_STRATEGY = {
+  OR: [{ type: 'strategy_stopped' }, { type: 'status_changed', toStatus: { notIn: IN_STRATEGY_STATUSES } }],
+} satisfies Prisma.LeadEventWhereInput;
 
 /** What the calls this strategy placed say about the next step. */
 export interface CallState {
@@ -307,11 +315,13 @@ export class EngineService implements OnModuleDestroy {
    * in-strategy status, as a reply from follow-up makes it engaged, is not in the strategy again.
    */
   private async leftStrategy(leadId: string, since: Date): Promise<boolean> {
-    const left = await this.prisma.leadEvent.findFirst({
-      where: { leadId, createdAt: { gte: since }, OR: [{ type: 'strategy_stopped' }, { type: 'status_changed', toStatus: { notIn: IN_STRATEGY_STATUSES } }] },
-      select: { id: true },
-    });
+    const left = await this.prisma.leadEvent.findFirst({ where: { leadId, createdAt: { gte: since }, ...LEFT_STRATEGY }, select: { id: true } });
     return left !== null;
+  }
+
+  /** The lead's new-lead run is going, or will go on once nothing holds it back. */
+  async inStrategy(orgId: string, leadId: string): Promise<boolean> {
+    return this.active.has(leadId) || (await this.canResume(orgId, leadId));
   }
 
   /**
@@ -334,11 +344,16 @@ export class EngineService implements OnModuleDestroy {
     return running;
   }
 
-  /** A lead whose strategy was interrupted for longer than it could resume is parked for follow-up. */
+  /**
+   * A lead whose strategy was interrupted for longer than it could resume is parked for follow-up.
+   * Not one that already left it: a follow-up lead who texts back or talks on a call is engaged
+   * again, and its sequence or the call's score, not this, decides what comes next.
+   */
   async finalizeAbandoned(orgId: string, leadId: string): Promise<boolean> {
     if (this.isRunning(leadId)) return false;
-    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, dncStatus: true, aiSummary: true } });
+    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, dncStatus: true, aiSummary: true, firstContactAt: true } });
     if (!lead || OUTCOME_STATUSES.includes(lead.status) || lead.dncStatus) return false;
+    if (lead.firstContactAt && (await this.leftStrategy(leadId, lead.firstContactAt))) return false;
     await this.activity.exitStrategy(leadId, `Strategy interrupted — ${lead.aiSummary || 'recovered after a restart'}`.slice(0, 2000));
     await this.enrolOnFollowUp(orgId, leadId);
     return true;
@@ -350,19 +365,21 @@ export class EngineService implements OnModuleDestroy {
     leadId: string,
     temperature: LeadTemperature,
     summary?: string,
-    opts: { callbackRequested?: boolean; actor?: Actor; callId?: string; callStartedAt?: Date } = {},
+    opts: { callbackRequested?: boolean; actor?: Actor; callId?: string; callStartedAt?: Date; source?: string } = {},
   ): Promise<void> {
     const isHot = temperature === 'hot';
-    const current = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, followUpReason: true } });
+    const current = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, followUpReason: true, callbackAt: true } });
     if (!current) throw new AppError('NOT_FOUND', 'No such lead in this organization');
     let reason: FollowUpReason = FollowUpReason.not_ready;
     if (!isHot) {
-      const askedBefore = current.status === LeadStatus.follow_up && current.followUpReason === FollowUpReason.callback_requested;
+      // A callback still ahead keeps the reason. One already made (this may be its very call) does not:
+      // what was said on it decides, or the lead would be put in the callback sequence again.
+      const askedBefore = current.status === LeadStatus.follow_up && current.followUpReason === FollowUpReason.callback_requested && callbackPending(current);
       if (opts.callbackRequested || askedBefore) reason = FollowUpReason.callback_requested;
     }
     const manual = opts.actor?.type === 'user';
     const { moved } = await this.state.move(leadId, isHot ? LeadStatus.interested : LeadStatus.follow_up, {
-      source: manual ? 'agent' : 'scoring',
+      source: manual ? 'agent' : (opts.source ?? 'scoring'),
       manual,
       actor: opts.actor,
       reason: summary ?? `Qualified as ${temperature}`,
@@ -378,6 +395,8 @@ export class EngineService implements OnModuleDestroy {
     if (isHot && !manual) this.slack.leadHot(orgId, leadId);
 
     try {
+      // Hot goes to an agent: every sequence ends now, not when its next step comes up.
+      if (isHot) await this.followup.stopForLead(orgId, leadId, 'lead_interested');
       // Scored from a call: the sequence the lead was in ends now, not at its next step, or it would
       // block the sequence for what they said (a lead is in one at a time).
       const left = opts.callStartedAt ? await this.followup.stopForConversation(orgId, leadId, opts.callStartedAt) : [];
@@ -394,8 +413,10 @@ export class EngineService implements OnModuleDestroy {
       const code =
         (!isHot ? await this.followup.sequenceForTrigger(orgId, `follow_up_${reason}` as SequenceTrigger) : undefined) ??
         (await this.followup.sequenceForTrigger(orgId, `qualified_${temperature}` as SequenceTrigger));
+      // Scored without a call (a text chat): the sequence it is in gives way to the one for what was said.
+      if (!opts.callStartedAt && !isHot && code) await this.switchSequence(orgId, leadId, code, opts.source ?? 'scoring');
       // Scored into the very sequence the call ended: it goes on from where it was, not from step 1.
-      if (code) await this.followup.enroll(orgId, leadId, code, { resume: left });
+      else if (code) await this.followup.enroll(orgId, leadId, code, { resume: left });
     } catch (error) {
       this.logger.error(`auto-enrol ${leadId} (${temperature}): ${(error as Error).message}`);
     }
@@ -478,13 +499,29 @@ export class EngineService implements OnModuleDestroy {
         return true;
       }
       if (!result.moved) return false;
-      if (INACTIVE_STATUSES.includes(status)) await this.followup.stopForLead(orgId, leadId, `lead_${status}`, tx);
+      // An outcome ends every sequence at once (the runner would end it only when its next step came up).
+      if (OUTCOME_STATUSES.includes(status)) await this.followup.stopForLead(orgId, leadId, `lead_${status}`, tx);
       return true;
     });
     if (!moved) return false;
     if (!IN_STRATEGY_STATUSES.includes(status)) this.stopFor(leadId);
-    if (status === LeadStatus.follow_up) await this.enrolOnFollowUp(orgId, leadId);
+    // A person who picks the follow-up reason picks its sequence: the one the lead was in gives way.
+    if (status === LeadStatus.follow_up) await this.enrolOnFollowUp(orgId, leadId, { switch: manual });
     return true;
+  }
+
+  /**
+   * Puts the lead in the sequence `code`, leaving the one it is in. Already in it: left running as
+   * it is. Back in one it left part-way: it goes on from there (FollowupService.enroll).
+   */
+  private async switchSequence(orgId: string, leadId: string, code: string, source: string): Promise<void> {
+    const live = await this.followup.liveEnrollment(orgId, leadId);
+    if (live?.sequence.code === code) return;
+    if (live) {
+      await this.followup.stopLive(orgId, leadId, 'moved_to_other_sequence');
+      this.state.quietly({ orgId, leadId, type: 'sequence_stopped', source, reason: 'Moved to the sequence for what the lead said or was set to' });
+    }
+    await this.followup.enroll(orgId, leadId, code);
   }
 
   isRunning(leadId: string): boolean {
@@ -767,12 +804,24 @@ export class EngineService implements OnModuleDestroy {
     this.stop(e);
   }
 
-  private async enrolOnFollowUp(orgId: string, leadId: string): Promise<void> {
+  /**
+   * The sequence for a lead parked in follow-up: the one for its reason, and for "not ready" (talked
+   * or texted, nothing booked) the Warm or Cold one by its temperature, as a call score picks it.
+   * `switch`: the lead leaves the sequence it is in for that one (a person set the reason). With no
+   * sequence for the reason, the one it is in goes on: a reason is no request to stop the follow-up.
+   */
+  private async enrolOnFollowUp(orgId: string, leadId: string, opts: { switch?: boolean } = {}): Promise<void> {
     try {
-      const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, followUpReason: true } });
+      const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, followUpReason: true, temperature: true } });
       if (lead?.status !== LeadStatus.follow_up || !lead.followUpReason) return;
-      const code = await this.followup.sequenceForTrigger(orgId, `follow_up_${lead.followUpReason}` as SequenceTrigger);
-      if (code) await this.followup.enroll(orgId, leadId, code);
+      const code =
+        (await this.followup.sequenceForTrigger(orgId, `follow_up_${lead.followUpReason}` as SequenceTrigger)) ??
+        (lead.followUpReason === FollowUpReason.not_ready && lead.temperature
+          ? await this.followup.sequenceForTrigger(orgId, `qualified_${lead.temperature}` as SequenceTrigger)
+          : undefined);
+      if (!code) return;
+      if (opts.switch) await this.switchSequence(orgId, leadId, code, 'agent');
+      else await this.followup.enroll(orgId, leadId, code);
     } catch (error) {
       this.logger.error(`follow-up enrol ${leadId}: ${(error as Error).message}`);
     }

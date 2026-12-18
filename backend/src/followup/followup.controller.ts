@@ -3,7 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
-import { CreateSequenceDto, EnrollLeadsDto, LeadFilterDto, ReplaceStepsDto, UpdateSequenceDto } from './dto/sequence.dto';
+import { CreateSequenceDto, EnrollLeadsDto, LeadFilterDto, MatchingLeadsQueryDto, ReplaceStepsDto, UpdateSequenceDto } from './dto/sequence.dto';
 import { FollowupService } from './followup.service';
 
 @Controller('v1/sequences')
@@ -20,6 +20,13 @@ export class FollowupController {
   @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
   enrollments(@CurrentAuth() auth: AuthContext, @Query('limit', new ParseIntPipe({ optional: true })) limit?: number) {
     return this.followup.listEnrollments(auth.organizationId, limit ?? 100);
+  }
+
+  /** Leads in each category now, and in the ones asked for together (the builder's "N leads match now"). */
+  @Get('matching')
+  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  matching(@CurrentAuth() auth: AuthContext, @Query() query: MatchingLeadsQueryDto) {
+    return this.followup.matchingLeads(auth.organizationId, query);
   }
 
   @Get(':id')

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
-import { CallDisposition, FollowUpReason, LeadStatus, SequenceTrigger } from '@prisma/client';
+import { CallDisposition, EnrollmentStatus, FollowUpReason, LeadStatus, SequenceTrigger } from '@prisma/client';
 import { localDate, parseTime, resolveDay, spoken, zonedToUtc } from '@/calendar/booking/booking-time';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { contactZone, leadZone, type LeadZone } from '@/common/utils/lead-timezone';
@@ -99,8 +99,9 @@ export function retrySay(reason: string, tool: 'schedule_callback' | 'schedule_t
  * every sequence, and queues the call for that exact time: nothing else
  * contacts the lead before it. After the call that set it, the lead gets the
  * time by SMS (an org setting). A missed callback is tried again as the
- * organization set it (by default once, 15 minutes later); the miss after the
- * last try hands the lead to the no-answer follow-up.
+ * organization set it (by default once, 15 minutes later); after the last try
+ * the lead goes back to the sequence the request interrupted, from the step it
+ * was on, or else to the no-answer follow-up.
  */
 @Injectable()
 export class CallbackService {
@@ -241,15 +242,25 @@ export class CallbackService {
       return;
     }
     await this.prisma.lead.update({ where: { id: call.leadId }, data: { callbackAt: null } });
-    // A hot lead stays with its agent; a parked one goes on to the no-answer follow-up.
+    // A hot lead stays with its agent; a parked one goes on to the no-answer follow-up. So does one
+    // that texted after asking (a reply makes it engaged), or it would be left with nothing running.
     const { moved } = await this.state.move(call.leadId, LeadStatus.follow_up, {
       source: 'callback',
       reason: missed === 0 ? 'Missed the callback' : `Missed the callback ${missed + 1} times`,
       callId: call.id,
-      onlyFrom: [LeadStatus.follow_up],
+      onlyFrom: [LeadStatus.follow_up, LeadStatus.engaged],
       data: { followUpReason: FollowUpReason.no_answer },
     });
     if (!moved) return;
+    // Asked for in the middle of a sequence: back to it, from the step it was on (FollowupService.enroll
+    // resumes a sequence a callback request ended). Otherwise, or if that one is off now, the no-answer one.
+    const interrupted = await this.prisma.sequenceEnrollment.findFirst({
+      where: { leadId: call.leadId },
+      orderBy: { enrolledAt: 'desc' },
+      select: { status: true, stoppedReason: true, sequence: { select: { code: true } } },
+    });
+    const back = interrupted?.status === EnrollmentStatus.stopped && interrupted.stoppedReason === 'callback_requested';
+    if (back && (await this.followup.enroll(call.orgId, call.leadId, interrupted.sequence.code))) return;
     const code = await this.followup.sequenceForTrigger(call.orgId, SequenceTrigger.follow_up_no_answer);
     if (code) await this.followup.enroll(call.orgId, call.leadId, code);
   }

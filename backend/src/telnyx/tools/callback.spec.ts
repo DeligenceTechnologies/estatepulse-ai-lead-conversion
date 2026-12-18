@@ -74,9 +74,12 @@ function setup(
     confirmSms?: boolean;
     retryMinutes?: number;
     retryAttempts?: number;
+    /** The lead's latest enrolment, as the final miss finds it. */
+    latest?: { status: string; stoppedReason: string | null; sequence: { code: string } } | null;
   } = {},
 ) {
   const prisma = {
+    sequenceEnrollment: { findFirst: vi.fn(async () => opts.latest ?? null) },
     lead: {
       findFirst: vi.fn(async () => ({ status: opts.status ?? 'contacting', dncStatus: opts.dnc ?? false })),
       findUnique: vi.fn(async () => ({ callbackAt: opts.callbackAt === undefined ? null : opts.callbackAt, phone: '+12899174129', dncStatus: opts.dnc ?? false })),
@@ -226,7 +229,7 @@ describe('CallbackService.onCallEnded', () => {
     const s = setup({ callbackAt: DUE, disposition: 'no_answer', missed: 1 });
     await s.service.onCallEnded('cc-1', NOW);
     expect(s.prisma.lead.update).toHaveBeenCalledWith({ where: { id: 'lead-1' }, data: { callbackAt: null } });
-    expect(s.state.move).toHaveBeenCalledWith('lead-1', 'follow_up', expect.objectContaining({ onlyFrom: ['follow_up'], data: { followUpReason: 'no_answer' } }));
+    expect(s.state.move).toHaveBeenCalledWith('lead-1', 'follow_up', expect.objectContaining({ onlyFrom: ['follow_up', 'engaged'], data: { followUpReason: 'no_answer' } }));
     expect(s.followup.enroll).toHaveBeenCalledWith('org-1', 'lead-1', 'no-answer-seq');
     expect(s.calls.schedule).not.toHaveBeenCalled();
   });
@@ -241,6 +244,27 @@ describe('CallbackService.onCallEnded', () => {
     await none.service.onCallEnded('cc-1', NOW);
     expect(none.calls.schedule).not.toHaveBeenCalled();
     expect(none.followup.enroll).toHaveBeenCalledWith('org-1', 'lead-1', 'no-answer-seq');
+  });
+
+  it('missed for good, asked for in the middle of a sequence: back to that sequence, not the no-answer one', async () => {
+    const s = setup({ callbackAt: DUE, disposition: 'no_answer', missed: 1, latest: { status: 'stopped', stoppedReason: 'callback_requested', sequence: { code: 'warm-seq' } } });
+    await s.service.onCallEnded('cc-1', NOW);
+    expect(s.followup.enroll).toHaveBeenCalledTimes(1);
+    expect(s.followup.enroll).toHaveBeenCalledWith('org-1', 'lead-1', 'warm-seq');
+  });
+
+  it('missed for good, and the interrupted sequence is off now: the no-answer one', async () => {
+    const s = setup({ callbackAt: DUE, disposition: 'no_answer', missed: 1, latest: { status: 'stopped', stoppedReason: 'callback_requested', sequence: { code: 'warm-seq' } } });
+    s.followup.enroll.mockResolvedValueOnce(false);
+    await s.service.onCallEnded('cc-1', NOW);
+    expect(s.followup.enroll.mock.calls.map((c: unknown[]) => c[2])).toEqual(['warm-seq', 'no-answer-seq']);
+  });
+
+  it('missed for good, the last sequence ended for another reason: the no-answer one', async () => {
+    const s = setup({ callbackAt: DUE, disposition: 'no_answer', missed: 1, latest: { status: 'completed', stoppedReason: null, sequence: { code: 'warm-seq' } } });
+    await s.service.onCallEnded('cc-1', NOW);
+    expect(s.followup.enroll).toHaveBeenCalledTimes(1);
+    expect(s.followup.enroll).toHaveBeenCalledWith('org-1', 'lead-1', 'no-answer-seq');
   });
 
   it('missed twice by a hot lead: it stays with its agent, no sequence', async () => {

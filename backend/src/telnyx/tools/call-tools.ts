@@ -61,7 +61,7 @@ export interface TransferTriggers {
 export const transferKey = (t: TransferTriggers | null): string => (t ? [t.onHotLead ? 'hot' : '', t.onRequest ? 'request' : ''].filter(Boolean).join(',') : '');
 
 /** Bump when callToolDefinitions or the prompt section changes, so every assistant gets the new ones. */
-export const CALL_TOOLS_VERSION = 8;
+export const CALL_TOOLS_VERSION = 9;
 
 export type StoredCallTools = Partial<CallToolsSettings> & { telnyx?: CallToolsTelnyx | null };
 
@@ -124,7 +124,7 @@ export function callToolsSection(full = true, transfer: TransferTriggers | null 
   return [
     CALL_TOOLS_PROMPT_START,
     '# Callbacks and outcomes',
-    '- If the lead is busy or asks to be called at another time, call schedule_callback: with day and time for a clock time ("tomorrow at 5"), with in_minutes for a delay ("in 5 minutes", "after an hour"), or with nothing if they named no time ("try me later"). Read back the returned "spoken" time, then say goodbye. If the result is not ok, offer the time it suggests. Never promise a callback without it.',
+    '- If the lead is busy or asks to be called at another time, call schedule_callback: with day and time for a clock time ("tomorrow at 5"), with in_minutes for a delay ("in 5 minutes", "after an hour"), or with nothing if they named no time ("try me later"). Read back the returned "spoken" time, then say goodbye. If the result is not ok, offer the time it suggests. Never promise a callback without it. In a text chat, a lead who asks for a call ("call me", "call me now", "can you call me in 10 min") gets schedule_callback the same way, with in_minutes 2 for "now" or "right away": confirm the time in your reply.',
     '- If the lead asks to be texted or messaged later ("message me in 2 minutes", "text me tomorrow at 10"), call schedule_text the same way: day and time, in_minutes, or nothing. If they want to continue over text now ("message me right away", "let\'s chat on text", "send it now"), call schedule_text with in_minutes 1: the text arrives as soon as this call ends, and you carry on the conversation there. Confirm the returned "spoken" time in your reply. If the result is not ok, do what its "say" tells you. Never promise a text without it. A call later is schedule_callback and a text later is schedule_text; if a lead texting you only says "later", ask whether a text or a call suits them.',
     '- If the lead mentions a meeting they have with us, or wants to move or cancel one, call get_meeting first and do what its "say" tells you. Never book a second meeting, and never say you moved or cancelled one yourself: the lead does that with the link it returns.',
     '- If the lead clearly says they are not interested or have already bought, call record_outcome with not_interested. If they ask us to stop calling or texting them, use do_not_contact. If this is not the person we wanted, or they never asked about buying a home, use wrong_number. Only on a clear statement, never on a guess. Then say one short, polite goodbye. Never argue or try to change their mind after do_not_contact.',
@@ -232,7 +232,8 @@ export function callToolDefinitions(apiUrl: string, secretIdentifier: string, fu
         description:
           'Schedule a call back at the time the lead asks for, when they are busy now or want to talk later. For a clock ' +
           'time pass `day` (YYYY-MM-DD, "today", "tomorrow" or a weekday name) and `time` (24-hour HH:MM). For a delay ' +
-          '("in 5 minutes", "after an hour", "in two hours") pass only `in_minutes`. Pass nothing if they named no time. ' +
+          '("in 5 minutes", "after an hour", "in two hours") pass only `in_minutes`; "now" or "right away" (asked in a text chat) ' +
+          'is `in_minutes` 2. Pass nothing if they named no time. ' +
           'Read back the returned `spoken` time. If the result is not ok, offer the suggested time instead.',
         url: `${apiUrl}/tools/telnyx/outcome/callback`,
         body_parameters: {
@@ -240,7 +241,7 @@ export function callToolDefinitions(apiUrl: string, secretIdentifier: string, fu
           properties: {
             day: { type: 'string', description: 'YYYY-MM-DD, "today", "tomorrow" or a weekday name. Omit if they named no day.' },
             time: { type: 'string', description: 'The time they asked for, 24-hour HH:MM, e.g. 17:00. Omit if they named no time.' },
-            in_minutes: { type: 'integer', description: 'A delay they asked for instead of a clock time, in minutes: "in 5 minutes" is 5, "after an hour" is 60.' },
+            in_minutes: { type: 'integer', description: 'A delay they asked for instead of a clock time, in minutes: "in 5 minutes" is 5, "after an hour" is 60, "now" is 2.' },
             note: { type: 'string', description: 'Why they want the callback, in a few words, if they said.' },
           },
           required: [],

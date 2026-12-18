@@ -136,6 +136,20 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
     // A strategy or sequence call queued before the lead asked to be texted waits for that text; a callback they asked for does not.
     if (!callback && textBackPending(lead)) return this.delay(job, textBackRecheckAt(lead), token);
     const { quiet, skipDays, limits } = await this.followup.guardrailsFor(orgId);
+    // A sequence call never rings into a text chat that is going on: the lead texted after the step
+    // queued it, so it waits until the chat has been quiet as long as the office set, as the step did.
+    if (job.data.source === 'followup' && limits.chatQuietMinutes > 0) {
+      const lastText = await this.prisma.message.findFirst({
+        where: { leadId, channel: 'sms', direction: 'inbound' },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      const quietAt = (lastText?.createdAt.getTime() ?? 0) + limits.chatQuietMinutes * 60_000;
+      if (quietAt > Date.now()) {
+        this.logger.log(`Call for lead ${leadId} waits: they are texting with the AI`);
+        return this.delay(job, quietAt, token);
+      }
+    }
     if (callback) {
       const live = await this.prisma.call.count({
         where: { leadId, status: { in: [CallStatus.ringing, CallStatus.in_progress] }, createdAt: { gte: new Date(Date.now() - LIVE_CALL_MAX_AGE_MS) } },

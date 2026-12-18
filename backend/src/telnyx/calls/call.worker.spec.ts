@@ -19,6 +19,8 @@ function setup(
     meetings?: number;
     enrolment?: Record<string, unknown> | null;
     redialGapMinutes?: number;
+    /** When the lead last texted us. */
+    lastText?: Date;
   } = {},
 ) {
   const lead = overrides.lead === undefined ? { phone: '+12895550100', status: 'contacting', dncStatus: false, automationPaused: false } : overrides.lead;
@@ -29,6 +31,7 @@ function setup(
       findFirst: vi.fn().mockResolvedValue(overrides.lastCall ?? null),
     },
     calendarMeeting: { count: vi.fn().mockResolvedValue(overrides.meetings ?? 0) },
+    message: { findFirst: vi.fn().mockResolvedValue(overrides.lastText ? { createdAt: overrides.lastText } : null) },
     sequenceEnrollment: { findFirst: vi.fn().mockResolvedValue(overrides.enrolment === undefined ? { sequence: { status: 'active' } } : overrides.enrolment) },
     organizationSetting: { findUnique: vi.fn().mockResolvedValue({ maxConcurrentCalls: 2 }) },
   };
@@ -241,6 +244,29 @@ describe('CallWorker', () => {
       const live = setup({ lead: { phone: '+1', status: 'follow_up', dncStatus: false, automationPaused: false } });
       await live.worker.process(followup(live.job), 'tok');
       expect(live.voice.placeCall).toHaveBeenCalled();
+    });
+
+    it('a sequence call waits while the lead is texting with the AI, until the chat has been quiet as long as the office set', async () => {
+      const lead = { phone: '+1', status: 'engaged', dncStatus: false, automationPaused: false };
+      const texted = new Date(Date.now() - 5 * 60_000);
+      const busy = setup({ lead, lastText: texted });
+      const job = { ...busy.job, data: { ...busy.job.data, source: 'followup', sequenceId: 'seq-1' } };
+      await expect(busy.worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
+      expect(busy.voice.placeCall).not.toHaveBeenCalled();
+      const [until] = busy.job.moveToDelayed.mock.calls[0] as unknown as [number];
+      expect(Math.abs(until - (texted.getTime() + 30 * 60_000))).toBeLessThan(1000);
+
+      const quiet = setup({ lead, lastText: new Date(Date.now() - 31 * 60_000) });
+      await quiet.worker.process({ ...quiet.job, data: { ...quiet.job.data, source: 'followup', sequenceId: 'seq-1' } } as any, 'tok');
+      expect(quiet.voice.placeCall).toHaveBeenCalled();
+    });
+
+    it('a callback the lead asked for in the chat does not wait for the chat to go quiet', async () => {
+      const due = new Date(Date.now() - 1000);
+      const lead = { phone: '+1', status: 'follow_up', dncStatus: false, automationPaused: false, callbackAt: due };
+      const s = setup({ lead, lastText: new Date(Date.now() - 60_000) });
+      await s.worker.process({ ...s.job, data: { ...s.job.data, source: 'callback', callbackAt: due.toISOString() } } as any, 'tok');
+      expect(s.voice.placeCall).toHaveBeenCalled();
     });
 
     it('holds a sequence call, without dialing or dropping it, while its sequence is switched off', async () => {

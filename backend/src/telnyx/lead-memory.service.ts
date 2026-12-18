@@ -11,6 +11,16 @@ export const CHAT_QUIET_MS = 2 * 60_000;
 /** How many of the lead's latest texts a chat read covers. */
 const CHAT_WINDOW = 30;
 
+/** What a chat read found, for whoever acts on it (ChatOutcomeService). */
+export interface ChatRead {
+  orgId: string;
+  leadId: string;
+  extraction: Extraction;
+  /** The oldest text the read covered: anything done since then was done in this chat. */
+  chatFrom: Date;
+}
+export type ChatReadListener = (read: ChatRead) => Promise<void>;
+
 /**
  * What a lead told us, kept across calls and text chats: the answers to the
  * org's questions and a short note of everything else. Every call and chat
@@ -22,6 +32,7 @@ export class LeadMemoryService {
   private readonly chatTimers = new Map<string, NodeJS.Timeout>();
   /** One memory update per lead at a time: a call and a chat ending together must not overwrite each other. */
   private readonly queue = new Map<string, Promise<void>>();
+  private readonly chatListeners: ChatReadListener[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -43,18 +54,36 @@ export class LeadMemoryService {
     clearTimeout(this.chatTimers.get(leadId));
     const timer = setTimeout(() => {
       this.chatTimers.delete(leadId);
-      void this.serial(leadId, () => this.readChat(orgId, leadId)).catch((error) =>
-        this.logger.warn(`memory from texts of lead ${leadId}: ${(error as Error).message}`),
-      );
+      let read: ChatRead | null = null;
+      void this.serial(leadId, async () => {
+        read = await this.readChat(orgId, leadId);
+      })
+        .then(() => this.tellListeners(read))
+        .catch((error) => this.logger.warn(`memory from texts of lead ${leadId}: ${(error as Error).message}`));
     }, delayMs);
     timer.unref();
     this.chatTimers.set(leadId, timer);
   }
 
-  /** The texts since the memory was last updated, read into the lead's details, answers and note. */
-  async readChat(orgId: string, leadId: string): Promise<void> {
+  /** Called with what each chat read found, once the memory is saved. */
+  onChatRead(listener: ChatReadListener): void {
+    this.chatListeners.push(listener);
+  }
+
+  private async tellListeners(read: ChatRead | null): Promise<void> {
+    if (!read) return;
+    for (const listener of this.chatListeners) {
+      await listener(read).catch((error) => this.logger.warn(`acting on the texts of lead ${read.leadId}: ${(error as Error).message}`));
+    }
+  }
+
+  /**
+   * The texts since the memory was last updated, read into the lead's details, answers and note.
+   * Null when there was nothing new from the lead.
+   */
+  async readChat(orgId: string, leadId: string): Promise<ChatRead | null> {
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { memoryUpdatedAt: true } });
-    if (!lead) return;
+    if (!lead) return null;
     const texts = await this.prisma.message.findMany({
       where: { orgId, leadId, channel: 'sms' },
       orderBy: { createdAt: 'desc' },
@@ -63,7 +92,7 @@ export class LeadMemoryService {
     });
     const since = lead.memoryUpdatedAt?.getTime() ?? 0;
     const newFromLead = texts.filter((m) => m.direction === 'inbound' && m.createdAt.getTime() > since);
-    if (!newFromLead.length) return;
+    if (!newFromLead.length) return null;
 
     const chat = texts
       .slice()
@@ -84,6 +113,7 @@ export class LeadMemoryService {
       .map((m) => `${m.direction === 'inbound' ? 'Lead' : 'Us'}: ${m.body ?? ''}`)
       .join('\n');
     await this.rewriteNote(orgId, leadId, `Text chat:\n${recent}`);
+    return { orgId, leadId, extraction, chatFrom: texts[texts.length - 1].createdAt };
   }
 
   private async saveAnswers(

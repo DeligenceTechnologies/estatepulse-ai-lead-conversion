@@ -18,6 +18,11 @@ describe('step conditions', () => {
     expect(unmetCondition({ lastCallMissed: true }, { lastCall: null, replied: false })).toMatch(/no call has ended/);
   });
 
+  it('"only if the last call was not answered" is not met once the lead texted us after that call', () => {
+    expect(unmetCondition({ lastCallMissed: true }, { lastCall: 'no_answer', replied: true, textedSinceLastCall: true })).toMatch(/texted us since it/);
+    expect(unmetCondition({ lastCallMissed: true }, { lastCall: 'no_answer', replied: true, textedSinceLastCall: false })).toBeNull();
+  });
+
   it('"only if they have not replied", and both together', () => {
     expect(unmetCondition({ noReply: true }, { lastCall: null, replied: true })).toMatch(/they have/);
     expect(unmetCondition({ noReply: true, lastCallMissed: true }, { lastCall: 'no_answer', replied: false })).toBeNull();

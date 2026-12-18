@@ -17,6 +17,7 @@ import { KnowledgeSourcesController } from './knowledge-sources.controller';
 import { KnowledgeSourcesService } from './knowledge-sources.service';
 import { KnowledgeService } from './knowledge.service';
 import { KnowledgeSuggestionsService } from './knowledge-suggestions.service';
+import { ChatOutcomeService } from './chat-outcome.service';
 import { LeadMemoryService } from './lead-memory.service';
 import { LeadScoringService } from './lead-scoring.service';
 import { LeadWatcherService } from './lead-watcher.service';
@@ -81,6 +82,7 @@ import { VoicemailService } from './voicemail/voicemail.service';
     BusinessDetailsService,
     LeadInsightsService,
     LeadMemoryService,
+    ChatOutcomeService,
     LeadScoringService,
     LeadWatcherService,
     NumbersService,
