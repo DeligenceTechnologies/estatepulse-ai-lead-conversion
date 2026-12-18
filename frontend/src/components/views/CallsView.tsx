@@ -25,6 +25,7 @@ import { Button } from '../common/Button';
 import { ListPager } from '../common/ListPager';
 import { LoadError } from '../common/LoadError';
 import { Select } from '../common/Select';
+import { PageLoader } from '../common/PageLoader';
 
 /** Calls per page of the list. */
 const PAGE_SIZE = 50;
@@ -380,15 +381,14 @@ export const CallsView: React.FC = () => {
                 retrying={callsQuery.refreshing}
               />
             ) : (
-              calls.length === 0 && (
+              calls.length === 0 &&
+              (callsQuery.data === null ? (
+                <PageLoader size="sm" label="Loading calls" />
+              ) : (
                 <div className="text-xs text-slate-500 py-8 text-center">
-                  {callsQuery.data === null
-                    ? 'Loading…'
-                    : filtered
-                      ? 'No calls match these filters.'
-                      : 'No calls yet. They appear here as soon as the AI places one.'}
+                  {filtered ? 'No calls match these filters.' : 'No calls yet. They appear here as soon as the AI places one.'}
                 </div>
-              )
+              ))
             )}
 
             {calls.map((call) => (

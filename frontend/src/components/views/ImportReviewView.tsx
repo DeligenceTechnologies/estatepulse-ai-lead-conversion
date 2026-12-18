@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Ban, Eye, FileUp, History, Inbox, Loader2, PhoneOff } from 'lucide-react';
+import { AlertTriangle, Ban, Eye, FileUp, History, Inbox, PhoneOff } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
 import { useLiveEvents } from '../../lib/liveEvents';
@@ -25,6 +25,7 @@ import { errorText } from '../common/SheetModal';
 import { Button, IconButton, type ButtonVariant } from '../common/Button';
 import { Select } from '../common/Select';
 import { formatDate } from '../../lib/datetime';
+import { PageLoader } from '../common/PageLoader';
 
 /** The review reason every import starts with; shown as the screen itself, not as a badge. */
 const IMPORT_REASONS = ['Imported from a file — awaiting owner approval'];
@@ -428,9 +429,7 @@ export const ImportReviewView: React.FC = () => {
         {tab === 'consent' && <ConsentReviewPanel onTotal={setConsentTotal} />}
 
         {loading && tab !== 'outreach' && tab !== 'consent' && items.length === 0 && (
-          <div className="flex items-center gap-2 text-xs text-slate-400 py-6 justify-center">
-            <Loader2 className="w-4 h-4 animate-spin" /> Loading…
-          </div>
+          <PageLoader size="sm" label={tab === 'rejected' ? 'Loading rejected leads' : 'Loading leads to review'} />
         )}
 
         {/* Waiting for review, and rejected (read-only) */}
