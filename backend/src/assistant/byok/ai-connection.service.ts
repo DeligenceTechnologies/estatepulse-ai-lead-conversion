@@ -270,7 +270,7 @@ export class AiConnectionService {
     });
     if (!row || row.mode !== AiKeyMode.PERSONAL_KEY) return { mode: 'APP_KEY' };
     if (!row.encryptedKey || !isProvider(row.provider)) {
-      throw new AppError('AI_PERSONAL_KEY_MISSING', "Your organization chose its own API key, but none is connected. An owner can connect one in Settings › AI Connection.", undefined, 409);
+      throw new AppError('AI_PERSONAL_KEY_MISSING', "Your organization chose its own API key, but none is connected. An owner can connect one in Settings › Ask RealtyVA.", undefined, 409);
     }
     if (row.status === AiKeyStatus.INVALID) {
       throw new AppError(

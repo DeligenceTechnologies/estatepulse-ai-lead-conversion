@@ -53,7 +53,7 @@ const RENAMED_VIEWS: Record<string, AppView> = {
   calendar_members: 'agents',
   // Team Availability was removed; old links land on Appointments.
   team_availability: 'appointments',
-  // The AI connection moved to Settings › AI Connection; its old page link lands on AI Usage.
+  // The AI connection moved to Settings › Ask RealtyVA; its old page link lands on AI Usage.
   ai_connection: 'ai_usage',
 };
 

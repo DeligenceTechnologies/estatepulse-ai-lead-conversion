@@ -138,6 +138,25 @@ export const DEFAULT_ROLES = {
   },
 } as const;
 
+/** A module's base permission, which its others need: `<module>.read`, or assistant.use for Ask RealtyVA. */
+export function basePermissionOf(group: PermissionGroup): Permission | undefined {
+  return group.permissions.find((p) => p.key.endsWith('.read') || p.key === PERMISSIONS.ASSISTANT_USE)?.key;
+}
+
+/**
+ * A role's permissions as they are stored: any permission of a module brings that module's base with
+ * it (editing leads you cannot see makes no sense), duplicates dropped, in catalog order. The Roles
+ * screen does the same while editing; this keeps a role whole whatever client sends it.
+ */
+export function withBasePermissions(permissions: readonly string[]): Permission[] {
+  const wanted = new Set(permissions);
+  for (const group of PERMISSION_GROUPS) {
+    const base = basePermissionOf(group);
+    if (base && group.permissions.some((p) => wanted.has(p.key))) wanted.add(base);
+  }
+  return ALL_PERMISSIONS.filter((p) => wanted.has(p));
+}
+
 /** A user holding several roles gets every permission of each; the system role grants all. */
 export function effectivePermissions(roles: readonly { isSystem: boolean; permissions: string[] }[]): string[] {
   if (roles.some((role) => role.isSystem)) return [...ALL_PERMISSIONS];

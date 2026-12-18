@@ -36,19 +36,19 @@ const Card: React.FC<{ title: string; icon: React.ElementType; aside?: React.Rea
   children,
 }) => (
   <section className={`flex flex-col bg-slate-900/80 border border-slate-800 rounded-2xl ${className}`}>
-    <header className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-slate-800/80">
+    <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800/80">
       <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
         <Icon className="w-4 h-4 text-slate-400" aria-hidden />
         {title}
       </h3>
       {aside}
     </header>
-    <div className="flex-1 p-4 sm:p-5">{children}</div>
+    <div className="flex-1 p-4">{children}</div>
   </section>
 );
 
 const Empty: React.FC<{ text: string; icon?: React.ElementType }> = ({ text, icon: Icon = Inbox }) => (
-  <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+  <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
     <span className="w-10 h-10 rounded-full bg-slate-800/60 flex items-center justify-center">
       <Icon className="w-5 h-5 text-slate-500" aria-hidden />
     </span>
@@ -71,7 +71,7 @@ const PAGE_SIZE = 15;
 
 /**
  * AI Usage: the tokens Ask RealtyVA used, as the providers reported them, with which AI the organization runs on
- * (set by an owner in Settings › AI Connection). Everyone sees their own; owners can also see the whole organization.
+ * (set by an owner in Settings › Ask RealtyVA). Everyone sees their own; owners can also see the whole organization.
  */
 export const AiUsageView: React.FC = () => {
   const { can } = useAuth();
@@ -135,28 +135,21 @@ export const AiUsageView: React.FC = () => {
   const successRate = t && t.requests > 0 ? Math.round((t.successful / t.requests) * 100) : null;
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto text-slate-100 space-y-5">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/20 to-emerald-500/5 border border-emerald-500/20 flex items-center justify-center">
-          <Gauge className="w-5 h-5 text-emerald-400" aria-hidden />
-        </span>
-        <div>
-          <h2 className="text-lg font-semibold text-white leading-tight">AI Usage</h2>
-          <p className="text-xs text-slate-400">Requests and tokens used by Ask RealtyVA.</p>
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto text-slate-100 space-y-4">
+      {/* Header, with whose usage and which period */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
+            <Gauge className="w-4.5 h-4.5 text-emerald-400" aria-hidden />
+          </span>
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-white leading-tight">
+              AI Usage
+              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" aria-label="Loading" />}
+            </h2>
+            <p className="text-xs text-slate-400">Tokens used by Ask RealtyVA.</p>
+          </div>
         </div>
-      </div>
-
-      {/* Which AI the organization runs on */}
-      <ConnectionStrip />
-
-      {/* Usage */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-          <BarChart3 className="w-4 h-4 text-slate-400" aria-hidden />
-          Overview
-          {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" aria-label="Loading" />}
-        </h3>
         <div className="flex flex-wrap items-center gap-2">
           {canOrganization && (
             <Segmented
@@ -214,6 +207,9 @@ export const AiUsageView: React.FC = () => {
         </div>
       </div>
 
+      {/* Which AI the organization runs on */}
+      <ConnectionStrip />
+
       {error && (
         <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
@@ -222,23 +218,23 @@ export const AiUsageView: React.FC = () => {
       )}
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Stat icon={Activity} label="AI requests" value={t ? t.requests.toLocaleString('en-US') : '—'} sub={successRate === null ? 'No requests yet' : `${successRate}% succeeded`} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Stat icon={Activity} label="Requests" value={t ? t.requests.toLocaleString('en-US') : '—'} sub={successRate === null ? undefined : `${successRate}% succeeded`} />
         <Stat
           icon={ArrowDownToLine}
           label="Input tokens"
           value={t ? tokens(t.inputTokens) : '—'}
-          sub={t && t.inputTokens > 0 ? `${Math.round((t.cacheReadTokens / t.inputTokens) * 100)}% served from cache` : 'What the AI read'}
+          sub={t && t.inputTokens > 0 ? `${Math.round((t.cacheReadTokens / t.inputTokens) * 100)}% from cache` : undefined}
         />
-        <Stat icon={ArrowUpFromLine} label="Output tokens" value={t ? tokens(t.outputTokens) : '—'} sub="What the AI wrote" />
-        <Stat icon={Layers} label="Total tokens" value={t ? tokens(t.totalTokens) : '—'} sub="Input + output" accent />
+        <Stat icon={ArrowUpFromLine} label="Output tokens" value={t ? tokens(t.outputTokens) : '—'} />
+        <Stat icon={Layers} label="Total tokens" value={t ? tokens(t.totalTokens) : '—'} accent />
       </div>
 
       {/* Where the tokens went */}
       <TokenBreakdown totals={t ?? null} />
 
       {/* Trend and breakdown */}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3">
         <Card title="Daily tokens" icon={BarChart3} className="lg:col-span-2">
           {!summary ? <Spinner /> : <DailyChart summary={summary} fromDate={fromDate} toDate={toDate} />}
         </Card>
@@ -247,7 +243,7 @@ export const AiUsageView: React.FC = () => {
 
       {/* History, full width */}
       <Card
-        title="Recent requests"
+        title={history ? `Recent requests · ${history.total.toLocaleString('en-US')}` : 'Recent requests'}
         icon={Activity}
         aside={
           <div className="flex gap-2">
@@ -294,9 +290,9 @@ export const AiUsageView: React.FC = () => {
           <HistoryTable page={history} organization={scope === 'organization'} />
         )}
         {history && history.totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between gap-2 text-xs text-slate-400">
-            <span>
-              <span className="text-slate-200 font-medium">{history.total.toLocaleString('en-US')}</span> requests · page {history.page} of {history.totalPages}
+          <div className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-400">
+            <span className="tabular-nums">
+              Page {history.page} of {history.totalPages}
             </span>
             <div className="flex gap-2">
               <Button size="sm" variant="outline" disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))}>
@@ -310,7 +306,7 @@ export const AiUsageView: React.FC = () => {
         )}
       </Card>
 
-      <p className="text-2xs text-slate-500 text-center">Token counts are reported by the AI provider and are not charges. Requests with your own key are billed by your provider.</p>
+      <p className="text-2xs text-slate-500 text-center">Token counts come from the AI provider. They are not charges.</p>
     </div>
   );
 };
@@ -324,14 +320,14 @@ const ConnectionStrip: React.FC = () => {
       .then(setView)
       .catch(() => undefined);
   }, []);
-  if (!view) return <div className="h-[58px] rounded-2xl border border-slate-800 bg-slate-900/60 animate-pulse" aria-hidden />;
+  if (!view) return <div className="h-12 rounded-2xl border border-slate-800 bg-slate-900/60 animate-pulse" aria-hidden />;
 
   const own = view.mode === 'PERSONAL_KEY' && view.organizationKey;
   const status = own ? view.organizationKey!.status : view.appKey.available ? 'CONNECTED' : 'ERROR';
   const problem = own && view.organizationKey!.status !== 'CONNECTED' ? view.organizationKey!.statusMessage : null;
 
   return (
-    <div className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 ${problem ? 'border-rose-500/30 bg-rose-500/5' : 'border-slate-800 bg-slate-900/80'}`}>
+    <div className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-2 ${problem ? 'border-rose-500/30 bg-rose-500/5' : 'border-slate-800 bg-slate-900/80'}`}>
       {own ? (
         <ProviderAvatar provider={view.organizationKey!.provider} size="sm" />
       ) : (
@@ -341,33 +337,33 @@ const ConnectionStrip: React.FC = () => {
       )}
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-          Powered by <span className="font-semibold text-white">{own ? `${SHORT_PROVIDER[view.organizationKey!.provider]} · your organization's key` : "RealtyVA's AI"}</span>
+          <span className="font-semibold text-white">{own ? `${SHORT_PROVIDER[view.organizationKey!.provider]} · own key` : "RealtyVA's AI"}</span>
           <StatusPill status={status} />
           {own && <span className="text-xs text-slate-500 font-mono">{view.organizationKey!.model}</span>}
         </p>
         {problem && <p className="mt-0.5 text-xs text-rose-300">{problem}</p>}
       </div>
       {can('organization.read') ? (
-        <Link to={`${pathForView('settings')}?tab=ai-connection`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300">
+        <Link to={`${pathForView('settings')}?tab=assistant`} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300">
           Manage <ArrowRight className="w-3.5 h-3.5" aria-hidden />
         </Link>
       ) : (
-        <span className="text-2xs text-slate-500">Set by your organization</span>
+        <span className="text-2xs text-slate-500">Set by an owner</span>
       )}
     </div>
   );
 };
 
-const Stat: React.FC<{ icon: React.ElementType; label: string; value: string; sub: string; accent?: boolean }> = ({ icon: Icon, label, value, sub, accent }) => (
-  <div className={`rounded-2xl border p-4 ${accent ? 'border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 to-transparent' : 'border-slate-800 bg-slate-900/80'}`}>
+const Stat: React.FC<{ icon: React.ElementType; label: string; value: string; sub?: string; accent?: boolean }> = ({ icon: Icon, label, value, sub, accent }) => (
+  <div className={`rounded-2xl border px-4 py-3 ${accent ? 'border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 to-transparent' : 'border-slate-800 bg-slate-900/80'}`}>
     <div className="flex items-center justify-between">
       <p className="text-xs font-medium text-slate-400">{label}</p>
-      <span className={`w-7 h-7 rounded-lg flex items-center justify-center ${accent ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
+      <span className={`w-6 h-6 rounded-lg flex items-center justify-center ${accent ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
         <Icon className="w-3.5 h-3.5" aria-hidden />
       </span>
     </div>
-    <p className={`mt-2 text-2xl font-semibold tabular-nums tracking-tight ${accent ? 'text-emerald-300' : 'text-white'}`}>{value}</p>
-    <p className="mt-0.5 text-2xs text-slate-500 truncate">{sub}</p>
+    <p className={`mt-1 text-xl font-semibold tabular-nums tracking-tight ${accent ? 'text-emerald-300' : 'text-white'}`}>{value}</p>
+    {sub && <p className="text-2xs text-slate-500 truncate">{sub}</p>}
   </div>
 );
 
@@ -376,17 +372,14 @@ const Stat: React.FC<{ icon: React.ElementType; label: string; value: string; su
 type TokenPartKey = 'newInputTokens' | 'cacheWriteTokens' | 'cacheReadTokens' | 'outputTokens';
 
 /** The four parts every token falls in, in the order the bar shows them. Colors checked for color-blind separation on the dark card. */
-const TOKEN_PARTS: { key: TokenPartKey; label: string; color: string; what: string; price: string }[] = [
-  { key: 'newInputTokens', label: 'New input', color: '#0ea5e9', what: 'Your message, the chat so far and lookup results, read fresh.', price: 'Full input price' },
-  { key: 'cacheWriteTokens', label: 'Saved to cache', color: '#8b5cf6', what: 'Instructions and tools stored so the next requests can reuse them.', price: 'Small one-time extra (Anthropic only)' },
-  { key: 'cacheReadTokens', label: 'From cache', color: '#10b981', what: "Ask RealtyVA's instructions and tools, reused from earlier requests.", price: 'Up to 90% cheaper than new input' },
-  { key: 'outputTokens', label: 'Output', color: '#d97706', what: 'What the AI wrote back.', price: 'Highest price per token' },
+const TOKEN_PARTS: { key: TokenPartKey; label: string; color: string; hint: string }[] = [
+  { key: 'newInputTokens', label: 'New input', color: '#0ea5e9', hint: 'Read fresh, full price' },
+  { key: 'cacheWriteTokens', label: 'Saved to cache', color: '#8b5cf6', hint: 'Stored for reuse, small one-time extra' },
+  { key: 'cacheReadTokens', label: 'From cache', color: '#10b981', hint: 'Reused, up to 90% cheaper' },
+  { key: 'outputTokens', label: 'Output', color: '#d97706', hint: 'Written by the AI, highest price' },
 ];
 
-/**
- * Where the tokens went: one bar split into new input, cache and output, each named with what it is and how
- * it is priced, and why input is far bigger than what was typed. "Saved to cache" shows only when there is any.
- */
+/** Where the tokens went: one bar split into new input, cache and output. "Saved to cache" shows only when there is any. */
 const TokenBreakdown: React.FC<{ totals: TokenTotals | null }> = ({ totals }) => {
   const [why, setWhy] = useState(false);
   const total = totals?.totalTokens ?? 0;
@@ -409,24 +402,15 @@ const TokenBreakdown: React.FC<{ totals: TokenTotals | null }> = ({ totals }) =>
           className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 cursor-pointer"
         >
           <Info className="w-3.5 h-3.5" aria-hidden />
-          Why is input so large?
+          Why so much input?
         </button>
       }
     >
       {why && (
-        <div className="mb-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-xs leading-relaxed text-slate-300 space-y-1.5">
-          <p>
-            <span className="font-semibold text-white">The AI doesn't remember anything between requests.</span> So with every request Ask RealtyVA also sends its
-            instructions, the tools it can use (leads, follow-ups, calendar…) and the chat so far. Your one line is only a few dozen tokens of that.
-          </p>
-          <p>
-            <span className="font-semibold text-white">One question can take 2–3 requests:</span> one to look something up, one more to answer with what it found.
-          </p>
-          <p>
-            <span className="font-semibold text-white">Most of it repeats,</span> so the provider serves it from its cache at a much lower price. That's the green part
-            below: a large input number does not mean a large bill.
-          </p>
-        </div>
+        <p className="mb-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs leading-relaxed text-slate-300">
+          Each request also sends Ask RealtyVA's instructions, tools and the chat so far, and one question can take 2–3 requests. Most of
+          that repeats and comes from the cache (green), which costs far less.
+        </p>
       )}
 
       {!totals ? (
@@ -449,28 +433,19 @@ const TokenBreakdown: React.FC<{ totals: TokenTotals | null }> = ({ totals }) =>
             )}
           </div>
 
-          {/* What each part is */}
-          <dl className={`mt-4 grid gap-3 sm:grid-cols-2 ${parts.length === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
+          {/* Legend: each part's size and share; the hint says how it is priced */}
+          <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
             {parts.map((p) => (
-              <div key={p.key} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
-                <dt className="flex items-center gap-2 text-xs font-medium text-slate-300">
-                  <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: p.color }} aria-hidden />
-                  {p.label}
-                  <span className="ml-auto text-2xs text-slate-500 tabular-nums">{label(totals[p.key])}</span>
-                </dt>
-                <dd>
-                  <p className="mt-1.5 text-lg font-semibold text-white tabular-nums">{totals[p.key].toLocaleString('en-US')}</p>
-                  <p className="mt-1 text-2xs leading-relaxed text-slate-400">{p.what}</p>
-                  <p className="mt-1 text-2xs font-medium text-slate-500">{p.price}</p>
+              <div key={p.key} title={p.hint} className="flex items-center gap-2 text-xs">
+                <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: p.color }} aria-hidden />
+                <dt className="text-slate-400">{p.label}</dt>
+                <dd className="font-semibold text-white tabular-nums">
+                  {tokens(totals[p.key])}
+                  <span className="ml-1.5 font-normal text-slate-500">{label(totals[p.key])}</span>
                 </dd>
               </div>
             ))}
           </dl>
-
-          <p className="mt-3 text-2xs text-slate-500 tabular-nums">
-            Input {totals.inputTokens.toLocaleString('en-US')} = new {totals.newInputTokens.toLocaleString('en-US')} + from cache {totals.cacheReadTokens.toLocaleString('en-US')}
-            {totals.cacheWriteTokens > 0 ? ` + saved to cache ${totals.cacheWriteTokens.toLocaleString('en-US')}` : ''}. As reported by the provider.
-          </p>
         </>
       )}
     </Card>
@@ -605,27 +580,30 @@ const DailyChart: React.FC<{ summary: UsageSummary; fromDate: string; toDate: st
         </div>
       </div>
 
-      <table className="sr-only">
-        <caption>Total tokens per day</caption>
-        <thead>
-          <tr>
-            <th>Day</th>
-            <th>Tokens</th>
-            <th>Requests</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days
-            .filter((d) => d.requests > 0)
-            .map((d) => (
-              <tr key={d.day}>
-                <td>{d.day}</td>
-                <td>{d.totalTokens}</td>
-                <td>{d.requests}</td>
-              </tr>
-            ))}
-        </tbody>
-      </table>
+      {/* A table ignores sr-only's 1px height and grows a row per day; a div keeps the 1px box. */}
+      <div className="sr-only">
+        <table>
+          <caption>Total tokens per day</caption>
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>Tokens</th>
+              <th>Requests</th>
+            </tr>
+          </thead>
+          <tbody>
+            {days
+              .filter((d) => d.requests > 0)
+              .map((d) => (
+                <tr key={d.day}>
+                  <td>{d.day}</td>
+                  <td>{d.totalTokens}</td>
+                  <td>{d.requests}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };
@@ -660,17 +638,17 @@ const BreakdownCard: React.FC<{ summary: UsageSummary | null; organization: bool
         ]}
         onChange={setTab}
       />
-      <div className="mt-4">
+      <div className="mt-3">
         {!summary ? (
           <Spinner />
         ) : rows.length === 0 ? (
           <Empty text="No usage in this period." icon={Layers} />
         ) : (
-          <ul className="space-y-3.5">
+          <ul className="space-y-3">
             {rows.slice(0, 8).map((r) => {
               const share = total > 0 ? r.totalTokens / total : 0;
               return (
-                <li key={r.key}>
+                <li key={r.key} title={`${r.requests.toLocaleString('en-US')} request${r.requests === 1 ? '' : 's'}`}>
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="truncate text-xs font-medium text-slate-200">{r.label}</span>
                     <span className="shrink-0 text-xs tabular-nums text-slate-400">
@@ -681,9 +659,6 @@ const BreakdownCard: React.FC<{ summary: UsageSummary | null; organization: bool
                   <div className="mt-1.5 h-1.5 rounded-full bg-slate-800/80 overflow-hidden" aria-hidden>
                     <div className="h-full rounded-full bg-emerald-500/80" style={{ width: `${Math.max(share * 100, r.totalTokens > 0 ? 2 : 0)}%` }} />
                   </div>
-                  <p className="mt-1 text-2xs text-slate-500">
-                    {r.requests.toLocaleString('en-US')} request{r.requests === 1 ? '' : 's'}
-                  </p>
                 </li>
               );
             })}
@@ -700,9 +675,10 @@ const HistoryTable: React.FC<{ page: UsageHistoryPage; organization: boolean }> 
   // The "Saved to cache" column only when this page has any (OpenAI never reports it).
   const writes = page.items.some((r) => r.cacheWriteTokens > 0);
   return (
-  <div className="overflow-x-auto -mx-4 sm:-mx-5 -mt-1">
+  // Scrolls inside the card, as the Calls list does: the page itself stays put.
+  <div className="max-h-[580px] overflow-auto custom-scrollbar -mx-4 sm:-mx-5 -mt-1">
     <table className="w-full text-xs">
-      <thead>
+      <thead className="sticky top-0 z-10 bg-slate-900">
         <tr className="text-left text-2xs uppercase tracking-wider text-slate-500">
           <th className="px-4 sm:px-5 py-2 font-medium">Time</th>
           {organization && <th className="px-3 py-2 font-medium">User</th>}

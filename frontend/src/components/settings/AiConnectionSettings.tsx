@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, Coins, ExternalLink, Eye, EyeOff, KeyRound, Loader2, Lock, PlugZap, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ExternalLink, Eye, EyeOff, KeyRound, Loader2, Lock, PlugZap, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../lib/api';
 import { formatDateTime } from '../../lib/datetime';
@@ -15,21 +15,11 @@ import {
   type AiProvider,
   type AiSettingsView,
 } from '../../utils/aiKeysApi';
-import { KEY_PAGES, Label, ProviderAvatar, SHORT_PROVIDER, StatusPill, inputClass, selectClass } from '../ai/aiUi';
+import { KEY_PAGES, Label, ProviderAvatar, SHORT_PROVIDER, SettingsSection as Section, StatusPill, inputClass, selectClass } from '../ai/aiUi';
 import { Button } from '../common/Button';
 
-const Section: React.FC<{ title: string; aside?: React.ReactNode; children: React.ReactNode }> = ({ title, aside, children }) => (
-  <section className="bg-slate-900/90 border border-slate-800 rounded-2xl">
-    <header className="flex items-center justify-between gap-2 px-5 py-3 border-b border-slate-800/80">
-      <h4 className="text-sm font-semibold text-white">{title}</h4>
-      {aside}
-    </header>
-    <div className="p-5">{children}</div>
-  </section>
-);
-
 /**
- * Settings › AI Connection: whose API key answers everyone in the organization, RealtyVA's or the organization's
+ * The AI connection, in Settings › Ask RealtyVA: whose API key answers everyone in the organization, RealtyVA's or the organization's
  * own (bring your own key). Owners (organization.update) change it; anyone else who can open Settings
  * sees it read-only. The server checks the permission itself.
  */
@@ -112,16 +102,20 @@ export const AiConnectionSettings: React.FC = () => {
     });
 
   return (
-    <div className="space-y-5">
-      {!manage && (
-        <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-400">
-          <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden />
-          Only owners can change the AI connection.
-        </div>
-      )}
-
-      <Section title="Powered by">
-        <div role="radiogroup" aria-label="Whose API key the organization uses" className="grid gap-3 sm:grid-cols-2">
+    <>
+      <Section
+        title="AI connection"
+        hint="Which AI answers everyone in your organization."
+        icon={<PlugZap className="w-4 h-4" />}
+        aside={
+          manage ? undefined : (
+            <span className="inline-flex items-center gap-1 text-2xs text-slate-500 shrink-0">
+              <Lock className="w-3 h-3" aria-hidden /> Owners only
+            </span>
+          )
+        }
+      >
+        <div role="radiogroup" aria-label="Whose API key the organization uses" className="grid gap-2.5 sm:grid-cols-2">
           <Option
             selected={!own}
             disabled={!manage || busy !== null}
@@ -129,7 +123,7 @@ export const AiConnectionSettings: React.FC = () => {
             icon={<ShieldCheck className="w-5 h-5 text-emerald-400" />}
             iconBg="bg-emerald-500/10"
             title="RealtyVA's AI"
-            text="No setup. Uses your organization's monthly allowance."
+            text="No setup. Counts toward your monthly limit."
             badge={view.mode === 'APP_KEY' ? 'Active' : undefined}
           />
           <Option
@@ -139,28 +133,21 @@ export const AiConnectionSettings: React.FC = () => {
             icon={<KeyRound className="w-5 h-5 text-sky-300" />}
             iconBg="bg-sky-500/10"
             title="Your own API key"
-            text={view.personalKeysAvailable ? 'Anthropic or OpenAI. Billed by your provider.' : 'Not set up on this server yet.'}
+            text={view.personalKeysAvailable ? 'Anthropic or OpenAI, billed by them.' : 'Not available yet.'}
             badge={view.mode === 'PERSONAL_KEY' ? 'Active' : key ? 'Key saved' : undefined}
           />
         </div>
 
-        {!own && (
-          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-dashed border-slate-800 px-3 py-2.5">
-            <Coins className="w-4 h-4 text-slate-500 shrink-0" aria-hidden />
-            <span className="text-xs text-slate-400">AI credits</span>
-            <span className="ml-auto rounded-full bg-slate-800 px-2 py-0.5 text-2xs font-medium text-slate-400">Coming soon</span>
-          </div>
-        )}
         {!own && !view.appKey.available && <p className="mt-3 text-xs text-amber-300">RealtyVA's AI is unavailable right now. You can connect your own key.</p>}
         {busy === 'mode' && <Loader2 className="mt-3 w-4 h-4 animate-spin text-slate-500" aria-label="Saving" />}
       </Section>
 
       {own && view.personalKeysAvailable && (
-        <Section title="API key" aside={key && !replacing ? <StatusPill status={key.status} /> : undefined}>
+        <Section title="API key" icon={<KeyRound className="w-4 h-4" />} aside={key && !replacing ? <StatusPill status={key.status} /> : undefined}>
           {key && !replacing ? (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3 rounded-xl bg-slate-950/50 border border-slate-800 p-3">
-                <ProviderAvatar provider={key.provider} />
+            <div className="space-y-3">
+              <div className="flex items-center gap-3 rounded-xl bg-slate-950/50 border border-slate-800 px-3 py-2">
+                <ProviderAvatar provider={key.provider} size="sm" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-white">{SHORT_PROVIDER[key.provider] ?? key.providerLabel}</p>
                   <p className="text-xs font-mono text-slate-400 truncate">{key.hint ?? '••••••••'}</p>
@@ -178,10 +165,10 @@ export const AiConnectionSettings: React.FC = () => {
                       </Button>
                     )}
                     <Button size="sm" variant="outline" className="h-9!" onClick={() => void test()} loading={busy === 'test'} disabled={busy !== null}>
-                      <PlugZap className="w-3.5 h-3.5" /> Test
+                      Test
                     </Button>
                     <Button size="sm" variant="outline" className="h-9!" onClick={() => setReplacing(true)} disabled={busy !== null}>
-                      <RefreshCw className="w-3.5 h-3.5" /> Update
+                      Update
                     </Button>
                     <Button size="sm" variant="danger-soft" className="h-9!" onClick={() => void remove()} loading={busy === 'remove'} disabled={busy !== null} aria-label="Remove key" title="Remove key">
                       <Trash2 className="w-3.5 h-3.5" />
@@ -202,7 +189,7 @@ export const AiConnectionSettings: React.FC = () => {
                   <CheckCircle2 className="w-3 h-3" aria-hidden />
                   Last checked {key.lastValidatedAt ? formatDateTime(key.lastValidatedAt, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}
                 </span>
-                <span>Used by everyone in your organization · stored encrypted</span>
+                <span>Stored encrypted</span>
               </p>
             </div>
           ) : manage ? (
@@ -220,7 +207,7 @@ export const AiConnectionSettings: React.FC = () => {
           )}
         </Section>
       )}
-    </div>
+    </>
   );
 };
 
@@ -240,11 +227,11 @@ const Option: React.FC<{
     aria-checked={selected}
     disabled={disabled}
     onClick={onSelect}
-    className={`flex items-start gap-3 text-left rounded-xl border p-3.5 transition-colors cursor-pointer disabled:cursor-not-allowed ${
+    className={`flex items-center gap-3 text-left rounded-xl border p-3 transition-colors cursor-pointer disabled:cursor-not-allowed ${
       selected ? 'border-emerald-500/50 bg-emerald-500/5 ring-1 ring-emerald-500/20' : 'border-slate-800 hover:border-slate-700 disabled:opacity-60'
     }`}
   >
-    <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`} aria-hidden>
+    <span className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${iconBg}`} aria-hidden>
       {icon}
     </span>
     <span className="min-w-0 flex-1">
@@ -254,7 +241,7 @@ const Option: React.FC<{
           <span className={`rounded-full px-2 py-0.5 text-2xs font-medium ${badge === 'Active' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>{badge}</span>
         )}
       </span>
-      <span className="mt-0.5 block text-xs text-slate-400">{text}</span>
+      <span className="block text-2xs text-slate-400">{text}</span>
     </span>
   </button>
 );
@@ -338,7 +325,7 @@ const KeyForm: React.FC<{
   };
 
   return (
-    <form onSubmit={(e) => void save(e)} className="space-y-4" autoComplete="off">
+    <form onSubmit={(e) => void save(e)} className="space-y-3" autoComplete="off">
       <div>
         <Label>Provider</Label>
         <div role="radiogroup" aria-label="AI provider" className="grid grid-cols-2 gap-2 sm:max-w-sm">
@@ -413,7 +400,7 @@ const KeyForm: React.FC<{
       ) : (
         <p className="flex items-start gap-2 rounded-lg bg-amber-500/5 border border-amber-500/20 px-3 py-2 text-2xs leading-relaxed text-amber-200/90">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
-          Everyone in your organization will use this key, and {SHORT_PROVIDER[provider]} bills you for every answer. It's checked before saving, stored encrypted, and never shown again.
+          Everyone in your organization will use this key, and {SHORT_PROVIDER[provider]} bills you for it. It's checked, stored encrypted and never shown again.
         </p>
       )}
 

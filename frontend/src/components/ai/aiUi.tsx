@@ -1,7 +1,7 @@
 import React from 'react';
 import type { AiKeyStatus, AiProvider } from '../../utils/aiKeysApi';
 
-/** Small pieces shared by Settings › AI Connection and the AI Usage page. */
+/** Small pieces shared by Settings › Ask RealtyVA and the AI Usage page. */
 
 export const SHORT_PROVIDER: Record<string, string> = { claude: 'Anthropic', openai: 'OpenAI' };
 
@@ -15,6 +15,33 @@ export const inputClass =
 
 /** A select with room for its own arrow: long model names are cut with … instead of running under it. */
 export const selectClass = `${inputClass} cursor-pointer appearance-none pr-9 truncate`;
+
+/** A card in Settings › Ask RealtyVA: a one-line header (icon, title, short hint, aside) and an optional body. */
+export const SettingsSection: React.FC<{
+  title: string;
+  hint?: string;
+  icon?: React.ReactNode;
+  aside?: React.ReactNode;
+  children?: React.ReactNode;
+}> = ({ title, hint, icon, aside, children }) => (
+  <section className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden">
+    <header className={`flex items-center justify-between gap-3 px-4 py-3 ${children ? 'border-b border-slate-800' : ''}`}>
+      <div className="flex items-center gap-3 min-w-0">
+        {icon && (
+          <span className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0" aria-hidden>
+            {icon}
+          </span>
+        )}
+        <div className="min-w-0">
+          <h4 className="text-sm font-bold text-white">{title}</h4>
+          {hint && <p className="text-2xs text-slate-400 truncate">{hint}</p>}
+        </div>
+      </div>
+      {aside}
+    </header>
+    {children && <div className="p-4">{children}</div>}
+  </section>
+);
 
 export const Label: React.FC<{ htmlFor?: string; children: React.ReactNode }> = ({ htmlFor, children }) => (
   <label htmlFor={htmlFor} className="block text-xs font-medium text-slate-400 mb-1.5">

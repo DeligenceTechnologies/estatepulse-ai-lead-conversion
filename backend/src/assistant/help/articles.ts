@@ -312,7 +312,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     who: 'Owners; viewing needs organization.read, changing needs Edit organization settings (organization.update).',
     where: 'Settings > Ask RealtyVA',
-    body: "Open Settings > Ask RealtyVA. Ask RealtyVA for your office switches it On or Off for everyone. Who can use it lists the roles with the Use Ask RealtyVA permission (Change in Roles & Permissions). This month shows spending. Monthly limit: enter a dollar amount (at least $1) and Save, or leave it empty to use your plan's allowance. Microphone turns the mic button in the chat box On or Off. Activity log lists every look-up and change it made.",
+    body: "Open Settings > Ask RealtyVA. The Ask RealtyVA switch turns it On or Off for everyone, and Who can use it lists the roles with the Use Ask RealtyVA permission (Change in Roles). AI connection picks RealtyVA's AI or your organization's own Anthropic or OpenAI key (owners only). This month shows spending; in Monthly limit enter a dollar amount (at least $1) and Save, or leave it empty to use your plan's allowance. Microphone turns the mic button in the chat box On or Off. Activity log lists every look-up and change it made.",
   },
   {
     id: 'where-is-ask-realtyva',
@@ -344,7 +344,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['daily summary', 'daily email', 'report email', 'summary time', 'owner email', 'digest'],
     who: 'Owners; changing needs organization.update.',
     where: 'Settings > General > Daily summary email',
-    body: "Open Settings > General. In Daily summary email, the Send the daily summary switch turns it on or off; every owner gets the day's leads, AI calls, texts and meetings, in the office time zone. While on, set Send at and click Save time. A time before noon covers the whole previous day. Days with no activity are skipped.",
+    body: "Open Settings > General. In Daily summary email, the Send the daily summary switch turns it on or off (it starts off); every owner gets the day's leads, AI calls, texts and meetings, in the office time zone. While on, set Send at and click Save time. A time before noon covers the whole previous day. Days with no activity are skipped.",
   },
   {
     id: 'office-timezone-business-hours',

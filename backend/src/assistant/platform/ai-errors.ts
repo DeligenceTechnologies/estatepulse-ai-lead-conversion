@@ -61,7 +61,7 @@ export function personalKeyMessage(category: AiErrorCategory, provider: AiProvid
   const name = PROVIDER_LABEL[provider];
   const key = audience === 'owner' ? 'this API key' : "your organization's API key";
   const Key = audience === 'owner' ? 'This API key' : "Your organization's API key";
-  const fix = audience === 'owner' ? '' : ' An owner can update it in Settings › AI Connection.';
+  const fix = audience === 'owner' ? '' : ' An owner can update it in Settings › Ask RealtyVA.';
   switch (category) {
     case 'invalid_key':
       return `${name} rejected ${key}. It may be wrong, revoked or expired.${fix}`;
@@ -80,6 +80,6 @@ export function personalKeyMessage(category: AiErrorCategory, provider: AiProvid
     case 'bad_request':
       return `${name} could not process the request with ${key} and its model. Try another model.${fix}`;
     default:
-      return `${name} returned an error for ${key}. Try again, or test the key in Settings › AI Connection.`;
+      return `${name} returned an error for ${key}. Try again, or test the key in Settings › Ask RealtyVA.`;
   }
 }

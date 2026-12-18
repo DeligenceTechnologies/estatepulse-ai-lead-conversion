@@ -77,17 +77,17 @@
   --emerald-950: oklch(26.2% 0.051 172.552);
 
   /* Brand — buttons, links, active states, focus rings. Points at a hue scale. */
-  --brand-50: var(--emerald-50);
-  --brand-100: var(--emerald-100);
-  --brand-200: var(--emerald-200);
-  --brand-300: var(--emerald-300);
-  --brand-400: var(--emerald-400);
-  --brand-500: var(--emerald-500);
-  --brand-600: var(--emerald-600);
-  --brand-700: var(--emerald-700);
-  --brand-800: var(--emerald-800);
-  --brand-900: var(--emerald-900);
-  --brand-950: var(--emerald-950);
+  --brand-50: var(--teal-50);
+  --brand-100: var(--teal-100);
+  --brand-200: var(--teal-200);
+  --brand-300: var(--teal-300);
+  --brand-400: var(--teal-400);
+  --brand-500: var(--teal-500);
+  --brand-600: var(--teal-600);
+  --brand-700: var(--teal-700);
+  --brand-800: var(--teal-800);
+  --brand-900: var(--teal-900);
+  --brand-950: var(--teal-950);
 
   /* Success — confirmations, "connected", positive numbers. */
   --success-50: oklch(98.2% 0.018 155.826);
@@ -179,8 +179,8 @@
 /* ---------------------------------------------------------------------------
  * Brand presets. Settings → Appearance sets <html data-accent="…">, which
  * points the brand scale at another hue, so every button, link, active state,
- * focus ring and chart follows. Emerald, the default, is the --brand-* scale
- * above (the emerald block lets a swatch show emerald under another
+ * focus ring and chart follows. Teal, the default (the logo's colour), is the
+ * --brand-* scale above (the teal block lets a swatch show teal under another
  * preset). Only hues whose 600 shade carries white text legibly are offered.
  *
  * To add a preset: add a block here and its entry in ACCENTS (lib/theme.ts).

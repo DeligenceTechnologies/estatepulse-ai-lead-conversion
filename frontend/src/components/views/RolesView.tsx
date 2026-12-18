@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ChevronRight, Loader2, Lock, Plus, RotateCcw, Save, Shield, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, ArrowLeft, ChevronRight, Loader2, Lock, Pencil, Plus, RotateCcw, Save, Search, Shield, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ApiError, messageFor } from '../../lib/api';
 import { confirmToast } from '../../lib/toast';
@@ -8,7 +9,8 @@ import { useAuth } from '../../context/AuthContext';
 import { deleteRole, listPermissionGroups, listRoles, updateRole, type PermissionGroup, type Role } from '../../utils/usersApi';
 import { Button } from '../common/Button';
 import { CreateRoleModal } from '../roles/CreateRoleModal';
-import { Coverage, NoMatch, PermissionGroupCard, PermissionSearch, fieldClass, filterGroups, toggleGroup, togglePermission } from '../roles/permissionUi';
+import { PermissionMatrix, fieldClass, toggleGroup, togglePermission } from '../roles/permissionUi';
+import { pathForView } from '../../context/appViews';
 
 /** What the editor holds for the chosen role. */
 interface Draft {
@@ -25,9 +27,13 @@ const draftFor = (role: Role | null): Draft => ({
 
 const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && a.every((p) => b.includes(p));
 
+/** Lead assignment finds the Agent role by its name (the server keeps it), so it cannot be renamed or deleted. */
+const isAgentRole = (role: Role | null): boolean => !!role && !role.isSystem && role.name.trim().toLowerCase() === 'agent';
+
 /**
- * Roles & permissions: the roles on the left, the chosen one's permissions on the right, module by
- * module. A new role is made in its own dialog (CreateRoleModal). The Owner role is the system role,
+ * Roles & permissions: a few figures on top, the roles on the left (with a search), and the chosen
+ * one on the right: who has it and a matrix of what it allows, area by area (View / Create / Edit /
+ * Delete, plus the actions that fit no column). A new role is made in its own dialog (CreateRoleModal). The Owner role is the system role,
  * every permission and never editable, shown locked.
  *
  * Controls follow role.create / role.update / role.delete; the server checks each of them regardless.
@@ -52,8 +58,9 @@ export const RolesView: React.FC = () => {
   const [creating, setCreating] = useState(false);
   /** Phones show one pane at a time. */
   const [mobileEditor, setMobileEditor] = useState(false);
-  const [query, setQuery] = useState('');
-  const [show, setShow] = useState<'all' | 'on' | 'off'>('all');
+  const [roleQuery, setRoleQuery] = useState('');
+  /** The name and description fields open on demand. */
+  const [editingDetails, setEditingDetails] = useState(false);
 
   const load = useCallback(async (): Promise<Role[]> => {
     try {
@@ -86,12 +93,16 @@ export const RolesView: React.FC = () => {
 
   const selected = roles.find((r) => r.id === selectedId) ?? null;
   const isOwnerRole = selected?.isSystem ?? false;
+  const agentRole = isAgentRole(selected);
   const readOnly = isOwnerRole || !canUpdate;
 
   const allKeys = useMemo(() => groups.flatMap((g) => g.permissions.map((p) => p.key)), [groups]);
   /** The Owner role stores no permissions: it simply has them all. */
   const shownPermissions = useMemo(() => (isOwnerRole ? allKeys : draft.permissions), [isOwnerRole, allKeys, draft.permissions]);
-  const visibleGroups = useMemo(() => filterGroups(groups, shownPermissions, query, show), [groups, shownPermissions, query, show]);
+  const shownRoles = useMemo(() => {
+    const q = roleQuery.trim().toLowerCase();
+    return q ? roles.filter((r) => r.name.toLowerCase().includes(q) || (r.description ?? '').toLowerCase().includes(q)) : roles;
+  }, [roles, roleQuery]);
 
   const dirty =
     selected !== null &&
@@ -106,6 +117,7 @@ export const RolesView: React.FC = () => {
     setSelectedId(role.id);
     setDraft(draftFor(role));
     setError(null);
+    setEditingDetails(false);
     setMobileEditor(true);
   };
 
@@ -135,12 +147,24 @@ export const RolesView: React.FC = () => {
     const name = draft.name.trim();
     if (!name) return setError('Give the role a name.');
     if (roles.some((r) => r.id !== selected.id && r.name.toLowerCase() === name.toLowerCase())) return setError(`A role named "${name}" already exists.`);
+    // Editing a role you hold can take access away from you too: say which, before it happens.
+    const mine = myRoles.some((r) => r.id === selected.id);
+    const dropped = selected.permissions.filter((p) => !draft.permissions.includes(p));
+    if (mine && dropped.length > 0) {
+      const names = groups.flatMap((g) => g.permissions).filter((p) => dropped.includes(p.key)).map((p) => `"${p.label}"`);
+      const ok = await confirmToast(
+        `You have this role. Saving removes ${names.join(', ')} from it, so you may lose that access too (unless another of your roles gives it).`,
+        'Save anyway',
+      );
+      if (!ok) return;
+    }
     setSaving(true);
     setError(null);
     try {
       const saved = await updateRole(selected.id, { name, description: draft.description.trim(), permissions: draft.permissions });
       await load();
       setDraft(draftFor(saved));
+      setEditingDetails(false);
       toast.success('Role saved.');
       // Editing your own role changes what you may do right now.
       if (myRoles.some((r) => r.id === saved.id)) void refreshSession();
@@ -190,6 +214,7 @@ export const RolesView: React.FC = () => {
   return (
     <div className="h-full flex flex-col gap-4 p-4 sm:p-6 text-slate-100">
       <Header canCreate={canCreate && !loading} onNew={() => void startNew()} />
+
       {loadError && (
         <div role="alert" className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
@@ -200,29 +225,41 @@ export const RolesView: React.FC = () => {
         </div>
       )}
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-4">
-        {/* Role list */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)] gap-4">
+        {/* All roles */}
         <aside className={`${mobileEditor ? 'hidden lg:flex' : 'flex'} flex-col min-h-0 bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden`}>
-          <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-            <span className="text-2xs font-semibold uppercase tracking-wider text-slate-500">Roles</span>
-            <span className="text-2xs font-semibold text-slate-400 bg-slate-800 rounded-full px-2 py-0.5">{roles.length}</span>
+          <div className="px-4 pt-3 pb-3 border-b border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-white">All roles</h3>
+              <span className="text-2xs font-semibold text-slate-300 bg-slate-800 rounded-full px-2 py-0.5 tabular-nums">{roles.length}</span>
+            </div>
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" aria-hidden />
+              <input
+                type="search"
+                value={roleQuery}
+                onChange={(e) => setRoleQuery(e.target.value)}
+                placeholder="Search roles"
+                aria-label="Search roles"
+                className={`${fieldClass} h-8 pl-8 text-xs`}
+              />
+            </div>
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-2 space-y-1">
-            {loading
-              ? Array.from({ length: 3 }, (_, i) => (
-                  <div key={i} className="p-3 rounded-xl animate-pulse space-y-2">
-                    <div className="h-3 w-28 rounded bg-slate-800" />
-                    <div className="h-2.5 w-40 rounded bg-slate-800/70" />
-                  </div>
-                ))
-              : roles.map((role) => <RoleListItem key={role.id} role={role} total={total} active={role.id === selectedId} onClick={() => void select(role)} />)}
+            {loading ? (
+              Array.from({ length: 4 }, (_, i) => <div key={i} className="h-14 rounded-xl bg-slate-800/40 animate-pulse" />)
+            ) : shownRoles.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500">No role matches.</p>
+            ) : (
+              shownRoles.map((role) => <RoleListItem key={role.id} role={role} active={role.id === selectedId} onClick={() => void select(role)} />)
+            )}
           </div>
           {canCreate && !loading && (
             <div className="p-2 border-t border-slate-800">
               <button
                 type="button"
                 onClick={() => void startNew()}
-                className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 py-2.5 text-xs font-medium text-slate-400 hover:text-emerald-300 hover:border-emerald-500/50 transition-colors cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 py-2 text-xs font-medium text-slate-400 hover:text-emerald-300 hover:border-emerald-500/50 transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden />
                 New role
@@ -231,7 +268,7 @@ export const RolesView: React.FC = () => {
           )}
         </aside>
 
-        {/* Editor */}
+        {/* The chosen role */}
         <section className={`${mobileEditor ? 'flex' : 'hidden lg:flex'} flex-col min-h-0 bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden`}>
           {loading ? (
             <div className="flex-1 flex items-center justify-center">
@@ -244,40 +281,60 @@ export const RolesView: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* Identity and actions */}
-              <div className="shrink-0 px-5 py-4 border-b border-slate-800 space-y-4">
-                <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="sm" className="lg:hidden" onClick={() => setMobileEditor(false)} icon={<ArrowLeft />}>
-                    All roles
-                  </Button>
-                  <div className="hidden lg:flex items-center gap-2.5 min-w-0">
-                    <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isOwnerRole ? 'bg-emerald-600/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
-                      {isOwnerRole ? <ShieldCheck className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-base font-semibold text-white truncate">{selected.name}</h3>
-                      <p className="text-2xs text-slate-500 inline-flex items-center gap-1">
-                        {isOwnerRole ? (
-                          'Full access · locked'
-                        ) : (
-                          <>
-                            <Users className="w-3 h-3" aria-hidden />
-                            {selected._count.users} {selected._count.users === 1 ? 'member' : 'members'}
-                          </>
-                        )}
-                      </p>
+              {/* Who it is and who has it */}
+              <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 space-y-3">
+                <Button variant="ghost" size="sm" className="lg:hidden -ml-2" onClick={() => setMobileEditor(false)} icon={<ArrowLeft />}>
+                  All roles
+                </Button>
+                <div className="flex flex-wrap items-start gap-3">
+                  <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isOwnerRole ? 'bg-emerald-600/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
+                    {isOwnerRole ? <ShieldCheck className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-lg font-semibold text-white truncate">{draft.name.trim() || selected.name}</h3>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold ${
+                          isOwnerRole ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {isOwnerRole && <Lock className="w-3 h-3" aria-hidden />}
+                        {isOwnerRole || agentRole ? 'Built-in' : 'Custom'}
+                      </span>
+                      {!readOnly && !editingDetails && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingDetails(true)}
+                          className="inline-flex items-center gap-1 text-2xs font-medium text-slate-400 hover:text-emerald-300 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden /> Edit
+                        </button>
+                      )}
                     </div>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="w-3.5 h-3.5" aria-hidden />
+                        {selected._count.users} {selected._count.users === 1 ? 'member' : 'members'}
+                      </span>
+                      {can('user.read') && (
+                        <Link to={pathForView('agents')} className="font-semibold text-emerald-400 hover:text-emerald-300">
+                          Manage
+                        </Link>
+                      )}
+                      {(isOwnerRole ? 'Every permission, always.' : draft.description.trim()) && (
+                        <>
+                          <span className="text-slate-600" aria-hidden>
+                            ·
+                          </span>
+                          <span className="truncate">{isOwnerRole ? 'Every permission, always.' : draft.description.trim()}</span>
+                        </>
+                      )}
+                    </p>
                   </div>
 
                   {!isOwnerRole && (
-                    <div className="ml-auto flex items-center gap-2">
-                      {dirty && (
-                        <span className="hidden sm:inline-flex items-center gap-1.5 text-2xs font-medium text-amber-300">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden />
-                          Unsaved changes
-                        </span>
-                      )}
-                      {canDelete && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {canDelete && !agentRole && (
                         <Button
                           variant="danger-soft"
                           size="sm"
@@ -291,7 +348,7 @@ export const RolesView: React.FC = () => {
                       )}
                       {!readOnly && (
                         <>
-                          <Button variant="secondary" size="sm" onClick={() => setDraft(draftFor(selected))} disabled={busy || !dirty} icon={<RotateCcw />}>
+                          <Button variant="secondary" size="sm" onClick={() => { setDraft(draftFor(selected)); setEditingDetails(false); }} disabled={busy || !dirty} icon={<RotateCcw />}>
                             Discard
                           </Button>
                           <Button size="sm" onClick={() => void handleSave()} disabled={busy || !dirty || !draft.name.trim()} loading={saving} icon={<Save />}>
@@ -303,14 +360,7 @@ export const RolesView: React.FC = () => {
                   )}
                 </div>
 
-                {isOwnerRole ? (
-                  <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3 py-2.5 flex items-center gap-2.5">
-                    <Lock className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <p className="text-xs text-emerald-100/90">
-                      The <span className="font-semibold">Owner</span> role always has every permission, including new ones. It can't be edited or deleted.
-                    </p>
-                  </div>
-                ) : (
+                {editingDetails && !readOnly && (
                   <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3">
                     <div>
                       <label htmlFor="role-name" className="block text-xs font-medium text-slate-400 mb-1.5">
@@ -323,12 +373,13 @@ export const RolesView: React.FC = () => {
                         onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
                         placeholder="e.g. Team Lead"
                         maxLength={100}
-                        disabled={readOnly || busy}
+                        disabled={busy || agentRole}
+                        title={agentRole ? 'Lead assignment finds agents by this name, so it stays "Agent".' : undefined}
                       />
                     </div>
                     <div>
                       <label htmlFor="role-description" className="block text-xs font-medium text-slate-400 mb-1.5">
-                        Description <span className="text-slate-600">(optional)</span>
+                        Description
                       </label>
                       <input
                         id="role-description"
@@ -337,53 +388,36 @@ export const RolesView: React.FC = () => {
                         onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
                         placeholder="What is this role for?"
                         maxLength={500}
-                        disabled={readOnly || busy}
+                        disabled={busy}
                       />
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Toolbar */}
-              <div className="shrink-0 px-5 py-3 border-b border-slate-800 bg-slate-950/30 flex flex-wrap items-center gap-x-4 gap-y-3">
-                <Coverage granted={granted} total={total} />
-                <PermissionSearch value={query} onChange={setQuery} />
-                <div role="radiogroup" aria-label="Show permissions" className="inline-flex rounded-lg bg-slate-950/70 border border-slate-800 p-0.5">
-                  {(
-                    [
-                      ['all', 'All'],
-                      ['on', 'On'],
-                      ['off', 'Off'],
-                    ] as const
-                  ).map(([v, l]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      role="radio"
-                      aria-checked={show === v}
-                      onClick={() => setShow(v)}
-                      className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer transition-colors ${show === v ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
-                    >
-                      {l}
-                    </button>
-                  ))}
-                </div>
-                {!readOnly && (
-                  <div className="ml-auto flex items-center gap-1.5">
-                    <Button variant="ghost" size="sm" onClick={() => setPermissions([...allKeys])} disabled={busy || granted === total}>
-                      Select all
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setPermissions([])} disabled={busy || granted === 0}>
-                      Clear
-                    </Button>
+              {/* Permission matrix */}
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-2">
+                  <div>
+                    <h4 className="text-sm font-semibold text-white">Permissions</h4>
+                    <p className="text-2xs text-slate-500 tabular-nums">
+                      {granted} of {total} allowed
+                      {dirty && <span className="ml-2 text-amber-300">· Unsaved changes</span>}
+                    </p>
                   </div>
-                )}
-              </div>
-
-              {/* Permission grid */}
-              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5">
+                  {!readOnly && (
+                    <div className="flex items-center gap-1.5">
+                      <Button variant="ghost" size="sm" onClick={() => setPermissions([...allKeys])} disabled={busy || granted === total}>
+                        Select all
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setPermissions([])} disabled={busy || granted === 0}>
+                        Clear
+                      </Button>
+                    </div>
+                  )}
+                </div>
                 {error && (
-                  <div role="alert" className="mb-4 bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5">
+                  <div role="alert" className="mx-5 mb-3 bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5">
                     <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
                     <div className="text-xs text-rose-200 leading-relaxed flex-1">{error}</div>
                     <button onClick={() => setError(null)} aria-label="Dismiss" className="text-rose-300 hover:text-rose-100 cursor-pointer">
@@ -391,23 +425,15 @@ export const RolesView: React.FC = () => {
                     </button>
                   </div>
                 )}
-                {visibleGroups.length === 0 ? (
-                  <NoMatch />
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3 items-start">
-                    {visibleGroups.map(({ group, permissions }) => (
-                      <PermissionGroupCard
-                        key={group.module}
-                        group={group}
-                        visible={permissions}
-                        granted={shownPermissions}
-                        disabled={readOnly || busy}
-                        onToggle={(key) => setPermissions(togglePermission(draft.permissions, group, key))}
-                        onToggleAll={() => setPermissions(toggleGroup(draft.permissions, group))}
-                      />
-                    ))}
-                  </div>
-                )}
+                <div className="px-2 pb-2">
+                  <PermissionMatrix
+                    groups={groups}
+                    granted={shownPermissions}
+                    disabled={readOnly || busy}
+                    onToggle={(group, key) => setPermissions(togglePermission(draft.permissions, group, key))}
+                    onToggleAll={(group) => setPermissions(toggleGroup(draft.permissions, group))}
+                  />
+                </div>
               </div>
             </>
           )}
@@ -420,57 +446,39 @@ export const RolesView: React.FC = () => {
 };
 
 const Header: React.FC<{ canCreate: boolean; onNew: () => void }> = ({ canCreate, onNew }) => (
-  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-    <div className="flex items-center gap-3">
-      <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/20 to-emerald-500/5 border border-emerald-500/20 flex items-center justify-center">
-        <ShieldCheck className="w-5 h-5 text-emerald-400" aria-hidden />
-      </span>
-      <div>
-        <h2 className="text-lg font-semibold text-white leading-tight">Roles & Permissions</h2>
-        <p className="text-xs text-slate-400">Decide what each role can see and do.</p>
-      </div>
+  <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+    <div>
+      <h2 className="text-xl font-bold text-white tracking-tight">Roles &amp; permissions</h2>
+      <p className="text-xs text-slate-400">Decide what each person can see and do.</p>
     </div>
     {canCreate && (
       <Button onClick={onNew} icon={<Plus />}>
-        New role
+        Add role
       </Button>
     )}
   </div>
 );
 
-const RoleListItem: React.FC<{ role: Role; total: number; active: boolean; onClick: () => void }> = ({ role, total, active, onClick }) => {
-  const count = role.isSystem ? total : role.permissions.length;
-  const pct = total ? Math.round((count / total) * 100) : 0;
-  return (
-    <button
-      onClick={onClick}
-      aria-current={active ? 'true' : undefined}
-      className={`w-full flex items-center gap-3 p-3 rounded-xl text-left transition-colors cursor-pointer border ${
-        active ? 'bg-emerald-500/10 border-emerald-500/30' : 'border-transparent hover:bg-slate-800/60'
-      }`}
-    >
-      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${role.isSystem ? 'bg-emerald-600/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
-        {role.isSystem ? <ShieldCheck className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className={`text-sm font-semibold truncate ${active ? 'text-emerald-200' : 'text-slate-100'}`}>{role.name}</span>
-          {role.isSystem && <Lock className="w-3 h-3 text-slate-500 shrink-0" />}
-        </div>
-        <div className="mt-1.5 flex items-center gap-2">
-          <div className="flex-1 h-1 rounded-full bg-slate-800 overflow-hidden">
-            <div className={`h-full rounded-full ${active ? 'bg-emerald-400' : 'bg-slate-500'}`} style={{ width: `${pct}%` }} />
-          </div>
-          <span className="text-2xs text-slate-500 tabular-nums shrink-0">
-            {count}/{total}
-          </span>
-        </div>
-        <div className="mt-1 text-2xs text-slate-500 inline-flex items-center gap-1">
-          <Users className="w-3 h-3" aria-hidden />
-          {role._count.users} {role._count.users === 1 ? 'member' : 'members'}
-        </div>
-      </div>
-      <ChevronRight className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-400' : 'text-slate-600'}`} />
-    </button>
-  );
-};
+const RoleListItem: React.FC<{ role: Role; active: boolean; onClick: () => void }> = ({ role, active, onClick }) => (
+  <button
+    onClick={onClick}
+    aria-current={active ? 'true' : undefined}
+    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer border ${
+      active ? 'bg-emerald-500/10 border-emerald-500/30' : 'border-transparent hover:bg-slate-800/60'
+    }`}
+  >
+    <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${role.isSystem ? 'bg-emerald-600/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
+      {role.isSystem ? <ShieldCheck className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
+    </span>
+    <span className="flex-1 min-w-0">
+      <span className="flex items-center gap-1.5">
+        <span className={`text-sm font-semibold truncate ${active ? 'text-emerald-200' : 'text-slate-100'}`}>{role.name}</span>
+        {role.isSystem && <Lock className="w-3 h-3 text-slate-500 shrink-0" aria-label="Built-in" />}
+      </span>
+      <span className="block text-2xs text-slate-500">
+        {role._count.users} {role._count.users === 1 ? 'member' : 'members'}
+      </span>
+    </span>
+    <ChevronRight className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-400' : 'text-slate-600'}`} />
+  </button>
+);

@@ -97,8 +97,8 @@ model OrganizationSetting {
   knowledge              Json?   @map("knowledge")
   /// Of maxConcurrentCalls, kept free for calls outside an outreach batch (new form leads, hot follow-ups).
   reservedCallSlots      Int     @default(1) @map("reserved_call_slots")
-  /// The owners' end-of-day summary email.
-  dailySummaryEnabled    Boolean @default(true) @map("daily_summary_enabled")
+  /// The owners' end-of-day summary email. Off until an owner turns it on in Settings > General.
+  dailySummaryEnabled    Boolean @default(false) @map("daily_summary_enabled")
   /// HH:MM in `timezone`. Before noon the email covers the previous day; from noon, the day so far.
   dailySummaryTime       String  @default("23:55") @map("daily_summary_time") @db.VarChar(5)
 

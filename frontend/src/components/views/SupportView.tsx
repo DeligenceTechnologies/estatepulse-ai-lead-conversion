@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Bug, CheckCircle2, Clock, CreditCard, HelpCircle, Inbox, LifeBuoy, Mail, MessageSquare, Plug, Send, Sparkles, Users, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Bug, CheckCircle2, CreditCard, HelpCircle, Inbox, LifeBuoy, Mail, MessageSquare, Plug, Send, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Button } from '../common/Button';
 import { LoadError } from '../common/LoadError';
@@ -45,11 +45,12 @@ const TOPIC_ICON: Record<SupportTopic, LucideIcon> = {
 };
 
 /** How soon the team answers first, by impact (the support SLA: high 4h, normal 24h, low 3 days). */
-const REPLY_WITHIN: Record<SupportImpact, string> = {
-  blocking: 'within 4 hours',
-  problem: 'within 1 business day',
-  question: 'within 3 days',
+const REPLY_IN: Record<SupportImpact, string> = {
+  blocking: '4 hours',
+  problem: '1 business day',
+  question: '3 days',
 };
+
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, {
@@ -162,8 +163,8 @@ export const SupportView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-white tracking-tight">Help &amp; Support</h2>
           <p className="text-xs text-slate-400">
-            Ask the RealtyVA team anything. We reply here and by email.
-            {active?.seesWholeOffice ? ' You see every request from your office.' : ''}
+            We reply here and by email.
+            {active?.seesWholeOffice ? ' Showing every request from your office.' : ''}
           </p>
         </div>
         {loaded && shownId && (
@@ -176,7 +177,7 @@ export const SupportView: React.FC = () => {
       {active && active.unread > 0 && (
         <div className="flex items-center gap-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-sm text-sky-200">
           <Mail className="h-4 w-4 shrink-0" />
-          RealtyVA replied to {active.unread === 1 ? 'one of your requests' : `${active.unread} of your requests`}. Open it from Your requests.
+          New reply on {active.unread === 1 ? 'one of your requests' : `${active.unread} of your requests`}.
         </div>
       )}
 
@@ -243,7 +244,7 @@ export const SupportView: React.FC = () => {
                 <Inbox className="h-5 w-5 text-slate-400" />
               </span>
               <p className="mt-3 text-sm font-medium text-slate-200">{total === 0 ? 'No requests yet' : tab === 'active' ? 'No open requests' : 'No closed requests'}</p>
-              <p className="mt-1 text-xs text-slate-400">{total === 0 ? 'Requests you send show up here with every reply.' : 'Nothing to show in this list.'}</p>
+              {total === 0 && <p className="mt-1 text-xs text-slate-400">Requests you send show up here.</p>}
             </div>
           )}
         </aside>
@@ -323,7 +324,7 @@ const NewRequest: React.FC<{
         message: message.trim(),
         page: lastAppPage(),
       });
-      toast.success(`Request #${r.number} sent. We'll reply ${REPLY_WITHIN[impact]}.`);
+      toast.success(`Request #${r.number} sent. We'll reply within ${REPLY_IN[impact]}.`);
       supportChanged();
       onCreated(r.id);
     } catch (e) {
@@ -341,41 +342,36 @@ const NewRequest: React.FC<{
         void send();
       }}
     >
-      <div className="flex items-center gap-2 border-b border-slate-800 px-5 py-3.5">
-        <div>
-          <h2 className="text-base font-semibold text-white">How can we help?</h2>
-          <p className="text-xs text-slate-400">Tell us what you need and the RealtyVA team will reply here and by email.</p>
-        </div>
+      <div className="border-b border-slate-800 px-5 py-3">
+        <h2 className="text-base font-semibold text-white">How can we help?</h2>
       </div>
 
       <div className="space-y-4 px-5 py-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className="text-xs font-medium text-slate-300">What is it about?</span>
-            <Select className={`${field} mt-1.5`} value={topic} onChange={(e) => setTopic(e.target.value as SupportTopic)} required>
+          <label className="block min-w-0">
+            <span className="text-xs font-medium text-slate-300">Topic</span>
+            <Select className={`${field} mt-1.5 truncate`} value={topic} onChange={(e) => setTopic(e.target.value as SupportTopic)} required title={topicHint}>
               <option value="" disabled>
                 Choose a topic
               </option>
               {TOPICS.map((t) => (
-                <option key={t.value} value={t.value}>
+                <option key={t.value} value={t.value} title={t.hint}>
                   {t.label}
                 </option>
               ))}
             </Select>
-            {topicHint && <span className="mt-1 block text-xs text-slate-400">{topicHint}</span>}
           </label>
-          <label className="block">
-            <span className="text-xs font-medium text-slate-300">How urgent is it?</span>
-            <Select className={`${field} mt-1.5`} value={impact} onChange={(e) => setImpact(e.target.value as SupportImpact)}>
+
+          {/* Each option carries its reply time, so no extra line is needed under the field. */}
+          <label className="block min-w-0">
+            <span className="text-xs font-medium text-slate-300">Urgency</span>
+            <Select className={`${field} mt-1.5 truncate`} value={impact} onChange={(e) => setImpact(e.target.value as SupportImpact)}>
               {IMPACTS.map((i) => (
-                <option key={i.value} value={i.value}>
-                  {i.label}
+                <option key={i.value} value={i.value} title={i.hint}>
+                  {i.label} · reply within {REPLY_IN[i.value]}
                 </option>
               ))}
             </Select>
-            <span className="mt-1 flex items-center gap-1 text-xs text-slate-400">
-              <Clock className="h-3 w-3" /> We reply {REPLY_WITHIN[impact]}
-            </span>
           </label>
         </div>
 
@@ -397,11 +393,11 @@ const NewRequest: React.FC<{
             onChange={(e) => setMessage(e.target.value)}
             placeholder={'What happened, when, and what you expected.\nLead names, phone numbers or times help us find it fast.'}
           />
-          <span className="mt-1 block text-xs text-slate-400">Never include passwords or card numbers.</span>
         </label>
       </div>
 
-      <div className="flex justify-end gap-2 border-t border-slate-800 px-5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 px-5 py-3">
+        <span className="text-2xs text-slate-500">Never include passwords or card numbers.</span>
         <Button type="submit" icon={<Send />} loading={saving} disabled={!valid}>
           Send request
         </Button>

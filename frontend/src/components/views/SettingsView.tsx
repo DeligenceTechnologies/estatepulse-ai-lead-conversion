@@ -3,13 +3,13 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CalendarDays,
+  ChevronDown,
   Clock,
   Globe,
   Loader2,
   LocateFixed,
   Mail,
   Palette,
-  PlugZap,
   RotateCcw,
   Save,
   Settings2,
@@ -44,17 +44,15 @@ import { Button } from '../common/Button';
 import { AppearanceSettings } from '../settings/AppearanceSettings';
 import { BillingSettings } from '../billing/BillingSettings';
 import { AssistantSettings } from '../settings/AssistantSettings';
-import { AiConnectionSettings } from '../settings/AiConnectionSettings';
 import { browserTimeZone } from '../../lib/validation';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
-type SettingsTab = 'general' | 'calendar' | 'assistant' | 'ai-connection' | 'billing' | 'appearance';
+type SettingsTab = 'general' | 'calendar' | 'assistant' | 'billing' | 'appearance';
 
 const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ElementType }[] = [
   { id: 'general', label: 'General', hint: 'Timezone & business hours', icon: Settings2 },
   { id: 'calendar', label: 'Calendar', hint: 'Calendly or Cal.com, and booked meetings', icon: CalendarDays },
-  { id: 'assistant', label: 'Ask RealtyVA', hint: 'On or off, monthly limit, microphone, log', icon: Sparkles },
-  { id: 'ai-connection', label: 'AI Connection', hint: "RealtyVA's AI or your own API key", icon: PlugZap },
+  { id: 'assistant', label: 'Ask RealtyVA', hint: 'On or off, AI connection, limit, log', icon: Sparkles },
   // Billing is hidden for now, like Plans & Billing in the sidebar; it comes back later. Uncomment to show it again.
   // { id: 'billing', label: 'Billing', hint: 'Plan, usage & invoices', icon: CreditCard },
   { id: 'appearance', label: 'Appearance', hint: 'Theme, brand color & buttons', icon: Palette },
@@ -82,23 +80,59 @@ const Card: React.FC<{
   title: string;
   description: string;
   aside?: React.ReactNode;
-  children: React.ReactNode;
-}> = ({ icon, title, description, aside, children }) => (
-  <section className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden">
-    <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-800">
-      <div className="flex items-start gap-3 min-w-0">
-        <span className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-          {icon}
-        </span>
-        <div className="min-w-0">
-          <h3 className="text-sm font-bold text-white">{title}</h3>
-          <p className="text-xs text-slate-400 mt-0.5">{description}</p>
+  /** False hides the body, leaving the header (for a card that opens on demand). */
+  open?: boolean;
+  /** None for a card that is just its header, e.g. a single switch in `aside`. */
+  children?: React.ReactNode;
+}> = ({ icon, title, description, aside, open = true, children }) => {
+  const body = open && children != null && children !== false;
+  return (
+    <section className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden">
+      <header className={`flex items-center justify-between gap-3 px-4 py-3 ${body ? 'border-b border-slate-800' : ''}`}>
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+            {icon}
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-white">{title}</h3>
+            <p className="text-2xs text-slate-400 truncate">{description}</p>
+          </div>
         </div>
-      </div>
-      {aside}
-    </header>
-    <div className="p-5">{children}</div>
-  </section>
+        {aside}
+      </header>
+      {body && <div className="p-4">{children}</div>}
+    </section>
+  );
+};
+
+/** The on/off switch the settings cards share. */
+const Switch: React.FC<{ on: boolean; label: string; busy: boolean; disabled?: boolean; onToggle: () => void }> = ({
+  on,
+  label,
+  busy,
+  disabled,
+  onToggle,
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={on}
+    aria-label={label}
+    aria-busy={busy || undefined}
+    onClick={onToggle}
+    disabled={busy || disabled}
+    className={`relative w-10 h-[22px] rounded-full shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+      on ? 'bg-emerald-600' : 'bg-slate-700'
+    }`}
+  >
+    <span
+      className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full bg-on-accent shadow flex items-center justify-center transition-transform ${
+        on ? 'translate-x-[18px]' : ''
+      }`}
+    >
+      {busy && <Loader2 className="w-3 h-3 text-slate-500 animate-spin" />}
+    </span>
+  </button>
 );
 
 const AGENT_ROLE = 'agent';
@@ -125,38 +159,10 @@ const LeadAssignmentCard: React.FC = () => {
   return (
     <Card
       icon={<UserCheck className="w-4 h-4" />}
-      title="Lead assignment"
-      description="Leads are assigned to members with the Agent role."
-    >
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="text-xs font-semibold text-slate-200">Assign leads to me</div>
-          <p className="text-2xs text-slate-500 mt-0.5">
-            {enabled ? 'You hold the Agent role and can receive leads.' : 'Turn on to add the Agent role to your account.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-label="Assign leads to me"
-          aria-busy={busy || undefined}
-          onClick={() => void toggle()}
-          disabled={busy}
-          className={`relative w-10 h-[22px] rounded-full shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
-            enabled ? 'bg-emerald-600' : 'bg-slate-700'
-          }`}
-        >
-          <span
-            className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full bg-on-accent shadow flex items-center justify-center transition-transform ${
-              enabled ? 'translate-x-[18px]' : ''
-            }`}
-          >
-            {busy && <Loader2 className="w-3 h-3 text-slate-500 animate-spin" />}
-          </span>
-        </button>
-      </div>
-    </Card>
+      title="Assign leads to me"
+      description={enabled ? 'You hold the Agent role and receive leads.' : 'Adds the Agent role to your account.'}
+      aside={<Switch on={enabled} label="Assign leads to me" busy={busy} onToggle={() => void toggle()} />}
+    />
   );
 };
 
@@ -209,48 +215,22 @@ const DailySummaryCard: React.FC<{
     <Card
       icon={<Mail className="w-4 h-4" />}
       title="Daily summary email"
-      description={`Every owner gets the day's leads, AI calls, texts and meetings by email, in ${zone} time.`}
+      description={enabled ? `Sent to owners at ${clock12(time)} ${zone} time.` : "Off. Emails owners the day's leads, calls, texts and meetings."}
+      aside={
+        <Switch
+          on={enabled}
+          label="Send the daily summary"
+          busy={busy}
+          disabled={!canEdit}
+          onToggle={() =>
+            void save({ dailySummaryEnabled: !enabled }, enabled ? 'Daily summary email turned off.' : 'Daily summary email turned on.')
+          }
+        />
+      }
     >
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-200">Send the daily summary</div>
-            <p className="text-2xs text-slate-500 mt-0.5">
-              {enabled
-                ? `On: sent every day at ${clock12(time)}. Days with no activity are skipped.`
-                : 'Off: no summary emails are sent to this organization.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={enabled}
-            aria-label="Send the daily summary"
-            aria-busy={busy || undefined}
-            onClick={() =>
-              void save(
-                { dailySummaryEnabled: !enabled },
-                enabled ? 'Daily summary email turned off.' : 'Daily summary email turned on.',
-              )
-            }
-            disabled={busy || !canEdit}
-            className={`relative w-10 h-[22px] rounded-full shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
-              enabled ? 'bg-emerald-600' : 'bg-slate-700'
-            }`}
-          >
-            <span
-              className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full bg-on-accent shadow flex items-center justify-center transition-transform ${
-                enabled ? 'translate-x-[18px]' : ''
-              }`}
-            >
-              {busy && <Loader2 className="w-3 h-3 text-slate-500 animate-spin" />}
-            </span>
-          </button>
-        </div>
-
         {enabled && (
           <form
-            className="border-t border-slate-800 pt-4 flex flex-wrap items-end gap-3"
+            className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
               if (timeChanged) void save({ dailySummaryTime: draft }, `Daily summary will be sent at ${clock12(draft)}.`);
@@ -282,12 +262,11 @@ const DailySummaryCard: React.FC<{
             )}
             <p className="basis-full text-2xs text-slate-500">
               {valid
-                ? `At ${clock12(draft)} ${zone} time, covering ${coverageOf(draft)}. Pick a time before noon to get the previous day's full summary in the morning.`
+                ? `Covers ${coverageOf(draft)}. Days with no activity are skipped.`
                 : 'Enter a time.'}
             </p>
           </form>
         )}
-      </div>
     </Card>
   );
 };
@@ -308,6 +287,7 @@ const GeneralSettings: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const [hoursOpen, setHoursOpen] = useState(false);
 
   const adopt = (settings: OrgSettings): void => {
     setSaved(settings);
@@ -358,7 +338,7 @@ const GeneralSettings: React.FC = () => {
 
   if (!saved) {
     return (
-      <div className="space-y-5">
+      <div className="space-y-3">
         {[0, 1].map((i) => (
           <div key={i} className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-4 animate-pulse">
             <div className="flex items-center gap-3">
@@ -376,6 +356,8 @@ const GeneralSettings: React.FC = () => {
   }
 
   const badDay = invalidDay(hours) !== -1;
+  // Business hours open on demand; a day that needs fixing keeps them open, so the error is seen.
+  const showHours = hoursOpen || badDay;
 
   const save = async (): Promise<void> => {
     if (!dirty || badDay || saving) return;
@@ -399,20 +381,20 @@ const GeneralSettings: React.FC = () => {
   const device = browserZone();
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {isOwner && <LeadAssignmentCard />}
 
       {!canEdit && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex items-center gap-2 text-xs text-amber-200">
           <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
-          You can view these settings. Changing them needs the “Edit organization settings” permission.
+          View only. Changes need the “Edit organization settings” permission.
         </div>
       )}
 
       <Card
         icon={<Globe className="w-4 h-4" />}
         title="Timezone"
-        description="Business hours, reports and schedules are read in this zone."
+        description="Hours, reports and schedules use this zone."
       >
         <div className="grid gap-4 md:grid-cols-2">
           <div className="min-w-0">
@@ -453,19 +435,33 @@ const GeneralSettings: React.FC = () => {
       <Card
         icon={<Clock className="w-4 h-4" />}
         title="Business hours"
-        description={`When your office is open, in ${timezone.replace(/_/g, ' ')} time. New team members start with these hours.`}
+        description="When your office is open. New members start with these hours."
+        open={showHours}
         aside={
-          <span
-            className={`inline-flex items-center gap-1.5 text-2xs font-semibold px-2 py-1 rounded-full whitespace-nowrap ${
-              open ? 'bg-emerald-500/10 text-emerald-300' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-slate-500'}`} />
-            {open ? 'Open now' : 'Closed now'}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`inline-flex items-center gap-1.5 text-2xs font-semibold px-2 py-1 rounded-full whitespace-nowrap ${
+                open ? 'bg-emerald-500/10 text-emerald-300' : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-slate-500'}`} />
+              {open ? 'Open now' : 'Closed now'}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setHoursOpen((o) => !o)}
+              disabled={badDay}
+              aria-expanded={showHours}
+              aria-controls="business-hours-editor"
+              iconRight={<ChevronDown className={`transition-transform ${showHours ? 'rotate-180' : ''}`} />}
+            >
+              {showHours ? 'Hide hours' : 'Show hours'}
+            </Button>
+          </div>
         }
       >
-        <div className="text-xs">
+        <div id="business-hours-editor" className="text-xs">
           <WorkingHoursEditor value={hours} onChange={setHours} disabled={!canEdit || saving} />
         </div>
       </Card>
@@ -524,14 +520,14 @@ export const SettingsView: React.FC = () => {
   };
 
   if (requested === 'telnyx') return <Navigate to={pathForView('ai_settings')} replace />;
-  // The old name of the AI Connection tab.
-  if (requested === 'ai-keys') return <Navigate to={`${pathForView('settings')}?tab=ai-connection`} replace />;
+  // AI Connection (and its older name, ai-keys) is now part of the Ask RealtyVA tab.
+  if (requested === 'ai-connection' || requested === 'ai-keys') return <Navigate to={`${pathForView('settings')}?tab=assistant`} replace />;
 
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto text-slate-100">
-      <div className="mb-6">
+      <div className="mb-4">
         <h2 className="text-xl font-bold text-white tracking-tight">Settings</h2>
-        <p className="text-xs text-slate-400">Your organization’s timezone, business hours and calendar.</p>
+
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6">
@@ -582,7 +578,6 @@ export const SettingsView: React.FC = () => {
 
           {tab === 'calendar' && <ConnectCalendar />}
           {tab === 'assistant' && <AssistantSettings />}
-          {tab === 'ai-connection' && <AiConnectionSettings />}
 
           {tab === 'billing' && <BillingSettings />}
 

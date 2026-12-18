@@ -55,6 +55,8 @@ function fakePrisma() {
       count: vi.fn(async ({ where }: any) => (where.id.in as string[]).filter((id) => BY_ID[id]?.isSystem).length),
       findMany: vi.fn(async ({ where }: any) => (where.id.in as string[]).map((id) => BY_ID[id]).filter(Boolean)),
       findUnique: vi.fn(async ({ where }: any) => (BY_ID[where.id] ? { ...BY_ID[where.id], _count: { users: 0 } } : null)),
+      // The name check: no other role is named alike.
+      findFirst: vi.fn(async () => null),
       create: vi.fn(wrote),
       update: vi.fn(wrote),
       delete: vi.fn(wrote),

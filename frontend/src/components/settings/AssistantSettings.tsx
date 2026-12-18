@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Loader2, Mic, ScrollText, Sparkles, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, Loader2, Mic, ScrollText, Sparkles, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
@@ -17,6 +17,8 @@ import {
 } from '../../utils/assistantSettingsApi';
 import { Button } from '../common/Button';
 import { Switch } from '../views/VoicemailCard';
+import { SettingsSection as Section } from '../ai/aiUi';
+import { AiConnectionSettings } from './AiConnectionSettings';
 
 /** The server's ceiling for the office limit (MAX_MONTHLY_LIMIT_USD in assistant-settings.service.ts). */
 const MAX_LIMIT_USD = 100_000;
@@ -30,33 +32,11 @@ const STATUS: Record<AssistantLogEntry['status'], { label: string; className: st
   failed: { label: 'Failed', className: 'text-rose-300' },
 };
 
-const Section: React.FC<{ title: string; hint: string; icon: React.ReactNode; aside?: React.ReactNode; children?: React.ReactNode }> = ({
-  title,
-  hint,
-  icon,
-  aside,
-  children,
-}) => (
-  <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-lg">
-    <div className={`flex items-start justify-between gap-3 ${children ? 'mb-4' : ''}`}>
-      <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 text-emerald-400">{icon}</span>
-        <div>
-          <h4 className="text-sm font-bold text-white">{title}</h4>
-          <p className="text-xs text-slate-400 mt-0.5">{hint}</p>
-        </div>
-      </div>
-      {aside}
-    </div>
-    {children}
-  </section>
-);
-
 /**
- * Settings > Ask RealtyVA: the owner's switch for the whole office, a monthly spending limit
- * under the plan's allowance (with what was spent this month), the microphone, and a log of
- * everything the assistant did. Anyone with organization.read can look; changing needs
- * organization.update, which the server checks.
+ * Settings > Ask RealtyVA, everything about the assistant in one tab: the owner's switch for the
+ * whole office and who may use it, which AI answers (RealtyVA's or the office's own key), this
+ * month's spend with the monthly limit, the microphone, and a log of everything it did. Anyone
+ * with organization.read can look; changing needs organization.update, which the server checks.
  */
 export const AssistantSettings: React.FC = () => {
   const [view, setView] = useState<AssistantSettingsView | null>(null);
@@ -99,17 +79,17 @@ export const AssistantSettings: React.FC = () => {
   const limitChanged = limitValue !== settings.monthlyLimitUsd;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {!view.serverEnabled && (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+        <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
-          The assistant is not switched on for this server yet, so these settings take effect once it is.
+          Not switched on for this server yet. These settings apply once it is.
         </div>
       )}
 
       <Section
-        title="Ask RealtyVA for your office"
-        hint={`When off, nobody in the office can use the assistant. Chats are kept${view.chatRetentionDays ? ` for ${view.chatRetentionDays} days after their last message` : ''}.`}
+        title="Ask RealtyVA"
+        hint={settings.enabled ? 'On for everyone with access.' : 'Off for the whole office.'}
         icon={<Sparkles className="w-4 h-4" />}
         aside={
           <Switch
@@ -120,16 +100,20 @@ export const AssistantSettings: React.FC = () => {
             label={settings.enabled ? 'On' : 'Off'}
           />
         }
-      />
+      >
+        {view.rolesWithAccess ? <WhoCanUse roles={view.rolesWithAccess} /> : undefined}
+      </Section>
 
-      <WhoCanUse roles={view.rolesWithAccess} />
+      <AiConnectionSettings />
 
-      <AssistantSpend view={view} />
-
-      <Section title="Monthly limit" hint={`Stop the assistant for the month once this much is spent. Leave it empty to use ${allowanceName(usage)}.`} icon={<Wallet className="w-4 h-4" />}>
-        <div className="flex flex-wrap items-center gap-2">
+      <AssistantSpend view={view}>
+        <div className="mt-4 pt-3 border-t border-slate-800 flex flex-wrap items-center gap-2">
+          <label htmlFor="assistant-limit" className="text-xs font-medium text-slate-300 mr-1">
+            Monthly limit
+          </label>
           <span className="text-sm text-slate-400">$</span>
           <input
+            id="assistant-limit"
             type="text"
             inputMode="decimal"
             value={limit}
@@ -137,13 +121,13 @@ export const AssistantSettings: React.FC = () => {
             onChange={(e) => setLimit(e.target.value)}
             placeholder={(usage.planBudgetMicros / 1_000_000).toFixed(0)}
             aria-label="Monthly limit in US dollars"
-            className="w-32 rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 disabled:opacity-60"
+            className="w-28 h-8 rounded-lg bg-slate-950 border border-slate-700 px-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 disabled:opacity-60"
           />
-          <span className="text-xs text-slate-500">
-            a month · {usage.adminBudgetMicros != null ? 'your allowance is' : 'plan allows'} {usd(usage.planBudgetMicros)}
+          <span className="text-2xs text-slate-500">
+            {usage.adminBudgetMicros != null ? 'allowance' : 'plan'} {usd(usage.planBudgetMicros)} · empty uses that
           </span>
-          {canEdit && (
-            <Button size="sm" disabled={!limitChanged || !limitValid} loading={saving === 'monthlyLimitUsd'} onClick={() => void save('monthlyLimitUsd', { monthlyLimitUsd: limitValue }, 'Monthly limit saved.')}>
+          {canEdit && limitChanged && (
+            <Button size="sm" disabled={!limitValid} loading={saving === 'monthlyLimitUsd'} onClick={() => void save('monthlyLimitUsd', { monthlyLimitUsd: limitValue }, 'Monthly limit saved.')}>
               Save
             </Button>
           )}
@@ -156,13 +140,13 @@ export const AssistantSettings: React.FC = () => {
           </p>
         )}
         {limitValue !== null && limitValid && limitValue * 1_000_000 > usage.planBudgetMicros && (
-          <p className="mt-2 text-xs text-slate-400">This is above {allowanceName(usage)}, so {usd(usage.planBudgetMicros)} still applies.</p>
+          <p className="mt-2 text-xs text-slate-400">Above {allowanceName(usage)}, so {usd(usage.planBudgetMicros)} still applies.</p>
         )}
-      </Section>
+      </AssistantSpend>
 
       <Section
         title="Microphone"
-        hint="A mic button in the chat box lets people speak instead of typing."
+        hint="Speak instead of typing. Only the text reaches RealtyVA; no audio is stored."
         icon={<Mic className="w-4 h-4" />}
         aside={
           <Switch
@@ -173,13 +157,7 @@ export const AssistantSettings: React.FC = () => {
             label={settings.voiceEnabled ? 'On' : 'Off'}
           />
         }
-      >
-        <p className="text-xs leading-relaxed text-slate-400">
-          The person's browser turns their speech into text, and only the text reaches us; no audio is stored. The browser's own speech
-          service may receive the audio, though: Chrome sends it to Google, and Safari may send it to Apple. Firefox has no speech input, so
-          the mic is hidden there.
-        </p>
-      </Section>
+      />
 
       <AssistantLog retentionDays={view.chatRetentionDays} />
     </div>
@@ -191,18 +169,15 @@ export const WhoCanUse: React.FC<{ roles?: string[] }> = ({ roles }) => {
   const { can } = useAuth();
   if (!roles) return null;
   return (
-    <Section
-      title="Who can use it"
-      hint="Roles with the “Use Ask RealtyVA” permission. Approving a change to more than 10 leads at once needs its own permission."
-      icon={<Users className="w-4 h-4" />}
-    >
-      <p className="text-sm text-slate-200">{roles.length > 0 ? roles.join(', ') : 'No role yet.'}</p>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      <span className="text-slate-400">Who can use it:</span>
+      <span className="font-medium text-slate-200">{roles.length > 0 ? roles.join(', ') : 'No role yet'}</span>
       {can('role.read') && (
-        <Link to="/roles" className="mt-2 inline-block text-xs font-semibold text-emerald-400 hover:underline">
-          Change in Roles &amp; Permissions
+        <Link to="/roles" className="ml-auto font-semibold text-emerald-400 hover:underline">
+          Change in Roles
         </Link>
       )}
-    </Section>
+    </div>
   );
 };
 
@@ -217,12 +192,12 @@ const LIMIT_HINT: Record<'plan' | 'default' | 'admin' | 'office', string> = {
 };
 
 /** This month's spend against the limit, and what a question costs on average. */
-export const AssistantSpend: React.FC<{ view: AssistantSettingsView }> = ({ view }) => {
+export const AssistantSpend: React.FC<{ view: AssistantSettingsView; children?: React.ReactNode }> = ({ view, children }) => {
   const { usage } = view;
   const share = usage.budgetMicros > 0 ? Math.min(1, usage.usedMicros / usage.budgetMicros) : 0;
   const average = usage.requests > 0 ? usage.usedMicros / usage.requests : null;
   return (
-    <Section title="This month" hint={`Spending resets on the 1st. ${LIMIT_HINT[usage.budgetSource ?? (usage.officeLimitMicros === null ? 'plan' : 'office')]}`} icon={<Wallet className="w-4 h-4" />}>
+    <Section title="This month" icon={<Wallet className="w-4 h-4" />} hint={`Resets on the 1st. ${LIMIT_HINT[usage.budgetSource ?? (usage.officeLimitMicros === null ? 'plan' : 'office')]}`}>
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="font-bold text-white">
           {usd(usage.usedMicros)} <span className="font-normal text-slate-400">of {usd(usage.budgetMicros)}</span>
@@ -235,6 +210,7 @@ export const AssistantSpend: React.FC<{ view: AssistantSettingsView }> = ({ view
       <div className="mt-2 h-2 rounded-full bg-slate-800 overflow-hidden" role="progressbar" aria-valuenow={Math.round(share * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Share of the monthly limit spent">
         <div className={`h-full rounded-full ${share >= 1 ? 'bg-rose-500' : share >= 0.8 ? 'bg-amber-400' : 'bg-emerald-500'}`} style={{ width: `${share * 100}%` }} />
       </div>
+      {children}
     </Section>
   );
 };
@@ -269,9 +245,7 @@ const AssistantLog: React.FC<{ retentionDays?: number }> = ({ retentionDays }) =
   return (
     <Section
       title="Activity log"
-      hint={`Every look-up and every change the assistant made, and who asked for it${
-        retentionDays ? `, from the last ${retentionDays} days of chats. Changes stay in the audit log after that` : ''
-      }.`}
+      hint={`Every look-up and change it made, and who asked${retentionDays ? `. Last ${retentionDays} days` : ''}.`}
       icon={<ScrollText className="w-4 h-4" />}
     >
       {entries === null ? (

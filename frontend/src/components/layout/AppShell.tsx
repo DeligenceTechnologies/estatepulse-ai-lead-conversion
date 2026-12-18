@@ -64,8 +64,11 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
   // Ask RealtyVA button still opens the chat), and no room kept for it.
   const showLauncher = showAssistant && !NO_CORNER_BUTTON.has(activeId ?? '');
 
+  // relative: an absolutely placed child with no positioned parent (a screen-reader-only label or
+  // table) is then clipped by this frame, instead of growing the document and giving the whole
+  // window, sidebar included, a second scrollbar beside the page's own.
   return (
-    <div className="flex h-screen bg-slate-950 text-slate-100 overflow-hidden font-sans selection:bg-emerald-500 selection:text-on-accent">
+    <div className="relative flex h-screen bg-slate-950 text-slate-100 overflow-hidden font-sans selection:bg-emerald-500 selection:text-on-accent">
       {mobileOpen && (
         <div className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] lg:hidden" onClick={() => setMobileOpen(false)} />
       )}

@@ -236,7 +236,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           </li>
           <li>
             <strong>Daily summary email:</strong> every owner gets the day's leads, AI calls, texts and meetings by
-            email, at the time you choose. Days with no activity are skipped.
+            email, at the time you choose. It starts off: turn it on in Settings &gt; General. Days with no activity are skipped.
           </li>
         </ul>
         <h3>The other tabs</h3>
