@@ -4,7 +4,7 @@ import { DemoScenarioService } from './demo-scenario.service';
 import { DEFAULT_TEMPLATE } from '@/telnyx/assistant.service';
 import { qualificationSection } from '@/telnyx/qualification';
 import { DEFAULT_SCENARIOS, demoInstructions, demoTools, parseConfig, type DemoScenarioRecord } from './demo-scenarios';
-import { DemoToolsService, goodbyeMs, openSlots } from './demo-tools.service';
+import { DemoToolsService, LISTEN_MS, goodbyeMs, onlyFarewell, openSlots } from './demo-tools.service';
 
 vi.mock('@/common/utils/crypto', () => ({ verifyTelnyxSignature: () => true }));
 
@@ -131,13 +131,13 @@ describe('demo scenarios: one number, one assistant', () => {
     const instructions = [...seen.values()].map((s) => s.assistant.instructions);
     expect(new Set(instructions).size).toBe(7);
     const greetings = [...seen.values()].map((s) => s.greeting);
-    expect(new Set(greetings).size).toBeGreaterThanOrEqual(5);
+    expect(new Set(greetings).size).toBe(1);
   });
 
   it('follows the picked scenario: a seller call asks seller questions, not buyer ones', async () => {
     const { answer } = setup();
     const { started } = await answer('seller-qualification');
-    expect(started.greeting).toContain('Seller Lead Qualification demo');
+    expect(started.greeting).toBe('Hi Priya, this is an AI assistant calling on behalf of RealtyVA. How may I help you today?');
     expect(started.assistant.instructions).toContain('Never give a price');
     expect(started.dynamic_variables.questionsToAsk).toContain('price in mind');
     expect(started.dynamic_variables.questionsToAsk).not.toContain('pre-approved');
@@ -183,14 +183,17 @@ describe('demo scenarios: one number, one assistant', () => {
     const { answer } = setup();
     const { started } = await answer('follow-up');
     expect(started.dynamic_variables.knownInfo).toContain('$450,000');
+    // Enough made-up history to read back when they ask what they told us.
+    expect(started.dynamic_variables.knownInfo).toContain('18 Birchwood Drive');
+    expect(started.dynamic_variables.knownInfo).toContain('fenced backyard');
+    expect(started.assistant.instructions).toContain('If they ask what they told you before');
+    expect(started.assistant.instructions).toContain('Never say these details are made up');
   });
 
-  it('keeps the buyer demo on the default script and questions, with a greeting that names the demo', async () => {
+  it('keeps the buyer demo on the default script and questions, with the plain greeting', async () => {
     const { answer } = setup();
     const { started } = await answer('buyer-qualification');
-    expect(started.greeting).toBe(
-      'Hi Priya, this is an AI assistant calling on behalf of RealtyVA. This is your Buyer Lead Qualification demo: I’ll call you the way I call every new buyer lead. Are you looking to buy a home sometime soon?'.replace('’', "'"),
-    );
+    expect(started.greeting).toBe('Hi Priya, this is an AI assistant calling on behalf of RealtyVA. How may I help you today?');
     // The app's buyer script, minus its own ending (the demo's end_call rules replace it) and its
     // promises of a human (nobody follows up after a demo, and it has no transfer).
     const script = DEFAULT_TEMPLATE.instructions
@@ -204,20 +207,18 @@ describe('demo scenarios: one number, one assistant', () => {
     expect(started.dynamic_variables.questionsToAsk).toContain('price range');
   });
 
-  it('opens every demo by naming it, each with its own greeting', async () => {
+  it('opens every demo with the same plain greeting, and starts the scenario after the first reply', async () => {
     const { answer } = setup();
-    const greetings: string[] = [];
     for (const [i, s] of DEFAULT_SCENARIOS.filter((x) => x.enabled).entries()) {
       const { started } = await answer(s.slug, `+1289555020${i}`);
-      const shortName = s.label.replace(' to Agent', '').replace(' & Nurturing', '').replace(' During Calls', '');
-      expect(started.greeting).toMatch(new RegExp(`(This is your|for your) ${shortName} demo`));
+      expect(started.greeting).toBe('Hi Priya, this is an AI assistant calling on behalf of RealtyVA. How may I help you today?');
+      expect(started.greeting).not.toContain('demo');
+      expect(started.assistant.instructions).toContain('Never tell them this is a demo');
       // Every call ends itself: the shared ending rules are in every prompt.
       expect(started.assistant.instructions).toContain('never wait for the person to say "bye"');
       expect(started.dynamic_variables.demo_name).toBe(s.label);
       expect(started.assistant.instructions).toContain('{{demo_name}}');
-      greetings.push(started.greeting);
     }
-    expect(new Set(greetings).size).toBe(greetings.length);
   });
 
   it('gets the transfer call to the transfer fast: a short question list and an offer to connect', () => {
@@ -264,7 +265,7 @@ describe('demo scenarios: one number, one assistant', () => {
   it('carries on with the built-in scenarios while the table cannot be read', async () => {
     const { service, answer } = setup(new Error('relation "demo_scenarios" does not exist'));
     expect(await service.listScenarios()).toHaveLength(7);
-    expect((await answer('seller-qualification')).started.greeting).toContain('Seller Lead Qualification demo');
+    expect((await answer('seller-qualification')).started.assistant.instructions).toContain('Never give a price');
   });
 });
 
@@ -350,7 +351,17 @@ describe('demo call tools', () => {
     expect((await use('send_sms', { message: 'hi' })).ok).toBe(false);
   });
 
-  it('ends every scenario’s call itself, right after the goodbye is spoken', async () => {
+  /** Makes Telnyx's copy of the conversation (newest first) read as `msgs`. */
+  const transcript = (fetchMock: any, msgs: { role: string; text: string }[]) =>
+    fetchMock.mockImplementation(async (url: string) => {
+      const u = String(url);
+      const body = u.includes('/ai/conversations/c1/messages') ? { data: msgs } : u.includes('/ai/conversations?') ? { data: [{ id: 'c1' }] } : {};
+      return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+    });
+  const hangupsOf = (fetchMock: any) => () => fetchMock.mock.calls.filter(([url]: [string]) => String(url).endsWith('/calls/ccid-1/actions/hangup')).length;
+  const goodbye = 'Thanks so much for your time. Have a great day, goodbye!';
+
+  it('ends every scenario’s call itself: after the goodbye, and a pause for the person to answer it', async () => {
     vi.useFakeTimers();
     try {
       for (const slug of DEFAULT_SCENARIOS.filter((x) => x.enabled).map((x) => x.slug)) {
@@ -358,25 +369,99 @@ describe('demo call tools', () => {
         // Every scenario has end_call, and its prompt says to use it before the goodbye.
         expect(toolNames(started)).toContain('end_call');
         expect(started.assistant.instructions).toContain('Never say goodbye before calling end_call');
-        const goodbye = 'Thanks so much, Priya. Have a great day, goodbye!';
+        expect(started.assistant.instructions).toContain('Never answer a goodbye with another goodbye');
         const r = await use('end_call', { goodbye });
         expect(r).toMatchObject({ ok: true, goodbye });
         expect(r.say).toContain(`"${goodbye}"`);
-        const hangups = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/calls/ccid-1/actions/hangup')).length;
+        const hangups = hangupsOf(fetchMock);
         const before = hangups();
-        // Not before the line has been said…
-        await vi.advanceTimersByTimeAsync(goodbyeMs(goodbye) - 100);
+        // Not while the line is said, nor while they may still answer it…
+        await vi.advanceTimersByTimeAsync(goodbyeMs(goodbye) + LISTEN_MS - 100);
         expect(hangups()).toBe(before);
-        // …then at once.
+        // …then, with nothing said, at once.
         await vi.advanceTimersByTimeAsync(200);
         expect(hangups()).toBe(before + 1);
-        // A second end_call does not hang up twice.
-        expect((await use('end_call', { goodbye: 'Bye!' })).say).toContain('Reply with just "Bye!" and nothing else');
+        // An end_call after that does not hang up twice.
+        expect((await use('end_call', { goodbye: 'Bye!' })).say).toBe('The call has ended.');
         await vi.advanceTimersByTimeAsync(60_000);
         expect(hangups()).toBe(before + 1);
       }
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('hangs up on a "bye" back, with no second goodbye from the AI', async () => {
+    vi.useFakeTimers();
+    try {
+      const { use, fetchMock } = await call('seller-qualification');
+      await use('end_call', { goodbye });
+      const hangups = hangupsOf(fetchMock);
+      transcript(fetchMock, [
+        { role: 'user', text: 'Okay, bye bye. Thank you!' },
+        { role: 'assistant', text: goodbye },
+      ]);
+      // The AI reacts to the "bye" by ending again: the call is cut there and then.
+      expect((await use('end_call', { goodbye: 'Bye!' })).say).toBe('The call has ended.');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hangups()).toBe(1);
+      // And the pending check does not hang up a second time.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(hangups()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hangs up after the pause when the person only said goodbye back', async () => {
+    vi.useFakeTimers();
+    try {
+      const { use, fetchMock } = await call('seller-qualification');
+      await use('end_call', { goodbye });
+      transcript(fetchMock, [
+        { role: 'user', text: 'Thanks, you too.' },
+        { role: 'assistant', text: goodbye },
+      ]);
+      await vi.advanceTimersByTimeAsync(goodbyeMs(goodbye) + LISTEN_MS + 100);
+      expect(hangupsOf(fetchMock)()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the call open when the person asks something after the goodbye, and ends it after the answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const { use, fetchMock } = await call('seller-qualification');
+      await use('end_call', { goodbye });
+      const hangups = hangupsOf(fetchMock);
+      transcript(fetchMock, [
+        { role: 'user', text: 'Wait, what time was the visit again?' },
+        { role: 'assistant', text: goodbye },
+      ]);
+      await vi.advanceTimersByTimeAsync(goodbyeMs(goodbye) + LISTEN_MS + 100);
+      expect(hangups()).toBe(0);
+      // The AI answers and says goodbye again: a fresh goodbye, timed afresh.
+      const again = 'It is tomorrow at 10 AM. Have a great day, goodbye!';
+      expect((await use('end_call', { goodbye: again })).say).toContain(`"${again}"`);
+      transcript(fetchMock, [
+        { role: 'assistant', text: again },
+        { role: 'user', text: 'Wait, what time was the visit again?' },
+        { role: 'assistant', text: goodbye },
+      ]);
+      await vi.advanceTimersByTimeAsync(goodbyeMs(again) + LISTEN_MS + 100);
+      expect(hangups()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tells a goodbye back from anything more', () => {
+    for (const said of ['', 'Bye!', 'Okay bye bye', 'Thanks, you too.', 'Thank you so much, have a good day!', 'Alright, take care. Bye.', 'Cheers, see ya']) {
+      expect(onlyFarewell(said)).toBe(true);
+    }
+    for (const said of ['Wait, what time was it?', 'Actually can you text me the address?', 'Bye, but call me next week', 'No']) {
+      expect(onlyFarewell(said)).toBe(false);
     }
   });
 
