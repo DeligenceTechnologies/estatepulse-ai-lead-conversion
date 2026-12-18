@@ -11,6 +11,7 @@ import {
   type Feedback,
   type RefLink,
 } from '../../utils/assistantChatApi';
+import { useTextReveal } from './textReveal';
 
 /** A tool the assistant ran while answering, shown as a line such as "Searching leads ✓". */
 export interface Step {
@@ -117,6 +118,11 @@ export interface AssistantContextValue {
   threads: AssistantThreadSummary[];
   threadId: string | null;
   messages: ChatMessage[];
+  /**
+   * A chat is on its way: one picked from a list or a link, or the chat remembered from last time.
+   * Its messages are not here yet, so the chat shows a loader, not the new-chat screen.
+   */
+  loadingChat: boolean;
   /** Links for the leads this chat's answers name, by ref ("L1"). */
   refs: Record<string, RefLink>;
   busy: boolean;
@@ -156,6 +162,7 @@ const OFF: AssistantContextValue = {
   threads: [],
   threadId: null,
   messages: [],
+  loadingChat: false,
   refs: {},
   busy: false,
   error: null,
@@ -229,9 +236,15 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   threadsRef.current = threads;
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
+  // The chat being opened (openThread), until its messages arrive.
+  const [opening, setOpening] = useState<string | null>(null);
+  // The remembered chat is being fetched. Opening another chat or starting a new one cancels it.
+  const [restoring, setRestoring] = useState(() => restore !== null);
+  const restorePending = useRef(restore !== null);
 
   const availability: Availability = statusFailed ? 'error' : availabilityOf(status);
   const ready = availability === 'ready';
+  const loadingChat = ready && messages.length === 0 && (opening !== null || (restoring && threadId === null));
   const overBudget = status !== null && status.usage.usedMicros >= status.usage.budgetMicros;
 
   const loadThreads = useCallback(() => {
@@ -266,7 +279,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     assistantChatApi
       .thread(id)
       .then((view) => {
-        if (threadRef.current) return;
+        if (threadRef.current || !restorePending.current) return;
         const lastUsed = lastUsedAt(restore, view.thread.lastMessageAt);
         if (leftIdle(lastUsed)) {
           setLastChat({ id, title: view.thread.title });
@@ -279,7 +292,11 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setRefs(view.refs ?? {});
       })
       // Deleted, or another user's on a shared browser: start fresh without an error.
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        restorePending.current = false;
+        setRestoring(false);
+      });
   }, [ready, restore]);
 
   const reload = useCallback(async (id: string) => {
@@ -289,6 +306,12 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setRefs(view.refs ?? {});
   }, []);
 
+  // The reply's words come out a few at a time (textReveal.ts), not in the bursts they arrive in.
+  const appendToDraft = useCallback((text: string) => {
+    setMessages((ms) => ms.map((m) => (m.id === DRAFT_ID ? { ...m, text: m.text + text } : m)));
+  }, []);
+  const reveal = useTextReveal(appendToDraft);
+
   const onEvent = useCallback((event: AssistantEvent) => {
     switch (event.type) {
       case 'thread':
@@ -296,12 +319,14 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         threadRef.current = event.threadId;
         break;
       case 'text':
-        setMessages((ms) => ms.map((m) => (m.id === DRAFT_ID ? { ...m, text: m.text + event.text } : m)));
+        reveal.push(event.text);
         break;
       case 'refs':
         setRefs((r) => ({ ...r, ...event.refs }));
         break;
       case 'tool.started':
+        // Words written before a step or a card show in full first, so they keep their order.
+        reveal.flush();
         setMessages((ms) =>
           ms.map((m) => (m.id === DRAFT_ID ? { ...m, steps: [...(m.steps ?? []), { id: event.toolUseId, label: event.label }] } : m)),
         );
@@ -314,19 +339,22 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         );
         break;
       case 'action':
+        reveal.flush();
         setMessages((ms) => upsertAction(ms, event.action));
         break;
       case 'error':
+        reveal.flush();
         setError(event.message);
         break;
       case 'done':
         break;
     }
-  }, []);
+  }, [reveal]);
 
   const run = useCallback(
     async (start: (signal: AbortSignal) => Promise<void>) => {
       abort.current?.abort();
+      reveal.reset();
       const controller = new AbortController();
       abort.current = controller;
       setBusy(true);
@@ -338,6 +366,9 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!controller.signal.aborted) setError(messageFor(e));
       } finally {
         if (abort.current === controller) {
+          // The last words finish appearing before the saved chat replaces the draft.
+          await reveal.finish();
+          if (abort.current !== controller) return;
           setBusy(false);
           const id = threadRef.current;
           usedAt.current = Date.now();
@@ -349,7 +380,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
     },
-    [reload, loadThreads, loadStatus, remember],
+    [reload, loadThreads, loadStatus, remember, reveal],
   );
 
   /** The chat title for the "continue" link: from the list, else the first question. */
@@ -365,6 +396,9 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!trimmed || busy || !ready || overBudget) return;
       const question: ChatMessage = { id: `local-${Date.now()}`, role: 'user', text: trimmed, createdAt: new Date().toISOString(), actions: [] };
       const idle = threadRef.current !== null && usedAt.current > 0 && leftIdle(usedAt.current);
+      // A question asked before the remembered chat arrived starts a new chat; the old one must not replace it.
+      restorePending.current = false;
+      setRestoring(false);
       if (idle) {
         // Left open past the idle time with no return to the tab noticed (a laptop that slept): this question starts a new chat.
         setLastChat({ id: threadRef.current!, title: titleOf(threadRef.current!) });
@@ -418,6 +452,10 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (threadRef.current === id) return;
       // Stops reading the current stream only; a turn still running on the server finishes and is saved.
       abort.current?.abort();
+      restorePending.current = false;
+      setRestoring(false);
+      setOpening(id);
+      reveal.reset();
       setBusy(false);
       setError(null);
       setLastChat(null);
@@ -428,12 +466,18 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setMessages([]);
       setRefs({});
       await reload(id).catch((e) => setError(messageFor(e)));
+      // Another chat opened meanwhile keeps its own loader.
+      setOpening((current) => (current === id ? null : current));
     },
-    [reload],
+    [reload, reveal],
   );
 
   const newChat = useCallback(() => {
     abort.current?.abort();
+    restorePending.current = false;
+    setRestoring(false);
+    setOpening(null);
+    reveal.reset();
     setBusy(false);
     setError(null);
     setLastChat(null);
@@ -441,7 +485,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     threadRef.current = null;
     setMessages([]);
     setRefs({});
-  }, []);
+  }, [reveal]);
 
   const resumeLastChat = useCallback(() => {
     if (lastChat) void openThread(lastChat.id);
@@ -479,9 +523,11 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const id = threadRef.current;
     if (id) void assistantChatApi.stop(id).catch(() => undefined);
     abort.current?.abort();
+    // What had arrived stays on screen.
+    reveal.flush();
     setBusy(false);
     setMessages((ms) => ms.map((m) => (m.id === DRAFT_ID ? { ...m, pending: false } : m)));
-  }, []);
+  }, [reveal]);
 
   const value = useMemo<AssistantContextValue>(
     () => ({
@@ -491,6 +537,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       threads,
       threadId,
       messages,
+      loadingChat,
       refs,
       busy,
       error,
@@ -516,6 +563,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       threads,
       threadId,
       messages,
+      loadingChat,
       refs,
       busy,
       error,
