@@ -332,7 +332,12 @@ export const IntegrationsView: React.FC = () => {
             <p className="text-xs text-slate-400 truncate">Connect lead sources and calendars.</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {(items.length > 0 || !loading) && (
+            <div className="w-full sm:w-64">
+              <SearchField value={search} onChange={setSearch} placeholder="Search integrations" />
+            </div>
+          )}
           {data && (
             <>
               <Stat icon={<CheckCircle2 className="w-3.5 h-3.5" />} tone="text-emerald-300" label="connected" value={data.counts.connectedAccounts} />
@@ -359,39 +364,32 @@ export const IntegrationsView: React.FC = () => {
       )}
 
       {(items.length > 0 || !loading) && (
-        <div className="space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-            <div role="tablist" aria-label="Integration types" className="flex gap-1 p-1 rounded-xl border border-slate-800 bg-slate-900/70 overflow-x-auto custom-scrollbar">
-              {TABS.map((t) => {
-                const Icon = t.icon;
-                const active = t.id === tab;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setTab(t.id)}
-                    title={t.blurb}
-                    className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ${
-                      active ? 'bg-brand-600 text-on-accent shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" aria-hidden />
-                    {t.label}
-                    <span
-                      className={`text-2xs font-bold tabular-nums px-1.5 rounded-full ${active ? 'bg-black/20 text-on-accent' : 'bg-slate-800 text-slate-400'}`}
-                    >
-                      {tabCount(t.id)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="lg:ml-auto lg:w-72">
-              <SearchField value={search} onChange={setSearch} placeholder="Search integrations" />
-            </div>
-          </div>
+        <div role="tablist" aria-label="Integration types" className="flex w-fit max-w-full gap-1 p-1 rounded-xl border border-slate-800 bg-slate-900/70 overflow-x-auto custom-scrollbar">
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const active = t.id === tab;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(t.id)}
+                title={t.blurb}
+                className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ${
+                  active ? 'bg-brand-600 text-on-accent shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" aria-hidden />
+                {t.label}
+                <span
+                  className={`text-2xs font-bold tabular-nums px-1.5 rounded-full ${active ? 'bg-black/20 text-on-accent' : 'bg-slate-800 text-slate-400'}`}
+                >
+                  {tabCount(t.id)}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 

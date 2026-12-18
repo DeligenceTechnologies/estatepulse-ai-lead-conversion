@@ -82,8 +82,36 @@ const GREETING_MAX = 3000;
 
 const question = (key: string, label: string, q: string): DemoQuestion => ({ key, label, question: q });
 
-const ENDING =
-  '\n\n# Ending the call\nOnce you are done, or the person is not interested or asks to stop, thank them, say a short goodbye, then use the hangup tool. Never stay silent on the line after saying goodbye.';
+/**
+ * The demo's voice: the one the app's own assistants speak with, a little slower than normal so a
+ * first-time listener follows easily (demo-call.service applies it to the demo assistant).
+ */
+export const DEMO_VOICE = { voice: 'Telnyx.Ultra.f786b574-daa5-4673-aa0c-cbe3e8534c02', voice_speed: 0.9 };
+
+/**
+ * What the AI says about its actions. In the demo nothing really happens (no text is sent, nothing
+ * is booked, no CRM changes, nobody is rung), so the caller is never told something is on its way:
+ * each tool's reply (DemoToolsService) tells the AI what to say, including what a live account does.
+ */
+const DEMO_ACTION_RULES = [
+  '# Demo actions',
+  '- This is a demo: your tools act out what a live RealtyVA account does, but nothing really happens. No text is sent, nothing is booked in a real calendar, no CRM changes and nobody is rung.',
+  '- So never say a text is on its way, or that something is done for real. After each action, say what its tool reply tells you: that includes what would happen on a live account, and that in this demo it does not. Say that once per kind of action, in one short sentence, not every time.',
+].join('\n');
+
+/** How every demo call ends: added to every scenario's prompt (demoInstructions), DB-added ones too. */
+const ENDING_RULES = [
+  '# Ending the call',
+  '- End the call yourself, with the end_call tool: never wait for the person to say "bye". Once the demo has shown what it is for and nothing is left, call end_call with everything you still have to say as its goodbye: any last sentences a tool asked you to say (a confirmation, what a live account would do), then thank them by name and say goodbye. Then say exactly that and nothing else: the call is cut the moment you finish it.',
+  // Seen on a live call: a confirmation said just before end_call was cut off mid-sentence, because
+  // the hangup is timed to the goodbye it is given (DemoToolsService.scheduleHangup).
+  '- Never say goodbye before calling end_call, and say nothing else first in that turn either: anything you say before end_call is not waited for and gets cut off. It all goes into end_call\'s goodbye.',
+  '- Ask "anything else?" at most once in the whole call. If they say no, bye, thanks, or go quiet, end the call with end_call at once.',
+  '- If they are not interested or ask you to stop, do the same.',
+  '- Use the hangup tool only if end_call did not work.',
+  // Seen on a live call: the person said "bye" after the goodbye and the AI read out its own reasoning.
+  '- After end_call, the line stays open for a few seconds. If the person says anything in that time (for example "bye" or "thanks"), reply with just "Bye!" and nothing else. Never explain what you are doing or think aloud: every word you write is spoken to them.',
+].join('\n');
 
 /** The starting scenarios: the seven the homepage offers, and rental (off). The buyer one is the script every customer's AI agent starts with. */
 export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
@@ -124,8 +152,7 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
         '# This demo\nThe person picked the Seller Lead Qualification demo, to hear how you qualify a homeowner thinking of selling. Keep the questions moving, and once you know the property and their timeline, offer the free valuation visit and book it with your tools.\n\n' +
         '# Goal\nLearn enough about the property and their plans for an agent to prepare a valuation, by working through the questions below one at a time. Acknowledge each answer briefly. Keep replies short and human.\n\n' +
         '# Valuation\nNever give a price, a range or an estimate yourself, even if pressed: explain that an accurate valuation needs a local agent to look at recent sales and the home itself, and that this is exactly what the valuation visit is for.\n\n' +
-        '# Wrap up\nOffer to book a free valuation visit with a local agent. Never give legal or tax advice.' +
-        ENDING,
+        '# Wrap up\nOffer to book a free valuation visit with a local agent. Once it is booked, or they say no, the call is done. That is the end of the demo: end the call with end_call. Never give legal or tax advice.',
       callContext:
         'This is a demo the person asked for on the RealtyVA website, seconds ago, to hear how you handle a seller lead. Treat them as a homeowner who just enquired about selling.',
       questions: [
@@ -156,8 +183,7 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
         '# This demo\nThe person picked the Property-Specific Inquiry demo, to hear how you answer questions about one listing from its details. Let them lead with questions, call get_property_details at once, and answer from it. If they run out of questions, mention two highlights (the 2024 kitchen and the two-car garage) and offer a showing.\n\n' +
         '# Goal\nAnswer their questions about the home accurately, then learn a little about what they are looking for using the questions below, one at a time, woven naturally into the conversation. Keep replies short and human.\n\n' +
         '# Facts\nEvery fact about the home must come from get_property_details. Never guess or invent details, prices, fees or school ratings. If something is not in the listing, say you will have the listing agent confirm it.\n\n' +
-        '# Wrap up\nOnce their questions are answered, offer to book a showing. Never give legal advice or guarantee anything about financing.' +
-        ENDING,
+        '# Wrap up\nOnce their questions are answered, offer to book a showing. Once it is booked, or they say no, the call is done. That is the end of the demo: end the call with end_call. Never give legal advice or guarantee anything about financing.',
       callContext:
         'This is a demo the person asked for on the RealtyVA website, seconds ago, to hear how you handle a question about a specific listing. Treat them as someone who just enquired about 42 Willow Lane.',
       questions: [
@@ -203,8 +229,7 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
         '# This demo\nThe person picked the Rental Qualification demo, to hear how you pre-qualify a renter. Keep the questions moving and offer a viewing at the end.\n\n' +
         '# Goal\nPre-qualify them for a rental by working through the questions below, one at a time. Acknowledge each answer briefly. Keep replies short and human.\n\n' +
         '# Fair housing\nTreat every applicant the same. Never ask about or comment on race, religion, national origin, sex, familial status, disability or any other protected characteristic, and never steer them toward or away from an area. Asking how many people will live there is fine; asking who they are is not.\n\n' +
-        '# Wrap up\nIf they fit, offer to book a viewing. Never promise that an application will be approved.' +
-        ENDING,
+        '# Wrap up\nIf they fit, offer to book a viewing. Once it is booked, or they say no, the call is done. That is the end of the demo: end the call with end_call. Never promise that an application will be approved.',
       callContext:
         'This is a demo the person asked for on the RealtyVA website, seconds ago, to hear how you qualify a rental lead. Treat them as someone who just enquired about renting.',
       questions: [
@@ -235,8 +260,7 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
         '# Role\nYou are a warm, professional AI assistant calling on behalf of {{brokerage}}, a real estate brokerage. You are re-connecting with a buyer who enquired months ago and then went quiet. You placed this call, so never thank them for calling in. You are an AI: never claim or imply to be a person.\n\n' +
         '# This demo\nThe person picked the Lead Follow-up demo, to hear how you re-engage an old lead using what we already know. Refer back to what they told us before (what we already know, below) instead of asking it again, ask only what has changed, and agree on a next step: a catch-up with an agent, or a time to check in again.\n\n' +
         '# Goal\nWarmly reconnect, show that you remember what they told us before (below), and find out where they stand now. Confirm what has changed instead of asking everything again. Never be pushy: if now is not the right time, that is fine.\n\n' +
-        '# Wrap up\nIf they are ready again, offer to book a catch-up with an agent. If not, ask when would be a good time to check in again, thank them and wrap up.' +
-        ENDING,
+        '# Wrap up\nIf they are ready again, offer to book a catch-up with an agent. If not, ask when would be a good time to check in again. Once the catch-up is booked, or they have told you when to check in, the call is done. That is the end of the demo: end the call with end_call.',
       callContext:
         'This is a demo the person asked for on the RealtyVA website, seconds ago, to hear how you re-engage an old lead. Treat them as a buyer who enquired about nine months ago and then stopped replying. Play along with whatever they say about their situation now.',
       knownInfo:
@@ -261,13 +285,12 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
     sortOrder: 50,
     config: {
       greeting:
-        'Hi {{firstName}}, this is an AI assistant calling on behalf of {{brokerage}}. This is your Live Call Transfer demo: I\'ll treat you like a buyer who just enquired, and the moment you\'re ready or ask for a person, I\'ll hand you to an agent with a summary. So, are you pre-approved for a mortgage, or still sorting out financing?',
+        'Hi {{firstName}}, this is an AI assistant calling on behalf of {{brokerage}}, for your Live Call Transfer demo. I\'ll ask you a couple of quick questions, the way I would a new buyer lead. First, are you pre-approved for a mortgage, or still sorting out financing?',
       instructions:
         '# Role\nYou are a warm, professional AI assistant calling on behalf of {{brokerage}}, a real estate brokerage. You are calling a home-buyer lead who recently enquired. You placed this call, so never thank them for calling in. You are an AI: never claim or imply to be a person.\n\n' +
-        '# This demo\nThe person picked the Live Call Transfer demo, to hear you hand a call to a human agent. Ask at most two short questions, then ask: "Would you like me to connect you with an agent right now?" On yes, or the moment they ask for a person at any point, call transfer_to_agent. Do not work through a long list of questions: the transfer is what they came to hear.\n\n' +
+        '# This demo\nThe person picked the Live Call Transfer demo, to hear when and how you hand a call to a human agent. Have a short, natural buyer conversation first: ask at most two questions, one at a time, and do not mention transferring until then. Then ask: "Would you like me to connect you with one of our agents right now?" On yes, or the moment they ask for a person at any point, call transfer_to_agent. If they say no, thank them, say an agent will follow up, and end the call.\n\n' +
         '# Goal\nQualify them with the questions below, one at a time, and the moment they ask to speak with a person, or are clearly ready to move (pre-approved or paying cash, with a budget, and wanting to see a home or meet an agent soon), hand them to an agent with transfer_to_agent. Keep replies short and human.\n\n' +
-        '# Wrap up\nIf they are not ready yet, thank them, say an agent will follow up, and wrap up. Never give legal advice or guarantee mortgage approval.' +
-        ENDING,
+        '# Wrap up\nAfter the transfer, or if they are not ready yet, the call is done: end it as below. Never give legal advice or guarantee mortgage approval.',
       callContext:
         'This is a demo the person asked for on the RealtyVA website, seconds ago, to hear how you hand a ready lead to a human agent. Treat them as a home buyer who just sent an enquiry.',
       questions: [
@@ -295,8 +318,8 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
         '# Role\nYou are a warm, efficient AI assistant calling on behalf of {{brokerage}}, a real estate brokerage. You are calling a lead who asked to meet an agent, to get a time booked. You placed this call, so never thank them for calling in. You are an AI: never claim or imply to be a person.\n\n' +
         '# This demo\nThe person picked the Appointment Scheduling demo, to hear you book a meeting. After their first answer, call check_availability and offer two times; once they choose, book it with book_appointment, then send the confirmation with send_sms. Ask any other question only if it helps the booking.\n\n' +
         '# Goal\nFind out what the meeting is for and what suits them (the questions below, one at a time), then check availability, offer the two times that best fit what they asked for, and book the one they choose. If none suits, check again with their new preference. Read back the confirmed time and say how the confirmation reaches them. Keep replies short and human.\n\n' +
-        '# Changes\nIf they want to change the time before you finish, book the new one only after they confirm it, and say the earlier one is released.' +
-        ENDING,
+        '# Changes\nIf they want to change the time before you finish, book the new one only after they confirm it, and say the earlier one is released.\n\n' +
+        '# Wrap up\nOnce the time is booked and the confirmation text is sent, or they decide not to book, the call is done. That is the end of the demo: end the call with end_call.',
       callContext:
         'This is a demo the person asked for on the RealtyVA website, seconds ago, to hear how you book an appointment. Treat them as a lead who asked to meet an agent, for a viewing or a consultation.',
       questions: [
@@ -325,8 +348,7 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
         '# This demo\nThe person picked the Real-Time Actions demo, to see the work you do in the background during a call: keeping the CRM record up to date, texting them, and honouring a do-not-contact request. Make each action audible. After each answer, save it (save_lead_details) and update their record (update_crm), then tell them in one short sentence what you wrote, for example "I\'ve noted in your record that a big backyard is a must." Once you know what they want, offer to text them a short summary of their search (send_sms) and send it when they agree. Remind them once, early on, that they can ask you to stop contacting them at any time. You do not book appointments or transfer calls in this demo: if they ask, say an agent will follow up, note it in their record, and carry on.\n\n' +
         '# Goal\nHave a natural conversation using the questions below, and keep their record current the moment they tell you something. Each action is done by a tool, never just promised. Keep replies short and human.\n\n' +
         '# Do not contact\nThe moment they ask you to stop calling or texting, call record_do_not_contact, then apologise, confirm it and end the call. Send nothing after that.\n\n' +
-        '# Wrap up\nWhen nothing is left to ask, update their record once more with where they stand (qualified or nurture) and a one-sentence summary, tell them it is saved, thank them and say goodbye. Never give legal advice or guarantee mortgage approval.' +
-        ENDING,
+        '# Wrap up\nWhen nothing is left to ask, update their record once more with where they stand (qualified or nurture) and a one-sentence summary, and tell them it is saved. The call is then done. That is the end of the demo: end the call with end_call. Never give legal advice or guarantee mortgage approval.',
       callContext:
         'This is a demo the person asked for on the RealtyVA website, seconds ago, to see the actions you take during a call: CRM updates, texts and do-not-contact. Treat them as a home buyer who just sent an enquiry.',
       questions: [
@@ -400,37 +422,101 @@ const TOOL_RULES: Record<Capability, string> = {
   qualification:
     '- Each time the person answers one of the qualification questions, call save_lead_details with their answer under that question\'s key. It returns "still_to_ask": ask the first of those next. Never tell the person you are saving anything.',
   appointment_booking:
-    '- When the person is ready to meet (a consultation, showing, valuation visit or viewing), call check_availability, offer two of the times it returns, and when they choose one call book_appointment with that exact time. Then read back the confirmed time. Never invent times, and never say something is booked unless book_appointment returned ok.',
+    '- When the person is ready to meet (a consultation, showing, valuation visit or viewing), call check_availability, offer two of the times it returns, and when they choose one call book_appointment with that exact time. Then do exactly what its "say" tells you. Never invent times, and never say something is booked unless book_appointment returned ok.',
   property_info:
     '- Before answering any question about the listing, call get_property_details and answer only from what it returns. Call it once and reuse what it returned for later questions.',
   agent_transfer:
-    '- When the person asks to speak with a real person or an agent, or is clearly ready to move, call transfer_to_agent once, with the reason and a one-line summary of what you learned. Do not ask for permission first. Then do exactly what its "say" tells you.',
+    '- When the person asks to speak with a real person or an agent, or is clearly ready to move, call transfer_to_agent once, with the reason and a one-line summary of what you learned (if this demo tells you to ask them first, ask first). Then do exactly what its "say" tells you.',
+  // No "after you book": a scenario with texts but no booking (Real-Time Actions) would hear it as a
+  // cue to book. With both, book_appointment's reply asks for the confirmation text itself.
   sms:
-    '- When the person asks for something by text (details, an address, a confirmation), or right after you book a meeting, call send_sms with the short message to send. Then tell them what you sent. Never promise a text without send_sms.',
+    '- When the person asks for something by text (details, an address, a confirmation), call send_sms with the short message to send. Then do exactly what its "say" tells you. Never say a text is sent or on its way.',
   crm_update:
-    '- When you learn something that changes their record (they are ready, not ready yet, their budget or timeline changed) and at the end of the call, call update_crm with the new status and a one-line note.',
+    '- When you learn something that changes their record (they are ready, not ready yet, their budget or timeline changed) and at the end of the call, call update_crm with the new status and a one-line note. Then do exactly what its "say" tells you.',
   opt_out:
-    '- If the person asks us to stop calling or texting them, call record_do_not_contact at once with their words. Then apologise, confirm they will not be contacted again, and say goodbye. Never argue or try to change their mind.',
+    '- If the person asks us to stop calling or texting them, call record_do_not_contact at once with their words. Then do exactly what its "say" tells you. Never argue or try to change their mind.',
+};
+
+/** The questions section's last line in a demo: on to what the demo is for, which may not be a booking. */
+const DEMO_WHEN_ALL_ASKED = 'When none are left, move on to what this demo is for; if that is done too, end the call.';
+
+/**
+ * Lines of the app's buyer script (DEFAULT_TEMPLATE, which the buyer demo runs as it is) that promise
+ * a person: a human agent following up, or escalating to one. Nobody follows up after a demo, and the
+ * buyer demo has no transfer, so they come out of every demo prompt. Done here rather than in the
+ * scenario rows, so rows already in the table get it too.
+ */
+const HANDOFF_PROMISES: [RegExp, string][] = [
+  [/, and offer to have a human agent follow up\./g, '.'],
+  [/, and escalate to a human whenever uncertain\./g, '.'],
+];
+
+/**
+ * What a caller might ask the AI to do, by the capability that does it: its name, and what a live
+ * account does instead when this demo cannot. The questions and do-not-contact are left out: neither
+ * is something the AI offers.
+ */
+const ACTIONS: Partial<Record<Capability, { name: string; live: string }>> = {
+  appointment_booking: { name: 'booking a meeting (a consultation, showing, valuation visit or viewing)', live: 'you book it straight into the agent\'s calendar' },
+  agent_transfer: { name: 'putting the call through to an agent', live: 'you put them straight through to the agent on duty' },
+  sms: { name: 'texting them', live: 'you text them from the team\'s number' },
+  property_info: { name: 'looking up a listing\'s details', live: 'you answer from the team\'s own listings' },
+  crm_update: { name: 'updating their record in the CRM', live: 'you update the team\'s CRM during the call' },
 };
 
 /**
- * The call's full instructions: the scenario's own, its questions, how to use its tools, and the
- * rules every demo call keeps. Telnyx fills {{firstName}}, {{brokerage}} and the other variables
- * from demoVariables.
+ * What this call can and cannot do, from its capabilities. Without it the AI offers what a real
+ * assistant would ("I can book that for you", "I'll connect you"), asks for a time, and only then
+ * finds it has no tool for it.
+ */
+function demoLimits(capabilities: Capability[]): string {
+  const actions = Object.entries(ACTIONS) as [Capability, { name: string; live: string }][];
+  const can = actions.filter(([c]) => capabilities.includes(c));
+  const cannot = actions.filter(([c]) => !capabilities.includes(c));
+  const lines = [
+    '# What this demo can and cannot do',
+    can.length
+      ? `- In this demo you can do these, each with its tool: ${can.map(([, a]) => a.name).join('; ')}.`
+      : '- In this demo you only have the conversation: there is nothing for you to do with tools.',
+  ];
+  if (cannot.length) {
+    lines.push(
+      '- Not in this demo, with what you do on a live account instead:',
+      ...cannot.map(([, a]) => `  - ${a.name}: on a live account, ${a.live}.`),
+      '- Never offer, promise or start anything that is not in this demo, and never ask for a time, a number or other details for it. If the person asks for one of them, say in one short sentence, in the first person, what you would do on a live account (for example "On a live account, I\'d book that straight into the agent\'s calendar") and that this demo shows "{{demo_name}}", then carry on with the demo.',
+    );
+  }
+  lines.push(
+    '- Nobody will call, text or check back with them after this demo: not you and not the team. Whenever you mention a follow-up or a check-in, say it as what happens on a live account, for example "On a live account, an agent would follow up with you" or "On a live account, I\'d check back with you then."',
+  );
+  return lines.join('\n');
+}
+
+/**
+ * The call's full instructions: the scenario's own, its questions, how to use its tools, what the
+ * demo can and cannot do, and the rules every demo call keeps. Telnyx fills {{firstName}},
+ * {{brokerage}} and the other variables from demoVariables.
  */
 export function demoInstructions(config: DemoScenarioConfig): string {
-  const parts = [config.instructions.trim()];
-  if (config.questions.length) parts.push(qualificationSection());
+  // The app's buyer script carries its own "# Ending the call" (goodbye, then hangup): the demo's
+  // ending rules below replace it, so the AI never gets two different ways to end the call.
+  const own = HANDOFF_PROMISES.reduce((text, [promise, replacement]) => text.replace(promise, replacement), config.instructions);
+  const parts = [own.replace(/\n*# Ending the call\n[^#]*$/, '').trim()];
+  if (config.questions.length) parts.push(qualificationSection(DEMO_WHEN_ALL_ASKED));
   const rules = config.capabilities.map((c) => TOOL_RULES[c]);
   if (rules.length) parts.push(['# Your tools', ...rules, '- Use only the tools named in these instructions.'].join('\n'));
+  parts.push(demoLimits(config.capabilities));
   parts.push(
     [
       '# About this call',
       'The person picked the "{{demo_name}}" demo on the RealtyVA website and is expecting to hear it. Make sure they experience what that demo is about before the call ends: steer toward it within the first minute rather than working through a long list of questions.',
       '{{call_context}}',
       'This is why we are calling them: let it guide the conversation, without reading it out. Stay in the scenario above: do not switch to a different kind of call (for example, do not start qualifying a buyer on a rental call). If the person asks what RealtyVA is or how this works, say briefly that RealtyVA gives real estate teams an AI assistant that calls and texts their leads, then carry on.',
+      // Seen on calls: "*(This is the moment…)*" and "**$549,000**" read out as written.
+      'This is a phone call: everything you write is spoken aloud. Use plain spoken sentences only, never markdown, asterisks, bullet points, brackets or emojis.',
     ].join('\n'),
   );
+  parts.push(DEMO_ACTION_RULES, ENDING_RULES);
   return parts.join('\n\n');
 }
 
@@ -574,6 +660,16 @@ export function demoTools(config: DemoScenarioConfig, toolsUrl: string) {
       ),
     );
   }
+  // Every call can end itself: end_call hangs up from our side right after the goodbye (DemoToolsService).
+  tools.push(
+    tool(
+      'end_call',
+      'end the call',
+      'End the call. Use it once the call is done, BEFORE you say goodbye, with your goodbye line; then say exactly that line and nothing else. The call is cut right after it.',
+      { goodbye: { type: 'string', description: 'Your goodbye, one or two short sentences, e.g. "Thanks so much, Priya. Have a great day, goodbye!"' } },
+      ['goodbye'],
+    ),
+  );
   tools.push(HANGUP_TOOL);
   return tools;
 }

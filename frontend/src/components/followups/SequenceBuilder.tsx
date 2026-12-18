@@ -588,7 +588,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
     >
       {/* Top bar: the name (edited in Details), whether it is saved, Preview, on or off, and the one button that saves. */}
       <header className="shrink-0 border-b border-slate-800 bg-slate-950">
-        <div className="max-w-[1320px] mx-auto px-4 md:px-6 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="max-w-[82.5rem] mx-auto px-4 md:px-6 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <IconButton onClick={requestClose} aria-label="Back to Follow-ups" title="Back to Follow-ups" icon={<ArrowLeft />} />
           <div className="min-w-0 flex-1 basis-56">
             <p className="text-2xs text-slate-500">{isNew ? 'Create follow-up sequence' : 'Follow-ups'}</p>
@@ -636,7 +636,7 @@ export const SequenceBuilder: React.FC<Props> = ({ sequence, start, sequences = 
       </header>
 
       <main className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-        <div className="max-w-[1320px] mx-auto px-4 md:px-6 py-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_440px] gap-6 items-start">
+        <div className="max-w-[82.5rem] mx-auto px-4 md:px-6 py-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_25rem] xl:grid-cols-[minmax(0,1fr)_27.5rem] gap-6 items-start">
           {/* The timeline. */}
           <div className="min-w-0">
             {inline('details')}

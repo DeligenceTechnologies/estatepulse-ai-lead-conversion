@@ -291,7 +291,15 @@ export const QUALIFICATION_PROMPT_START =
   '[RealtyVA: qualification questions — managed from Qualification questions in AI Settings; edit the questions there]';
 export const QUALIFICATION_PROMPT_END = '[End of RealtyVA qualification questions]';
 
-export function qualificationSection(): string {
+/** What the AI does once every question is answered, in the app's own assistants. */
+const WHEN_ALL_ASKED = 'When none are left, move on to booking a meeting or wrapping up.';
+
+/**
+ * The managed questions section. `whenAllAsked` replaces its last line: the homepage demo passes its
+ * own, because a demo without a booking tool must not be told to book (demoInstructions). The default
+ * must stay word for word: assistant.service finds the section in a saved prompt by this exact text.
+ */
+export function qualificationSection(whenAllAsked = WHEN_ALL_ASKED): string {
   return [
     QUALIFICATION_PROMPT_START,
     '# What we already know about this lead',
@@ -304,7 +312,7 @@ export function qualificationSection(): string {
     '',
     '# Qualification questions still to ask',
     '{{questionsToAsk}}',
-    'Ask only these, one at a time, in this order, and acknowledge each answer briefly. This list replaces any other list of qualification questions in these instructions. If the lead would rather not answer one, move on without pushing. When none are left, move on to booking a meeting or wrapping up.',
+    `Ask only these, one at a time, in this order, and acknowledge each answer briefly. This list replaces any other list of qualification questions in these instructions. If the lead would rather not answer one, move on without pushing. ${whenAllAsked}`,
     QUALIFICATION_PROMPT_END,
   ].join('\n');
 }

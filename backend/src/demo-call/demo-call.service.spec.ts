@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DemoCallService } from './demo-call.service';
 import { DemoScenarioService } from './demo-scenario.service';
-import { DEFAULT_SCENARIOS, type DemoScenarioRecord } from './demo-scenarios';
+import { DEFAULT_SCENARIOS, DEMO_VOICE, type DemoScenarioRecord } from './demo-scenarios';
 import { DemoToolsService } from './demo-tools.service';
 
 const sig = vi.hoisted(() => ({ ok: true }));
@@ -62,7 +62,7 @@ function setup(
       createMany: vi.fn(),
     },
   };
-  const tools = new DemoToolsService(redis);
+  const tools = new DemoToolsService(redis, config as any);
   const service = new DemoCallService(redis, config as any, new DemoScenarioService(prisma as any), tools);
   const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part));
   /** The URL and parsed JSON body of the nth request to a path. */
@@ -114,9 +114,43 @@ describe('DemoCallService', () => {
   it('uses the configured assistant and connection without looking anything up', async () => {
     const { service, calls, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env', DEMO_TELNYX_CONNECTION_ID: 'conn-env' });
     await service.request(form, 'ip');
-    expect(calls('/ai/assistants')).toHaveLength(0);
+    // No assistant is created (its voice is still brought in line: below).
+    expect(calls('/ai/assistants').filter(([url]) => String(url).endsWith('/ai/assistants'))).toHaveLength(0);
     expect(calls('/phone_numbers')).toHaveLength(0);
     expect(sent('/v2/calls').body.connection_id).toBe('conn-env');
+  });
+
+  it('gives the assistant the demo voice once, before ringing, never after the person answers', async () => {
+    const { service, fetchMock, calls, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
+    await service.request(form, 'ip');
+    await service.request({ ...form, phone: '+12895550101' }, 'ip');
+    const patches = calls('/ai/assistants/asst-env');
+    expect(patches).toHaveLength(1);
+    expect(patches[0][1]?.method).toBe('PATCH');
+    expect(JSON.parse(String(patches[0][1]?.body)).voice_settings).toEqual(DEMO_VOICE);
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.findIndex((u) => u.includes('/ai/assistants/asst-env'))).toBeLessThan(urls.findIndex((u) => u.endsWith('/v2/calls')));
+    const state = JSON.parse(Buffer.from(sent('/v2/calls').body.client_state, 'base64').toString());
+    await service.onEvent(answered(state), { signature: 's', timestamp: 't', rawBody: Buffer.from('') });
+    expect(calls('/ai/assistants/asst-env')).toHaveLength(1);
+    expect(calls('ai_assistant_start')).toHaveLength(1);
+  });
+
+  it('still rings when the voice cannot be updated, and tries again on the next call', async () => {
+    const { service, calls } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' }, (url, init) =>
+      url.includes('/ai/assistants/asst-env') && init.method === 'PATCH' ? { ok: false, status: 503, body: 'down' } : undefined,
+    );
+    await service.request(form, 'ip');
+    await service.request({ ...form, phone: '+12895550101' }, 'ip');
+    expect(calls('/v2/calls')).toHaveLength(2);
+    expect(calls('/ai/assistants/asst-env')).toHaveLength(2);
+  });
+
+  it('does not re-send the voice to an assistant it has just created with it', async () => {
+    const { service, calls } = setup();
+    await service.request(form, 'ip');
+    expect(calls('/ai/assistants')).toHaveLength(1);
+    expect(calls('/ai/assistants/asst-1')).toHaveLength(0);
   });
 
   it('dials nothing for a bot that filled the hidden field', async () => {

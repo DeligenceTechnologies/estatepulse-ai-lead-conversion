@@ -180,7 +180,7 @@ export const AssistantHome: React.FC = () => {
         )}
       </section>
 
-      <aside className="hidden xl:flex w-[300px] shrink-0 flex-col border-l border-slate-800 bg-slate-900/60" aria-label={panel === 'activity' ? 'Activity' : 'Your chats'}>
+      <aside className="hidden xl:flex w-[18.75rem] shrink-0 flex-col border-l border-slate-800 bg-slate-900/60" aria-label={panel === 'activity' ? 'Activity' : 'Your chats'}>
         <div className="h-12 shrink-0 flex items-center gap-1 px-2 border-b border-slate-800" role="tablist">
           {([
             ['activity', 'Activity', Activity],
