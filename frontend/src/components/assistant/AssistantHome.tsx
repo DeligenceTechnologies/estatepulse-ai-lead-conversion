@@ -140,7 +140,7 @@ export const AssistantHome: React.FC = () => {
                 </div>
               )}
               <div className="mt-7 grid gap-2.5 sm:grid-cols-2">
-                {starterPrompts(can('lead.read')).map((p) => (
+                {starterPrompts(can('lead.view')).map((p) => (
                   <button
                     key={p.title}
                     type="button"

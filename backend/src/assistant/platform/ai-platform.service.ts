@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -6,6 +7,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { ClaudeProvider } from '../providers/claude.provider';
 import type { ModelProvider, TokenUsage } from '../providers/model-provider';
 import { OpenAIProvider } from '../providers/openai.provider';
+import { categorizeAiError, type AiErrorCategory } from './ai-errors';
 import { AiKeys, type AiProvider } from './ai-keys';
 import { BUILT_IN_PRICES, costMicrosIn, sortByPrefix, type PriceEntry } from './pricing';
 
@@ -62,6 +64,24 @@ export interface ModelCheck {
   message: string | null;
 }
 
+/** The result of asking a provider whether a key may use a model: a free lookup, no tokens spent. */
+export interface KeyProbe {
+  ok: boolean;
+  ms: number;
+  displayName: string | null;
+  /** Why not, when it failed. */
+  category: AiErrorCategory | null;
+}
+
+/** A model a user may pick for their own key. */
+export interface ModelChoice {
+  model: string;
+  label: string;
+}
+
+/** Providers built for users' own keys are kept for reuse, up to this many (one per key, model and effort). */
+const MAX_PERSONAL_PROVIDERS = 200;
+
 /** Settings and prices are read again at most this often, so every server picks up a change within seconds. */
 const SETTINGS_TTL_MS = 10_000;
 const PRICES_TTL_MS = 30_000;
@@ -98,6 +118,8 @@ export class AiPlatformService {
   private runtimeCache: { at: number; value: AiRuntime } | null = null;
   private pricesCache: { at: number; rows: PriceRow[]; entries: PriceEntry[] } | null = null;
   private built: { key: string; provider: ModelProvider } | null = null;
+  /** Keyed by a hash of provider, model, effort and key, so the key itself is never a map key. */
+  private readonly personalBuilt = new Map<string, ModelProvider>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -171,6 +193,66 @@ export class AiPlatformService {
   }
 
   /**
+   * Both on/off switches (the .env's and the admin console's), whether or not RealtyVA's own key is set:
+   * what a user who brings their own key needs for the assistant to answer them.
+   */
+  async switchesOn(): Promise<boolean> {
+    const rt = await this.runtime();
+    return rt.serverEnabled && rt.adminEnabled;
+  }
+
+  /** The model RealtyVA's key answers with for this provider: the default for a user's own key with no model picked. */
+  async defaultModel(provider: AiProvider): Promise<string> {
+    const rt = await this.runtime();
+    return provider === 'openai' ? rt.openaiModel : rt.claudeModel;
+  }
+
+  /**
+   * A provider that answers with a user's own key. Null when the assistant is switched off. The same
+   * effort as RealtyVA's own key applies, so answers behave the same whichever key pays.
+   */
+  async personalProvider(provider: AiProvider, model: string, apiKey: string): Promise<ModelProvider | null> {
+    const rt = await this.runtime();
+    if (!rt.serverEnabled || !rt.adminEnabled) return null;
+    const id = createHash('sha256').update(`${provider}|${model}|${rt.effort}|${apiKey}`).digest('hex');
+    let built = this.personalBuilt.get(id);
+    if (built) {
+      // Most recently used last, so the oldest is the one dropped.
+      this.personalBuilt.delete(id);
+    } else {
+      built = provider === 'openai' ? new OpenAIProvider(apiKey, model) : new ClaudeProvider(apiKey, model, undefined, rt.effort);
+      if (this.personalBuilt.size >= MAX_PERSONAL_PROVIDERS) {
+        const oldest = this.personalBuilt.keys().next().value;
+        if (oldest !== undefined) this.personalBuilt.delete(oldest);
+      }
+    }
+    this.personalBuilt.set(id, built);
+    return built;
+  }
+
+  /** The models a user may pick for their own key: the price list's for that provider, the platform's own first. */
+  async modelChoices(provider: AiProvider): Promise<ModelChoice[]> {
+    const fallback = await this.defaultModel(provider);
+    const rows = (await this.prices()).filter((r) => r.provider === provider);
+    const listed: ModelChoice[] = rows.length
+      ? rows.map((r) => ({ model: r.model, label: r.label || r.model }))
+      : BUILT_IN_PRICES.filter((e) => (provider === 'openai' ? e.model.startsWith('gpt-') : e.model.startsWith('claude-'))).map((e) => ({ model: e.model, label: e.model }));
+    const first = listed.find((c) => c.model === fallback) ?? { model: fallback, label: fallback };
+    return [first, ...listed.filter((c) => c.model !== fallback)];
+  }
+
+  /** Asks the provider whether this key may use this model. A free lookup: no tokens are spent. */
+  async probeKey(provider: AiProvider, apiKey: string, model: string): Promise<KeyProbe> {
+    const started = Date.now();
+    try {
+      const displayName = await retrieveModel(provider, apiKey, model);
+      return { ok: true, ms: Date.now() - started, displayName, category: null };
+    } catch (error) {
+      return { ok: false, ms: Date.now() - started, displayName: null, category: categorizeAiError(error) };
+    }
+  }
+
+  /**
    * For staff tools in the admin console (e.g. writing an email): every provider with a key, the
    * chosen one first, each with its saved model. Unlike provider(), the on/off switches (which are
    * about customers' assistant) do not apply.
@@ -216,12 +298,8 @@ export class AiPlatformService {
     const started = Date.now();
     if (!key) return { ok: false, ms: 0, displayName: null, message: `${this.keys.info(provider).variable} is not set in the server's .env.` };
     try {
-      if (provider === 'claude') {
-        const info = await new Anthropic({ apiKey: key, maxRetries: 0, timeout: 15_000 }).models.retrieve(model);
-        return { ok: true, ms: Date.now() - started, displayName: info.display_name, message: null };
-      }
-      const info = await new OpenAI({ apiKey: key, maxRetries: 0, timeout: 15_000 }).models.retrieve(model);
-      return { ok: true, ms: Date.now() - started, displayName: info.id, message: null };
+      const displayName = await retrieveModel(provider, key, model);
+      return { ok: true, ms: Date.now() - started, displayName, message: null };
     } catch (error) {
       return { ok: false, ms: Date.now() - started, displayName: null, message: describeCheckError(provider, model, error) };
     }
@@ -261,6 +339,16 @@ export class AiPlatformService {
       return cached ?? { rows: [], entries: BUILT_IN_PRICES };
     }
   }
+}
+
+/** The provider's own name for the model; throws the SDK's error when the key or model is refused. */
+async function retrieveModel(provider: AiProvider, apiKey: string, model: string): Promise<string> {
+  if (provider === 'claude') {
+    const info = await new Anthropic({ apiKey, maxRetries: 0, timeout: 15_000 }).models.retrieve(model);
+    return info.display_name;
+  }
+  const info = await new OpenAI({ apiKey, maxRetries: 0, timeout: 15_000 }).models.retrieve(model);
+  return info.id;
 }
 
 function describeCheckError(provider: AiProvider, model: string, error: unknown): string {

@@ -5,8 +5,8 @@ import { bulkTools } from './bulk.tools';
 import { fakeRefs } from './fake-refs.test';
 
 const ORG = 'org-1';
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.read', 'lead.update', 'lead.assign', 'automation.update', 'assistant.bulk'] };
-const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.update'] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'lead.assign', 'call_assistant.edit', 'followup.create', 'followup.edit', 'followup.delete', 'assistant.bulk'] };
+const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] };
 
 const lead = (i: number, over: object = {}) => ({ id: `lead-${i}`, firstName: `Lead`, lastName: `${i}`, ...over });
 

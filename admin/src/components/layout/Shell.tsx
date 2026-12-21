@@ -7,22 +7,20 @@ import {cx} from '@/lib/format';
 import {Avatar, IconButton, Menu} from '../ui';
 import {CommandPalette} from './CommandPalette';
 import {ALL_NAV, NAV} from './nav';
+import {BrandLogo} from '../brand/BrandLogo';
 
-const Logo = ({collapsed}: {collapsed?: boolean}) => (
-  <div className="flex items-center gap-2.5">
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white shadow-[0_4px_14px_-4px_var(--brand-500)]">
-      <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden>
-        <path d="M3 11.5 12 3l9 8.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
-      </svg>
-    </span>
-    {!collapsed && (
-      <div className="leading-tight">
-        <div className="text-[15px] font-bold text-fg">RealtyVA</div>
-        <div className="text-[11px] font-medium tracking-wider text-fg-subtle uppercase">Admin console</div>
-      </div>
-    )}
-  </div>
-);
+/** The RealtyVA logo, as on the website, with "Admin" beside it; the mark alone when collapsed. */
+const Logo = ({collapsed}: {collapsed?: boolean}) =>
+  collapsed ? (
+    <BrandLogo variant="mark" className="size-10" />
+  ) : (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <BrandLogo className="h-8 w-auto min-w-0 object-contain object-left" />
+      <span className="shrink-0 rounded-md border border-brand-500/30 bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-brand-ink uppercase">
+        Admin
+      </span>
+    </div>
+  );
 
 /** Live counts shown on nav items: support requests waiting on us. Polled every minute. */
 const useNavBadges = (): Record<string, number> => {

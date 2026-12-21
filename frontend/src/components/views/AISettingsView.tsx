@@ -84,6 +84,7 @@ import { Button, IconButton } from '../common/Button';
 import { toE164 } from '../../lib/validation';
 import { messageFor } from '../../lib/api';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
+import { useAuth } from '../../context/AuthContext';
 import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
 import {
   BOOKING_SECTION,
@@ -137,6 +138,7 @@ const TabIntro: React.FC<{ tab: TabId }> = ({ tab }) => {
 };
 
 export const AISettingsView: React.FC = () => {
+  const { can } = useAuth();
   /** Telnyx is connected and managed right here, in the same dialog Settings used to open. */
   const [telnyxOpen, setTelnyxOpen] = useState(false);
   const openTelnyxSettings = () => setTelnyxOpen(true);
@@ -804,7 +806,8 @@ export const AISettingsView: React.FC = () => {
 
         <section role="tabpanel" aria-label={TAB_LABEL.agent} className={tab === 'agent' ? 'space-y-6' : 'hidden'}>
           <TabIntro tab="agent" />
-        <PhoneNumberCard status={status} onChange={refreshStatus} />
+        {/* Buying a number costs money: only with integration.phone_numbers. */}
+        {can('integration.phone_numbers') && <PhoneNumberCard status={status} onChange={refreshStatus} />}
 
         {/* Core Persona & Strategy */}
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">

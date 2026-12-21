@@ -101,7 +101,7 @@ export class LeadNotesService {
   }
 
   private mayDelete(auth: AuthContext, authorId: string | null): boolean {
-    return authorId === auth.userId || auth.permissions.includes(PERMISSIONS.LEAD_UPDATE);
+    return authorId === auth.userId || auth.permissions.includes(PERMISSIONS.LEAD_EDIT);
   }
 
   private view(auth: AuthContext, r: NoteRow): LeadNoteView {

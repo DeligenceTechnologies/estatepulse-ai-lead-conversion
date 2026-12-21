@@ -21,6 +21,10 @@ import { AssistantUsageService } from './assistant-usage.service';
 import { AssistantConfig } from './assistant.config';
 import { AssistantController } from './assistant.controller';
 import { AssistantService } from './assistant.service';
+import { AiKeyVault } from './byok/ai-key-vault';
+import { AiSettingsController, AiUsageController } from './byok/ai-settings.controller';
+import { AiUsageLogService } from './byok/ai-usage-log.service';
+import { AiConnectionService } from './byok/ai-connection.service';
 import { AiPlatformModule } from './platform/ai-platform.module';
 import { AiPlatformService } from './platform/ai-platform.service';
 import { RoutedModelProvider } from './platform/routed.provider';
@@ -29,14 +33,20 @@ import { ToolRegistry } from './tools/tool-registry.service';
 
 @Module({
   imports: [LeadModule, HistoryModule, CalendarModule, TelnyxModule, FollowupModule, IntegrationsModule, AiPlatformModule],
-  controllers: [AssistantController],
+  controllers: [AssistantController, AiSettingsController, AiUsageController],
   providers: [
     { provide: AssistantConfig, inject: [ConfigService], useFactory: AssistantConfig.fromConfigService },
-    // The provider, model and effort are read per request from the admin console's settings (the .env's until saved there).
+    // Bring your own key: the office's choice of whose API key answers it, and one usage row per request.
+    AiKeyVault,
+    AiConnectionService,
+    AiUsageLogService,
+    // Per request: the office's own key when an owner chose it, else the admin console's provider, model and
+    // effort (the .env's until saved there).
     {
       provide: MODEL_PROVIDER,
-      inject: [AssistantConfig, AiPlatformService],
-      useFactory: (config: AssistantConfig, platform: AiPlatformService) => (config.enabled ? new RoutedModelProvider(platform) : null),
+      inject: [AssistantConfig, AiPlatformService, AiConnectionService, AiUsageLogService],
+      useFactory: (config: AssistantConfig, platform: AiPlatformService, keys: AiConnectionService, usageLog: AiUsageLogService) =>
+        config.enabled ? new RoutedModelProvider(platform, keys, usageLog) : null,
     },
     ToolRegistry,
     AssistantRefService,

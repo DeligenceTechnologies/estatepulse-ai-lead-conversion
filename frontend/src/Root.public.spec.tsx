@@ -32,7 +32,6 @@ const { shell } = vi.hoisted(() => ({
   },
 }));
 vi.mock('./App', async () => ({ default: await shell() }));
-vi.mock('./components/agent/AgentApp', async () => ({ AgentApp: await shell() }));
 
 const render = (url: string) =>
   renderToString(

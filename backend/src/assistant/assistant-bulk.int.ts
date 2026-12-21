@@ -57,7 +57,7 @@ beforeAll(async () => {
   // The job looks the approver's permissions up again, as a request would: the owner holds the system role.
   const role = await prisma.role.create({ data: { orgId, name: 'Owner', isSystem: true } });
   await prisma.userRole.create({ data: { userId: o.id, roleId: role.id } });
-  owner = { userId: o.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.read', 'lead.update', 'assistant.bulk'] };
+  owner = { userId: o.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'assistant.bulk'] };
   // 12 warm leads in Austin (one already paused), 2 cold ones elsewhere.
   for (let i = 0; i < 12; i++) {
     await prisma.lead.create({ data: { orgId, firstName: 'Warm', lastName: `${i}`, temperature: 'warm', location: 'Austin, TX', automationPaused: i === 0, assignedToId: i === 1 ? a.id : null } });
@@ -90,7 +90,7 @@ describe('a bulk action on the real database', () => {
 
   it('a user whose role lacks the tool\'s permission gets no card, and no lead is frozen', async () => {
     const message = await prisma.assistantMessage.create({ data: { orgId, threadId, position: 1, role: 'assistant', content: [] } });
-    const viewer = { ...owner, permissions: ['lead.read'] };
+    const viewer = { ...owner, permissions: ['lead.view', 'lead.view_all'] };
     const refused = await inOrg(() =>
       actions.handle(viewer, threadId, message.id, { id: 'tu-viewer', name: 'leads_outreach_pause', input: { filter: { temperature: 'warm', location: 'austin' }, reason: 'Holiday' } }),
     );

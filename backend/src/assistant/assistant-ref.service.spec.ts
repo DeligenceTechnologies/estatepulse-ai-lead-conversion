@@ -3,7 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AssistantRefService } from './assistant-ref.service';
 
 const ORG = 'org-1';
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.read'] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view'] };
 const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: [] };
 
 interface RefRow {
@@ -197,7 +197,7 @@ describe('refs: resolving', () => {
 
   it("an email is visible only in a mailbox the user connected: an owner never sees an agent's", async () => {
     const s = setup();
-    const manager: AuthContext = { ...owner, permissions: ['lead.read', 'integration.read', 'integration.update'] };
+    const manager: AuthContext = { ...owner, permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'integration.view', 'integration.connect', 'integration.disconnect', 'integration.phone_numbers'] };
     await s.service.forThread(manager, 'thread-1').issue('email', ['box-owner:msg1', 'box-agent:msg2']);
     const refs = s.service.forThread(manager, 'thread-1');
     await expect(refs.resolve('email', 'E1')).resolves.toBe('box-owner:msg1');

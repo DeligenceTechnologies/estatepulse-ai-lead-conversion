@@ -137,7 +137,7 @@ const ConnectionSummary: React.FC<{
 
 export const ConnectCalendar: React.FC = () => {
   const { can } = useAuth();
-  const canEdit = can('organization.update');
+  const canEdit = can('organization.calendar');
   const navigate = useNavigate();
 
   const [status, setStatus] = useState<OrganizationCalendarStatus | null>(null);
@@ -245,13 +245,15 @@ export const ConnectCalendar: React.FC = () => {
 
       {showMeetings && (
         <div className="space-y-3">
-          <div className="flex justify-end">
-            <SyncButton
-              providerLabel={PROVIDERS[provider!].label}
-              initialSyncedAt={connection?.syncedAt ?? null}
-              onSynced={() => setSyncVersion((version) => version + 1)}
-            />
-          </div>
+          {canEdit && (
+            <div className="flex justify-end">
+              <SyncButton
+                providerLabel={PROVIDERS[provider!].label}
+                initialSyncedAt={connection?.syncedAt ?? null}
+                onSynced={() => setSyncVersion((version) => version + 1)}
+              />
+            </div>
+          )}
           {/* Keyed by connection so switching calendars never shows the old provider's rows. */}
           <Meetings key={connection!.connectedAt} provider={provider!} syncVersion={syncVersion} />
         </div>

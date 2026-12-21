@@ -36,7 +36,7 @@ const timezones = new LeadTimezoneService(prisma, fake(), fake(), fake());
 const reviews = { approve: vi.fn(async () => ({ approved: true })) };
 const leads = new LeadsController(prisma, fake(), fake(), timezones, reviews as any, new LeadEditService(prisma, fake(), fake(), fake(), timezones, fake()));
 const history = new HistoryService(prisma, fake());
-const agentApp = new AgentController(prisma, fake(), history, new ChatTakeoverService(prisma, fake(), fake(), fake(), fake(), fake(), fake(), fake(), fake()));
+const agentApp = new AgentController(prisma, new ChatTakeoverService(prisma, fake(), fake(), fake(), fake(), fake(), fake(), fake(), fake()));
 const duplicates = new DuplicatesController(prisma, fake(), fake());
 const historyRoutes = new HistoryController(history);
 const booking = new LeadBookingController(new LeadBookingService(prisma, { useActive: async () => ({ agent: null, provider: null, eventTypes: [], blocker: 'no_calendar' }) } as any, fake(), new AppointmentsService(prisma)));
@@ -61,10 +61,10 @@ beforeAll(async () => {
     prisma.user.create({ data: { orgId, firstName: first, lastName: 'Test', email: `routes-${randomUUID()}@example.test`, password: 'not-a-real-hash' } });
   const [ua, ug, uo, ub] = await Promise.all([user(a, 'Admin'), user(a, 'Agent'), user(a, 'Other'), user(b, 'AdminB')]);
   const auth = (id: string, orgId: string, permissions: string[]): AuthContext => ({ userId: id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions });
-  const all = ['lead.read', 'lead.update', 'lead.assign', 'lead.import'];
+  const all = ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'lead.assign', 'lead.create', 'import.view', 'import.upload', 'import.approve'];
   adminA = auth(ua.id, a, all);
-  agentA = auth(ug.id, a, ['lead.update']);
-  otherAgentA = auth(uo.id, a, ['lead.update']);
+  agentA = auth(ug.id, a, ['lead.view', 'lead.edit', 'lead.outreach', 'duplicate.merge']);
+  otherAgentA = auth(uo.id, a, ['lead.view', 'lead.edit', 'lead.outreach', 'duplicate.merge']);
   adminB = auth(ub.id, b, all);
   const lead = await prisma.lead.create({
     data: { orgId: a, firstName: 'Maria', lastName: 'Lopez', phone: '(512) 555-0101', normalizedPhone: '+15125550101', assignedToId: ug.id, needsReview: true, reviewReasons: ['Checked by hand'] },
@@ -133,10 +133,10 @@ describe('every lead route stays inside what the user may see', () => {
   });
 });
 
-describe("the agent app's own routes: only the agent's leads", () => {
+describe("an agent's own lead on the office routes: only the agent's leads", () => {
   const mine: Route[] = [
-    ['GET /agents/me/leads/:id', (u) => agentApp.lead(u, leadId)],
-    ['GET /agents/me/leads/:id/messages', (u) => agentApp.messages(u, leadId)],
+    ['GET /v1/leads/:id', (u) => leads.one(u, leadId)],
+    ['GET /v1/messages?leadId', (u) => historyRoutes.listLeadMessages(u, { leadId } as any)],
   ];
   it.each(mine)('%s: refused to an admin of another office and to another agent; open to the lead\'s agent', async (_name, call) => {
     await expect(call(adminB)).rejects.toMatchObject({ code: 'NOT_FOUND' });

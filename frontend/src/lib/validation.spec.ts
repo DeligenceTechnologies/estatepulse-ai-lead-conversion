@@ -54,7 +54,7 @@ describe('phone', () => {
 
   it('checks the number against its country', () => {
     expect(phoneError('+91 98765 43210')).toBeNull();
-    expect(phoneError('+91 98765')).toBe('Enter a valid India number (+91). Check the number of digits.');
+    expect(phoneError('+91 98765')).toBe('Enter a valid India number (+91). You typed 5 digits.');
     expect(toE164('+1 (416) 555-0123')).toBe('+14165550123');
     expect(toE164('416 555 0123')).toBeNull();
   });

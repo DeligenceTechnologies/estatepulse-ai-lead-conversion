@@ -76,7 +76,9 @@ export type ErrorCode =
   | 'INTEGRATION_UNAVAILABLE'
   | 'INTEGRATION_REQUEST_REJECTED'
   | 'INTEGRATION_UNSUPPORTED'
-  | 'NANGO_NOT_CONFIGURED';
+  | 'NANGO_NOT_CONFIGURED'
+  | 'AI_PERSONAL_KEYS_UNAVAILABLE'
+  | 'AI_KEY_CHECK_UNAVAILABLE';
 
 /**
  * Which application shell a user gets. The backend has free-form roles; the
@@ -236,6 +238,8 @@ const MESSAGES: Record<ErrorCode, string> = {
   INTEGRATION_REQUEST_REJECTED: 'The app refused the request. Reconnect the account and try again.',
   INTEGRATION_UNSUPPORTED: 'RealtyVA does not support this integration yet.',
   NANGO_NOT_CONFIGURED: 'Integrations are not set up on this server yet. Ask your administrator.',
+  AI_PERSONAL_KEYS_UNAVAILABLE: 'Personal API keys are not set up on this server yet. Please contact support.',
+  AI_KEY_CHECK_UNAVAILABLE: 'Key checks are briefly unavailable. Try again in a minute.',
 };
 
 /** Codes whose server message is written for people and beats our generic one. */

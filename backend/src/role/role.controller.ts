@@ -14,19 +14,19 @@ export class RoleController {
 
   /** The permission catalog, grouped by module, for the role editor UI. */
   @Get('permissions')
-  @RequirePermissions(PERMISSIONS.ROLE_READ)
+  @RequirePermissions(PERMISSIONS.ROLE_VIEW)
   listPermissions() {
     return this.roleService.listPermissions();
   }
 
   @Get()
-  @RequirePermissions(PERMISSIONS.ROLE_READ)
+  @RequirePermissions(PERMISSIONS.ROLE_VIEW)
   findAll(@Query() query: ListQuery) {
     return this.roleService.findAll(query);
   }
 
   @Get(':id')
-  @RequirePermissions(PERMISSIONS.ROLE_READ)
+  @RequirePermissions(PERMISSIONS.ROLE_VIEW)
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.roleService.findOne(id);
   }
@@ -38,7 +38,7 @@ export class RoleController {
   }
 
   @Patch(':id')
-  @RequirePermissions(PERMISSIONS.ROLE_UPDATE)
+  @RequirePermissions(PERMISSIONS.ROLE_EDIT)
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRoleDto, @CurrentAuth() auth: AuthContext) {
     return this.roleService.update(id, dto, auth);
   }

@@ -26,8 +26,10 @@ const isShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLow
 export const DOCK_SPACE = '[--dock-space:5rem] sm:[--dock-space:6.25rem] pb-(--dock-space)';
 
 interface AssistantDockProps {
-  /** The page the chat was opened on, e.g. "All Leads". It goes with each question. */
+  /** The page the chat was opened on, e.g. "Leads". It goes with each question. */
   screen?: string;
+  /** Show the round button in the corner (default). Off on pages whose own bottom bar it would cover; the header button still opens the chat. */
+  launcher?: boolean;
 }
 
 /**
@@ -35,7 +37,7 @@ interface AssistantDockProps {
  * rising from the bottom of the page; the button hides while it is open. Tap it to type; hold it to speak, and the words land in the box to send. It is the
  * same chat as the home page, so "Open in full chat" carries on there.
  */
-export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
+export const AssistantDock: React.FC<AssistantDockProps> = ({ screen, launcher = true }) => {
   const a = useAssistant();
   const { can } = useAuth();
   const navigate = useNavigate();
@@ -200,7 +202,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
                   <p className="text-xs text-slate-500">It asks you to approve before it changes anything.</p>
                   <ResumeLastChat chat={a.lastChat} onResume={a.resumeLastChat} disabled={a.busy} />
                   <div className="flex flex-col gap-2 pt-2">
-                    {starterPrompts(can('lead.read'))
+                    {starterPrompts(can('lead.view'))
                       .slice(0, 3)
                       .map((p) => (
                         <button
@@ -254,7 +256,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen }) => {
 
       {/* Hidden while the panel is open: its header has Close, so no second X sits under it.
           Only the button takes clicks: the hint under it is wider and must not block the page. */}
-      {!open && (
+      {!open && launcher && (
       <div className="fixed z-40 right-[max(1.25rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col items-end gap-1.5 select-none pointer-events-none">
         <button
           type="button"

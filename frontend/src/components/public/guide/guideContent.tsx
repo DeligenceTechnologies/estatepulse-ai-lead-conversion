@@ -69,8 +69,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         </ul>
         <Note>
           <p>
-            The person who creates the account is the <strong>Owner</strong> and can do everything. Agents get a
-            simpler app that shows only the leads assigned to them. See <a href="#agent-app">The agent's app</a>.
+            The person who creates the account is the <strong>Owner</strong> and can do everything. Agents use the
+            same pages, with only the leads assigned to them. See <a href="#agent-app">The agent's app</a>.
           </p>
         </Note>
       </>
@@ -157,13 +157,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             <strong>Build:</strong> Call Assistant and Integrations.
           </li>
           <li>
-            <strong>Leads:</strong> All Leads, Follow-ups, Import Review and Duplicates.
+            <strong>Leads:</strong> Leads, Follow-ups, Import Review and Duplicates.
           </li>
           <li>
-            <strong>Data:</strong> Call History and Chat History.
+            <strong>Data:</strong> Call History, Chat History and AI Usage.
           </li>
           <li>
-            <strong>Scheduling:</strong> Appointments, and My Availability if you also take leads.
+            <strong>Scheduling:</strong> Appointments and Availability.
           </li>
           <li>
             <strong>System:</strong> Settings, Team and Roles &amp; Permissions.
@@ -174,9 +174,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         </ul>
         <p>
           The top bar has the <strong>Ask RealtyVA</strong> button (when the assistant is on for your office), a
-          sun and moon button that switches between light and dark, and your profile menu. If your account has both
-          the Owner and Agent roles, the profile menu also lets you switch to the agent app under{' '}
-          <strong>View as</strong>, where you see your own leads and availability.
+          sun and moon button that switches between light and dark, and your profile menu. Everyone has one sidebar,
+          built from their roles: each permission a role gives adds its page. Leads, Chat History, Call History,
+          Appointments and the Dashboard are the same pages for everyone: an agent sees the leads assigned to them
+          there, and a role with <strong>Whole office</strong> sees every lead.
         </p>
         <h3>The Dashboard</h3>
         <Fig
@@ -239,7 +240,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           </li>
           <li>
             <strong>Daily summary email:</strong> every owner gets the day's leads, AI calls, texts and meetings by
-            email, at the time you choose. Days with no activity are skipped.
+            email, at the time you choose. It starts off: turn it on in Settings &gt; General. Days with no activity are skipped.
           </li>
         </ul>
         <h3>The other tabs</h3>
@@ -531,13 +532,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
               <tr>
                 <td>Agent</td>
                 <td>
-                  Works the leads assigned to them in the agent app. Starts with one permission (use Ask RealtyVA),
-                  and you can change its permissions.
+                  Works the leads assigned to them, on the same pages as the owner, each showing only their own
+                  leads. Gets new leads and live transfers, and you can change its permissions.
                 </td>
               </tr>
               <tr>
                 <td>Your own roles</td>
-                <td>Click New Role and pick from 23 permissions in 8 groups. People with these roles use the agent app.</td>
+                <td>Click New Role and pick from 53 permissions in 17 groups, one group per page of the sidebar.</td>
               </tr>
             </tbody>
           </table>
@@ -627,7 +628,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         </Steps>
         <Note title="Leads from apps wait for you">
           <p>
-            Leads imported from these apps are not contacted straight away. They wait in All Leads with a "Waiting
+            Leads imported from these apps are not contacted straight away. They wait in Leads with a "Waiting
             for review" banner: open the lead and click <strong>Approve and start outreach</strong>. A lead whose phone or email already belongs to another lead
             is added to that lead instead: blanks are filled and nothing is overwritten.
           </p>
@@ -704,7 +705,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         />
         <Steps>
           <li>
-            On <strong>All Leads</strong>, click <strong>Add Leads → Add a lead</strong>.
+            On <strong>Leads</strong>, click <strong>Add Leads → Add a lead</strong>.
           </li>
           <li>
             Enter a first name and a phone or email. For the phone, pick the country from the list, then type the
@@ -730,7 +731,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         />
         <Steps>
           <li>
-            On <strong>All Leads</strong>, click <strong>Add Leads → Import from CSV / Excel</strong>.
+            On <strong>Leads</strong>, click <strong>Add Leads → Import from CSV / Excel</strong>.
           </li>
           <li>
             Drop in your file. The first row must hold the column headings. Phones keep their + and leading zeros.
@@ -930,7 +931,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             chat and the AI is off for that lead. The <strong>stop</strong> badge means the lead opted out.
           </li>
           <li>
-            Only the lead's assigned agent can take over a chat, from the agent app (see{' '}
+            Only the lead's assigned agent can take over a chat, from Chat History (see{' '}
             <a href="#agent-app">The agent's app</a>).
           </li>
         </ul>
@@ -1213,29 +1214,15 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     body: (
       <>
         <p>
-          Agents sign in to a simpler app with five pages under My Workspace: Dashboard, My Leads, Conversations,
-          Appointments and My Availability. Ask RealtyVA is there too when the office has it on and the agent's role
-          allows it, and Help &amp; Support and this guide are under Help.
+          Agents use the same app as the owner, with the pages their role allows. The Agent role starts with Ask
+          RealtyVA, the Dashboard, Leads, Chat History, Call History, Appointments and Availability, each showing
+          only the leads assigned to them. The owner can add more on the Roles &amp; Permissions page.
         </p>
-        <Fig
-          name="27-agent-dashboard"
-          alt="The agent dashboard with four counts and recent conversations"
-          caption={<>An agent's dashboard: their active and new leads, upcoming appointments and recent texts.</>}
-        />
-        <Fig
-          name="28-agent-leads"
-          alt="My Leads, the list of leads assigned to the agent"
-          caption={<>My Leads. Click a lead to see its details, the AI's notes, team notes and the text history.</>}
-        />
         <h3>Taking over a chat</h3>
-        <Fig
-          name="29-agent-conversations"
-          alt="The agent's Conversations page with a Take over chat button above the thread"
-          caption={<>An agent can take over a lead's text chat from the AI, and hand it back later.</>}
-        />
         <Steps>
           <li>
-            In <strong>Conversations</strong>, open the lead and click <strong>Take over chat</strong>, then confirm.
+            In <strong>Chat History</strong>, open your lead's thread and click <strong>Take over chat</strong>, then
+            confirm.
           </li>
           <li>
             The AI stops answering that lead, and every automated call and text to them stops. The lead gets a short
@@ -1247,11 +1234,11 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             outreach stays off.
           </li>
         </Steps>
-        <h3>My Availability</h3>
+        <h3>Availability</h3>
         <Fig
           name="30-agent-availability"
-          alt="My Availability with the agent's calendar link status and working hours"
-          caption={<>My Availability shows whether the agent is linked to the office calendar, and their working hours.</>}
+          alt="Availability with the agent's calendar link status and working hours"
+          caption={<>Availability shows whether the agent is linked to the office calendar, and their working hours.</>}
         />
         <p>
           Bookable times come from the agent's own Calendly or Cal.com availability. Working hours here are in the

@@ -183,6 +183,8 @@ export const listRoles = async (): Promise<Role[]> =>
 export interface PermissionGroup {
   module: string;
   label: string;
+  /** The sidebar section its page sits in (Home, Build, Leads, Data, Scheduling, System). */
+  section?: string;
   permissions: { key: string; label: string }[];
 }
 

@@ -24,7 +24,7 @@ const auth = (userId: string, permissions: string[]): AuthContext =>
 describe('MailboxService: whose email the assistant may use', () => {
   it("gives each user only the mailboxes they connected, whatever they manage", async () => {
     const s = setup();
-    const manager = auth('u-owner', [PERMISSIONS.INTEGRATION_UPDATE, PERMISSIONS.INTEGRATION_READ]);
+    const manager = auth('u-owner', [PERMISSIONS.INTEGRATION_CONNECT, PERMISSIONS.INTEGRATION_VIEW]);
     expect((await s.service.mailboxes(manager)).map((m) => m.address)).toEqual(['owner@office.com']);
     expect(s.prisma.integrationConnection.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ orgId: 'org-1', connectedById: 'u-owner' }) }),
@@ -34,7 +34,7 @@ describe('MailboxService: whose email the assistant may use', () => {
 
   it("refuses an agent's mailbox to an owner, as if it did not exist", async () => {
     const s = setup();
-    const owner = auth('u-owner', [PERMISSIONS.INTEGRATION_UPDATE]);
+    const owner = auth('u-owner', [PERMISSIONS.INTEGRATION_CONNECT]);
     await expect(s.service.pick(owner, 'agent@gmail.com')).rejects.toThrow('agent@gmail.com is not a connected mailbox this user can use');
     await expect(s.service.byConnection(owner, 'c-agent')).rejects.toThrow('a mailbox this user can no longer use');
   });

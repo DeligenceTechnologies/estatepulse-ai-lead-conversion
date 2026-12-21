@@ -28,14 +28,14 @@ export class OutreachControlController {
 
   /** What pausing or resuming would change, for the confirmation before it. */
   @Get(':id/outreach/pause-plan')
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_OUTREACH)
   async pausePlan(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     const { lines, notes } = await this.outreach.pausePlan(auth, id);
     return { lines, notes };
   }
 
   @Get(':id/outreach/resume-plan')
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_OUTREACH)
   async resumePlan(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     const { lines, notes } = await this.outreach.resumePlan(auth, id);
     return { lines, notes };
@@ -43,14 +43,14 @@ export class OutreachControlController {
 
   @Post(':id/outreach/pause')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_OUTREACH)
   pause(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: PauseOutreachDto) {
     return this.outreach.pause(auth, id, { source: 'agent', reason: body.reason });
   }
 
   @Post(':id/outreach/resume')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEAD_OUTREACH)
   resume(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.outreach.resume(auth, id, { source: 'agent' });
   }

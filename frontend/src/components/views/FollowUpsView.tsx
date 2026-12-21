@@ -167,7 +167,10 @@ export const FollowUpsView: React.FC = () => {
   const { can } = useAuth();
   // Editing controls follow the permission the server checks, not the Owner role: a custom
   // role can reach this screen too, and an Owner holds every permission anyway.
-  const isOwner = can('automation.update');
+  // Each action behind its own Follow-ups permission; the server checks the same.
+  const canCreate = can('followup.create');
+  const canEdit = can('followup.edit');
+  const canDelete = can('followup.delete');
 
   /** The builder: an existing sequence, or a new one (which opens on the start page). */
   const [editing, setEditing] = useState<{ sequence: Sequence | null } | null>(null);
@@ -270,7 +273,7 @@ export const FollowUpsView: React.FC = () => {
           <h2 className="text-xl font-bold text-white tracking-tight">Follow-ups</h2>
           <p className="text-xs text-slate-400">Texts and AI calls that keep reaching out on a schedule, for leads who didn’t book the first time.</p>
         </div>
-        {isOwner && live.length > 0 && (
+        {canCreate && live.length > 0 && (
           <Button onClick={() => create()} icon={<Plus />}>
             New sequence
           </Button>
@@ -321,7 +324,7 @@ export const FollowUpsView: React.FC = () => {
               A sequence sends texts and AI calls over days or weeks to leads who need a follow-up. Start from scratch or pick a playbook.
             </p>
           </div>
-          {isOwner ? (
+          {canCreate ? (
             <Button onClick={() => create()} icon={<Plus />}>
               Create a sequence
             </Button>
@@ -346,7 +349,7 @@ export const FollowUpsView: React.FC = () => {
                 <div className="p-4 space-y-3 flex-1">
                   <div className="flex items-start justify-between gap-3">
                     <h3 className="text-sm font-bold text-white truncate min-w-0 pt-0.5">{seq.name}</h3>
-                    {isOwner && phase !== 'draft' ? (
+                    {canEdit && phase !== 'draft' ? (
                       <button
                         type="button"
                         role="switch"
@@ -408,22 +411,22 @@ export const FollowUpsView: React.FC = () => {
                     <span className="text-slate-600"> · </span>
                     <span className="font-semibold text-white">{seq.completedCount}</span> finished
                   </p>
-                  {isOwner && (
-                    <>
-                      <Button variant="secondary" size="sm" onClick={() => edit(seq)} icon={<Pencil />}>
-                        {phase === 'draft' ? 'Continue' : 'Edit'}
-                      </Button>
-                      <IconButton
-                        variant="secondary"
-                        size="sm"
-                        className="hover:text-rose-300!"
-                        onClick={() => void onDelete(seq)}
-                        loading={busyId === seq.id}
-                        title="Delete sequence"
-                        aria-label={`Delete ${seq.name}`}
-                        icon={<Trash2 />}
-                      />
-                    </>
+                  {canEdit && (
+                    <Button variant="secondary" size="sm" onClick={() => edit(seq)} icon={<Pencil />}>
+                      {phase === 'draft' ? 'Continue' : 'Edit'}
+                    </Button>
+                  )}
+                  {canDelete && (
+                    <IconButton
+                      variant="secondary"
+                      size="sm"
+                      className="hover:text-rose-300!"
+                      onClick={() => void onDelete(seq)}
+                      loading={busyId === seq.id}
+                      title="Delete sequence"
+                      aria-label={`Delete ${seq.name}`}
+                      icon={<Trash2 />}
+                    />
                   )}
                 </div>
               </div>
@@ -562,7 +565,7 @@ export const FollowUpsView: React.FC = () => {
                         </td>
                         <td className="pl-1 pr-3 sm:pr-5 py-3 text-right whitespace-nowrap">
                           <span className="inline-flex items-center gap-1">
-                            {isOwner && (e.status === 'active' || e.status === 'paused') && (
+                            {canEdit && (e.status === 'active' || e.status === 'paused') && (
                               <IconButton
                                 size="sm"
                                 className="hover:text-rose-300!"

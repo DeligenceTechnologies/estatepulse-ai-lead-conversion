@@ -15,8 +15,8 @@ const USER = '44444444-4444-4444-8444-444444444444';
 const OTHER_USER = '55555555-5555-4555-8555-555555555555';
 
 /** Everyone with lead.read sees every lead; an assigned-only agent sees their own. */
-const auth = (organizationId = ORG, userId = USER, permissions = ['lead.read']) => ({ organizationId, userId, permissions }) as unknown as AuthContext;
-const assignedOnly = (userId = USER) => auth(ORG, userId, ['lead.update']);
+const auth = (organizationId = ORG, userId = USER, permissions = ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view']) => ({ organizationId, userId, permissions }) as unknown as AuthContext;
+const assignedOnly = (userId = USER) => auth(ORG, userId, ['lead.edit', 'lead.outreach', 'duplicate.merge']);
 
 /** A lead store of one organization: updateMany honours the whole where clause (org and assignee), as Postgres would. */
 function harness(lead: { id: string; orgId: string; normalizedPhone: string | null; timezone: string | null; assignedToId?: string | null }) {
@@ -113,6 +113,6 @@ describe('the request body', () => {
 
 describe('the endpoint', () => {
   it('requires the lead.update permission', () => {
-    expect(Reflect.getMetadata(PERMISSIONS_KEY, LeadsController.prototype.setTimezone)).toEqual(['lead.update']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, LeadsController.prototype.setTimezone)).toEqual(['lead.edit']);
   });
 });

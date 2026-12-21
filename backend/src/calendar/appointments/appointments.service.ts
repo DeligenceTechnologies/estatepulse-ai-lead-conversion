@@ -14,6 +14,8 @@ export interface AppointmentRange {
   status?: CalendarMeetingStatus;
   agentId?: string;
   leadId?: string;
+  /** Only this user's meetings: those they host, and those with a lead assigned to them. */
+  mineOf?: string;
 }
 
 export interface AppointmentDTO {
@@ -64,6 +66,7 @@ export class AppointmentsService {
         },
         status: q.status ?? { not: CalendarMeetingStatus.rescheduled },
         ...(q.agentId ? { hostUserId: q.agentId } : {}),
+        ...(q.mineOf ? { OR: [{ hostUserId: q.mineOf }, { lead: { assignedToId: q.mineOf } }] } : {}),
       },
       orderBy: { startsAt: 'asc' },
       take: MAX_ROWS,

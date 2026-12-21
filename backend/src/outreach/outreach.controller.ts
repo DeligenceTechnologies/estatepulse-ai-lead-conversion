@@ -28,27 +28,27 @@ export class OutreachController {
   constructor(private readonly outreach: OutreachService) {}
 
   @Get('config')
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_VIEW)
   config(@CurrentAuth() auth: AuthContext) {
     return this.outreach.config(auth.organizationId);
   }
 
   @Get('batches')
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_VIEW)
   list(@CurrentAuth() auth: AuthContext) {
     return this.outreach.list(auth.organizationId);
   }
 
   @Post('batches/:id/cancel')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   cancel(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.outreach.cancel(auth, id);
   }
 
   @Post('batches/:id/reschedule')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   reschedule(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: RescheduleDto) {
     return this.outreach.reschedule(auth, id, body);
   }

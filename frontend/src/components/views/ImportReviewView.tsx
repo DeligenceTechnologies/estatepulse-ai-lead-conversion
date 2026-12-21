@@ -15,6 +15,7 @@ import {
 import { getOutreachConfig, type OutreachChoice, type OutreachConfig } from '../../utils/outreachApi';
 import { approveMessage, rejectMessage } from '../../utils/importMapping';
 import { consentReviewCount } from '../../utils/consentReviewApi';
+import { useAuth } from '../../context/AuthContext';
 import { ApproveOutreachModal } from '../imports/ApproveOutreachModal';
 import { ConsentReviewPanel } from '../leads/ConsentReviewPanel';
 import { FileImportModal } from '../imports/FileImportModal';
@@ -150,6 +151,10 @@ const unlessOff = (e: unknown): null => {
  * stream's lead.created), after every decision and after an upload.
  */
 export const ImportReviewView: React.FC = () => {
+  // Uploading a file and deciding on leads are separate Import Review permissions.
+  const { can } = useAuth();
+  const canUpload = can('import.upload');
+  const canApprove = can('import.approve');
   const [tab, setTab] = useState<Tab>('pending');
   const [batches, setBatches] = useState<ImportBatch[]>([]);
   const [filesOn, setFilesOn] = useState(true);
@@ -348,7 +353,7 @@ export const ImportReviewView: React.FC = () => {
               ))}
             </Select>
           )}
-          {filesOn && (
+          {filesOn && canUpload && (
             <Button variant="outline" size="sm" onClick={() => setUpload(true)} title="Import leads from a CSV or Excel file" icon={<FileUp />}>
               Upload a file
             </Button>
@@ -409,8 +414,8 @@ export const ImportReviewView: React.FC = () => {
                   </Button>
                 </>
               )}
-              {decisionButton('reject', 'Reject', 'danger-soft')}
-              {decisionButton('approve', 'Approve', 'primary')}
+              {canApprove && decisionButton('reject', 'Reject', 'danger-soft')}
+              {canApprove && decisionButton('approve', 'Approve', 'primary')}
             </>
           ) : null}
         </div>
@@ -444,7 +449,7 @@ export const ImportReviewView: React.FC = () => {
                 {tab === 'pending' ? 'No imported leads are waiting for review.' : 'Leads you reject show up here.'}
               </div>
             </div>
-            {tab === 'pending' && filesOn && (
+            {tab === 'pending' && filesOn && canUpload && (
               <Button variant="outline" size="sm" onClick={() => setUpload(true)} icon={<FileUp />}>
                 Upload a file
               </Button>

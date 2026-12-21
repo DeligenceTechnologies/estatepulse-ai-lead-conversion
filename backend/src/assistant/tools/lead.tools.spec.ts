@@ -10,9 +10,9 @@ const AGENT = '0197a1b2-0000-7000-8000-0000000000a1';
 const UPDATED = new Date();
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.read', 'lead.update', 'lead.assign', 'lead.import'] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'lead.assign', 'lead.create', 'import.view', 'import.upload', 'import.approve'] };
 /** An agent without lead.read sees only the leads assigned to them. */
-const agent: AuthContext = { userId: AGENT, organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.update'] };
+const agent: AuthContext = { userId: AGENT, organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] };
 
 const leadRow = {
   id: LEAD,
@@ -150,7 +150,7 @@ describe('lead tools: who sees what', () => {
 
   it('team_list needs lead.read, like the team screen', () => {
     const s = setup();
-    expect(s.tools.team_list.permissions).toEqual(['lead.read']);
+    expect(s.tools.team_list.permissions).toEqual(['lead.view']);
   });
 });
 

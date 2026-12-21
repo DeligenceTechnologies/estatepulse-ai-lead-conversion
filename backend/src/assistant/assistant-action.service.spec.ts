@@ -7,7 +7,7 @@ const ORG = 'org-1';
 const V1 = new Date('2026-11-25T10:00:00Z');
 const V2 = new Date('2026-11-25T10:05:00Z');
 
-const auth = (permissions: string[] = ['lead.update'], userId = 'user-1'): AuthContext => ({
+const auth = (permissions: string[] = ['lead.edit', 'lead.outreach', 'duplicate.merge'], userId = 'user-1'): AuthContext => ({
   userId,
   organizationId: ORG,
   sessionId: 'sess-1',
@@ -98,7 +98,7 @@ function setup() {
     tier: 'write' as const,
     label: 'Preparing lead update',
     description: '',
-    permissions: ['lead.update'],
+    permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'],
     input: z.object({ leadId: z.string(), firstName: z.string() }).strict(),
     preview: vi.fn(async () => ({
       title: 'Update Maria Lopez',
@@ -164,7 +164,7 @@ describe('AssistantActionService.handle', () => {
   it("refuses a tool the office's plan does not include, saying so rather than blaming the role", async () => {
     const s = setup();
     s.registry.denial.mockResolvedValueOnce('plan');
-    const action = await s.propose(auth(['lead.update']));
+    const action = await s.propose(auth(['lead.edit', 'lead.outreach', 'duplicate.merge']));
     expect(action).toMatchObject({ status: 'failed', error: NOT_IN_PLAN, tier: 'write' });
     expect(s.update.preview).not.toHaveBeenCalled();
   });
@@ -271,7 +271,7 @@ describe('AssistantActionService.confirm', () => {
   it("does not let another user confirm someone's card", async () => {
     const s = setup();
     const proposed = await s.propose();
-    await expect(s.service.confirm(auth(['lead.update'], 'user-2'), proposed.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(s.service.confirm(auth(['lead.edit', 'lead.outreach', 'duplicate.merge'], 'user-2'), proposed.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(s.update.run).not.toHaveBeenCalled();
   });
 

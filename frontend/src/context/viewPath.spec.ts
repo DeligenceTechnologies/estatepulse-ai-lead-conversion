@@ -11,8 +11,10 @@ describe('view <-> path', () => {
   });
 
   it('rejects paths that are not a view', () => {
-    for (const p of ['/', '/xyz', '/availability', '/my_availability/extra']) {
+    for (const p of ['/', '/xyz', '/my_availability/extra']) {
       expect(viewForPath(p)).toBeNull();
     }
+    // The old agent app's own page still opens, as Availability.
+    expect(viewForPath('/availability')).toBe('my_availability');
   });
 });

@@ -12,19 +12,19 @@ export class OrgSettingController {
   constructor(private readonly orgSettingService: OrgSettingService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_VIEW)
   find(@CurrentAuth() auth: AuthContext) {
     return this.orgSettingService.find(auth.organizationId);
   }
 
   @Patch()
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_EDIT)
   update(@CurrentAuth() auth: AuthContext, @Body() dto: UpdateOrgSettingDto) {
     return this.orgSettingService.update(auth.organizationId, dto);
   }
 
   @Put('lead-assignment')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_EDIT)
   setLeadAssignment(@CurrentAuth() auth: AuthContext, @Body() dto: LeadAssignmentDto) {
     return this.orgSettingService.setLeadAssignment(auth.organizationId, auth.userId, dto.assignToMe);
   }

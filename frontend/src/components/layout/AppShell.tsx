@@ -11,6 +11,9 @@ import { useAssistant } from '../assistant/AssistantProvider';
 
 const COLLAPSED_KEY = 'ep_sidebar_collapsed';
 
+/** Pages that fill the screen with a Save bar at the bottom, where the assistant's corner button would cover it. */
+const NO_CORNER_BUTTON = new Set(['roles']);
+
 function readCollapsed(): boolean {
   try {
     return localStorage.getItem(COLLAPSED_KEY) === '1';
@@ -57,9 +60,15 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
   // Every page but the home page (which is the assistant) gets the header button and the chat in the corner.
   const assistant = useAssistant();
   const showAssistant = assistant.availability === 'ready' && activeId !== 'assistant';
+  // Full-height editors with their own Save bar at the bottom: no corner button over it (the header's
+  // Ask RealtyVA button still opens the chat), and no room kept for it.
+  const showLauncher = showAssistant && !NO_CORNER_BUTTON.has(activeId ?? '');
 
+  // relative: an absolutely placed child with no positioned parent (a screen-reader-only label or
+  // table) is then clipped by this frame, instead of growing the document and giving the whole
+  // window, sidebar included, a second scrollbar beside the page's own.
   return (
-    <div className="flex h-screen bg-slate-950 text-slate-100 overflow-hidden font-sans selection:bg-emerald-500 selection:text-on-accent">
+    <div className="relative flex h-screen bg-slate-950 text-slate-100 overflow-hidden font-sans selection:bg-emerald-500 selection:text-on-accent">
       {mobileOpen && (
         <div className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] lg:hidden" onClick={() => setMobileOpen(false)} />
       )}
@@ -112,13 +121,13 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
 
         {/* Every view renders its own heading and actions below the navbar. With the assistant's
             corner button showing, the bottom of the page keeps room for it, so nothing ends up under it. */}
-        <main className={`app-canvas flex-1 overflow-y-auto custom-scrollbar ${showAssistant ? DOCK_SPACE : ''}`}>
+        <main className={`app-canvas flex-1 overflow-y-auto custom-scrollbar ${showLauncher ? DOCK_SPACE : ''}`}>
           {/* One broken page shows a message; the sidebar still works, and moving to another page tries again. */}
           <ErrorBoundary resetKey={activeId}>{children}</ErrorBoundary>
         </main>
       </div>
 
-      {showAssistant && <AssistantDock screen={current?.label} />}
+      {showAssistant && <AssistantDock screen={current?.label} launcher={showLauncher} />}
     </div>
   );
 };

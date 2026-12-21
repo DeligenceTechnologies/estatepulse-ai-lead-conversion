@@ -58,6 +58,10 @@ interface PhoneInputProps {
   /** Height (or vertical padding) and corners of the country box, to match. */
   shape?: string;
   size?: 'md' | 'sm' | 'xs';
+  /** Shown in the empty number box; by default an example number of the chosen country. */
+  placeholder?: string;
+  /** Width of the country box; narrower leaves the number more room. */
+  countryClassName?: string;
 }
 
 /**
@@ -80,6 +84,8 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
   inputClassName,
   shape = 'py-2.5 rounded-lg',
   size = 'md',
+  placeholder: placeholderText,
+  countryClassName = 'w-[6.75rem]',
 }) => {
   const [start] = useState(() => splitPhone(value, defaultPhoneCountry()));
   const [country, setCountry] = useState<CountryCode>(start.country);
@@ -143,7 +149,7 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
         disabled={disabled}
         shape={shape}
         size={size}
-        className="w-[6.75rem] shrink-0"
+        className={`${countryClassName} shrink-0`}
       />
       <input
         id={id}
@@ -159,7 +165,7 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
         disabled={disabled}
         required={required}
         maxLength={30}
-        placeholder={placeholder}
+        placeholder={placeholderText ?? placeholder}
         aria-invalid={invalid ? true : undefined}
         className={`${inputClassName} min-w-0 flex-1 ${invalid ? '!border-red-700' : ''}`}
       />

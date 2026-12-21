@@ -42,20 +42,20 @@ export class InCallBookingSettingsController {
   constructor(private readonly settings: InCallBookingSettingsService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
     return this.settings.status(auth.organizationId);
   }
 
   @Put()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   enable(@CurrentAuth() auth: AuthContext, @Body() body: EnableInCallBookingDto) {
     return this.settings.enable(auth.organizationId, body.eventTypeUri);
   }
 
   @Post('disable')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   disable(@CurrentAuth() auth: AuthContext) {
     return this.settings.disable(auth.organizationId);
   }

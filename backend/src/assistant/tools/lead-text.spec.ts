@@ -4,7 +4,7 @@ import { OptedOutError } from '@/telnyx/sms.service';
 import { sendLeadText, textBlocker, textNotes, type LeadTextDeps, type TextLead } from './lead-text';
 
 const ORG = 'org-1';
-const auth: AuthContext = { userId: 'user-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.update'] };
+const auth: AuthContext = { userId: 'user-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] };
 /** Noon in Austin: inside every texting window. */
 const NOON_AUSTIN = new Date('2026-11-25T18:00:00Z');
 /** 22:00 in Austin: after the office's quiet hours start at 21:00. */

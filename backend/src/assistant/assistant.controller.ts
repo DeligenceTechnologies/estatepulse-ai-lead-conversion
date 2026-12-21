@@ -45,7 +45,7 @@ export class AssistantController {
 
   /** Settings > Ask RealtyVA: the office's switch, monthly limit and microphone, with this month's spend. */
   @Get('settings')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_VIEW)
   async getSettings(@CurrentAuth() auth: AuthContext) {
     const [settings, usage, rolesWithAccess] = await Promise.all([
       this.settings.get(auth.organizationId),
@@ -56,7 +56,7 @@ export class AssistantController {
   }
 
   @Put('settings')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.ASSISTANT_MANAGE)
   async updateSettings(@CurrentAuth() auth: AuthContext, @Body() body: UpdateAssistantSettingsDto) {
     const settings = await this.settings.update(auth, body);
     const [usage, rolesWithAccess] = await Promise.all([this.usage.summary(auth.organizationId), this.settings.rolesWithAccess(auth.organizationId)]);
@@ -65,7 +65,7 @@ export class AssistantController {
 
   /** Everything the assistant did in the office, for owners to review. */
   @Get('log')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_VIEW)
   log(@CurrentAuth() auth: AuthContext, @Query('before') before?: string) {
     const cursor = before ? new Date(before) : undefined;
     return this.settings.log(auth, (tool) => this.registry.label(tool), cursor && !Number.isNaN(cursor.getTime()) ? cursor : undefined);

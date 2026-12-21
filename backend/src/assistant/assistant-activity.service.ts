@@ -122,7 +122,7 @@ export class AssistantActivityService {
         take: limit,
         select: { id: true, startsAt: true, updatedAt: true, lead: { select: LEAD_NAME } },
       }),
-      auth.permissions.includes(PERMISSIONS.INTEGRATION_READ)
+      auth.permissions.includes(PERMISSIONS.INTEGRATION_VIEW)
         ? this.prisma.integrationSyncRun.findMany({
             where: { orgId, status: { in: ['succeeded', 'failed'] }, finishedAt: window },
             orderBy: { finishedAt: 'desc' },
@@ -213,7 +213,7 @@ export class AssistantActivityService {
       alerts: (connections?.apps ?? [])
         .filter((a): a is typeof a & { state: 'needs_reconnect' | 'error' } => a.state === 'needs_reconnect' || a.state === 'error')
         .map((a) => ({ app: a.label, state: a.state, message: a.impact, reconnectPath: a.reconnectPath })),
-      canReconnect: connections?.canReconnect ?? auth.permissions.includes(PERMISSIONS.INTEGRATION_UPDATE),
+      canReconnect: connections?.canReconnect ?? auth.permissions.includes(PERMISSIONS.INTEGRATION_CONNECT),
       items: page,
       nextCursor: more && page.length > 0 ? page[page.length - 1].at : null,
     };

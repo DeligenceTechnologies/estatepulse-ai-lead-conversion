@@ -28,19 +28,19 @@ export class BillingController {
   }
 
   @Get('subscription')
-  @RequirePermissions(PERMISSIONS.BILLING_READ)
+  @RequirePermissions(PERMISSIONS.BILLING_VIEW)
   subscription(@CurrentAuth() auth: AuthContext) {
     return this.billing.subscription(auth.organizationId);
   }
 
   @Get('usage')
-  @RequirePermissions(PERMISSIONS.BILLING_READ)
+  @RequirePermissions(PERMISSIONS.BILLING_VIEW)
   usage(@CurrentAuth() auth: AuthContext) {
     return this.billing.usage(auth.organizationId);
   }
 
   @Get('invoices')
-  @RequirePermissions(PERMISSIONS.BILLING_READ)
+  @RequirePermissions(PERMISSIONS.BILLING_VIEW)
   invoices(@CurrentAuth() auth: AuthContext, @Query() query: ListQuery) {
     return this.billing.invoices(auth.organizationId, query);
   }
@@ -53,7 +53,7 @@ export class BillingController {
   }
 
   @Get('checkout/:sessionId')
-  @RequirePermissions(PERMISSIONS.BILLING_READ)
+  @RequirePermissions(PERMISSIONS.BILLING_VIEW)
   checkoutStatus(@CurrentAuth() auth: AuthContext, @Param() params: CheckoutStatusParams) {
     return this.checkout.checkoutStatus(auth, params.sessionId);
   }

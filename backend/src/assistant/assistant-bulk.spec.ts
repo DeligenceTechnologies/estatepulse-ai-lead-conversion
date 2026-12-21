@@ -6,7 +6,7 @@ import { AssistantBulkRunner } from './assistant-bulk.runner';
 
 const ORG = 'org-1';
 const OWNER = 'owner-1';
-const owner: AuthContext = { userId: OWNER, organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.update', 'assistant.bulk'] };
+const owner: AuthContext = { userId: OWNER, organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge', 'assistant.bulk'] };
 
 interface Item {
   id: string;
@@ -80,7 +80,7 @@ function store(opts: { total?: number; bulkStatus?: string | null; status?: stri
 }
 
 function worker(db: ReturnType<typeof store>, runOne: (leadId: string) => Promise<unknown>) {
-  const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.update'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, bulk: { runOne: vi.fn((_c: unknown, _i: unknown, id: string) => runOne(id)) } };
+  const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, bulk: { runOne: vi.fn((_c: unknown, _i: unknown, id: string) => runOne(id)) } };
   const registry = {
     get: () => tool,
     allows: async (a: AuthContext, t: any) => t.permissions.every((p: string) => a.permissions.includes(p)),
@@ -133,7 +133,7 @@ describe('the bulk job', () => {
   });
 
   it('stops when the approver has lost the permission, or is gone', async () => {
-    const lost = store({ total: 12, roles: [{ isSystem: false, permissions: ['lead.update'] }] });
+    const lost = store({ total: 12, roles: [{ isSystem: false, permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] }] });
     await worker(lost, async () => undefined).w.runAction(ORG, 'act-1');
     expect(lost.action.bulkStatus).toBe('stopped');
     expect(lost.items.every((i) => i.status === 'not_attempted')).toBe(true);
@@ -153,12 +153,12 @@ describe('the bulk job', () => {
   });
 
   it('stops when the approver may no longer use the assistant, even with every other permission', async () => {
-    const db = store({ total: 12, roles: [{ isSystem: false, permissions: ['lead.read', 'lead.update', 'assistant.bulk'] }] });
+    const db = store({ total: 12, roles: [{ isSystem: false, permissions: ['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'assistant.bulk'] }] });
     const { w, tool } = worker(db, async () => undefined);
     await w.runAction(ORG, 'act-1');
     expect(tool.bulk.runOne).not.toHaveBeenCalled();
     expect(db.action.bulkStatus).toBe('stopped');
-    const allowed = store({ total: 12, roles: [{ isSystem: false, permissions: ['lead.read', 'lead.update', 'assistant.bulk', 'assistant.use'] }] });
+    const allowed = store({ total: 12, roles: [{ isSystem: false, permissions: ['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'assistant.bulk', 'assistant.use'] }] });
     await worker(allowed, async () => undefined).w.runAction(ORG, 'act-1');
     expect(allowed.action.bulkStatus).toBe('done');
   });
@@ -175,7 +175,7 @@ describe('the bulk job', () => {
 
 describe('approving a bulk card', () => {
   function service(db: ReturnType<typeof store>) {
-    const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.update'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, bulk: { runOne: vi.fn() } };
+    const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, bulk: { runOne: vi.fn() } };
     const registry = { get: () => tool, allows: async () => true, denial: async () => null, switchedOff: () => false };
     const runner = { start: vi.fn() };
     const svc = new AssistantActionService(db as any, registry as any, {} as any, { quietly: vi.fn() } as any, { forThread: () => ({}) } as any, runner as any);
@@ -198,7 +198,7 @@ describe('approving a bulk card', () => {
   it('above ten leads, refuses a user without assistant.bulk', async () => {
     const db = store({ total: 12, status: 'proposed', bulkStatus: null });
     const { svc } = service(db);
-    await expect(svc.confirm({ ...owner, permissions: ['lead.update'] }, 'act-1', { count: 12 })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(svc.confirm({ ...owner, permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] }, 'act-1', { count: 12 })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('up to ten leads, approves like any card, without a count', async () => {
@@ -223,7 +223,7 @@ describe('approving a bulk card', () => {
     const bulk = { leadIds: Array.from({ length: 12 }, (_, i) => `lead-${i}`), skipped: { 'already paused': 2 }, sample: ['A', 'B'] };
     const make = (auth: AuthContext) => {
       const db = store({ total: 12, status: 'proposed', bulkStatus: null });
-      const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.update'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, preview: vi.fn(async () => ({ title: 'Pause AI outreach to 12 leads', bulk })), bulk: { runOne: vi.fn() } };
+      const tool = { name: 'leads_outreach_pause', tier: 'write', permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'], input: { safeParse: (v: unknown) => ({ success: true, data: v }) }, preview: vi.fn(async () => ({ title: 'Pause AI outreach to 12 leads', bulk })), bulk: { runOne: vi.fn() } };
       const svc = new AssistantActionService(db as any, { get: () => tool, allows: async () => true, denial: async () => null, switchedOff: () => false } as any, {} as any, { quietly: vi.fn() } as any, { forThread: () => ({}) } as any, { start: vi.fn() } as any);
       return { db, run: () => svc.handle(auth, 'thread-1', 'msg-1', { id: 'tu-1', name: 'leads_outreach_pause', input: { filter: {} } }) };
     };
@@ -232,7 +232,7 @@ describe('approving a bulk card', () => {
     expect(ok.db.assistantAction.create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: 'proposed', bulkTotal: 12, preview: expect.objectContaining({ bulk: { total: 12, sample: ['A', 'B'], skipped: { 'already paused': 2 } } }) }) });
     const frozen = (ok.db.assistantActionItem.createMany.mock.calls[0] as any[])[0].data;
     expect(frozen.map((r: any) => [r.leadId, r.position])).toEqual(bulk.leadIds.map((id, i) => [id, i]));
-    const refused = make({ ...owner, permissions: ['lead.update'] });
+    const refused = make({ ...owner, permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] });
     await refused.run();
     expect(refused.db.assistantAction.create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: 'failed', error: expect.stringContaining('Roles & Permissions') }) });
     expect(refused.db.assistantActionItem.createMany).not.toHaveBeenCalled();

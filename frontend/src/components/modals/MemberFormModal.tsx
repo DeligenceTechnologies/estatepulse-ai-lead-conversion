@@ -1,17 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   CheckCircle2,
   Eye,
   EyeOff,
   MailWarning,
-  Save,
-  Clock,
-  Gauge,
-  Globe,
-  MapPin,
-  PhoneForwarded,
   ShieldCheck,
   UserCog,
   UserPlus,
@@ -148,6 +143,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   // A field's problem shows once it has been left, or the form was submitted.
   const [touched, setTouched] = useState<Partial<Record<ContactField, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
+  /** A server answer about one field (email taken, phone taken): shown under that field until it changes. */
+  const [serverProblem, setServerProblem] = useState<{ field: ContactField; message: string } | null>(null);
 
   const isSelf = editing && member.id === currentUserId;
   const leadCap = Number(maxLeads);
@@ -201,7 +198,15 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     email: !editing || 'email' in pending ? emailError(email, { allowDisposable: false }) : null,
     phone: phoneError(phone),
   };
-  const shown = (f: ContactField): string | null => (submitted || touched[f] ? problems[f] : null);
+  const shown = (f: ContactField): string | null =>
+    (submitted || touched[f] ? problems[f] : null) ?? (serverProblem?.field === f ? serverProblem.message : null);
+
+  /** Scroll to a field and put the cursor in it. */
+  const goTo = (f: ContactField): void => {
+    const el = document.getElementById(FIELD_IDS[f]);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el?.focus({ preventScroll: true });
+  };
   const leave = (f: ContactField) => () => setTouched((t) => (t[f] ? t : { ...t, [f]: true }));
   const fieldClass = (f: ContactField): string => `${field} ${shown(f) ? '!border-rose-500/70' : ''}`;
 
@@ -213,7 +218,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     const firstProblem = CONTACT_FIELDS.find((f) => problems[f]);
     if (firstProblem) {
       setError(problems[firstProblem]);
-      document.getElementById(FIELD_IDS[firstProblem])?.focus();
+      goTo(firstProblem);
       return;
     }
     if (roleIds.length === 0) {
@@ -239,6 +244,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
 
     setSaving(true);
     setError(null);
+    setServerProblem(null);
     setPlanLimited(false);
     try {
       if (editing) {
@@ -268,9 +274,16 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setCreated(result);
       setSaving(false);
     } catch (err) {
-      setError(messageFor(err));
+      const message = messageFor(err);
+      setError(message);
       setPlanLimited(isPlanRestriction(err));
       setSaving(false);
+      // An email or a number already in use: also under that field, and take them there.
+      const field: ContactField | null = /phone/i.test(message) && /already|exists|used/i.test(message) ? 'phone' : /email/i.test(message) && /already|exists|used/i.test(message) ? 'email' : null;
+      if (field) {
+        setServerProblem({ field, message });
+        goTo(field);
+      }
     }
   };
 
@@ -283,21 +296,19 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       aria-modal="true"
       aria-labelledby="member-form-title"
     >
-      <div className="relative w-full max-w-2xl bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden text-slate-100 max-h-[90vh] flex flex-col">
-        <div className="p-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between shrink-0">
+      <div
+        className={`relative w-full ${created ? 'max-w-lg' : 'max-w-5xl'} bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden text-slate-100 max-h-[94vh] flex flex-col`}
+      >
+        <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-600/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30 shrink-0">
               <Icon className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h3 id="member-form-title" className="text-base font-bold text-white truncate">
-                {editing ? `Edit ${member.firstName} ${member.lastName}` : 'Add Member'}
+                {editing ? `Edit ${member.firstName} ${member.lastName}` : 'Add member'}
               </h3>
-              <p className="text-xs text-slate-400">
-                {editing
-                  ? 'Profile, work setup, schedule and access.'
-                  : 'Creates an account and emails them a link to choose their password.'}
-              </p>
+              <p className="text-xs text-slate-400">{editing ? 'Profile, schedule and access.' : 'They get an email with a link to set their password.'}</p>
             </div>
           </div>
           <IconButton onClick={close} disabled={saving} aria-label="Close" className="shrink-0" icon={<X />} />
@@ -306,25 +317,15 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
         {created ? (
           <CreatedResult member={created} onDone={onClose} />
         ) : (
-          <form onSubmit={(e) => void handleSubmit(e)} className="p-5 pb-0 space-y-6 text-xs overflow-y-auto custom-scrollbar">
-            {error && (
-              <div role="alert" className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2">
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-400 mt-0.5 shrink-0" />
-                <span className="text-rose-200 leading-relaxed">
-                  {error}
-                  {planLimited && (
-                    <button type="button" onClick={() => navigate('/pricing')} className="ml-1.5 font-semibold text-emerald-300 hover:underline cursor-pointer">
-                      View plans
-                    </button>
-                  )}
-                </span>
-              </div>
-            )}
+          <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col min-h-0 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 space-y-5">
 
+            <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2">
+              <div className="space-y-5 min-w-0">
             <Section title="Profile">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={label} htmlFor="member-first-name">First Name</label>
+                  <label className={label} htmlFor="member-first-name">First name</label>
                   <input
                     id="member-first-name"
                     className={fieldClass('firstName')}
@@ -340,7 +341,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   <FieldProblem message={shown('firstName')} />
                 </div>
                 <div>
-                  <label className={label} htmlFor="member-last-name">Last Name</label>
+                  <label className={label} htmlFor="member-last-name">Last name</label>
                   <input
                     id="member-last-name"
                     className={fieldClass('lastName')}
@@ -357,7 +358,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3">
+              <div className="grid gap-3">
                 <div>
                   <label className={label} htmlFor="member-email">Email</label>
                   <input
@@ -365,7 +366,10 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     type="email"
                     className={fieldClass('email')}
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (serverProblem?.field === 'email') setServerProblem(null);
+                    }}
                     onBlur={leave('email')}
                     aria-invalid={shown('email') ? true : undefined}
                     autoComplete="off"
@@ -374,7 +378,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     required
                     disabled={saving}
                   />
-                  <FieldProblem message={shown('email')} hint="This is what they sign in with." />
+                  <FieldProblem message={shown('email')} hint="Used to sign in." />
                 </div>
                 <div>
                   <label className={label} htmlFor="member-phone" id="member-phone-label">
@@ -384,7 +388,10 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     id="member-phone"
                     labelledBy="member-phone-label"
                     value={phone}
-                    onChange={setPhone}
+                    onChange={(v) => {
+                      setPhone(v);
+                      if (serverProblem?.field === 'phone') setServerProblem(null);
+                    }}
                     onBlur={leave('phone')}
                     invalid={Boolean(shown('phone'))}
                     required
@@ -392,17 +399,18 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     inputClassName={field}
                     shape="py-2 rounded-lg"
                     size="sm"
+                    placeholder="9999999999"
+                    countryClassName="w-[5.75rem]"
                   />
-                  <FieldProblem message={shown('phone')} hint="Pick the country, then type the number." />
+                  <FieldProblem message={shown('phone')} />
                 </div>
               </div>
             </Section>
 
-            <Section title="Work setup" hint="Used for routing and scheduling">
+            <Section title="Work setup">
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <label className={label} htmlFor="member-timezone">
-                    <Globe className="inline w-3 h-3 mr-1 -mt-0.5 text-slate-500" />
                     Timezone
                   </label>
                   <TimezoneSelect
@@ -412,16 +420,15 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     onChange={setTimezone}
                     disabled={saving}
                   />
-                  <p className="text-slate-500 mt-1">Their working hours are read in this zone.</p>
                 </div>
                 <div>
                   <label className={label} htmlFor="member-max-leads">
-                    <Gauge className="inline w-3 h-3 mr-1 -mt-0.5 text-slate-500" />
                     Lead capacity
                   </label>
                   <div className="relative">
                     <input
                       id="member-max-leads"
+                      title="The most leads they hold at once. 0 = none."
                       type="number"
                       inputMode="numeric"
                       min={0}
@@ -436,31 +443,13 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                       active leads
                     </span>
                   </div>
-                  <p className="text-slate-500 mt-1">The most leads they hold at once. 0 = they take none.</p>
                 </div>
               </div>
             </Section>
 
-            <Section title="Live call transfers" hint="Hot leads put through to their phone during an AI call">
-              <label className="flex items-start gap-2 text-slate-300 cursor-pointer w-fit">
-                <input
-                  type="checkbox"
-                  checked={liveTransfers}
-                  onChange={(e) => setLiveTransfers(e.target.checked)}
-                  disabled={saving}
-                  className="accent-emerald-500 mt-0.5"
-                />
-                <span>
-                  <PhoneForwarded className="inline w-3 h-3 mr-1 -mt-0.5 text-slate-500" />
-                  Takes live transfers
-                  <span className="block text-slate-500 font-normal">
-                    Their phone rings, inside their working hours, when a ready lead is on an AI call. Picking up puts them straight through to the lead.
-                  </span>
-                </span>
-              </label>
+            <Section title="Coverage">
               <div>
                 <label className={label} htmlFor="member-areas">
-                  <MapPin className="inline w-3 h-3 mr-1 -mt-0.5 text-slate-500" />
                   Areas they cover
                 </label>
                 <input
@@ -473,40 +462,48 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   aria-required="true"
                   disabled={saving}
                 />
-                <p className="text-slate-500 mt-1">ZIP codes or cities, separated by commas. At least one.</p>
+                <p className="text-slate-500 mt-1">ZIP codes or cities, comma-separated.</p>
               </div>
+              <label className="flex items-start gap-2 text-slate-300 cursor-pointer w-fit">
+                <input
+                  type="checkbox"
+                  checked={liveTransfers}
+                  onChange={(e) => setLiveTransfers(e.target.checked)}
+                  disabled={saving}
+                  className="accent-emerald-500 mt-0.5"
+                />
+                <span>
+                  <span className="font-semibold">Takes live transfers</span>
+                  <span className="block text-slate-500 font-normal">Their phone rings when a ready lead is on an AI call, in working hours.</span>
+                </span>
+              </label>
             </Section>
 
-            <Section title="Working hours" hint="Default: Mon–Fri, 9 AM – 6 PM">
-              <div className="flex items-center gap-1.5 text-slate-500 -mt-1">
-                <Clock className="w-3 h-3" />
-                Times are in {timezone.replace(/_/g, ' ')}.
               </div>
+              <div className="space-y-5 min-w-0">
+            <Section title="Working hours" hint={timezone.replace(/_/g, ' ')}>
+              <p className="text-2xs text-slate-500 leading-relaxed">
+                Saved in RealtyVA; the calendar does not change them. Live transfers ring this member only inside these hours.
+              </p>
               <WorkingHoursEditor value={workingHours} onChange={setWorkingHours} disabled={saving} />
             </Section>
 
             <Section title="Access">
               <div>
-                <div className="flex items-baseline justify-between mb-1">
-                  <span className="block text-slate-300 font-semibold" id="member-roles-label">Roles</span>
-                  <span className="text-2xs text-slate-500">{roleIds.length} selected</span>
-                </div>
-                <RolePicker
-                  roles={roles}
-                  selected={roleIds}
-                  onChange={setRoleIds}
-                  disabled={saving || isSelf}
-                />
+                <span className="block text-slate-300 font-semibold mb-1" id="member-roles-label">
+                  Roles
+                </span>
+                <RoleMultiSelect roles={roles} selected={roleIds} onChange={setRoleIds} disabled={saving || isSelf} />
                 <p className="text-slate-500 mt-1">
                   {isSelf
                     ? 'You cannot change your own roles.'
-                    : 'Pick one or more. They get every permission of each role — manage roles under Roles & Permissions.'}
+                    : 'They get every permission of each role.'}
                 </p>
               </div>
               {editing ? (
                 <div>
                   <label className={label} htmlFor="member-password">
-                    New Password (optional)
+                    New password (optional)
                   </label>
                   <div className="relative">
                     <input
@@ -531,14 +528,27 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   </div>
                   <p className="text-slate-500 mt-1">Leave empty to keep their current password.</p>
                 </div>
-              ) : (
-                <p className="bg-slate-950/60 border border-slate-800 rounded-lg p-3 text-slate-400 leading-relaxed">
-                  A secure password is generated automatically and emailed to them together with their sign-in email.
-                </p>
-              )}
+              ) : null}
             </Section>
 
-            <div className="sticky bottom-0 -mx-5 px-5 py-3 bg-slate-900 border-t border-slate-800 flex justify-end gap-2">
+              </div>
+            </div>
+            </div>
+            <div className="shrink-0 px-5 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-end gap-2">
+              {/* The one place a failed save is told: next to Save, seen wherever the form is scrolled to. */}
+              {error && !saving && (
+                <p role="alert" className="mr-auto min-w-0 flex items-start gap-1.5 text-rose-300 leading-relaxed">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden />
+                  <span className="min-w-0">
+                    Not saved: {error}
+                    {planLimited && (
+                      <button type="button" onClick={() => navigate('/pricing')} className="ml-1.5 font-semibold text-emerald-300 hover:underline cursor-pointer">
+                        View plans
+                      </button>
+                    )}
+                  </span>
+                </p>
+              )}
               <Button variant="secondary" onClick={close} disabled={saving}>
                 Cancel
               </Button>
@@ -547,9 +557,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 disabled={nothingToSave}
                 loading={saving}
                 title={nothingToSave ? 'Nothing has changed yet' : undefined}
-                icon={<Save />}
               >
-                {editing ? 'Save changes' : 'Add Member'}
+                {editing ? 'Save changes' : 'Add member'}
               </Button>
             </div>
           </form>
@@ -559,58 +568,130 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   );
 };
 
-/** Multi-select of the organization's roles, as toggleable rows (Owner first). */
-const RolePicker: React.FC<{
+/**
+ * The organization's roles as a dropdown with a tick per role, so several can be picked (Owner first).
+ * The closed box lists what is picked. The list is fixed to the window, measured from the box, so the
+ * form's scrolling body never clips it; it opens upward when there is no room below.
+ */
+const RoleMultiSelect: React.FC<{
   roles: Role[];
   selected: string[];
   onChange: (ids: string[]) => void;
   disabled: boolean;
 }> = ({ roles, selected, onChange, disabled }) => {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<React.CSSProperties>({});
+  const boxRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const place = (): void => {
+    const r = boxRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const below = window.innerHeight - r.bottom;
+    const up = below < 260 && r.top > below;
+    setPos(up ? { position: 'fixed', left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6 } : { position: 'fixed', left: r.left, width: r.width, top: r.bottom + 6 });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent): void => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    // Captured and stopped, so Escape closes this list and not the dialog around it.
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    const onScroll = (e: Event): void => {
+      if (!listRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', place);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open]);
+
   if (roles.length === 0) {
     return <p className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-500">No roles available</p>;
   }
-  const toggle = (id: string): void =>
-    onChange(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
+  const toggle = (id: string): void => onChange(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
+  const picked = roles.filter((r) => selected.includes(r.id));
+
   return (
-    <div
-      role="group"
-      aria-labelledby="member-roles-label"
-      className="bg-slate-950 border border-slate-800 rounded-lg divide-y divide-slate-800/70 max-h-48 overflow-y-auto custom-scrollbar"
-    >
-      {roles.map((role) => {
-        const on = selected.includes(role.id);
-        return (
-          <button
-            key={role.id}
-            type="button"
-            role="checkbox"
-            aria-checked={on}
-            onClick={() => toggle(role.id)}
-            disabled={disabled}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors ${
-              on ? 'bg-emerald-500/5' : ''
-            } ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:bg-slate-800/40'}`}
-          >
-            <span
-              className={`w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 ${
-                on ? 'bg-emerald-600 border-emerald-500 text-on-accent' : 'border-slate-600'
-              }`}
-            >
-              {on && <Check className="w-3 h-3" strokeWidth={3} />}
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className={`flex items-center gap-1 font-semibold ${on ? 'text-white' : 'text-slate-300'}`}>
-                {role.isSystem && <ShieldCheck className="w-3 h-3 text-emerald-400" />}
-                {role.name}
+    <div ref={boxRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-labelledby="member-roles-label"
+        disabled={disabled}
+        onClick={() => {
+          if (!open) place();
+          setOpen((o) => !o);
+        }}
+        className={`${field} min-h-[2.375rem] flex items-center gap-2 text-left ${open ? '!border-emerald-500' : ''} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+      >
+        <span className="flex-1 min-w-0 flex flex-wrap gap-1">
+          {picked.length === 0 ? (
+            <span className="text-slate-500">Choose roles</span>
+          ) : (
+            picked.map((r) => (
+              <span key={r.id} className="inline-flex items-center rounded-md bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 text-2xs font-semibold text-emerald-200">
+                {r.name}
               </span>
-              {role.description && <span className="block text-2xs text-slate-500 truncate">{role.description}</span>}
-            </span>
-            <span className="text-2xs text-slate-500 shrink-0">
-              {role.isSystem ? 'Full access' : `${role.permissions.length} permissions`}
-            </span>
-          </button>
-        );
-      })}
+            ))
+          )}
+        </span>
+        <ChevronDown className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+
+      {open && (
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-multiselectable="true"
+          aria-labelledby="member-roles-label"
+          style={pos}
+          className="z-[60] max-h-60 overflow-y-auto custom-scrollbar rounded-lg border border-slate-700 bg-slate-900 shadow-2xl py-1"
+        >
+          {roles.map((role) => {
+            const on = selected.includes(role.id);
+            return (
+              <button
+                key={role.id}
+                type="button"
+                role="option"
+                aria-selected={on}
+                onClick={() => toggle(role.id)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs cursor-pointer transition-colors ${on ? 'bg-emerald-500/5' : 'hover:bg-slate-800/60'}`}
+              >
+                <span className={`w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 ${on ? 'bg-emerald-600 border-emerald-500 text-on-accent' : 'border-slate-600'}`}>
+                  {on && <Check className="w-3 h-3" strokeWidth={3} />}
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className={`flex items-center gap-1 font-semibold ${on ? 'text-white' : 'text-slate-300'}`}>
+                    {role.isSystem && <ShieldCheck className="w-3 h-3 text-emerald-400" aria-hidden />}
+                    {role.name}
+                  </span>
+                  {role.description && <span className="block text-2xs text-slate-500 truncate">{role.description}</span>}
+                </span>
+                <span className="text-2xs text-slate-500 shrink-0">{role.isSystem ? 'Full access' : `${role.permissions.length} permissions`}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

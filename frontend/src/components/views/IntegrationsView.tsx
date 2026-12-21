@@ -107,7 +107,7 @@ const Section: React.FC<{ title: string; count: number; children: React.ReactNod
  */
 export const IntegrationsView: React.FC = () => {
   const { can } = useAuth();
-  const canEdit = can('integration.update');
+  const canEdit = can('integration.connect');
   const [params, setParams] = useSearchParams();
   const openId = params.get('integration');
 

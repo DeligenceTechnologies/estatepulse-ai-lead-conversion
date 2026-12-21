@@ -1,23 +1,42 @@
 import { Prisma } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
-import { DEFAULT_ROLES, PERMISSIONS } from '@/role/permissions';
+import { PERMISSIONS, type Permission } from '@/role/permissions';
 import { AWAITING_CONSENT_REVIEW } from './consent';
 
-/** The role that makes a user someone leads are handed to. */
-export const AGENT_ROLE_WHERE = {
+/**
+ * A role that makes its holder someone leads, live transfers and chats are handed to: one with
+ * lead.receive, whatever its name. The Owner role is left out on purpose (it holds every permission,
+ * and owners are not handed leads); an owner who also works leads holds such a role as well.
+ */
+export const LEAD_TAKER_ROLE_WHERE = {
   isSystem: false,
-  name: { equals: DEFAULT_ROLES.AGENT.name, mode: 'insensitive' },
+  permissions: { has: PERMISSIONS.LEAD_RECEIVE },
 } satisfies Prisma.RoleWhereInput;
 
-export const canReadAllLeads = (auth: AuthContext) => auth.permissions.includes(PERMISSIONS.LEAD_READ);
+export const canReadAllLeads = (auth: AuthContext) => auth.permissions.includes(PERMISSIONS.LEAD_VIEW_ALL);
 
-/** Everyone with lead.read sees every lead (merged-away ones aside); anyone else only the leads assigned to them. */
+/** With lead.view_all every lead (merged-away ones aside); anyone else only the leads assigned to them. */
 export const visibleLeads = (auth: AuthContext) =>
   ({
     orgId: auth.organizationId,
     // A lead merged into another is kept only for undo and history; the person lives on the survivor.
     mergedIntoId: null,
     ...(canReadAllLeads(auth) ? {} : { assignedToId: auth.userId }),
+  }) satisfies Prisma.LeadWhereInput;
+
+/**
+ * Whether a page with its own whole-office permission (Call History's call.view_all, Chat History's
+ * conversation.view_all, the Dashboard's, Appointments') shows every lead to the caller: with it, or
+ * with lead.view_all, which already opens every lead and its calls and texts.
+ */
+export const seesWholeOffice = (auth: AuthContext, pageAll: Permission) => canReadAllLeads(auth) || auth.permissions.includes(pageAll);
+
+/** visibleLeads for such a page. */
+export const leadsSeenOn = (auth: AuthContext, pageAll: Permission) =>
+  ({
+    orgId: auth.organizationId,
+    mergedIntoId: null,
+    ...(seesWholeOffice(auth, pageAll) ? {} : { assignedToId: auth.userId }),
   }) satisfies Prisma.LeadWhereInput;
 
 /**

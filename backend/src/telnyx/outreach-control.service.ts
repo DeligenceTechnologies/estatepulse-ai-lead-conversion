@@ -118,7 +118,7 @@ export class OutreachControlService {
       pausedAt: byPerson ? byPerson.createdAt.toISOString() : null,
       pausedBy: who ? fullName(who.firstName, who.lastName, who.email) : null,
       reason: byPerson?.reason ?? null,
-      canControl: auth.permissions.includes(PERMISSIONS.LEAD_UPDATE),
+      canControl: auth.permissions.includes(PERMISSIONS.LEAD_OUTREACH),
       ...control,
     };
   }
