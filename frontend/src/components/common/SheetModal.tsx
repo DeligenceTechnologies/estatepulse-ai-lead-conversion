@@ -7,6 +7,9 @@ import { IconButton } from './Button';
 /** A discard question is on screen. Shared, so Escape and then a form's Cancel do not stack two. */
 let asking = false;
 
+/** The dialogs on screen, the newest last: Escape closes only the one on top. */
+const openDialogs: object[] = [];
+
 /**
  * A close that asks "Discard your changes?" first while `dirty`, and closes straight away
  * otherwise. For a form's own Cancel button, so it asks the same question as Escape and the
@@ -62,10 +65,26 @@ export const SheetModal: React.FC<{
   const requestClose = useConfirmClose(dirty, onClose);
   const pressedOnBackdrop = useRef(false);
 
+  // Escape closes the dialog on top only. It listens first (capture) and marks the key as handled,
+  // so a window underneath (the lead details, a full-screen builder) that checks `defaultPrevented`
+  // stays open.
+  const me = useRef({});
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const id = me.current;
+    openDialogs.push(id);
+    return () => {
+      const i = openDialogs.lastIndexOf(id);
+      if (i >= 0) openDialogs.splice(i, 1);
+    };
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || openDialogs[openDialogs.length - 1] !== me.current) return;
+      e.preventDefault();
+      requestClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [requestClose]);
 
   useEffect(() => {

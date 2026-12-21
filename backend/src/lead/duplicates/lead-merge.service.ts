@@ -6,6 +6,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { EventsBus } from '@/events/events.bus';
 import { type Actor, LeadStateService } from '@/lead/lead-state.service';
 import { MERGE_LEAD_SELECT, resolveMerge, restoreFromSnapshot, snapshotForUndo } from './merge-rules';
+import { answerDuplicateNote, MERGED_DUPLICATE_REASON, NOT_DUPLICATE_REASON } from './duplicate-note';
 
 type Tx = Prisma.TransactionClient;
 
@@ -229,12 +230,8 @@ export class LeadMergeService {
         update: {},
       });
     }
-    // The possible-duplicate note on the survivor is answered.
-    await tx.$executeRaw`
-      UPDATE leads SET review_reasons = ARRAY(SELECT r FROM unnest(review_reasons) AS r WHERE r NOT LIKE 'Possible duplicate%'),
-                       needs_review = EXISTS (SELECT 1 FROM unnest(review_reasons) AS r WHERE r NOT LIKE 'Possible duplicate%'),
-                       updated_at = now()
-       WHERE id = ${survivorId}::uuid AND EXISTS (SELECT 1 FROM unnest(review_reasons) AS r WHERE r LIKE 'Possible duplicate%')`;
+    // The possible-duplicate note on the survivor is answered, unless another open pair still asks it.
+    await answerDuplicateNote(tx, orgId, [survivorId], MERGED_DUPLICATE_REASON);
   }
 
   /**
@@ -304,6 +301,8 @@ export class LeadMergeService {
           update: { status: 'dismissed', resolvedAt: new Date(), resolvedById: actor.type === 'user' ? (actor.id ?? null) : null },
         });
         await tx.leadMerge.update({ where: { id: log.id }, data: { undoneAt: new Date(), undoneById: actor.type === 'user' ? (actor.id ?? null) : null } });
+        // The restored leads may carry their old "Possible duplicate" warning; the pair is now dismissed, so it is answered.
+        await answerDuplicateNote(tx, orgId, [log.survivorId, log.mergedId], NOT_DUPLICATE_REASON);
 
         for (const leadId of [log.survivorId, log.mergedId]) {
           await this.state.record(

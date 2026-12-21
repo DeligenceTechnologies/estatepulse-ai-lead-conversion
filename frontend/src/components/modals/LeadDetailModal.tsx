@@ -217,7 +217,8 @@ export const LeadDetailModal: React.FC = () => {
   // Esc closes the dossier, like every other dialog — but only the edit form while it is open on top.
   useEffect(() => {
     if (!selectedLeadId || editing) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelectedLeadId(null); };
+    // A popup on top (a merge confirm) takes Escape for itself and marks it handled.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) setSelectedLeadId(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedLeadId, setSelectedLeadId, editing]);

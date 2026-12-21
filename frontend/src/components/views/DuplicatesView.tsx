@@ -14,6 +14,8 @@ import {
 } from '../../utils/duplicatesApi';
 import { errorText } from '../common/SheetModal';
 import { Button } from '../common/Button';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { MergeSummary, NotSameSummary } from '../leads/MergeSummary';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { appendPage } from '../../lib/paging';
 import { PageLoader } from '../common/PageLoader';
@@ -116,37 +118,22 @@ const LeadSide: React.FC<{
 const PairCard: React.FC<{ pair: DuplicatePair; onDone: () => void }> = ({ pair, onDone }) => {
   const openLead = useOpenLead();
   const [keep, setKeep] = useState(pair.suggestedSurvivorId);
-  const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
-  const [armed, setArmed] = useState(false);
+  // Merge and "Not the same person" each wait for the user to confirm them in a popup.
+  const [confirming, setConfirming] = useState<'merge' | 'dismiss' | null>(null);
   const open = pair.status === 'open';
   const survivor = keep === pair.leadA.id ? pair.leadA : pair.leadB;
   const merged = keep === pair.leadA.id ? pair.leadB : pair.leadA;
 
+  /** Runs from the popup's Confirm; a failure stays in the popup, which says why. */
   const merge = async () => {
-    if (!armed) return setArmed(true);
-    setBusy('merge');
-    try {
-      await mergeDuplicate(pair.id, keep);
-      toast.success(`Merged — ${merged.name}'s history is now on ${survivor.name}. You can undo it from the lead.`);
-      window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
-      onDone();
-    } catch (e) {
-      toast.error(errorText(e));
-    } finally {
-      setBusy(null);
-      setArmed(false);
-    }
+    await mergeDuplicate(pair.id, keep);
+    toast.success(`Merged. ${merged.name}'s history is now on ${survivor.name}. You can undo it from ${survivor.name}'s lead page.`);
+    window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
   };
+  /** Runs from the popup's Confirm; a failure stays in the popup, which says why. */
   const dismiss = async () => {
-    setBusy('dismiss');
-    try {
-      await dismissDuplicate(pair.id);
-      onDone();
-    } catch (e) {
-      toast.error(errorText(e));
-    } finally {
-      setBusy(null);
-    }
+    await dismissDuplicate(pair.id);
+    toast.success('Marked as different people.');
   };
 
   return (
@@ -196,19 +183,11 @@ const PairCard: React.FC<{ pair: DuplicatePair; onDone: () => void }> = ({ pair,
             <span className="hidden sm:inline">— texts, calls, meetings and sources move over; blanks are filled, nothing is overwritten.</span>
           </p>
           <div className="flex-1" />
-          <Button variant="ghost" size="sm" icon={<X />} loading={busy === 'dismiss'} disabled={busy !== null} onClick={() => void dismiss()}>
+          <Button variant="ghost" size="sm" icon={<X />} onClick={() => setConfirming('dismiss')}>
             Not the same person
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<GitMerge />}
-            loading={busy === 'merge'}
-            disabled={busy !== null}
-            onClick={() => void merge()}
-            onBlur={() => setArmed(false)}
-          >
-            {armed ? 'Click again to merge' : 'Merge'}
+          <Button variant="primary" size="sm" icon={<GitMerge />} onClick={() => setConfirming('merge')}>
+            Merge
           </Button>
         </div>
       ) : (
@@ -216,6 +195,34 @@ const PairCard: React.FC<{ pair: DuplicatePair; onDone: () => void }> = ({ pair,
           {pair.status === 'merged' ? 'Merged' : 'Dismissed'}
           {pair.resolvedAt ? ` on ${formatDateTime(pair.resolvedAt)}` : ''}
         </p>
+      )}
+
+      {confirming === 'merge' && (
+        <ConfirmDialog
+          title="Merge these two leads?"
+          icon={<GitMerge className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+          confirmLabel="Confirm merge"
+          confirmIcon={<GitMerge />}
+          onConfirm={merge}
+          onCancel={() => setConfirming(null)}
+          // Merged: the pair is done and leaves the list (and the popup with it).
+          onDone={onDone}
+        >
+          <MergeSummary keep={survivor} remove={merged} undoHint="You can undo this later from the kept lead's page." />
+        </ConfirmDialog>
+      )}
+      {confirming === 'dismiss' && (
+        <ConfirmDialog
+          title="Not the same person?"
+          icon={<X className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />}
+          confirmLabel="Confirm"
+          onConfirm={dismiss}
+          onCancel={() => setConfirming(null)}
+          // Dismissed: the pair leaves this list for "Not duplicates".
+          onDone={onDone}
+        >
+          <NotSameSummary />
+        </ConfirmDialog>
       )}
     </div>
   );

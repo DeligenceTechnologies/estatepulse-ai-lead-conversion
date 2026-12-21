@@ -9,6 +9,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import { fullName, visibleLeads } from '../lead-scope';
+import { answerDuplicateNote, NOT_DUPLICATE_REASON } from './duplicate-note';
 import { DuplicateScannerService } from './duplicate-scanner.service';
 import { LeadMergeService } from './lead-merge.service';
 import { pickSurvivor } from './merge-rules';
@@ -171,16 +172,24 @@ export class DuplicatesController {
     return this.scanner.scanOrg(auth.organizationId);
   }
 
-  /** Two different people: the pair is never suggested again. */
+  /**
+   * Two different people: the pair is never suggested again, and each lead's "Possible duplicate"
+   * warning is taken off once no other open pair is left for it (duplicate-note.ts).
+   */
   @Post('duplicates/:id/dismiss')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.LEAD_READ, PERMISSIONS.LEAD_UPDATE)
   async dismiss(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    const r = await this.prisma.duplicateCandidate.updateMany({
-      where: { id, orgId: auth.organizationId, status: 'open' },
-      data: { status: 'dismissed', resolvedById: auth.userId, resolvedAt: new Date() },
+    const orgId = auth.organizationId;
+    await this.prisma.$transaction(async (tx) => {
+      const pair = await tx.duplicateCandidate.findFirst({ where: { id, orgId, status: 'open' }, select: { leadAId: true, leadBId: true } });
+      const r = await tx.duplicateCandidate.updateMany({
+        where: { id, orgId, status: 'open' },
+        data: { status: 'dismissed', resolvedById: auth.userId, resolvedAt: new Date() },
+      });
+      if (!pair || r.count === 0) throw new AppError('NOT_FOUND', 'No such open duplicate suggestion.');
+      await answerDuplicateNote(tx, orgId, [pair.leadAId, pair.leadBId], NOT_DUPLICATE_REASON);
     });
-    if (r.count === 0) throw new AppError('NOT_FOUND', 'No such open duplicate suggestion.');
     return { dismissed: true };
   }
 
