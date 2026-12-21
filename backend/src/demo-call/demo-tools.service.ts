@@ -25,6 +25,24 @@ const SPEECH_START_MS = 1600;
 const CHARS_PER_SEC = 19 * DEMO_VOICE.voice_speed;
 const SPEECH_TAIL_MS = 600;
 export const goodbyeMs = (line: string): number => Math.round(SPEECH_START_MS + (line.length / CHARS_PER_SEC) * 1000 + SPEECH_TAIL_MS);
+/**
+ * How long the line stays open after the goodbye has been spoken, for the person to answer it. Then
+ * we read what they said: nothing, or just "bye"/"thanks", and we hang up; anything else, and the
+ * call carries on (DemoToolsService.afterGoodbye).
+ */
+export const LISTEN_MS = 3500;
+
+/** Words that only say goodbye back ("bye", "thanks, you too", "ok great, take care"). */
+const FAREWELL_WORDS = new Set(
+  ('bye byebye goodbye good bye thanks thank thankyou you ok okay k cool great alright all right take care have a nice good ' +
+    'day night evening weekend too same to cheers see ya later yeah yes yep yup sure perfect awesome sounds lovely wonderful ' +
+    'appreciate it mm mhm hmm uh um and so much again bless talk soon then').split(' '),
+);
+/** True when the person only said goodbye back, or nothing at all. */
+export function onlyFarewell(said: string): boolean {
+  const words = said.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+  return words.length <= 12 && words.every((w) => FAREWELL_WORDS.has(w));
+}
 
 /** What a live demo call's tools know, kept in Redis under its token. Nothing about the call is stored anywhere else. */
 export interface DemoSession {
@@ -44,8 +62,14 @@ export interface DemoSession {
   texts?: string[];
   crm?: { status: string; note: string }[];
   doNotContact?: boolean;
-  /** end_call has run: the hangup is scheduled. */
+  /** end_call has run and its goodbye is being said or listened past: see DemoToolsService.afterGoodbye. */
   ending?: boolean;
+  /** Which end_call the pending check belongs to: a later one replaces it. */
+  endId?: string;
+  /** The goodbye being said, to find what the person said after it. */
+  goodbye?: string;
+  /** We hung up: nothing more to do. */
+  hungUp?: boolean;
   toolCalls: number;
 }
 
@@ -135,7 +159,7 @@ export class DemoToolsService {
     const session = JSON.parse(raw) as DemoSession;
     // Every scenario can end its own call.
     if (tool === 'end_call') {
-      const result = this.endCall(session, body ?? {});
+      const result = await this.endCall(token, session, body ?? {});
       await this.redis.client.set(key(token), JSON.stringify(session), 'KEEPTTL');
       return result;
     }
@@ -152,36 +176,98 @@ export class DemoToolsService {
   }
 
   /**
-   * end_call: the AI hands over its goodbye line, says it, and we hang up the call ourselves the
-   * moment it has been spoken. Waiting for the model to use the hangup tool after its goodbye left
-   * seconds of silence: it often speaks first and only hangs up on its next turn.
+   * end_call: the AI hands over its goodbye line and says it. We keep the line open for LISTEN_MS
+   * after it has been spoken, then look at what the person said (afterGoodbye): nothing or just
+   * "bye", and we hang up ourselves, so the AI never answers a "bye" with another "bye"; anything
+   * else, and the call carries on until the AI ends it again. Waiting for the model to use the
+   * hangup tool after its goodbye left seconds of silence: it often speaks first and only hangs up
+   * on its next turn.
+   *
+   * end_call again while a goodbye is pending: the person has answered it. Just "bye" (or nothing),
+   * and we hang up at once; anything else, and it is a new goodbye, timed afresh.
    */
-  private endCall(s: DemoSession, body: Record<string, unknown>): ToolResult {
+  private async endCall(token: string, s: DemoSession, body: Record<string, unknown>): Promise<ToolResult> {
     const goodbye = text(body.goodbye, GOODBYE_MAX) || `Thanks so much, ${s.firstName}. Goodbye!`;
-    // "Say nothing" left the model to fill the silence with its own reasoning, spoken aloud.
-    if (s.ending) return { ok: true, goodbye, say: 'The call is already ending. Reply with just "Bye!" and nothing else.' };
+    if (s.hungUp) return { ok: true, say: 'The call has ended.' };
     const apiKey = this.config?.get<string>('DEMO_TELNYX_API_KEY')?.trim();
     if (!apiKey || !s.callControlId) return { ok: false, say: `Say: "${goodbye}" Then use the hangup tool in that same reply.` };
+    if (s.ending && s.goodbye) {
+      const said = await this.saidSince(apiKey, s.callControlId, s.goodbye).catch(() => '');
+      if (onlyFarewell(said)) {
+        s.hungUp = true;
+        this.hangupAfter(apiKey, s.callControlId, 0);
+        // The call is cut at once, so nothing the model says next is heard.
+        return { ok: true, say: 'The call has ended.' };
+      }
+    }
     s.ending = true;
-    void this.scheduleHangup(apiKey, s.callControlId, goodbye);
-    return { ok: true, goodbye, say: `Say exactly this, and nothing before or after it: "${goodbye}"` };
+    s.goodbye = goodbye;
+    s.endId = randomBytes(6).toString('hex');
+    void this.scheduleCheck(apiKey, token, s, goodbye);
+    return { ok: true, goodbye, say: `Say exactly this, and nothing before or after it: "${goodbye}" Then stop and wait for them.` };
   }
 
   /**
-   * Hangs up once the goodbye has been spoken. The AI often says a last sentence in the same turn
-   * as end_call ("You're all set for tomorrow at 10…"), and that is spoken before the goodbye, so
-   * its length is added: it is read from the call's conversation on Telnyx. If that can't be read,
-   * only the goodbye is timed.
+   * Checks the call LISTEN_MS after the goodbye has been spoken. The AI often says a last sentence in
+   * the same turn as end_call ("You're all set for tomorrow at 10…"), and that is spoken before the
+   * goodbye, so its length is added: it is read from the call's conversation on Telnyx. If that
+   * can't be read, only the goodbye is timed.
    */
-  private async scheduleHangup(apiKey: string, callControlId: string, goodbye: string): Promise<void> {
+  private async scheduleCheck(apiKey: string, token: string, s: DemoSession, goodbye: string): Promise<void> {
     const start = Date.now();
-    const before = await this.unspokenChars(apiKey, callControlId).catch(() => 0);
-    const ms = goodbyeMs(goodbye) + Math.round((before / CHARS_PER_SEC) * 1000) - (Date.now() - start);
-    this.hangupAfter(apiKey, callControlId, Math.max(0, ms));
+    const before = await this.unspokenChars(apiKey, s.callControlId).catch(() => 0);
+    const ms = goodbyeMs(goodbye) + Math.round((before / CHARS_PER_SEC) * 1000) + LISTEN_MS - (Date.now() - start);
+    const endId = s.endId;
+    this.after(Math.max(0, ms), () => this.afterGoodbye(apiKey, token, endId).catch((e: Error) => this.logger.warn(`Demo end_call check: ${e.message}`)));
   }
 
-  /** How much the AI said in its current turn, before end_call: its text since the person last spoke. */
-  protected async unspokenChars(apiKey: string, callControlId: string): Promise<number> {
+  /**
+   * After the goodbye and the pause: hang up unless the person said something more than goodbye.
+   * When they did, the goodbye is cancelled and the AI, which heard them, answers and ends the call
+   * again later. If the conversation can't be read, we hang up, as before.
+   */
+  private async afterGoodbye(apiKey: string, token: string, endId: string | undefined): Promise<void> {
+    const raw = await this.redis.client.get(key(token));
+    if (!raw) return;
+    const s = JSON.parse(raw) as DemoSession;
+    if (!s.ending || s.hungUp || s.endId !== endId) return;
+    const said = await this.saidSince(apiKey, s.callControlId, s.goodbye ?? '').catch(() => '');
+    if (onlyFarewell(said)) {
+      s.hungUp = true;
+      this.hangupAfter(apiKey, s.callControlId, 0);
+    } else {
+      s.ending = false;
+      s.endId = undefined;
+    }
+    await this.redis.client.set(key(token), JSON.stringify(s), 'KEEPTTL');
+  }
+
+  /** What the person said after the goodbye: their lines newer than the AI's line that holds it. */
+  protected async saidSince(apiKey: string, callControlId: string, goodbye: string): Promise<string> {
+    const msgs = await this.messages(apiKey, callControlId);
+    const mark = goodbye.trim().slice(0, 24).toLowerCase();
+    const said: string[] = [];
+    let found = false;
+    for (const m of msgs) {
+      if (m.role === 'assistant' && m.text && mark && m.text.toLowerCase().includes(mark)) {
+        found = true;
+        break;
+      }
+      if (m.role === 'user' && m.text?.trim()) said.push(m.text.trim());
+    }
+    // Goodbye not found in the transcript: only what they said since the AI last spoke.
+    if (!found) {
+      said.length = 0;
+      for (const m of msgs) {
+        if (m.role === 'assistant' && m.text?.trim()) break;
+        if (m.role === 'user' && m.text?.trim()) said.push(m.text.trim());
+      }
+    }
+    return said.reverse().join(' ');
+  }
+
+  /** The call's conversation on Telnyx, newest first. Empty when it can't be found. */
+  private async messages(apiKey: string, callControlId: string): Promise<{ role?: string; text?: string }[]> {
     const get = async <T>(path: string): Promise<T> => {
       const res = await fetch(`${TELNYX_API}${path}`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(2500) });
       if (!res.ok) throw new Error(`Telnyx ${res.status}`);
@@ -189,11 +275,21 @@ export class DemoToolsService {
     };
     const conv = await get<{ data?: { id?: string }[] }>(`/ai/conversations?metadata->call_control_id=eq.${encodeURIComponent(callControlId)}&limit=1`);
     const id = conv.data?.[0]?.id;
-    if (!id) return 0;
-    // Newest first.
+    if (!id) return [];
     const msgs = await get<{ data?: { role?: string; text?: string }[] }>(`/ai/conversations/${encodeURIComponent(id)}/messages`);
+    return msgs.data ?? [];
+  }
+
+  /** Runs `fn` after `ms`. Overridable in tests. */
+  protected after(ms: number, fn: () => void): void {
+    const timer = setTimeout(fn, ms);
+    timer.unref?.();
+  }
+
+  /** How much the AI said in its current turn, before end_call: its text since the person last spoke. */
+  protected async unspokenChars(apiKey: string, callControlId: string): Promise<number> {
     let chars = 0;
-    for (const m of msgs.data ?? []) {
+    for (const m of await this.messages(apiKey, callControlId)) {
       if (m.role === 'user') break;
       if (m.role === 'assistant' && m.text) chars += m.text.trim().length;
     }
