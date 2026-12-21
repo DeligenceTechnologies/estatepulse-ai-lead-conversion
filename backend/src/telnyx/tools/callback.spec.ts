@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CallbackService, LATER_MS, resolveCallback } from './callback.service';
 import { DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_MINUTES } from './call-tools';
+import { CALLBACK_NEEDS_CONSENT_REVIEW } from '@/followup/followup.service';
 
 const TZ = 'Asia/Kolkata';
 const QUIET = { start: '21:00', end: '08:00' };
@@ -74,23 +75,49 @@ function setup(
     confirmSms?: boolean;
     retryMinutes?: number;
     retryAttempts?: number;
+    /** The lead's latest enrolment, as the final miss finds it. */
+    latest?: { status: string; stoppedReason: string | null; sequence: { code: string } } | null;
+    consentStatus?: string;
+    suppressed?: boolean;
+    /** The office's voice consent policy. */
+    voicePolicy?: 'any' | 'recorded';
+    /** The office's rule for imported leads, and where this lead came from. */
+    importsPolicy?: 'any' | 'recorded';
+    leadSource?: { provider: string; connectionMethod: string } | null;
+    /** This call's miss was already logged (an earlier run of the same hang-up). */
+    missLogged?: boolean;
   } = {},
 ) {
   const prisma = {
+    sequenceEnrollment: { findFirst: vi.fn(async () => opts.latest ?? null) },
     lead: {
-      findFirst: vi.fn(async () => ({ status: opts.status ?? 'contacting', dncStatus: opts.dnc ?? false })),
+      // No phone on the lead unless the test is about it: the office's zone then reads the times (TZ).
+      findFirst: vi.fn(async () => ({ status: opts.status ?? 'contacting', dncStatus: opts.dnc ?? false, normalizedPhone: opts.suppressed ? '+12899174129' : null, consentStatus: opts.consentStatus ?? 'pending', leadSource: opts.leadSource ?? null })),
       findUnique: vi.fn(async () => ({ callbackAt: opts.callbackAt === undefined ? null : opts.callbackAt, phone: '+12899174129', dncStatus: opts.dnc ?? false })),
       update: vi.fn(async () => ({})),
     },
     call: { findFirst: vi.fn(async () => ({ id: 'call-1', orgId: 'org-1', leadId: 'lead-1', disposition: opts.disposition ?? 'no_answer' })) },
     leadEvent: {
-      findFirst: vi.fn(async (args: any) => (args.where.callId ? (opts.setHere ? { id: 'e1' } : null) : { createdAt: new Date('2026-10-27T05:00:00.000Z') })),
+      findFirst: vi.fn(async (args: any) =>
+        args.where.callId
+          ? args.where.type === 'callback_missed'
+            ? opts.missLogged
+              ? { id: 'm1' }
+              : null
+            : opts.setHere
+              ? { id: 'e1' }
+              : null
+          : { createdAt: new Date('2026-10-27T05:00:00.000Z') },
+      ),
       count: vi.fn(async () => opts.missed ?? 0),
     },
+    contactSuppression: { findMany: vi.fn(async () => (opts.suppressed ? [{ normalizedPhone: '+12899174129' }] : [])) },
+    consentRecord: { create: vi.fn(async (_args?: any) => ({})) },
   };
-  const state = { move: vi.fn(async () => ({ moved: opts.moved ?? true, from: opts.status ?? 'contacting' })), quietly: vi.fn() };
+  const state = { move: vi.fn(async () => ({ moved: opts.moved ?? true, from: opts.status ?? 'contacting' })), quietly: vi.fn(), record: vi.fn(async () => undefined) };
   const followup = {
-    guardrailsFor: vi.fn(async () => ({ timeZone: TZ, quiet: QUIET })),
+    guardrailsFor: vi.fn(async () => ({ timeZone: TZ, quiet: QUIET, consent: { sms: 'any', voice: opts.voicePolicy ?? 'any', imports: opts.importsPolicy ?? 'any' } })),
+    flagForPerson: vi.fn(async () => undefined),
     stopForLead: vi.fn(async () => 1),
     sequenceForTrigger: vi.fn(async () => 'no-answer-seq'),
     enroll: vi.fn(async () => true),
@@ -144,6 +171,10 @@ describe('CallbackService.schedule', () => {
       `callback:lead-1:${at.getTime()}`,
     );
     expect(s.state.quietly).toHaveBeenCalledWith(expect.objectContaining({ type: 'callback_scheduled', callId: 'call-1', reason: 'driving' }));
+    // Kept as evidence for that one call only: purpose callback, basis request, ending a day after the time.
+    expect(s.prisma.consentRecord.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ leadId: 'lead-1', channel: 'voice', purpose: 'callback', basis: 'request', source: 'callback_request', expiresAt: new Date(at.getTime() + 86_400_000) }),
+    });
   });
 
   it('a hot lead keeps its status; only the time is set', async () => {
@@ -179,6 +210,67 @@ describe('CallbackService.schedule', () => {
     const r = await s.service.schedule({ ...ON_CALL, callId: null }, { time: '17:00' }, NOW);
     expect(r.ok && r.say).toContain('in your reply');
     expect(s.state.move).toHaveBeenCalledWith('lead-1', 'follow_up', expect.objectContaining({ source: 'sms_chat', channel: 'sms' }));
+  });
+});
+
+describe('CallbackService.schedule: a callback is never promised when the call would be refused', () => {
+  it('withdrawn consent, or a number that opted out on another lead: no callback, nothing stopped for it', async () => {
+    for (const s of [setup({ consentStatus: 'revoked' }), setup({ suppressed: true })]) {
+      const r = await s.service.schedule(ON_CALL, { inMinutes: 30 }, NOW);
+      expect(r).toMatchObject({ ok: false, reason: 'not_callable' });
+      expect(s.calls.schedule).not.toHaveBeenCalled();
+      expect(s.followup.stopForLead).not.toHaveBeenCalled();
+    }
+  });
+
+  it('an office that keeps AI calls to consent on record: no AI call promised to a lead without it; a person is asked to call', async () => {
+    const s = setup({ voicePolicy: 'recorded', consentStatus: 'pending' });
+    const r = await s.service.schedule(ON_CALL, { inMinutes: 30 }, NOW);
+    expect(r).toMatchObject({ ok: false, reason: 'needs_person', say: expect.stringContaining('team will call them back personally') });
+    expect(s.followup.flagForPerson).toHaveBeenCalledWith('lead-1', CALLBACK_NEEDS_CONSENT_REVIEW);
+    expect(s.calls.schedule).not.toHaveBeenCalled();
+    expect(s.followup.stopForLead).not.toHaveBeenCalled();
+  });
+
+  it('an office that keeps AI calls to imported leads with consent on record: a CRM lead gets a person, a form lead its callback', async () => {
+    const crm = setup({ importsPolicy: 'recorded', consentStatus: 'pending', leadSource: { provider: 'HUBSPOT', connectionMethod: 'SYNC' } });
+    expect(await crm.service.schedule(ON_CALL, { inMinutes: 30 }, NOW)).toMatchObject({ ok: false, reason: 'needs_person' });
+    expect(crm.calls.schedule).not.toHaveBeenCalled();
+    const form = setup({ importsPolicy: 'recorded', consentStatus: 'pending', leadSource: { provider: 'TYPEFORM', connectionMethod: 'SYNC' } });
+    expect(await form.service.schedule(ON_CALL, { inMinutes: 30 }, NOW)).toMatchObject({ ok: true });
+  });
+
+  it('the same office with consent on record: scheduled as usual', async () => {
+    const s = setup({ voicePolicy: 'recorded', consentStatus: 'granted' });
+    const r = await s.service.schedule(ON_CALL, { inMinutes: 30 }, NOW);
+    expect(r).toMatchObject({ ok: true, scheduled: true });
+    expect(s.calls.schedule).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("CallbackService.onCallEnded run again by the inbox (an earlier run stopped part-way)", () => {
+  const DUE = new Date('2026-10-27T05:00:00.000Z');
+
+  it("this call's miss is counted once: logged already, it is not logged again nor counted twice", async () => {
+    // One miss on record since the callback was set, and it is this call's.
+    const s = setup({ callbackAt: DUE, missed: 1, missLogged: true });
+    await s.service.onCallEnded('cc-1', NOW);
+    expect(s.state.record).not.toHaveBeenCalled();
+    // Treated as the first miss: tried again (not given up as a second one).
+    expect(s.calls.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('given up: the callback is cleared only after the lead was handed on, so a run that fails before that is finished by the retry', async () => {
+    const failing = setup({ callbackAt: DUE, missed: 1, status: 'follow_up' });
+    failing.followup.enroll.mockRejectedValue(new Error('database unavailable'));
+    await expect(failing.service.onCallEnded('cc-1', NOW)).rejects.toThrow('database unavailable');
+    expect(failing.prisma.lead.update).not.toHaveBeenCalledWith({ where: { id: 'lead-1' }, data: { callbackAt: null } });
+
+    const s = setup({ callbackAt: DUE, missed: 1, status: 'follow_up' });
+    await s.service.onCallEnded('cc-1', NOW);
+    expect(s.followup.enroll).toHaveBeenCalled();
+    expect(s.prisma.lead.update).toHaveBeenCalledWith({ where: { id: 'lead-1' }, data: { callbackAt: null } });
+    expect(s.followup.enroll.mock.invocationCallOrder[0]).toBeLessThan(s.prisma.lead.update.mock.invocationCallOrder.at(-1)!);
   });
 });
 
@@ -226,7 +318,7 @@ describe('CallbackService.onCallEnded', () => {
     const s = setup({ callbackAt: DUE, disposition: 'no_answer', missed: 1 });
     await s.service.onCallEnded('cc-1', NOW);
     expect(s.prisma.lead.update).toHaveBeenCalledWith({ where: { id: 'lead-1' }, data: { callbackAt: null } });
-    expect(s.state.move).toHaveBeenCalledWith('lead-1', 'follow_up', expect.objectContaining({ onlyFrom: ['follow_up'], data: { followUpReason: 'no_answer' } }));
+    expect(s.state.move).toHaveBeenCalledWith('lead-1', 'follow_up', expect.objectContaining({ onlyFrom: ['follow_up', 'engaged'], data: { followUpReason: 'no_answer' } }));
     expect(s.followup.enroll).toHaveBeenCalledWith('org-1', 'lead-1', 'no-answer-seq');
     expect(s.calls.schedule).not.toHaveBeenCalled();
   });
@@ -241,6 +333,27 @@ describe('CallbackService.onCallEnded', () => {
     await none.service.onCallEnded('cc-1', NOW);
     expect(none.calls.schedule).not.toHaveBeenCalled();
     expect(none.followup.enroll).toHaveBeenCalledWith('org-1', 'lead-1', 'no-answer-seq');
+  });
+
+  it('missed for good, asked for in the middle of a sequence: back to that sequence, not the no-answer one', async () => {
+    const s = setup({ callbackAt: DUE, disposition: 'no_answer', missed: 1, latest: { status: 'stopped', stoppedReason: 'callback_requested', sequence: { code: 'warm-seq' } } });
+    await s.service.onCallEnded('cc-1', NOW);
+    expect(s.followup.enroll).toHaveBeenCalledTimes(1);
+    expect(s.followup.enroll).toHaveBeenCalledWith('org-1', 'lead-1', 'warm-seq');
+  });
+
+  it('missed for good, and the interrupted sequence is off now: the no-answer one', async () => {
+    const s = setup({ callbackAt: DUE, disposition: 'no_answer', missed: 1, latest: { status: 'stopped', stoppedReason: 'callback_requested', sequence: { code: 'warm-seq' } } });
+    s.followup.enroll.mockResolvedValueOnce(false);
+    await s.service.onCallEnded('cc-1', NOW);
+    expect(s.followup.enroll.mock.calls.map((c: unknown[]) => c[2])).toEqual(['warm-seq', 'no-answer-seq']);
+  });
+
+  it('missed for good, the last sequence ended for another reason: the no-answer one', async () => {
+    const s = setup({ callbackAt: DUE, disposition: 'no_answer', missed: 1, latest: { status: 'completed', stoppedReason: null, sequence: { code: 'warm-seq' } } });
+    await s.service.onCallEnded('cc-1', NOW);
+    expect(s.followup.enroll).toHaveBeenCalledTimes(1);
+    expect(s.followup.enroll).toHaveBeenCalledWith('org-1', 'lead-1', 'no-answer-seq');
   });
 
   it('missed twice by a hot lead: it stays with its agent, no sequence', async () => {

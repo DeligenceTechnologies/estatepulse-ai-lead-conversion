@@ -3,6 +3,7 @@ import { ConsentStatus, FollowUpReason, LeadStatus, type Prisma } from '@prisma/
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { FollowupService } from '@/followup/followup.service';
 import { type Actor, LeadStateService } from '@/lead/lead-state.service';
+import { recordConsent, withdrawConsent } from '@/lead/consent-records';
 
 type Tx = Prisma.TransactionClient;
 
@@ -66,6 +67,8 @@ export class OptOutService {
         await this.state.record({ ...at, orgId, leadId: id, type: 'opted_out' }, tx);
         await this.followup.stopForLead(orgId, id, 'opted_out', tx);
       }
+      // Every consent on record for these leads or this number is marked withdrawn; the rows stay as history.
+      await withdrawConsent(tx, orgId, { leadIds: leads.map((l) => l.id), phone: phone ?? null }, `${event.source}: ${event.reason}`);
       return leads.map((l) => l.id);
     };
     const ids = db ? await run(db) : await this.prisma.$transaction(run);
@@ -86,6 +89,8 @@ export class OptOutService {
           tx,
         );
         await tx.lead.update({ where: { id }, data: { dncStatus: false, consentStatus: ConsentStatus.granted, consentAt: new Date(), consentSource: 'sms_start' } });
+        // START is the lead's own express consent to texts from this number, kept as evidence.
+        await recordConsent(tx, { orgId, leadId: id, phone, channel: 'sms', purpose: 'marketing', basis: 'express', source: 'sms_start', evidence: { said: 'START', reason }, obtainedAt: new Date() });
         await this.state.record({ orgId, leadId: id, type: 'opted_in', source: 'sms_reply', reason, channel: 'sms' }, tx);
       }
       return leads.map((l) => l.id);

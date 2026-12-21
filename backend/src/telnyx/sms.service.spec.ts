@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NumberNotAllowedError } from './destinations';
-import { OptedOutError, SmsService, isTransientSmsError } from './sms.service';
+import { OptedOutError, SmsService, isTransientSmsError, telnyxIdempotencyKey } from './sms.service';
 
 const US = '+15125550188';
 const CA = '+12899174129';
@@ -46,6 +46,32 @@ describe('SmsService.sendSms', () => {
     const s = setup({ suppressed: [CA] });
     expect(await s.service.sendSms('org-1', US, 'Hi Ana')).toEqual({ id: 'msg-1', text: 'Hi Ana' });
     expect(s.prisma.message.count).not.toHaveBeenCalled();
+  });
+
+  it("passes a sequence step's key as Telnyx's Idempotency-Key, keeping our key and content type", async () => {
+    const s = setup();
+    await s.service.sendSms('org-1', US, 'Hi Ana', { idempotencyKey: 'followup:enr-1:step-a:send' });
+    const headers = (s.fetch.mock.calls[0] as any)[1].headers;
+    expect(headers['Idempotency-Key']).toBe(telnyxIdempotencyKey('followup:enr-1:step-a:send'));
+    expect(headers.Authorization).toMatch(/^Bearer /);
+    expect(headers['Content-Type']).toBe('application/json');
+  });
+
+  it('sends the key in the only form Telnyx accepts (1-255 letters, digits, - and _): our keys hold colons, which it refuses with a 400', async () => {
+    const s = setup();
+    const key = 'followup:0193c3a1-7d2e-7c4b-9f1e-2b3c4d5e6f70:step:with spaces/and:colons:send';
+    await s.service.sendSms('org-1', US, 'Hi Ana', { idempotencyKey: key });
+    const header = (s.fetch.mock.calls[0] as any)[1].headers['Idempotency-Key'];
+    expect(header).toMatch(/^[A-Za-z0-9_-]{1,255}$/);
+    // The same step always gives the same header (a retry or a resend after a restart is deduplicated), another step another one.
+    expect(telnyxIdempotencyKey(key)).toBe(header);
+    expect(telnyxIdempotencyKey(`${key}x`)).not.toBe(header);
+  });
+
+  it('sends no Idempotency-Key when there is none', async () => {
+    const s = setup();
+    await s.service.sendSms('org-1', US, 'Hi Ana');
+    expect((s.fetch.mock.calls[0] as any)[1].headers).not.toHaveProperty('Idempotency-Key');
   });
 
   it('never texts a premium-rate number, or one in a country the office does not contact (SMS pumping)', async () => {

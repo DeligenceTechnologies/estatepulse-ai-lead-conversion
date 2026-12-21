@@ -17,6 +17,7 @@ import { KnowledgeSourcesController } from './knowledge-sources.controller';
 import { KnowledgeSourcesService } from './knowledge-sources.service';
 import { KnowledgeService } from './knowledge.service';
 import { KnowledgeSuggestionsService } from './knowledge-suggestions.service';
+import { ChatOutcomeService } from './chat-outcome.service';
 import { LeadMemoryService } from './lead-memory.service';
 import { LeadScoringService } from './lead-scoring.service';
 import { LeadWatcherService } from './lead-watcher.service';
@@ -31,6 +32,7 @@ import { SmsIntentService } from './sms/sms-intent.service';
 import { StrategyStoreService } from './strategy-store.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { TelnyxWebhookController } from './telnyx-webhook.controller';
+import { WebhookInboxService } from './webhook-inbox.service';
 import { TelnyxController } from './telnyx.controller';
 import { VoiceService } from './voice.service';
 import { TransferLegs } from './transfer-legs';
@@ -66,6 +68,7 @@ import { VoicemailService } from './voicemail/voicemail.service';
     CallToolsSettingsController,
   ],
   providers: [
+    WebhookInboxService,
     OutreachControlService,
     VoiceCatalogService,
     TelnyxCredentialsService,
@@ -81,6 +84,7 @@ import { VoicemailService } from './voicemail/voicemail.service';
     BusinessDetailsService,
     LeadInsightsService,
     LeadMemoryService,
+    ChatOutcomeService,
     LeadScoringService,
     LeadWatcherService,
     NumbersService,

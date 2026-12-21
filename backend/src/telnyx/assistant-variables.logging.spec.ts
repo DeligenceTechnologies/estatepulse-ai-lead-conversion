@@ -53,6 +53,7 @@ function setup(overrides: { slow?: number; lead?: unknown; failVariables?: boole
     prisma as any,
     {} as any,
     {} as any,
+    {} as any,
   );
   // Replacing the instance's logger is deterministic; spying on Nest's Logger
   // prototype is not, and this spec is about what the lines say.

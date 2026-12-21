@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LEFT_STRATEGY } from './engine.service';
 import { LeadWatcherService } from './lead-watcher.service';
 
 /** In-flight leads this instance is not running are picked up on every poll, not only after a restart. */
@@ -27,5 +28,20 @@ describe('LeadWatcherService', () => {
     expect(engine.resume).toHaveBeenCalledTimes(2);
     expect(engine.resume).toHaveBeenCalledWith('org-1', 'dropped');
     expect(engine.resume).not.toHaveBeenCalledWith('org-1', 'running');
+  });
+
+  it('the stranded sweep leaves out a lead that already left the strategy, as a follow-up lead who replied', async () => {
+    const { watcher, engine } = make();
+    const prisma = (watcher as any).prisma;
+    await (watcher as any).poll();
+    const sweep = prisma.lead.findMany.mock.calls.map((c: any[]) => c[0]).find((a: any) => a.where.firstContactAt?.lt);
+    expect(sweep.where.NOT).toEqual({ events: { some: LEFT_STRATEGY } });
+    expect(engine.finalizeAbandoned).not.toHaveBeenCalled();
+  });
+});
+
+describe('LEFT_STRATEGY', () => {
+  it('is a stop of the strategy, or a move out of its statuses', () => {
+    expect(LEFT_STRATEGY).toEqual({ OR: [{ type: 'strategy_stopped' }, { type: 'status_changed', toStatus: { notIn: ['new', 'contacting', 'engaged'] } }] });
   });
 });

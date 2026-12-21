@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CALLBACK_UNSCHEDULED_REVIEW } from '@/followup/followup.service';
+import { CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { EngineService, NO_SENDER_HOLD, SENDER_RECHECK_MS, ZONE_HELD_REVIEW, remainingSteps } from './engine.service';
 import { OptedOutError } from './sms.service';
@@ -69,7 +71,10 @@ function setup(steps: StrategyStep[] = SCREENSHOT, guardrails: Record<string, un
     enroll: vi.fn(),
     stopForLead: vi.fn(),
     stopForConversation: vi.fn(async (..._args: unknown[]): Promise<{ sequenceId: string; currentStep: number }[]> => []),
+    liveEnrollment: vi.fn(async (..._args: unknown[]): Promise<{ id: string; sequenceId: string; currentStep: number; sequence: { code: string } } | null> => null),
+    stopLive: vi.fn(async (..._args: unknown[]) => [] as { sequenceId: string; currentStep: number }[]),
     contactSlot: vi.fn(async (..._args: unknown[]) => ({ at: new Date(Date.now()), reason: null as string | null })),
+    flagForPerson: vi.fn(async (..._args: unknown[]) => undefined),
   };
   const state = new LeadStateService(prisma as any);
   const conversations = { appendOurMessage: vi.fn(async () => undefined) };
@@ -155,6 +160,33 @@ describe('EngineService strategy', () => {
     s.prisma.lead.update.mockClear();
     await vi.advanceTimersByTimeAsync(24 * 60 * MIN);
     expect(s.prisma.lead.update).not.toHaveBeenCalled();
+  });
+
+  it('an office that texts only with consent on record: a lead without it gets no text, says why, and a person is asked once', async () => {
+    const s = setup(SCREENSHOT, { consent: { sms: 'recorded', voice: 'any' } });
+    s.prisma.lead.findUnique.mockResolvedValue({ ...s.lead, consentStatus: 'pending' });
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    const skipped = (s.prisma.leadEvent.create.mock.calls as any[]).filter((c) => c[0].data.type === 'step_skipped');
+    expect(skipped.map((c) => c[0].data.reason)).toEqual([CONSENT_POLICY_REVIEW]);
+    expect(s.followup.flagForPerson).toHaveBeenCalledWith(LEAD, CONSENT_POLICY_REVIEW);
+    // The call step is still placed: whether it may ring is the call worker's check (its own policy).
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(s.queue.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it('…and texts as usual a lead whose consent is on record, or when the policy is the default', async () => {
+    const recorded = setup(SCREENSHOT, { consent: { sms: 'recorded', voice: 'any' } });
+    await recorded.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(recorded.texts()).toEqual(['text s1']);
+
+    const byDefault = setup();
+    byDefault.prisma.lead.findUnique.mockResolvedValue({ ...byDefault.lead, consentStatus: 'pending' });
+    await byDefault.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(byDefault.texts()).toEqual(['text s1']);
   });
 
   it('counts each wait from the step before, so the SMS after a call never goes out with it', async () => {
@@ -574,6 +606,28 @@ describe('EngineService safety and recovery', () => {
     expect(s.engine.isRunning(LEAD)).toBe(false);
   });
 
+  it('a lead moved out of the strategy by something that could not stop this timer (another server, a direct write) gets nothing more', async () => {
+    const s = setup();
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual(['text s1']);
+    // Moved to a follow-up without this engine hearing of it: no outcome, not paused, not opted out.
+    Object.assign(s.lead, { status: 'follow_up' });
+    await vi.advanceTimersByTimeAsync(30 * MIN);
+    expect(s.queue.enqueue).not.toHaveBeenCalled();
+    expect(s.texts()).toEqual(['text s1']);
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+  });
+
+  it("sends each strategy text under a key of the lead, this run's start and the step, so a resend after a restart is deduplicated by Telnyx", async () => {
+    const s = setup([sms('s1', 0)]);
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    const opts = (s.smsService.sendSms.mock.calls[0] as unknown[])[3] as { idempotencyKey: string; outreach: boolean };
+    expect(opts.outreach).toBe(true);
+    expect(opts.idempotencyKey).toMatch(new RegExp(`^strategy:${LEAD}:\\d+:s1$`));
+  });
+
   it('a STOP after the first text ends the strategy: no call and no later text', async () => {
     const s = setup();
     await s.engine.enroll(ORG, LEAD);
@@ -642,6 +696,24 @@ describe('EngineService safety and recovery', () => {
     (s.prisma.leadEvent as any).findFirst = vi.fn(async () => ({ id: 'ev-1' }));
     expect(await s.engine.resume(ORG, LEAD)).toBe(false);
     expect(s.engine.isRunning(LEAD)).toBe(false);
+  });
+});
+
+describe('EngineService: the stranded sweep', () => {
+  it('never parks a lead that already left the strategy: a follow-up lead who replied keeps its sequence', async () => {
+    const s = setup();
+    s.prisma.lead.findFirst.mockResolvedValue({ ...s.lead, status: 'engaged', firstContactAt: new Date(Date.now() - 3 * 86_400_000), aiSummary: null } as any);
+    (s.prisma.leadEvent as any).findFirst = vi.fn(async () => ({ id: 'ev-1' }));
+    expect(await s.engine.finalizeAbandoned(ORG, LEAD)).toBe(false);
+    expect(s.activity.exitStrategy).not.toHaveBeenCalled();
+  });
+
+  it('parks a lead whose strategy really was cut off', async () => {
+    const s = setup();
+    s.prisma.lead.findFirst.mockResolvedValue({ ...s.lead, status: 'contacting', firstContactAt: new Date(Date.now() - 3 * 86_400_000), aiSummary: null } as any);
+    (s.prisma.leadEvent as any).findFirst = vi.fn(async () => null);
+    expect(await s.engine.finalizeAbandoned(ORG, LEAD)).toBe(true);
+    expect(s.activity.exitStrategy).toHaveBeenCalledWith(LEAD, expect.stringContaining('Strategy interrupted'));
   });
 });
 
@@ -801,26 +873,148 @@ describe('EngineService: a lead who talked while in a sequence', () => {
     s.followup.stopForConversation.mockResolvedValue(left);
     s.followup.sequenceForTrigger.mockImplementation((async (_org: string, trigger: string) => (trigger === 'qualified_warm' ? 'warm-nurture' : undefined)) as never);
     await s.engine.qualified(ORG, LEAD, 'warm', 'Wants to buy next year', { callId: 'call-1', callStartedAt });
-    expect(s.followup.stopForConversation).toHaveBeenCalledWith(ORG, LEAD, callStartedAt);
+    // The stop writes its own history line, linked to the call.
+    expect(s.followup.stopForConversation).toHaveBeenCalledWith(ORG, LEAD, callStartedAt, 'call-1');
     // Where the old one stood goes along: when the score picks that same sequence, the lead goes on from there.
     expect(s.followup.enroll).toHaveBeenCalledWith(ORG, LEAD, 'warm-nurture', { resume: left });
     // Stopped first, so the one-sequence-per-lead rule does not refuse the new one.
     expect(s.followup.stopForConversation.mock.invocationCallOrder[0]).toBeLessThan(s.followup.enroll.mock.invocationCallOrder[0]);
-    expect(s.prisma.leadEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ type: 'sequence_stopped', callId: 'call-1' }) }));
   });
 
   it('ends it for a hot lead too, who goes to an agent', async () => {
     const s = setup();
     s.lead.status = 'follow_up';
     await s.engine.qualified(ORG, LEAD, 'hot', 'Ready now', { callStartedAt });
-    expect(s.followup.stopForConversation).toHaveBeenCalledWith(ORG, LEAD, callStartedAt);
+    expect(s.followup.stopForConversation).toHaveBeenCalledWith(ORG, LEAD, callStartedAt, null);
     expect(s.lead.status).toBe('interested');
   });
 
-  it('leaves sequences alone when a person sets the temperature by hand', async () => {
+  it('a person who sets the temperature by hand moves the lead to that sequence, with no call to end', async () => {
     const s = setup();
     s.lead.status = 'follow_up';
+    s.followup.sequenceForTrigger.mockImplementation((async (_org: string, trigger: string) => (trigger === 'qualified_cold' ? 'cold-nurture' : undefined)) as never);
+    s.followup.liveEnrollment.mockResolvedValue({ id: 'en-1', sequenceId: 'seq-no-answer', currentStep: 2, sequence: { code: 'no-answer' } });
     await s.engine.qualified(ORG, LEAD, 'cold', undefined, { actor: { type: 'user', id: 'user-1' } });
     expect(s.followup.stopForConversation).not.toHaveBeenCalled();
+    expect(s.followup.stopLive).toHaveBeenCalledWith(ORG, LEAD, 'moved_to_other_sequence', expect.objectContaining({ source: expect.any(String) }));
+    expect(s.followup.enroll).toHaveBeenCalledWith(ORG, LEAD, 'cold-nurture');
+  });
+});
+
+/** sequenceForTrigger answering from a map of trigger to sequence code. */
+const byTrigger = (map: Record<string, string>) => (async (_org: string, trigger: string) => map[trigger]) as never;
+
+describe('EngineService: where a lead goes after a callback and a conversation', () => {
+  const callStartedAt = new Date('2026-12-15T10:00:00Z');
+
+  it('a callback already made does not send the lead back into the callback sequence: what they said on it decides', async () => {
+    const s = setup();
+    Object.assign(s.lead, { status: 'follow_up', followUpReason: 'callback_requested', callbackAt: new Date(Date.now() - 60_000) });
+    s.prisma.lead.updateMany.mockImplementation(async ({ data }: any) => (Object.assign(s.lead, data), { count: 1 }));
+    s.followup.sequenceForTrigger.mockImplementation(byTrigger({ follow_up_callback_requested: 'call-me-later', qualified_warm: 'warm-nurture' }));
+    await s.engine.qualified(ORG, LEAD, 'warm', 'Talked on the callback', { callStartedAt });
+    expect((s.lead as any).followUpReason).toBe('not_ready');
+    expect(s.followup.enroll).toHaveBeenCalledWith(ORG, LEAD, 'warm-nurture', { resume: [] });
+  });
+
+  it('a callback still ahead keeps the reason', async () => {
+    const s = setup();
+    Object.assign(s.lead, { status: 'follow_up', followUpReason: 'callback_requested', callbackAt: new Date(Date.now() + 3_600_000) });
+    s.prisma.lead.updateMany.mockImplementation(async ({ data }: any) => (Object.assign(s.lead, data), { count: 1 }));
+    await s.engine.qualified(ORG, LEAD, 'warm', 'Talked before the callback', { callStartedAt });
+    expect((s.lead as any).followUpReason).toBe('callback_requested');
+  });
+
+  it('a hot lead leaves every sequence at once, not at its next step', async () => {
+    const s = setup();
+    s.lead.status = 'engaged';
+    await s.engine.qualified(ORG, LEAD, 'hot', 'Wants to see homes this week', { source: 'sms_chat' });
+    expect(s.lead.status).toBe('interested');
+    expect(s.followup.stopForLead).toHaveBeenCalledWith(ORG, LEAD, 'lead_interested');
+  });
+
+  it('scored from a text chat: the sequence it is in gives way to the one for what was said', async () => {
+    const s = setup();
+    s.lead.status = 'engaged';
+    s.followup.sequenceForTrigger.mockImplementation(byTrigger({ follow_up_callback_requested: 'call-me-later' }));
+    s.followup.liveEnrollment.mockResolvedValue({ id: 'en-1', sequenceId: 'seq-warm', currentStep: 3, sequence: { code: 'warm-nurture' } });
+    await s.engine.qualified(ORG, LEAD, 'warm', 'Asked by text to be called', { callbackRequested: true, source: 'sms_chat' });
+    expect(s.followup.stopLive).toHaveBeenCalledWith(ORG, LEAD, 'moved_to_other_sequence', expect.objectContaining({ source: expect.any(String) }));
+    expect(s.followup.enroll).toHaveBeenCalledWith(ORG, LEAD, 'call-me-later');
+    expect(s.followup.stopLive.mock.invocationCallOrder[0]).toBeLessThan(s.followup.enroll.mock.invocationCallOrder[0]);
+  });
+
+  it('…and is left alone when it is already in that sequence', async () => {
+    const s = setup();
+    s.lead.status = 'engaged';
+    s.followup.sequenceForTrigger.mockImplementation(byTrigger({ follow_up_callback_requested: 'call-me-later' }));
+    s.followup.liveEnrollment.mockResolvedValue({ id: 'en-1', sequenceId: 'seq-cb', currentStep: 2, sequence: { code: 'call-me-later' } });
+    await s.engine.qualified(ORG, LEAD, 'warm', 'Asked again', { callbackRequested: true, source: 'sms_chat' });
+    expect(s.followup.stopLive).not.toHaveBeenCalled();
+    expect(s.followup.enroll).not.toHaveBeenCalled();
+  });
+
+  it('asked to be called back with no time set and no sequence that will call: a person is flagged, never silence', async () => {
+    const s = setup();
+    s.lead.status = 'engaged';
+    // No sequence for callbacks or for the score, and none running.
+    await s.engine.qualified(ORG, LEAD, 'warm', 'Call me later', { callbackRequested: true, source: 'sms_chat' });
+    expect(s.followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_UNSCHEDULED_REVIEW);
+  });
+
+  it('…but not when a sequence now runs for them, or a callback time is already set', async () => {
+    const running = setup();
+    running.lead.status = 'engaged';
+    running.followup.liveEnrollment.mockResolvedValue({ id: 'en-1', sequenceId: 'seq-cb', currentStep: 1, sequence: { code: 'call-me-later' } });
+    await running.engine.qualified(ORG, LEAD, 'warm', 'Call me later', { callbackRequested: true, source: 'sms_chat' });
+    expect(running.followup.flagForPerson).not.toHaveBeenCalled();
+
+    const timed = setup();
+    timed.lead.status = 'engaged';
+    (timed.lead as any).callbackAt = new Date(Date.now() + 3_600_000);
+    await timed.engine.qualified(ORG, LEAD, 'warm', 'Call me at 5', { callbackRequested: true, source: 'sms_chat' });
+    expect(timed.followup.flagForPerson).not.toHaveBeenCalled();
+  });
+});
+
+describe('EngineService: a status set by hand or by the system', () => {
+  it('an outcome ends every sequence at once: hot, or asked for a meeting', async () => {
+    for (const status of ['interested', 'appointment_requested'] as const) {
+      const s = setup();
+      s.lead.status = 'follow_up';
+      expect(await s.engine.setStatus(ORG, LEAD, status as any, 'Agent spoke to them', { actor: { type: 'user', id: 'user-1' } })).toBe(true);
+      expect(s.followup.stopForLead).toHaveBeenCalledWith(ORG, LEAD, `lead_${status}`, s.prisma);
+    }
+  });
+
+  it('"not ready" with no sequence of its own goes to the Warm or Cold one, by the lead\'s temperature', async () => {
+    const s = setup();
+    Object.assign(s.lead, { status: 'engaged', temperature: 'warm' });
+    s.prisma.lead.updateMany.mockImplementation(async ({ data }: any) => (Object.assign(s.lead, data), { count: 1 }));
+    s.followup.sequenceForTrigger.mockImplementation(byTrigger({ qualified_warm: 'warm-nurture' }));
+    await s.engine.setStatus(ORG, LEAD, 'follow_up' as any, 'Strategy over', { followUpReason: 'not_ready' as any, source: 'strategy' });
+    expect(s.followup.enroll).toHaveBeenCalledWith(ORG, LEAD, 'warm-nurture');
+    expect(s.followup.stopLive).not.toHaveBeenCalled();
+  });
+
+  it('a person who parks the lead for a reason moves it to that reason\'s sequence', async () => {
+    const s = setup();
+    s.lead.status = 'engaged';
+    s.prisma.lead.updateMany.mockImplementation(async ({ data }: any) => (Object.assign(s.lead, data), { count: 1 }));
+    s.followup.sequenceForTrigger.mockImplementation(byTrigger({ follow_up_callback_requested: 'call-me-later' }));
+    s.followup.liveEnrollment.mockResolvedValue({ id: 'en-1', sequenceId: 'seq-na', currentStep: 4, sequence: { code: 'no-answer' } });
+    await s.engine.setStatus(ORG, LEAD, 'follow_up' as any, 'Asked me to call next week', { followUpReason: 'callback_requested' as any, actor: { type: 'user', id: 'user-1' } });
+    expect(s.followup.stopLive).toHaveBeenCalledWith(ORG, LEAD, 'moved_to_other_sequence', expect.objectContaining({ source: expect.any(String) }));
+    expect(s.followup.enroll).toHaveBeenCalledWith(ORG, LEAD, 'call-me-later');
+  });
+
+  it('…and a reason with no sequence leaves the one it is in running', async () => {
+    const s = setup();
+    s.lead.status = 'engaged';
+    s.prisma.lead.updateMany.mockImplementation(async ({ data }: any) => (Object.assign(s.lead, data), { count: 1 }));
+    s.followup.liveEnrollment.mockResolvedValue({ id: 'en-1', sequenceId: 'seq-na', currentStep: 4, sequence: { code: 'no-answer' } });
+    await s.engine.setStatus(ORG, LEAD, 'follow_up' as any, 'Other', { followUpReason: 'other' as any, actor: { type: 'user', id: 'user-1' } });
+    expect(s.followup.stopLive).not.toHaveBeenCalled();
+    expect(s.followup.enroll).not.toHaveBeenCalled();
   });
 });

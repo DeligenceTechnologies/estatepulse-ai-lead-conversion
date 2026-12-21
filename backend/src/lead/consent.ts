@@ -22,3 +22,17 @@ export const mayContact = (lead: { consentStatus: ConsentStatus }): boolean => l
 
 /** Why the AI does not reach a lead who withdrew consent, in the words shown on its timeline. */
 export const CONSENT_WITHDRAWN = 'The lead withdrew consent to be contacted';
+
+/**
+ * A lead the office's consent policy holds back (guardrails.consent set to 'recorded' for a channel)
+ * because its consent is not on record. It stays in every lead list and is not paused; it shows in
+ * consent review, where recording the consent lets the held step go at its next look.
+ */
+export const CONSENT_POLICY_REVIEW = 'Waiting for consent on record before the AI contacts them';
+
+/**
+ * A Canadian number with no consent to text in force: express consent, or consent implied by an inquiry
+ * or a business relationship that has not run out (CASL; the office's periods in guardrails.consent.casl).
+ * Its commercial texts are skipped, calls go on, until a person records consent.
+ */
+export const CASL_CONSENT_REVIEW = 'No consent to text in force (Canada, CASL): texts are skipped until consent is recorded';

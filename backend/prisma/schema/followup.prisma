@@ -13,6 +13,8 @@ model Sequence {
   closeOutHours        Int               @default(48) @map("close_out_hours")
   /// At close-out, a lead who stayed silent is marked unresponsive; off, it stays in follow-up.
   closeOutUnresponsive Boolean           @default(true) @map("close_out_unresponsive")
+  /// Goes up by one each time the steps are saved; every step a lead is sent records it (lead_events payload).
+  version              Int               @default(1)
   createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 

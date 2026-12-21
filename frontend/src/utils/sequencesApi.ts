@@ -62,7 +62,7 @@ export const ENROLL_TRIGGERS: Array<{
   { value: 'follow_up_callback_requested', label: 'Requested a callback',
     hint: 'The lead asked to be contacted again but didn’t specify a time.' },
   { value: 'follow_up_appointment_canceled', label: 'Cancelled meeting',
-    hint: 'The lead cancelled a previously scheduled meeting.' },
+    hint: 'The lead cancelled a meeting they had booked.' },
   { value: 'follow_up_not_ready', label: 'Talked, but not ready', legacy: true,
     hint: 'No longer offered: it takes warm and cold leads before Warm lead and Cold lead. Untick it and tick those instead.' },
   { value: 'follow_up_needs_time', label: 'Needs more time', legacy: true,
@@ -139,7 +139,29 @@ export interface Enrollment {
   lastError: string | null;
   /** 'auto' | 'manual' | 'bulk' — how this lead got here. */
   enrolledBy: string;
+  /** Where the lead stands in the sequence, worked out by the server; missing on an older server. */
+  phase?: EnrollmentPhase;
+  /** The callback the lead asked for, when one is still ahead. */
+  callbackAt?: string | null;
 }
+
+/**
+ * What a lead in a sequence is doing now. More than the stored status: a running lead may be
+ * waiting for a reply or texting with the AI, and a stopped one may have a callback booked,
+ * been moved to another sequence or opted out.
+ */
+export type EnrollmentPhase =
+  | 'scheduled'
+  | 'executing'
+  | 'waiting_for_response'
+  | 'conversation_active'
+  | 'callback_pending'
+  | 'paused'
+  | 'transferred'
+  | 'completed'
+  | 'stopped'
+  | 'suppressed'
+  | 'failed';
 
 export const listSequences = (): Promise<Sequence[]> =>
   apiFetch<Sequence[]>('/v1/sequences', { auth: true });
@@ -181,9 +203,42 @@ export const updateSequence = (
     enrollTriggers?: EnrollTrigger[];
     closeOutHours?: number;
     closeOutUnresponsive?: boolean;
+    /** "Move it here": these categories leave the other live sequences that hold them, in the same save. */
+    takeTriggers?: EnrollTrigger[];
   },
 ): Promise<Sequence> =>
   apiFetch<Sequence>(`/v1/sequences/${id}`, { method: 'PATCH', body, auth: true });
+
+/**
+ * Where a sequence is in its life, as the builder and the list say it: a draft was never
+ * launched (switched off, and no lead ever joined), paused was live once, live is on.
+ */
+export type SequencePhase = 'draft' | 'live' | 'paused';
+
+export function sequencePhase(s: Pick<Sequence, 'status' | 'activeCount' | 'pausedCount' | 'completedCount' | 'stoppedCount'>): SequencePhase {
+  if (s.status === 'active') return 'live';
+  return s.activeCount + s.pausedCount + s.completedCount + s.stoppedCount > 0 ? 'paused' : 'draft';
+}
+
+/** Leads in each category now that could start a sequence today; `total` is the ones in any of `triggers`, each once. */
+export interface MatchingLeads {
+  byTrigger: Partial<Record<EnrollTrigger, number>>;
+  total: number;
+  /** At most this many start in one go. */
+  cap: number;
+}
+
+export const matchingLeads = (triggers: EnrollTrigger[], sequenceId?: string | null): Promise<MatchingLeads> => {
+  const q = new URLSearchParams();
+  if (triggers.length) q.set('triggers', triggers.join(','));
+  if (sequenceId) q.set('sequenceId', sequenceId);
+  const qs = q.toString();
+  return apiFetch<MatchingLeads>(`/v1/sequences/matching${qs ? `?${qs}` : ''}`, { auth: true });
+};
+
+/** "Also start the leads that match today": every lead in the sequence's categories now, from its first step. */
+export const startMatchingLeads = (id: string): Promise<{ matched: number; enrolled: number }> =>
+  apiFetch(`/v1/sequences/${id}/enroll`, { method: 'POST', body: { matching: true }, auth: true });
 
 /** Replaces every step. The editor owns the whole list, so PUT rather than PATCH. */
 export const replaceSteps = (id: string, steps: StepDraft[]): Promise<Sequence> =>
@@ -216,11 +271,17 @@ const STOP_REASONS: Record<string, string> = {
   number_not_allowed: 'Number can’t be contacted',
   not_reached: 'Nothing reached them',
   callback_requested: 'Asked for a callback',
+  moved_to_other_sequence: 'Moved to another sequence',
   agent_takeover: 'Taken over by an agent',
   removed_by_user: 'Removed by hand',
   sequence_archived: 'Sequence deleted',
   failed: 'Kept failing',
   merged: 'Merged into another lead',
+  lead_merged: 'Merged into another lead',
+  lead_closed: 'Lead closed',
+  paused: 'Outreach paused',
+  outreach_paused: 'Outreach paused',
+  no_time_zone: 'Time zone unknown',
 };
 
 export const stopReasonLabel = (reason: string): string => {

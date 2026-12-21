@@ -32,6 +32,8 @@ function setup(rows: { id: string; status: string; dncStatus?: boolean; normaliz
       }),
     },
     leadEvent: { create: vi.fn(async () => ({})) },
+    // Consent evidence (lead/consent-records.ts): added on START, marked withdrawn on STOP.
+    consentRecord: { create: vi.fn(async (_args?: any) => ({})), updateMany: vi.fn(async (_args?: any) => ({ count: 0 })) },
     contactSuppression: {
       upsert: vi.fn(async ({ create }: any) => {
         if (!suppressed.has(create.normalizedPhone)) suppressed.set(create.normalizedPhone, create);
@@ -63,6 +65,11 @@ describe('OptOutService.optOut', () => {
       ['other', false, 'contacting'],
     ]);
     expect(s.followup.stopForLead).toHaveBeenCalledTimes(2);
+    // Every consent on record for those leads or the number is marked withdrawn (kept as history).
+    expect(s.prisma.consentRecord.updateMany).toHaveBeenCalledWith({
+      where: { orgId: 'org-1', revokedAt: null, OR: [{ leadId: { in: ['lead-1', 'lead-2'] } }, { phone: PHONE }] },
+      data: { revokedAt: expect.any(Date), revokedReason: expect.stringContaining(CALL.reason) },
+    });
   });
 
   it("logs the call on the lead that asked, and says why on the others", async () => {
@@ -110,6 +117,9 @@ describe('OptOutService.optIn', () => {
     s.suppressed.set(PHONE, { source: 'sms_reply', reason: 'STOP' });
     expect(await s.service.optIn('org-1', PHONE, 'START')).toEqual(['lead-1', 'lead-2']);
     expect(s.suppressed.has(PHONE)).toBe(false);
+    // START is express consent to texts, kept as evidence for each lead.
+    expect(s.prisma.consentRecord.create).toHaveBeenCalledTimes(2);
+    expect(s.prisma.consentRecord.create).toHaveBeenCalledWith({ data: expect.objectContaining({ leadId: 'lead-1', phone: PHONE, channel: 'sms', basis: 'express', source: 'sms_start' }) });
     expect(s.leads.map((l) => [l.status, l.dncStatus])).toEqual([
       ['follow_up', false],
       ['appointment_booked', false],

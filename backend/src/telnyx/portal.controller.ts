@@ -443,7 +443,12 @@ export class PortalLeadsController {
     return { ok: true };
   }
 
-  /** What the outreach decided about the lead, newest first: status moves, steps sent, held or skipped, calls ended. */
+  /**
+   * What the outreach decided about the lead, newest first: status moves, steps sent, held or skipped,
+   * calls ended, and each sequence joined, paused, resumed or ended, with the sequence's name. Only the
+   * payload fields the History tab reads go out (EVENT_PAYLOAD_FIELDS): provider ids, idempotency
+   * keys and SIP codes stay on the server.
+   */
   @Get(':id/events')
   async events(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) leadId: string) {
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...visibleLeads(auth) }, select: { id: true } });
@@ -453,21 +458,62 @@ export class PortalLeadsController {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
+    const sequenceIdOf = (payload: unknown): string | null => {
+      const id = payload && typeof payload === 'object' ? (payload as Record<string, unknown>).sequenceId : null;
+      return typeof id === 'string' ? id : null;
+    };
+    const ids = [...new Set(rows.map((r) => sequenceIdOf(r.payload)).filter((id): id is string => id !== null))];
+    const names = new Map(
+      ids.length
+        ? (await this.prisma.sequence.findMany({ where: { orgId: auth.organizationId, id: { in: ids } }, select: { id: true, name: true } })).map((q) => [q.id, q.name])
+        : [],
+    );
     return {
-      events: rows.map((e) => ({
-        id: e.id,
-        type: e.type,
-        fromStatus: e.fromStatus,
-        toStatus: e.toStatus,
-        reason: e.reason,
-        channel: e.channel,
-        source: e.source,
-        actorType: e.actorType,
-        actorId: e.actorId,
-        callId: e.callId,
-        payload: e.payload,
-        createdAt: e.createdAt.toISOString(),
-      })),
+      events: rows.map((e) => {
+        const sequenceId = sequenceIdOf(e.payload);
+        return {
+          id: e.id,
+          type: e.type,
+          fromStatus: e.fromStatus,
+          toStatus: e.toStatus,
+          reason: e.reason,
+          channel: e.channel,
+          source: e.source,
+          actorType: e.actorType,
+          actorId: e.actorId,
+          callId: e.callId,
+          payload: shownPayload(e.payload),
+          sequenceName: sequenceId ? (names.get(sequenceId) ?? null) : null,
+          createdAt: e.createdAt.toISOString(),
+        };
+      }),
     };
   }
+
+}
+
+/** The payload fields of a lead event that a person's History tab reads; nothing else leaves the server. */
+export const EVENT_PAYLOAD_FIELDS = [
+  'step',
+  'condition',
+  'reasonCode',
+  'resumed',
+  'from',
+  'to',
+  'disposition',
+  'durationSeconds',
+  'at',
+  'spoken',
+  'attempt',
+  'intent',
+  'outcome',
+  'purpose',
+] as const;
+
+export function shownPayload(payload: unknown): Record<string, unknown> | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const p = payload as Record<string, unknown>;
+  const shown: Record<string, unknown> = {};
+  for (const key of EVENT_PAYLOAD_FIELDS) if (p[key] !== undefined) shown[key] = p[key];
+  return shown;
 }

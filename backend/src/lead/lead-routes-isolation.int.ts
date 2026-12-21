@@ -97,6 +97,8 @@ const routes = (): Route[] => [
   ['GET /v1/leads/:id', (u) => leads.one(u, leadId)],
   ['POST /v1/leads/:id/review/approve', (u) => leads.approveReview(u, leadId)],
   ['PUT /v1/leads/:id/timezone', (u) => leads.setTimezone(u, leadId, { timezone: 'America/Chicago' } as any)],
+  ['GET /v1/leads/:id/consent', (u) => leads.consent(u, leadId)],
+  ['POST /v1/leads/:id/consent', (u) => leads.recordConsent(u, leadId, { basis: 'inquiry', channel: 'sms', obtainedAt: new Date(), evidence: 'Asked about a listing by phone' } as any)],
   ['GET /v1/leads/:id/submissions', (u) => duplicates.submissions(u, leadId)],
   ['GET /v1/leads/:id/merges', (u) => duplicates.mergeHistory(u, leadId)],
   ['GET /v1/calls/:id', (u) => historyRoutes.getCall(u, callId)],

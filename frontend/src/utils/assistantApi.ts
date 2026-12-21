@@ -1,6 +1,7 @@
 // RealtyVA voice agent (Telnyx) API — goes through the shared apiFetch (relative /api,
 // Bearer token, org resolved from the JWT server-side). No provider name leaks to the browser.
 import { apiFetch } from '../lib/api';
+import type { LeadEventRow } from './leadHistory';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -94,6 +95,12 @@ export interface AssistantConfig {
   /** null means "let the model decide" — distinct from 0. */
   interrupt_prediction_threshold: number | null;
   record_calls: boolean;
+  /** The AI says the lead can ask not to be called (live calls) or text STOP (voicemails). Kept on the office, not Telnyx. */
+  opt_out_notice?: boolean;
+  /** The AI says the office's calling number. Kept on the office, not Telnyx. */
+  number_notice?: boolean;
+  /** Read only: the saved greeting does not say it is an AI for the office, so calls open with that sentence in front. */
+  greeting_identity_added?: boolean;
   max_call_secs: number;
   user_idle_timeout_secs: number;
   user_idle_reply_secs: number;
@@ -444,6 +451,8 @@ export interface LeadFlow {
   reason: string | null;
 }
 export const getLeadFlow = (id: string) => apiFetch<LeadFlow>(`/leads/${id}/flow`, { auth: true });
+/** What the outreach and the follow-up sequences did for the lead, newest first (at most 200): the History tab. */
+export const getLeadEvents = (id: string) => apiFetch<{ events: LeadEventRow[] }>(`/leads/${id}/events`, { auth: true });
 /** Start the strategy now. A no-op server-side for a lead already contacted. */
 export const enrollLead = (id: string) =>
   apiFetch<{ ok: boolean }>(`/leads/${id}/enroll`, { method: 'POST', auth: true });

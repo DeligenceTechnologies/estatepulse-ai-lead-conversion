@@ -274,6 +274,9 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
         const skip = check.skipped[0];
         if (skip?.reason === 'dnc') throw new AppError('CONFLICT', 'This lead asked not to be contacted.');
         if (skip?.reason === 'consent_revoked') throw new AppError('CONFLICT', 'This lead withdrew consent to be contacted.');
+        if (skip?.reason === 'outcome_status') {
+          throw new AppError('CONFLICT', `${leadName(lead)} already reached a result (booked, hot, not interested, unresponsive, invalid or closed), so a sales sequence would be the wrong next step. Change the status first if that is what you want.`);
+        }
         if (skip?.reason === 'in_strategy') {
           throw new AppError('CONFLICT', 'The lead is still in the AI outreach strategy, so it cannot join a sequence yet. Moving it to follow-up ends the strategy.');
         }

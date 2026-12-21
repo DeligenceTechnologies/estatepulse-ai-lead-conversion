@@ -1,10 +1,11 @@
 import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
-import { CallDisposition, FollowUpReason, LeadStatus, SequenceTrigger } from '@prisma/client';
+import { CallDisposition, ConsentStatus, EnrollmentStatus, FollowUpReason, LeadStatus, SequenceTrigger } from '@prisma/client';
 import { localDate, parseTime, resolveDay, spoken, zonedToUtc } from '@/calendar/booking/booking-time';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { contactZone, leadZone, type LeadZone } from '@/common/utils/lead-timezone';
 import { inQuietHours, nextAllowedAt, nextLeadContactAt } from '@/common/utils/quiet-hours';
-import { FollowupService } from '@/followup/followup.service';
+import { CALLBACK_NEEDS_CONSENT_REVIEW, FollowupService } from '@/followup/followup.service';
+import { isSuppressed } from '@/lead/contact-suppression';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { ActivityService } from '../activity.service';
 import { CallQueue } from '../calls/call.queue';
@@ -14,6 +15,8 @@ import { SmsConversationService } from '../sms/sms-conversation.service';
 import { fillTemplate } from '../template';
 import type { AssistantToolCaller } from './assistant-tool-auth.service';
 import { CallToolsService } from './call-tools.service';
+import { originOf, recordConsent } from '@/lead/consent-records';
+import { consentRequired } from '@/compliance/outbound-gate';
 
 /** "Call me later", with no time named. */
 export const LATER_MS = 3 * 60 * 60_000;
@@ -99,8 +102,9 @@ export function retrySay(reason: string, tool: 'schedule_callback' | 'schedule_t
  * every sequence, and queues the call for that exact time: nothing else
  * contacts the lead before it. After the call that set it, the lead gets the
  * time by SMS (an org setting). A missed callback is tried again as the
- * organization set it (by default once, 15 minutes later); the miss after the
- * last try hands the lead to the no-answer follow-up.
+ * organization set it (by default once, 15 minutes later); after the last try
+ * the lead goes back to the sequence the request interrupted, from the step it
+ * was on, or else to the no-answer follow-up.
  */
 @Injectable()
 export class CallbackService {
@@ -121,19 +125,28 @@ export class CallbackService {
   async schedule(ctx: AssistantToolCaller, input: { day?: string; time?: string; inMinutes?: number; note?: string }, now = new Date()): Promise<CallbackResult> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: ctx.leadId, orgId: ctx.orgId },
-      select: { status: true, dncStatus: true, normalizedPhone: true, timezone: true },
+      select: { status: true, dncStatus: true, normalizedPhone: true, timezone: true, consentStatus: true, leadSource: { select: { provider: true, connectionMethod: true } } },
     });
     if (!lead) return { ok: false, reason: 'lead_not_found', say: 'Say someone from the team will be in touch.' };
     if (lead.status === LeadStatus.appointment_booked) {
       return { ok: false, reason: 'already_booked', say: 'Their appointment is already booked; say the agent will be in touch before it.' };
     }
-    if (lead.dncStatus || (!PARKS.includes(lead.status) && !KEEPS.includes(lead.status))) {
+    // The call worker would refuse the call anyway (outboundGate): the lead is never told it is coming,
+    // and nothing running for them is stopped for it.
+    const optedOut = lead.dncStatus || lead.consentStatus === ConsentStatus.revoked || (await isSuppressed(this.prisma, ctx.orgId, lead.normalizedPhone));
+    if (optedOut || (!PARKS.includes(lead.status) && !KEEPS.includes(lead.status))) {
       return { ok: false, reason: 'not_callable', say: 'Do not offer a callback. Say someone from the team will be in touch if needed.' };
     }
 
     // "Their time" is the lead's own zone when it is known; the office's only to read "tomorrow at 3"
     // when it is not (the call worker still refuses to dial until someone sets it).
-    const { timeZone: officeZone, quiet } = await this.followup.guardrailsFor(ctx.orgId);
+    const { timeZone: officeZone, quiet, consent } = await this.followup.guardrailsFor(ctx.orgId);
+    // The office keeps AI calls to leads with consent on record (all of them, or imported ones), and
+    // asking to be called back is not that: no AI call is promised; a person is asked to call them.
+    if (consentRequired(consent, 'voice', originOf(lead)) && lead.consentStatus !== ConsentStatus.granted) {
+      await this.followup.flagForPerson(ctx.leadId, CALLBACK_NEEDS_CONSENT_REVIEW);
+      return { ok: false, reason: 'needs_person', say: 'Do not promise an automatic call. Say a member of the team will call them back personally.' };
+    }
     const zone = leadZone(lead);
     const timeZone = contactZone(zone) ?? officeZone;
     const resolved = withinLeadHours(resolveCallback(input, now, timeZone, quiet), zone, quiet);
@@ -174,6 +187,19 @@ export class CallbackService {
       at,
       `callback:${ctx.leadId}:${at.getTime()}`,
     );
+    // The request is kept as evidence for that one call: purpose callback, never consent to marketing.
+    await recordConsent(this.prisma, {
+      orgId: ctx.orgId,
+      leadId: ctx.leadId,
+      phone: lead.normalizedPhone,
+      channel: 'voice',
+      purpose: 'callback',
+      basis: 'request',
+      source: 'callback_request',
+      evidence: { via: source, callId: ctx.callId ?? null, callbackAt: at.toISOString(), note: input.note?.slice(0, 200) ?? null },
+      obtainedAt: new Date(),
+      expiresAt: new Date(at.getTime() + 24 * 3_600_000),
+    }).catch((error) => this.logger.warn(`callback evidence for lead ${ctx.leadId}: ${(error as Error).message}`));
     this.state.quietly({
       orgId: ctx.orgId,
       leadId: ctx.leadId,
@@ -228,10 +254,14 @@ export class CallbackService {
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
-    const missed = await this.prisma.leadEvent.count({
-      where: { leadId: call.leadId, type: 'callback_missed', ...(lastSet ? { createdAt: { gte: lastSet.createdAt } } : {}) },
-    });
-    this.state.quietly({ ...base, type: 'callback_missed', reason: call.disposition ?? null, payload: { attempt: missed + 1 } });
+    // This call's miss is counted once: the inbox may run a hang-up again to finish what a run that
+    // stopped part-way left (TelnyxWebhookController.onHangup), and that run may have logged it.
+    const [counted, logged] = await Promise.all([
+      this.prisma.leadEvent.count({ where: { leadId: call.leadId, type: 'callback_missed', ...(lastSet ? { createdAt: { gte: lastSet.createdAt } } : {}) } }),
+      this.prisma.leadEvent.findFirst({ where: { leadId: call.leadId, callId: call.id, type: 'callback_missed' }, select: { id: true } }),
+    ]);
+    const missed = logged ? counted - 1 : counted;
+    if (!logged) await this.state.record({ ...base, type: 'callback_missed', reason: call.disposition ?? null, payload: { attempt: missed + 1 } });
     // The organization's retry: how many more tries, and how long after a miss.
     const { retryAttempts, retryMinutes } = await this.tools.settings(call.orgId);
     if (missed < retryAttempts) {
@@ -240,16 +270,34 @@ export class CallbackService {
       await this.calls.schedule({ orgId: call.orgId, leadId: call.leadId, source: 'callback', callbackAt: at.toISOString() }, at, `callback:${call.leadId}:${at.getTime()}`);
       return;
     }
+    // Given up. The callback is cleared only once the lead has been handed on: a run that fails or
+    // stops before that leaves it set and past due (it holds nothing then), so the inbox's retry of the
+    // hang-up comes back here and finishes the job.
+    await this.handOn(call, missed);
     await this.prisma.lead.update({ where: { id: call.leadId }, data: { callbackAt: null } });
-    // A hot lead stays with its agent; a parked one goes on to the no-answer follow-up.
+  }
+
+  /** The callback was missed for the last time: a hot lead stays with its agent; a parked one goes back to its sequence or on to the no-answer one. */
+  private async handOn(call: { id: string; orgId: string; leadId: string }, missed: number): Promise<void> {
+    // A hot lead stays with its agent; a parked one goes on to the no-answer follow-up. So does one
+    // that texted after asking (a reply makes it engaged), or it would be left with nothing running.
     const { moved } = await this.state.move(call.leadId, LeadStatus.follow_up, {
       source: 'callback',
       reason: missed === 0 ? 'Missed the callback' : `Missed the callback ${missed + 1} times`,
       callId: call.id,
-      onlyFrom: [LeadStatus.follow_up],
+      onlyFrom: [LeadStatus.follow_up, LeadStatus.engaged],
       data: { followUpReason: FollowUpReason.no_answer },
     });
     if (!moved) return;
+    // Asked for in the middle of a sequence: back to it, from the step it was on (FollowupService.enroll
+    // resumes a sequence a callback request ended). Otherwise, or if that one is off now, the no-answer one.
+    const interrupted = await this.prisma.sequenceEnrollment.findFirst({
+      where: { leadId: call.leadId },
+      orderBy: { enrolledAt: 'desc' },
+      select: { status: true, stoppedReason: true, sequence: { select: { code: true } } },
+    });
+    const back = interrupted?.status === EnrollmentStatus.stopped && interrupted.stoppedReason === 'callback_requested';
+    if (back && (await this.followup.enroll(call.orgId, call.leadId, interrupted.sequence.code))) return;
     const code = await this.followup.sequenceForTrigger(call.orgId, SequenceTrigger.follow_up_no_answer);
     if (code) await this.followup.enroll(call.orgId, call.leadId, code);
   }

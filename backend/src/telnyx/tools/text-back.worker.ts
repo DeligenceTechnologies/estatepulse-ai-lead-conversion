@@ -120,7 +120,9 @@ export class TextBackWorker extends WorkerHost implements OnApplicationBootstrap
     const text = fillTemplate(textBackMessage, await this.activity.leadVariables(orgId, leadId));
     let sent: { id?: string };
     try {
-      sent = await this.sms.sendSms(orgId, lead.phone, text);
+      // One key for this text-back, the same on every try: a retry after a timeout, or after the server
+      // stopped before recording the send, is answered by Telnyx with the first send instead of a second text.
+      sent = await this.sms.sendSms(orgId, lead.phone, text, { idempotencyKey: `text-back:${job.id}` });
     } catch (error) {
       const message = (error as Error).message;
       // Tried again by the queue; only the last failure is recorded, and the promise is then given up.

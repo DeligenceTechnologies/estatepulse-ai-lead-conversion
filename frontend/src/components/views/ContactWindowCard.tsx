@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Clock, Loader2, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { DEFAULT_LIMITS, HHMM, LEGAL_WINDOW, WEEKDAYS, contactWindowOf, type ContactLimits } from '../../utils/journey';
+import { CASL_LIMITS, DEFAULT_CASL_POLICY, DEFAULT_LIMITS, HHMM, LEGAL_WINDOW, WEEKDAYS, consentPolicyOf, contactWindowOf, type CaslPolicy, type ConsentPolicy, type ContactLimits } from '../../utils/journey';
 import { messageFor } from '../../lib/api';
 import { CONTACT_RULES_SAVED, getStrategy, saveStrategy, type Guardrails } from '../../utils/strategiesApi';
 import { splitMinutes, toMinutes, type Duration, type DurationUnit } from '../../utils/duration';
@@ -74,20 +74,23 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </div>
 );
 
-const Count: React.FC<{ value: number; label: string; onChange: (n: number) => void }> = ({ value, label, onChange }) => (
-  <input
-    type="number"
-    inputMode="numeric"
-    min={0}
-    max={20}
-    step={1}
-    value={Number.isFinite(value) ? value : ''}
-    aria-label={label}
-    aria-invalid={!countOk(value) || undefined}
-    onChange={(e) => onChange(e.target.value === '' ? NaN : Number(e.target.value))}
-    className={`${field} w-16 text-center ${countOk(value) ? '' : '!border-rose-500/70'}`}
-  />
-);
+const Count: React.FC<{ value: number; label: string; onChange: (n: number) => void; min?: number; max?: number }> = ({ value, label, onChange, min = 0, max = 20 }) => {
+  const ok = Number.isInteger(value) && value >= min && value <= max;
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      step={1}
+      value={Number.isFinite(value) ? value : ''}
+      aria-label={label}
+      aria-invalid={!ok || undefined}
+      onChange={(e) => onChange(e.target.value === '' ? NaN : Number(e.target.value))}
+      className={`${field} w-16 text-center ${ok ? '' : '!border-rose-500/70'}`}
+    />
+  );
+};
 
 interface Props {
   /** Why this setting is on THIS page, phrased for the page it is on. */
@@ -108,15 +111,29 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
   const [smsPerDay, setSmsPerDay] = useState(DEFAULT_LIMITS.smsPerDay);
   const [redial, setRedial] = useState<Duration>(splitMinutes(DEFAULT_LIMITS.redialGapMinutes, WAIT_UNITS));
   const [chatQuiet, setChatQuiet] = useState<Duration>(splitMinutes(DEFAULT_LIMITS.chatQuietMinutes, WAIT_UNITS));
+  // Whose consent each channel needs: off = every lead but those who withdrew it, on = consent on record.
+  const [smsRecorded, setSmsRecorded] = useState(false);
+  const [voiceRecorded, setVoiceRecorded] = useState(false);
+  const [importsRecorded, setImportsRecorded] = useState(false);
+  const [casl, setCasl] = useState<CaslPolicy>(DEFAULT_CASL_POLICY);
   /** What was loaded, so Save knows when there is nothing to save. */
   const [saved, setSaved] = useState<string>('');
 
-  const snapshot = () => JSON.stringify([from, to, [...skipDays].sort(), callsPerDay, smsPerDay, toMinutes(redial), toMinutes(chatQuiet)]);
+  const snapshot = () => JSON.stringify([from, to, [...skipDays].sort(), callsPerDay, smsPerDay, toMinutes(redial), toMinutes(chatQuiet), smsRecorded, voiceRecorded, importsRecorded, casl]);
+  const consent = (): ConsentPolicy => ({
+    sms: smsRecorded ? 'recorded' : 'any',
+    voice: voiceRecorded ? 'recorded' : 'any',
+    imports: importsRecorded ? 'recorded' : 'any',
+    casl,
+  });
+  const monthsOk = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max;
+  const caslOk = monthsOk(casl.inquiryMonths, CASL_LIMITS.inquiryMonths) && monthsOk(casl.relationshipMonths, CASL_LIMITS.relationshipMonths);
 
   const apply = (g: Guardrails) => {
     const w = windowOf(g);
     const limits: ContactLimits = { ...DEFAULT_LIMITS, ...(g.limits ?? {}) };
     const days = Array.isArray(g.skipDays) ? [...g.skipDays].sort() : [];
+    const policy = consentPolicyOf(g.consent);
     setFrom(w.from);
     setTo(w.to);
     setSkipDays(days);
@@ -124,7 +141,13 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
     setSmsPerDay(limits.smsPerDay);
     setRedial(splitMinutes(limits.redialGapMinutes, WAIT_UNITS));
     setChatQuiet(splitMinutes(limits.chatQuietMinutes, WAIT_UNITS));
-    setSaved(JSON.stringify([w.from, w.to, days, limits.callsPerDay, limits.smsPerDay, limits.redialGapMinutes, limits.chatQuietMinutes]));
+    setSmsRecorded(policy.sms === 'recorded');
+    setVoiceRecorded(policy.voice === 'recorded');
+    setImportsRecorded(policy.imports === 'recorded');
+    setCasl(policy.casl);
+    setSaved(
+      JSON.stringify([w.from, w.to, days, limits.callsPerDay, limits.smsPerDay, limits.redialGapMinutes, limits.chatQuietMinutes, policy.sms === 'recorded', policy.voice === 'recorded', policy.imports === 'recorded', policy.casl]),
+    );
   };
 
   const load = useCallback(() => {
@@ -144,7 +167,7 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
   const daysError = skipDays.length >= 7 ? 'Keep at least one day open, or no one is ever contacted.' : null;
   const countError = countOk(callsPerDay) && countOk(smsPerDay) ? null : 'Use a whole number from 0 to 20.';
   const waitError = (d: Duration) => (waitOk(d) ? null : 'Use a whole number, up to 24 hours.');
-  const valid = !hoursError && !daysError && !countError && waitOk(redial) && waitOk(chatQuiet);
+  const valid = !hoursError && !daysError && !countError && waitOk(redial) && waitOk(chatQuiet) && (!casl.enabled || caslOk);
   const dirty = snapshot() !== saved;
 
   const toggleDay = (d: number) => setSkipDays((days) => (days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort()));
@@ -173,6 +196,7 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
           quietHours: { start: to, end: from },
           limits,
           skipDays,
+          consent: consent(),
         },
       });
       apply(next.guardrails ?? {});
@@ -292,6 +316,54 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
             >
               <span>Wait until they’ve been quiet for</span>
               <DurationInput value={chatQuiet.value} unit={chatQuiet.unit} units={WAIT_UNITS} invalid={!waitOk(chatQuiet)} ariaLabel="Quiet time after the lead's last text" onChange={(value, unit) => setChatQuiet({ value, unit })} />
+            </Row>
+          </Section>
+
+          <Section title="Consent">
+            <Row
+              title="Who may be contacted"
+              hint="Off: leads from forms, webhooks and CRMs are contacted unless they withdrew consent. On: they also need consent on record (a consent box ticked, approved in consent review, or they texted START). Follow-up steps for a lead without it wait, and the lead is listed in consent review; new-lead texts are skipped. A callback they ask for isn't made by the AI either: an agent is asked to call them."
+            >
+              <div className="flex flex-col gap-1.5">
+                <label className="flex items-center gap-2 cursor-pointer w-fit">
+                  <input type="checkbox" checked={smsRecorded} onChange={(e) => setSmsRecorded(e.target.checked)} className="accent-emerald-500" />
+                  Text only leads with recorded consent
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer w-fit">
+                  <input type="checkbox" checked={voiceRecorded} onChange={(e) => setVoiceRecorded(e.target.checked)} className="accent-emerald-500" />
+                  AI-call only leads with recorded consent
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer w-fit">
+                  <input type="checkbox" checked={importsRecorded} onChange={(e) => setImportsRecorded(e.target.checked)} className="accent-emerald-500" />
+                  Imported leads (CRM, spreadsheet, file) only with recorded consent
+                </label>
+              </div>
+            </Row>
+            <Row
+              title="Canadian numbers (CASL)"
+              hint="Implied consent to text runs out: an inquiry gives it for up to 6 months, a purchase, lease or contract for up to 24. When it has run out, texts to that lead are skipped and the lead is listed in consent review until consent is recorded. Your lawyer should confirm which basis applies to your leads."
+              error={!casl.enabled || caslOk ? undefined : `Inquiry: 1 to ${CASL_LIMITS.inquiryMonths} months. Business relationship: 1 to ${CASL_LIMITS.relationshipMonths} months.`}
+            >
+              <div className="flex flex-col gap-1.5">
+                <label className="flex items-center gap-2 cursor-pointer w-fit">
+                  <input type="checkbox" checked={casl.enabled} onChange={(e) => setCasl({ ...casl, enabled: e.target.checked })} className="accent-emerald-500" />
+                  Stop texting when implied consent runs out
+                </label>
+                {casl.enabled && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                    <label className="flex items-center gap-2">
+                      Inquiry lasts
+                      <Count value={casl.inquiryMonths} min={1} max={CASL_LIMITS.inquiryMonths} label="Months an inquiry gives implied consent" onChange={(n) => setCasl({ ...casl, inquiryMonths: n })} />
+                      months
+                    </label>
+                    <label className="flex items-center gap-2">
+                      Business relationship lasts
+                      <Count value={casl.relationshipMonths} min={1} max={CASL_LIMITS.relationshipMonths} label="Months a business relationship gives implied consent" onChange={(n) => setCasl({ ...casl, relationshipMonths: n })} />
+                      months
+                    </label>
+                  </div>
+                )}
+              </div>
             </Row>
           </Section>
 

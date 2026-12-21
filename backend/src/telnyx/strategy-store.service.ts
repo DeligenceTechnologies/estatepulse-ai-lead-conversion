@@ -4,6 +4,7 @@ import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { isQuietHours } from '@/common/utils/quiet-hours';
 import { DEFAULT_LIMITS, fitConditions, limitsOf, skipDaysOf, type StepConditions, type StepVoicemail } from '@/followup/journey';
+import { DEFAULT_CONSENT_POLICY, consentPolicyOf } from '@/compliance/outbound-gate';
 
 export interface StrategyStep {
   id: string;
@@ -47,6 +48,7 @@ export function defaultStrategy(): Strategy {
       stopOn: ['appointment_booked', 'human_takeover', 'dnc', 'qualified'],
       limits: { ...DEFAULT_LIMITS },
       skipDays: [],
+      consent: { ...DEFAULT_CONSENT_POLICY },
     },
     steps: [
       {
@@ -116,7 +118,7 @@ export class StrategyStoreService {
         throw new AppError('VALIDATION_ERROR', 'Max AI call attempts must be a whole number from 1 to 10.');
       }
       const g = { ...current.guardrails, ...set.guardrails };
-      next.guardrails = { ...g, limits: limitsOf(g.limits), skipDays: skipDaysOf(g.skipDays) };
+      next.guardrails = { ...g, limits: limitsOf(g.limits), skipDays: skipDaysOf(g.skipDays), consent: consentPolicyOf(g.consent) };
     }
     if (set.steps) next.steps = set.steps.map((step, i, all) => cleanStep(step, all[i - 1]));
     const outreachStrategy = next as unknown as Prisma.InputJsonObject;

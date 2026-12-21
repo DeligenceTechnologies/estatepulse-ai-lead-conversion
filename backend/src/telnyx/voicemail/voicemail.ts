@@ -11,8 +11,9 @@ export interface VoicemailSettings {
   message: string;
 }
 
+/** Says it is an AI for the brokerage in its first sentence, so nothing is added in front of it (call-disclosure.ts). */
 export const DEFAULT_VOICEMAIL_MESSAGE =
-  'Hi {{firstName}}, this is {{brokerage}} calling about your home search. Sorry I missed you. ' +
+  "Hi {{firstName}}, this is the AI assistant for {{brokerage}}, calling about your home search. Sorry I missed you. " +
   'You can text this number back whenever it suits you. Thanks!';
 
 /** About 30 seconds spoken: a voicemail longer than that is cut off by many carriers. */

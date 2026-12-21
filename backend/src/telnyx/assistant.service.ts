@@ -8,6 +8,8 @@ import { memoryVariables, qualificationSection, withQualificationSection } from 
 import { QualificationQuestionsService } from './qualification-questions.service';
 import { SmsConversationService } from './sms/sms-conversation.service';
 import { RECORDING_NOTICE } from './recording-notice';
+import { missingIdentity } from './call-disclosure';
+import { fillTemplate } from './template';
 import { withSmsSection, withoutSmsSection } from './sms/sms-prompt';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
 import { callToolsSettings, withCallToolsSection } from './tools/call-tools';
@@ -318,7 +320,35 @@ export class AssistantService {
   async getAssistant(orgId: string) {
     const c = await this.creds.getCreds(orgId);
     if (!c || !c.apiKey || !c.assistantId) return null;
-    return { ...shape(await this.fetchRaw(orgId)), record_calls: await this.recordsCalls(orgId) };
+    const a = shape(await this.fetchRaw(orgId));
+    return { ...a, record_calls: await this.recordsCalls(orgId), ...(await this.disclosureOf(orgId, a.greeting)) };
+  }
+
+  /**
+   * The office's call notices (org settings, not Telnyx), and whether its greeting leaves out saying it
+   * is an AI for the business, in which case every call opens with that sentence in front (call-disclosure.ts).
+   */
+  private async disclosureOf(
+    orgId: string,
+    greeting: string | null | undefined,
+  ): Promise<{ opt_out_notice?: boolean; number_notice?: boolean; greeting_identity_added?: boolean }> {
+    // Only a hint for the form: a failed read leaves the fields out rather than failing the save.
+    try {
+      const [settings, org] = await Promise.all([
+        this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { callOptOutNotice: true, callNumberNotice: true } }),
+        this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
+      ]);
+      const brokerage = org?.name ?? '';
+      const missing = missingIdentity(fillTemplate(greeting || DEFAULT_GREETING, { brokerage, firstName: 'there' }), brokerage);
+      return {
+        opt_out_notice: settings?.callOptOutNotice ?? false,
+        number_notice: settings?.callNumberNotice ?? false,
+        greeting_identity_added: missing.ai || missing.business,
+      };
+    } catch (error) {
+      this.logger.warn(`call notices for org ${orgId}: ${(error as Error).message}`);
+      return {};
+    }
   }
 
   async updateAssistant(orgId: string, patch: any) {
@@ -441,7 +471,13 @@ export class AssistantService {
     if (patch.record_calls != null) {
       await this.prisma.organizationSetting.updateMany({ where: { orgId }, data: { callRecordingEnabled: !!patch.record_calls } });
     }
-    return { ...shape(j.data ?? j), record_calls: await this.recordsCalls(orgId) };
+    const notices = {
+      ...(patch.opt_out_notice != null ? { callOptOutNotice: !!patch.opt_out_notice } : {}),
+      ...(patch.number_notice != null ? { callNumberNotice: !!patch.number_notice } : {}),
+    };
+    if (Object.keys(notices).length) await this.prisma.organizationSetting.updateMany({ where: { orgId }, data: notices });
+    const saved = shape(j.data ?? j);
+    return { ...saved, record_calls: await this.recordsCalls(orgId), ...(await this.disclosureOf(orgId, saved.greeting)) };
   }
 
   async setTools(orgId: string, owned: any[]) {

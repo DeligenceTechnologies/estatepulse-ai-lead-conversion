@@ -421,18 +421,18 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   {
     id: 'follow-up-sequences',
     title: 'How do I create or edit follow-up sequences?',
-    keywords: ['follow-up', 'followups', 'nurture', 'drip', 'sequence', 'add leads to sequence', 'archive sequence', 'delete sequence', 'warm lead sequence', 'cold lead sequence', 'sequence template', 'start from scratch', 'custom sequence'],
+    keywords: ['follow-up', 'followups', 'nurture', 'drip', 'sequence', 'add leads to sequence', 'archive sequence', 'delete sequence', 'warm lead sequence', 'cold lead sequence', 'sequence template', 'start from scratch', 'custom sequence', 'playbook', 'launch sequence', 'draft sequence', 'pause sequence'],
     who: 'Owners create and edit (owner app); needs automation.update.',
     where: 'Leads > Follow-ups',
-    body: "Open Follow-ups and click New sequence. Pick a template (each shows who it is for and its plan) or Start from scratch. The page shows who receives it, each step with its day, and If the lead doesn’t respond; click any of them to change it in the panel on the right (wait, only-if, message or call instructions, voicemail; move, duplicate, delete). Add step adds an AI call or a text. Preview shows what the lead gets. Click Create sequence. Leads join by themselves. Cards have an On/Off switch (Off sends nothing; leads in it wait), Edit (then Save changes) and Delete.",
+    body: "Open Follow-ups and click New sequence. Start from scratch or pick a playbook. One page: Who gets it (lead categories, with how many match now), Follow-up steps by day (Day 0 = the day they join; click a step to edit it and see what the lead gets; on a call, Text them if they don’t pick up), and If they never reply. A draft saves by itself. Click Launch: new leads only, or also the leads that match today. Cards: a Live/Paused switch, Edit (live changes need Save changes) or Continue for a draft, and Delete.",
   },
   {
     id: 'follow-up-lead-responds',
     title: 'What happens in a follow-up sequence when the lead answers, replies or asks for a callback?',
-    keywords: ['lead answered', 'picked up', 'lead replied', 'call me later', 'text me later', 'message me', 'sequence stopped', 'sequence paused', 'callback'],
+    keywords: ['lead answered', 'picked up', 'lead replied', 'call me later', 'call me in 5 minutes', 'text me later', 'message me', 'sequence stopped', 'sequence paused', 'callback', 'missed callback', 'asked for agent'],
     who: 'Anyone who can open Follow-ups.',
     where: 'Guide (/guide) > Follow-ups > When the lead responds',
-    body: "Answers the AI call: the sequence stops and what they said decides what is next (hot to an agent, warm or cold to that sequence). Asks for a call or text later: the AI schedules it and nothing else is sent before then. Texts back: the AI replies and the next step waits for the chat to go quiet (with AI texting off, the sequence pauses and the team is told). Books a meeting, says STOP or not interested: everything stops. Never responds: after the last step they are marked Unresponsive, unless nothing reached them (then flagged). Replied but booked nothing: flagged for an agent.",
+    body: "Answers the AI call: the sequence stops and what they said decides what is next (hot to an agent, warm or cold to that sequence, from the step they were on if it is the same one). Asks for a call or text at a time: the AI sets it; a missed callback returns them to their sequence. Texts back: the AI replies and the next step waits for the chat to go quiet, then the steps go on (AI texting off: paused, team told). Asks for an agent: hot, team alerted. Books, says no or STOP: all stops. Never responds: Unresponsive.",
   },
   {
     id: 'reconnect-app',

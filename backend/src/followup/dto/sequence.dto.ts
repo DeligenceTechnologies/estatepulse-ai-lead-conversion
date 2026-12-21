@@ -87,8 +87,8 @@ export class SequenceStepDto {
 }
 
 export class ReplaceStepsDto {
+  /** Empty only while the sequence is not live (a draft being built): a live one needs a step (FollowupService). */
   @IsArray()
-  @ArrayMinSize(1, { message: 'A sequence needs at least one step' })
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => SequenceStepDto)
@@ -172,6 +172,35 @@ export class UpdateSequenceDto {
   @IsOptional()
   @IsBoolean()
   closeOutUnresponsive?: boolean;
+
+  /**
+   * Lead categories to move here from the other live sequences that hold them, in the same
+   * transaction ("Move it here"). Only the ones this sequence ends up with are moved.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @Transform(unique)
+  @IsEnum(SequenceTrigger, { each: true })
+  takeTriggers?: SequenceTrigger[];
+}
+
+/** GET /v1/sequences/matching: which leads are in each category now. */
+export class MatchingLeadsQueryDto {
+  /** Comma separated: the categories to give a total for, each lead once. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? [...new Set(value.split(',').map((v) => v.trim()).filter(Boolean))] : value,
+  )
+  @IsArray()
+  @ArrayMaxSize(9)
+  @IsEnum(SequenceTrigger, { each: true })
+  triggers?: SequenceTrigger[];
+
+  /** Leads this sequence already had (in any state) are not counted again. */
+  @IsOptional()
+  @IsUUID()
+  sequenceId?: string;
 }
 
 export class LeadFilterDto {
@@ -212,17 +241,22 @@ export class LeadFilterDto {
 }
 
 export class EnrollLeadsDto {
-  @ValidateIf((b: EnrollLeadsDto) => !b.filter)
+  @ValidateIf((b: EnrollLeadsDto) => !b.filter && !b.matching)
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(500)
   @IsUUID('all', { each: true })
   leadIds?: string[];
 
-  @ValidateIf((b: EnrollLeadsDto) => !b.leadIds)
+  @ValidateIf((b: EnrollLeadsDto) => !b.leadIds && !b.matching)
   @ValidateNested()
   @Type(() => LeadFilterDto)
   filter?: LeadFilterDto;
+
+  /** Every lead that matches the sequence's categories now (as GET /matching counts them), instead of ids or a filter. */
+  @IsOptional()
+  @IsBoolean()
+  matching?: boolean;
 
   @IsOptional()
   @IsBoolean()

@@ -31,7 +31,8 @@ export async function telnyx<T = any>(apiKey: string, path: string, init: Reques
   try {
     res = await fetch(`${TELNYX_API}${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      // Extra headers (an Idempotency-Key) go along; the key and the content type are always ours.
+      headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       signal: init.signal ?? AbortSignal.timeout(20_000),
     });
   } catch (error) {

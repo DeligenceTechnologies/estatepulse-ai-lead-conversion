@@ -12,6 +12,10 @@ import { PERMISSIONS } from '@/role/permissions';
 import { AssignLeadDto } from './dto/assign-lead.dto';
 import { CreateLeadDto } from './dto/create-lead.dto';
 import { SetLeadTimezoneDto } from './dto/set-lead-timezone.dto';
+import { RecordConsentDto } from './dto/record-consent.dto';
+import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_REVIEW_REASON } from './consent';
+import { originOf, recordConsent, smsConsentFor, CONSENT_LEAD_FIELDS } from './consent-records';
+import { consentPolicyOf } from '@/compliance/outbound-gate';
 import { UpdateLeadDto } from './dto/update-lead.dto';
 import { LeadAssignmentService } from './lead-assignment.service';
 import { LeadEditService } from './lead-edit.service';
@@ -316,6 +320,81 @@ export class LeadsController {
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...visibleLeads(auth) }, select: { id: true } });
     if (!lead) throw new AppError('NOT_FOUND', 'No such lead');
     return this.reviews.approve(auth.organizationId, auth.userId, leadId);
+  }
+
+  /**
+   * The lead's consent evidence, newest first, with where the lead came from and whether a commercial
+   * text may go to it now under CASL (only asked for a Canadian number). Same visibility as the lead.
+   */
+  @Get(':leadId/consent')
+  @RequirePermissions(PERMISSIONS.LEAD_READ)
+  async consent(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string) {
+    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...visibleLeads(auth) }, select: CONSENT_LEAD_FIELDS });
+    if (!lead) throw new AppError('NOT_FOUND', 'No such lead');
+    const [records, policy] = await Promise.all([
+      this.prisma.consentRecord.findMany({
+        where: { orgId: auth.organizationId, OR: [{ leadId }, ...(lead.normalizedPhone ? [{ phone: lead.normalizedPhone }] : [])] },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        select: { id: true, channel: true, purpose: true, basis: true, source: true, evidence: true, obtainedAt: true, expiresAt: true, revokedAt: true, revokedReason: true, createdAt: true },
+      }),
+      this.consentPolicy(auth.organizationId),
+    ]);
+    const casl = await smsConsentFor(this.prisma, auth.organizationId, leadId, policy);
+    return { status: lead.consentStatus, origin: originOf(lead), records, texts: casl.applies ? casl.standing : null };
+  }
+
+  /**
+   * A person records consent evidence for the lead. Express consent also marks the lead's consent as
+   * given, as consent review does. A lead who withdrew consent cannot be given it back this way: only
+   * the lead can (START by text), so a person cannot override an opt-out.
+   */
+  @Post(':leadId/consent')
+  @RequirePermissions(PERMISSIONS.LEAD_UPDATE)
+  async recordConsent(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string, @Body() body: RecordConsentDto) {
+    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...visibleLeads(auth) }, select: { id: true, consentStatus: true, dncStatus: true, normalizedPhone: true, reviewReasons: true } });
+    if (!lead) throw new AppError('NOT_FOUND', 'No such lead');
+    if (lead.consentStatus === 'revoked' || lead.dncStatus) {
+      throw new AppError('CONFLICT', 'This lead asked not to be contacted. Only the lead can take that back (by texting START).', [], 409);
+    }
+    // A hand-entered lead held for consent is released only by Consent Review, which also starts its outreach.
+    if (lead.reviewReasons.includes(CONSENT_REVIEW_REASON)) {
+      throw new AppError('CONFLICT', 'This lead is waiting in Consent Review. Record its consent there.', [], 409);
+    }
+    if (body.obtainedAt.getTime() > Date.now() + 60_000) throw new AppError('VALIDATION_ERROR', 'The date it was given cannot be in the future.');
+    await this.prisma.$transaction(async (tx) => {
+      await recordConsent(tx, {
+        orgId: auth.organizationId,
+        leadId,
+        phone: lead.normalizedPhone,
+        channel: body.channel,
+        purpose: 'marketing',
+        basis: body.basis,
+        source: 'agent',
+        evidence: { note: body.evidence, recordedBy: auth.userId },
+        obtainedAt: body.obtainedAt,
+        expiresAt: body.expiresAt ?? null,
+        recordedBy: auth.userId,
+      });
+      if (body.basis === 'express') {
+        await tx.lead.update({ where: { id: leadId }, data: { consentStatus: 'granted', consentAt: body.obtainedAt, consentSource: 'agent_recorded' } });
+      }
+    });
+    // Texts CASL skipped may go again once consent is in force: the flag comes off then, not before.
+    // Express consent marks the lead as consenting, which is what the office's "consent on record" rule
+    // waits for: its steps go at their next look, so the lead leaves Consent Review now too.
+    const casl = await smsConsentFor(this.prisma, auth.organizationId, leadId, await this.consentPolicy(auth.organizationId));
+    const settled = [...(!casl.applies || casl.standing.ok ? [CASL_CONSENT_REVIEW] : []), ...(body.basis === 'express' ? [CONSENT_POLICY_REVIEW] : [])];
+    for (const flag of settled) {
+      await this.prisma.$executeRaw`UPDATE leads SET review_reasons = array_remove(review_reasons, ${flag}), needs_review = cardinality(array_remove(review_reasons, ${flag})) > 0, updated_at = now() WHERE id = ${leadId}::uuid AND ${flag} = ANY(review_reasons)`;
+    }
+    return this.consent(auth, leadId);
+  }
+
+  private async consentPolicy(orgId: string) {
+    const settings = await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { outreachStrategy: true } });
+    const strategy = settings?.outreachStrategy as { guardrails?: { consent?: unknown } } | null;
+    return consentPolicyOf(strategy?.guardrails?.consent);
   }
 
   /** PUT: the lead's own time zone, or null to let their phone number decide again. Answers the zone as the list shows it. */

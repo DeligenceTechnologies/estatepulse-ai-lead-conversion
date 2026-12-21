@@ -13,19 +13,21 @@ describe('ActivityService call opening', () => {
   let actions: { name: string; body: any }[];
   let refuse: (name: string, body: any) => boolean;
 
-  const make = (opts: { waitMs?: number; voicemail?: boolean; voice?: string | null; call?: object | null } = {}) => {
+  const make = (opts: { waitMs?: number; voicemail?: boolean; voice?: string | null; call?: object | null; notices?: object; message?: string } = {}) => {
     const config = { get: vi.fn(() => opts.waitMs ?? 5000) };
     const prisma = {
       call: {
         findFirst: vi.fn(async () => (opts.call === undefined ? CALL : opts.call)),
         update: vi.fn(async () => ({})),
+        updateMany: vi.fn(async (_args?: any) => ({ count: 1 })),
       },
+      organizationSetting: { findUnique: vi.fn(async () => opts.notices ?? null) },
     };
-    const creds = { getCreds: vi.fn(async () => ({ apiKey: 'KEY' })) };
+    const creds = { getCreds: vi.fn(async () => ({ apiKey: 'KEY', fromNumber: '+12895550100' })) };
     const assistants = { voiceFor: vi.fn(async () => (opts.voice === undefined ? 'Telnyx.Ultra.v1' : opts.voice)) };
     const state = { quietly: vi.fn() };
     const voicemail = {
-      settings: vi.fn(async () => ({ enabled: opts.voicemail ?? true, message: 'Hi {{firstName}}, this is {{brokerage}}. Text us back!' })),
+      settings: vi.fn(async () => ({ enabled: opts.voicemail ?? true, message: opts.message ?? 'Hi {{firstName}}, this is the AI assistant for {{brokerage}}. Text us back!' })),
     };
     const service = new ActivityService(prisma as any, creds as any, {} as any, assistants as any, {} as any, config as any, state as any, voicemail as any, {} as any, { get: vi.fn(async () => []) } as any);
     service.leadVariables = vi.fn(async () => ({ firstName: 'Ana', brokerage: 'Sunny Homes' }));
@@ -35,6 +37,25 @@ describe('ActivityService call opening', () => {
   const names = () => actions.map((a) => a.name);
   const count = (name: string) => names().filter((n) => n === name).length;
   const flush = () => new Promise((r) => setImmediate(r));
+
+  /** prepareAttach for an office with these settings and this saved greeting (null: unreadable, so the default). */
+  const prepareWith = (settings: Record<string, unknown>, greeting: string | null) => {
+    const prisma = { organizationSetting: { findUnique: vi.fn(async () => settings) } };
+    const service = new ActivityService(
+      prisma as any,
+      { getCreds: vi.fn(async () => ({ apiKey: 'KEY', assistantId: 'assistant-1', fromNumber: '+12895550100' })) } as any,
+      { ensureProvisioned: vi.fn(async () => undefined) } as any,
+      { ensureCallSetup: vi.fn(async () => undefined), greetingOf: vi.fn(async () => greeting) } as any,
+      {} as any,
+      { get: vi.fn(() => 5000) } as any,
+      {} as any,
+      {} as any,
+      { ensure: vi.fn(async () => undefined) } as any,
+      { get: vi.fn(async () => []) } as any,
+    );
+    service.leadVariables = vi.fn(async () => ({ firstName: 'Ana', brokerage: 'Sunny Homes' }));
+    return (ccid: string) => (service as any).prepareAttach(ccid, 'org-1', 'lead-1');
+  };
 
   beforeEach(() => {
     actions = [];
@@ -176,26 +197,61 @@ describe('ActivityService call opening', () => {
 
     it("puts the notice in front of the assistant's own greeting, filled in for the lead", async () => {
       const settings = { callRecordingEnabled: true, callRecordingAnnounce: true };
-      const service = new ActivityService(
-        { organizationSetting: { findUnique: vi.fn(async () => settings) } } as any,
-        { getCreds: vi.fn(async () => ({ apiKey: 'KEY', assistantId: 'assistant-1' })) } as any,
-        { ensureProvisioned: vi.fn(async () => undefined) } as any,
-        { ensureCallSetup: vi.fn(async () => undefined), greetingOf: vi.fn(async () => 'Hi {{firstName}}, this is {{brokerage}}.') } as any,
-        {} as any,
-        { get: vi.fn(() => 5000) } as any,
-        {} as any,
-        {} as any,
-        { ensure: vi.fn(async () => undefined) } as any,
-        { get: vi.fn(async () => []) } as any,
-      );
-      service.leadVariables = vi.fn(async () => ({ firstName: 'Ana', brokerage: 'Sunny Homes' }));
-      const p = await (service as any).prepareAttach('cc-1', 'org-1', 'lead-1');
-      expect(p).toMatchObject({ record: true, announce: true, greeting: `${NOTICE} Hi Ana, this is Sunny Homes.` });
+      const prepare = prepareWith(settings, 'Hi {{firstName}}, this is the AI assistant for {{brokerage}}.');
+      expect(await prepare('cc-1')).toMatchObject({ record: true, announce: true, greeting: `${NOTICE} Hi Ana, this is the AI assistant for Sunny Homes.`, disclosed: [] });
 
+      // Not announced: the greeting is still sent, so the disclosures below are always said.
       settings.callRecordingAnnounce = false;
-      (service as any).prepared.clear();
-      const quiet = await (service as any).prepareAttach('cc-2', 'org-1', 'lead-1');
-      expect(quiet.greeting).toBeUndefined();
+      expect((await prepare('cc-2')).greeting).toBe('Hi Ana, this is the AI assistant for Sunny Homes.');
+    });
+  });
+
+  describe('disclosures a custom greeting cannot drop', () => {
+    const quiet = { callRecordingEnabled: false, callRecordingAnnounce: false };
+
+    it('a greeting that hides the AI, or names no business, gets the identity sentence in front', async () => {
+      const p = await prepareWith(quiet, "Hi {{firstName}}, it's Sarah! Got a minute to talk about homes?")('cc-1');
+      expect(p.greeting).toBe("This is an AI assistant calling on behalf of Sunny Homes. Hi Ana, it's Sarah! Got a minute to talk about homes?");
+      expect(p.disclosed).toEqual(['ai_identity']);
+    });
+
+    it('the default greeting already says both: nothing is added', async () => {
+      const p = await prepareWith(quiet, null)('cc-1');
+      expect(p.greeting).toBe('Hi Ana, this is an AI assistant calling on behalf of Sunny Homes about your recent home inquiry. Are you looking to buy a home sometime soon?');
+      expect(p.disclosed).toEqual([]);
+    });
+
+    it('the opt-out and number notices the office switched on come before the closing question', async () => {
+      const p = await prepareWith({ ...quiet, callOptOutNotice: true, callNumberNotice: true }, null)('cc-1');
+      expect(p.greeting).toBe(
+        "Hi Ana, this is an AI assistant calling on behalf of Sunny Homes about your recent home inquiry. If you'd rather we didn't call, just say so and we'll stop. " +
+          'You can reach Sunny Homes at 289-555-0100. Are you looking to buy a home sometime soon?',
+      );
+      expect(p.disclosed).toEqual(['opt_out', 'callback_number']);
+    });
+
+    it('the opening line, with what was added, is kept on the call once the assistant starts; not when Telnyx refuses', async () => {
+      const { service, prisma } = make({ waitMs: 0 });
+      await (service as any).attach('cc-1', { ...plan, greeting: 'This is an AI assistant calling on behalf of Sunny Homes. Hi Ana.', disclosed: ['ai_identity'] });
+      expect(prisma.call.updateMany).toHaveBeenCalledWith({
+        where: { providerCallId: 'cc-1' },
+        data: { openingLine: 'This is an AI assistant calling on behalf of Sunny Homes. Hi Ana.\n[added: ai_identity]' },
+      });
+
+      const refused = make({ waitMs: 0 });
+      refuse = (name) => name === 'ai_assistant_start';
+      await (refused.service as any).attach('cc-1', { ...plan, greeting: 'Hi' });
+      expect(refused.prisma.call.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("a voicemail script without the disclosure gets it too, and the spoken message is kept on the call", async () => {
+      const { service, prisma } = make({ message: 'Hi {{firstName}}, call me back!', notices: { callOptOutNotice: true, callNumberNotice: true } });
+      await attach(service);
+      await service.onMachineDetection('cc-1', 'machine');
+      await service.onGreetingEnded('cc-1');
+      const said = "This is an AI assistant calling on behalf of Sunny Homes. Hi Ana, call me back! If you'd rather we didn't call, text STOP to this number. You can reach Sunny Homes at 289-555-0100.";
+      expect(actions).toEqual([{ name: 'speak', body: { payload: said, voice: 'Telnyx.Ultra.v1' } }]);
+      expect(prisma.call.updateMany).toHaveBeenCalledWith({ where: { providerCallId: 'cc-1' }, data: { openingLine: `${said}\n[added: ai_identity, opt_out, callback_number]` } });
     });
   });
 
@@ -208,7 +264,7 @@ describe('ActivityService call opening', () => {
       expect(names()).toEqual([]);
 
       await service.onGreetingEnded('cc-1');
-      expect(actions).toEqual([{ name: 'speak', body: { payload: 'Hi Ana, this is Sunny Homes. Text us back!', voice: 'Telnyx.Ultra.v1' } }]);
+      expect(actions).toEqual([{ name: 'speak', body: { payload: 'Hi Ana, this is the AI assistant for Sunny Homes. Text us back!', voice: 'Telnyx.Ultra.v1' } }]);
 
       await service.onSpeakEnded('cc-1', 'completed');
       expect(names()).toEqual(['speak', 'hangup']);

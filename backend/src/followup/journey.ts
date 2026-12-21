@@ -12,7 +12,7 @@ import { CallDisposition } from '@prisma/client';
 
 /** When a step runs. Both set: both must hold. Unset: always. */
 export interface StepConditions {
-  /** Only if the last call of this journey was not answered (no answer, voicemail, busy, declined, hung up at once, failed). */
+  /** Only if the last call of this journey was not answered (no answer, voicemail, busy, declined, hung up at once). A call that failed on the provider's side is not one. */
   lastCallMissed?: boolean;
   /** Only if the lead has not texted back since this journey started. */
   noReply?: boolean;
@@ -48,15 +48,23 @@ export function unknownMessageVariables(text: string): string[] {
 /** What the AI is told about why it is calling, at most this long. */
 export const CALL_CONTEXT_MAX_CHARS = 500;
 
-/** A call that ended without the lead talking to the AI. */
+/**
+ * A call the lead could have answered and did not: it rang out, went to voicemail, was busy, was
+ * declined, or was picked up and hung up at once. "Text me if I miss your call" follows these.
+ * A call that FAILED (the carrier or Telnyx dropped it) or went to a number that does not exist never
+ * reached the lead: it is not a missed call, and its branch does not run (the runner places a failed
+ * sequence call once more instead).
+ */
 export const MISSED_DISPOSITIONS: readonly CallDisposition[] = [
   CallDisposition.no_answer,
   CallDisposition.voicemail,
   CallDisposition.busy,
   CallDisposition.rejected,
   CallDisposition.short,
-  CallDisposition.failed,
 ];
+
+/** Calls that never reached the lead's phone. */
+export const UNREACHED_DISPOSITIONS: readonly CallDisposition[] = [CallDisposition.failed, CallDisposition.invalid_number];
 
 export interface JourneyFacts {
   /** How the latest call of this journey ended; null before any call has ended. */
@@ -65,6 +73,8 @@ export interface JourneyFacts {
   replied: boolean;
   /** The step right before was skipped: what a condition would check never happened. */
   previousSkipped?: boolean;
+  /** The lead has texted us since the latest call began (a missed-call text would talk over that chat). */
+  textedSinceLastCall?: boolean;
 }
 
 /** Why a step's conditions are not met, for the step_skipped log line; null when it may run. */
@@ -73,10 +83,29 @@ export function unmetCondition(onlyIf: StepConditions | undefined, facts: Journe
   if ((onlyIf?.lastCallMissed || onlyIf?.noReply) && facts.previousSkipped) return 'Its condition is about the step before, which was skipped';
   if (onlyIf?.lastCallMissed) {
     if (!facts.lastCall) return 'Only if the last call was not answered, and no call has ended yet';
+    if (UNREACHED_DISPOSITIONS.includes(facts.lastCall)) {
+      return `Only if the last call was not answered, and that call never reached the lead (${facts.lastCall === CallDisposition.failed ? 'it failed on the carrier or provider side' : 'the number does not exist'}), so there was no missed call to text about`;
+    }
     if (!MISSED_DISPOSITIONS.includes(facts.lastCall)) return `Only if the last call was not answered, and it was (${facts.lastCall})`;
+    // "I just tried to call you" after the lead has already texted us back would ignore what they said.
+    if (facts.textedSinceLastCall) return 'Only if the last call was not answered, and the lead has texted us since it, so the chat goes on instead';
   }
   if (onlyIf?.noReply && facts.replied) return 'Only if the lead has not replied, and they have';
   return null;
+}
+
+/**
+ * How a step's condition was judged, for its events (null when the step has none): which condition,
+ * whether it held, and the facts it was judged on. Stored on step_sent and step_skipped so the
+ * history shows why a branch ran or did not.
+ */
+export function conditionCheck(
+  onlyIf: StepConditions | undefined,
+  facts: JourneyFacts,
+): { kind: 'lastCallMissed' | 'noReply'; met: boolean; lastCall: CallDisposition | null; replied: boolean } | null {
+  const kind = onlyIf?.lastCallMissed ? 'lastCallMissed' : onlyIf?.noReply ? 'noReply' : null;
+  if (!kind) return null;
+  return { kind, met: unmetCondition(onlyIf, facts) === null, lastCall: facts.lastCall, replied: facts.replied };
 }
 
 /** How hard a lead may be pushed, per lead and per local day. 0 switches a limit off. */

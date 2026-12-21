@@ -4,7 +4,7 @@ import { IntegrationProvider, IntegrationStatus, LeadStatus } from '@prisma/clie
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
 import { IN_STRATEGY_STATUSES } from '@/lead/lead-status';
-import { EngineService } from './engine.service';
+import { EngineService, LEFT_STRATEGY } from './engine.service';
 import { MAY_CONTACT } from '@/lead/consent';
 import { contactOnly } from './destinations';
 import { heartbeat } from '@/common/service/system-telemetry';
@@ -83,8 +83,10 @@ export class LeadWatcherService implements OnModuleInit, OnModuleDestroy {
           take: NEW_LEADS_PER_TICK,
         });
         for (const lead of fresh) await this.engine.enroll(orgId, lead.id);
+        // Left out here, not only in finalizeAbandoned: a lead that left the strategy and is engaged again
+        // (a reply or a talk during follow-up) is not stalled, and would take these places every poll.
         const stranded = await this.prisma.lead.findMany({
-          where: { ...workable, status: { in: IN_STRATEGY_STATUSES }, firstContactAt: { not: null, lt: this.staleBefore() } },
+          where: { ...workable, status: { in: IN_STRATEGY_STATUSES }, firstContactAt: { not: null, lt: this.staleBefore() }, NOT: { events: { some: LEFT_STRATEGY } } },
           select: { id: true },
           take: 10,
         });

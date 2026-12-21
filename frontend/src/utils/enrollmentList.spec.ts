@@ -82,6 +82,46 @@ describe('status line', () => {
     expect(statusLine(row({ status: 'paused' }), NOW)).toMatchObject({ label: 'Paused', detail: 'Outreach is paused for this lead' });
   });
 
+  it('the server phase: texting, sending now, waiting for a reply', () => {
+    const next = '2026-12-15T13:00:00Z';
+    expect(statusLine(row({ phase: 'conversation_active', nextActionAt: next }), NOW)).toMatchObject({
+      label: 'Lead is texting',
+      tone: 'paused',
+      detail: 'Next step waits until the chat goes quiet',
+    });
+    expect(statusLine(row({ phase: 'executing' }), NOW)).toMatchObject({ label: 'Running', tone: 'active', detail: 'Sending now' });
+    expect(statusLine(row({ phase: 'waiting_for_response', nextActionAt: next }), NOW)).toMatchObject({ label: 'Waiting for reply', detail: 'All sent · closes in 3h' });
+    // A sequence switched off still reads On hold, whatever the phase.
+    expect(statusLine(row({ phase: 'conversation_active' }), NOW, true).label).toBe('On hold');
+  });
+
+  it('a stopped lead with a callback still ahead reads Callback booked, with when', () => {
+    expect(statusLine(row({ status: 'stopped', stoppedReason: 'callback_requested', phase: 'callback_pending', callbackAt: '2026-12-15T10:05:00Z' }), NOW)).toMatchObject({
+      label: 'Callback booked',
+      tone: 'waiting',
+      detail: 'Calls in 5 min',
+    });
+    expect(statusLine(row({ status: 'stopped', phase: 'callback_pending', callbackAt: '2026-12-15T09:59:00Z' }), NOW).detail).toBe('Calling now');
+    expect(statusLine(row({ status: 'stopped', phase: 'callback_pending', callbackAt: null }), NOW).detail).toBe('A callback is set');
+  });
+
+  it('moved, opted out and failed stops', () => {
+    expect(statusLine(row({ status: 'stopped', stoppedReason: 'moved_to_other_sequence', phase: 'transferred' }), NOW)).toMatchObject({
+      tone: 'stopped',
+      detail: 'Moved to another sequence',
+    });
+    expect(statusLine(row({ status: 'stopped', stoppedReason: 'opted_out', phase: 'suppressed' }), NOW)).toMatchObject({ detail: 'Opted out', optedOut: true });
+    expect(statusLine(row({ status: 'stopped', stoppedReason: 'failed', phase: 'failed', lastError: 'boom' }), NOW)).toMatchObject({
+      tone: 'stopped',
+      detail: 'Stopped after repeated errors — needs a person',
+      title: 'boom',
+    });
+  });
+
+  it('without a phase (an older server) nothing changes', () => {
+    expect(statusLine(row({ currentStep: 2, nextActionAt: '2026-12-15T13:00:00Z', phase: undefined }), NOW).detail).toBe('Step 2 in 3h');
+  });
+
   it('the countdown keeps its old rounding', () => {
     expect(relative('2026-12-15T10:00:30Z', NOW)).toBe('in 1 min');
     expect(relative('2026-12-15T09:59:00Z', NOW)).toBe('due now');

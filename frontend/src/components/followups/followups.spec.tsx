@@ -1,26 +1,11 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { SEQUENCE_PRESETS } from '../../utils/journey';
-import type { Sequence } from '../../utils/sequencesApi';
-import {
-  contactRulesOf,
-  dayLabel,
-  delayLabel,
-  duplicateStep,
-  effectiveOnlyIf,
-  isEmptyStep,
-  newStep,
-  planSummary,
-  presetFor,
-  stepsFromPreset,
-  summarizeSteps,
-  toPayload,
-} from '../../utils/sequenceEditor';
-import { TimelineStep, conditionShort } from './TimelineStep';
-import { StepSettings, type StepSettingsProps } from './StepSettings';
-import { SequencePreview, voicemailLabel } from './SequencePreview';
-import { OFFERED_SITUATIONS, situationOwners } from './NewSequenceDialog';
-import { insertAt, readableTemplate } from './MessageEditor';
+import { fromFriendly, insertAt, toFriendly, unknownFields } from '../../utils/messageFields';
+import { OFFERED_SITUATIONS, missedTextFor, newStep, presetFor, type EditorStep } from '../../utils/sequenceEditor';
+import { StartScreen } from './StartScreen';
+import { StepCard, stepSummary, voicemailSentence, type StepCardProps } from './StepCard';
+import { startTodayLabel } from './LaunchDialog';
 
 const noop = () => undefined;
 // React separates adjacent text with <!-- -->, which is no space on screen.
@@ -29,215 +14,114 @@ const text = (html: string) =>
     .replace(/<!-- -->/g, '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ');
-const preset = (key: string) => SEQUENCE_PRESETS.find((p) => p.key === key)!;
 
-describe('New sequence: templates and lead categories', () => {
-  it('has a template for each of the five lead categories offered, none for the retired ones', () => {
-    expect(OFFERED_SITUATIONS.map((t) => t.label)).toEqual([
-      'No response',
-      'Warm lead',
-      'Cold lead',
-      'Requested a callback',
-      'Cancelled meeting',
-    ]);
-    for (const t of OFFERED_SITUATIONS) expect(presetFor(t.value)).toBeDefined();
-  });
-
-  it('loads a template exactly as it is defined: same steps, conditions and voicemail choices', () => {
-    for (const p of SEQUENCE_PRESETS) {
-      const sent = toPayload(stepsFromPreset(p));
-      const defined = p.steps();
-      expect(sent.map((s) => [s.actionType, s.delayMinutes, s.onlyIf ?? null, s.voicemail ?? null])).toEqual(
-        defined.map((s, i) => [s.actionType, s.delayMinutes, i === 0 ? null : (s.onlyIf ?? null), s.voicemail ?? null]),
-      );
-    }
-  });
-
-  it('knows which categories a sequence that is on already has', () => {
-    const seq = (id: string, status: Sequence['status'], enrollTriggers: Sequence['enrollTriggers']) => ({ id, name: id, status, enrollTriggers }) as Sequence;
-    const owners = situationOwners([seq('a', 'active', ['qualified_warm']), seq('b', 'inactive', ['qualified_cold'])]);
-    expect(owners.get('qualified_warm')?.id).toBe('a');
-    // An off sequence holds nothing, and the sequence being edited does not block itself.
-    expect(owners.has('qualified_cold')).toBe(false);
-    expect(situationOwners([seq('a', 'active', ['qualified_warm'])], 'a').size).toBe(0);
+describe('start page', () => {
+  it('offers start from scratch first, then a playbook for each of the five lead categories', () => {
+    expect(OFFERED_SITUATIONS.map((t) => t.label)).toEqual(['No response', 'Warm lead', 'Cold lead', 'Requested a callback', 'Cancelled meeting']);
+    for (const t of OFFERED_SITUATIONS) expect(presetFor(t.value), t.label).toBeDefined();
+    const out = text(renderToString(<StartScreen onStart={noop} />));
+    expect(out).toContain('How do you want to follow up?');
+    expect(out).toContain('Start fresh or pick a proven playbook. You can change everything after.');
+    expect(out.indexOf('Start from scratch')).toBeLessThan(out.indexOf('Or start from a playbook'));
+    for (const p of SEQUENCE_PRESETS) expect(out).toContain(p.name);
+    expect(out).toContain('Day 1 · Call Day 1 · Text if missed Day 3 · Call Day 7 · Text');
   });
 });
 
-describe('timing words', () => {
-  it('counts days the same way in the summary and on the timeline (Day 1 is the day they join)', () => {
-    // Cold lead: 14 + 30 + 30 = 74 days after joining, which is Day 75.
-    const cold = preset('cold').steps();
-    const { span, totals } = summarizeSteps(cold);
-    expect(span).toBe(74 * 1440);
-    expect(dayLabel(totals[totals.length - 1])).toBe('Day 75');
-    expect(planSummary(cold)).toBe('1 AI call · 2 texts · last step on Day 75');
-    expect(dayLabel(0)).toBe('Day 1');
-    expect(dayLabel(1439)).toBe('Day 1');
-    expect(dayLabel(1440)).toBe('Day 2');
-    expect(planSummary([])).toBe('No steps yet');
+describe('step card', () => {
+  const props = (step: EditorStep, extra: Partial<StepCardProps> = {}): StepCardProps => ({
+    step,
+    open: false,
+    problem: null,
+    brokerage: 'Oakville Homes',
+    voicemail: { detect: true, enabled: true } as StepCardProps['voicemail'],
+    canAddMissed: true,
+    onToggle: noop,
+    onChange: noop,
+    onDay: noop,
+    onAddMissed: noop,
+    onDelete: noop,
+    onDone: noop,
+    ...extra,
+  });
+  const call = { ...newStep('voice', []), voicePrompt: '' };
+  const missed = missedTextFor(call);
+
+  it('closed: the type, and one line of what it says, filled in for the sample lead', () => {
+    expect(text(renderToString(<StepCard {...props(call)} />))).toContain('Call AI call Uses your AI agent script. Leaves a voicemail if no one answers.');
+    const out = text(renderToString(<StepCard {...props(missed, { prev: call })} />));
+    expect(out).toContain("Text Text message “Hi Sam, it's Oakville Homes. I just tried to call you.");
+    expect(out).not.toContain('Send on Day');
   });
 
-  it('writes every wait from the same point: joining for the first step, the step before for the rest', () => {
-    expect(delayLabel(14 * 1440, 0)).toBe('14 days after they join');
-    expect(delayLabel(0, 0)).toBe('Right when they join');
-    expect(delayLabel(30 * 1440, 1)).toBe('30 days after step 1');
-    expect(delayLabel(5, 2)).toBe('5 minutes after step 2');
-    expect(delayLabel(0, 3)).toBe('Right after step 3');
-  });
-});
-
-describe('steps built by hand', () => {
-  it('a step added by hand goes out only while the lead hasn’t responded, whatever comes before it', () => {
-    const call = newStep('voice');
-    const [, afterCall, afterText] = toPayload([call, { ...newStep('sms'), messageTemplate: 'Hi' }, newStep('voice')]);
-    expect(afterCall.onlyIf).toEqual({ lastCallMissed: true });
-    expect(afterText.onlyIf).toEqual({ noReply: true });
-    // The first step never has a condition.
-    expect(toPayload([call])[0].onlyIf).toBeUndefined();
+  it('a text, open: its day, the missed-call box, the message with {details}, and what Sam sees', () => {
+    const out = text(renderToString(<StepCard {...props(missed, { prev: call, open: true })} />));
+    expect(out).toContain('Send on Day');
+    expect(out).toContain('Only if the call was missed');
+    expect(out).toContain("Hi {First name}, it's {Brokerage}.");
+    expect(out).toContain('+ First name + Brokerage + Area');
+    expect(out).toContain('What Sam sees');
+    expect(out).toContain('Delete Done');
+    expect(out).not.toContain('Text them if they don’t pick up');
   });
 
-  it('duplicates a step right after itself, with its own key; the copy’s condition fits where it lands', () => {
-    const steps = stepsFromPreset(preset('no-answer'));
-    const next = duplicateStep(steps, 1);
-    expect(next).toHaveLength(steps.length + 1);
-    expect(next[2].key).not.toBe(next[1].key);
-    expect(next[2].messageTemplate).toBe(next[1].messageTemplate);
-    // The copy follows a text, so "only if the call was missed" does not apply to it.
-    expect(effectiveOnlyIf(next, 2)).toBeUndefined();
+  it('a plain text has no missed-call box', () => {
+    const plain = { ...newStep('sms', []), messageTemplate: 'Hello' };
+    expect(text(renderToString(<StepCard {...props(plain, { open: true })} />))).not.toContain('Only if the call was missed');
   });
 
-  it('is empty until something is written, so deleting it needs no question', () => {
-    expect(isEmptyStep(newStep('sms'))).toBe(true);
-    expect(isEmptyStep({ messageTemplate: 'Hi', voicePrompt: '' })).toBe(false);
-  });
-});
-
-describe('TimelineStep', () => {
-  const steps = stepsFromPreset(preset('no-answer'));
-  const { totals } = summarizeSteps(steps);
-  const row = (i: number, invalid = false) =>
-    text(renderToString(<TimelineStep steps={steps} index={i} at={totals[i]} selected={false} invalid={invalid} onSelect={noop} />));
-
-  it('shows the step number, type, day, wait, condition and one line of what it says', () => {
-    const html = row(1);
-    expect(html).toContain('STEP 2');
-    expect(html).toContain('Text message');
-    expect(html).toContain('Day 2');
-    expect(html).toContain('5 minutes after step 1');
-    expect(html).toContain('Only if the call was missed');
-    expect(html).toContain("Hi [First name], it's [Brokerage]. Just tried to call");
+  it('a call, open: a note for the AI, voicemail, the missed-call shortcut, and what the AI does', () => {
+    const out = text(renderToString(<StepCard {...props({ ...call, voicePrompt: 'Second try.' }, { open: true })} />));
+    expect(out).toContain('Anything special for the AI on this call? (optional)');
+    expect(out).toContain('If voicemail picks up');
+    expect(out).toContain('+ Text them if they don’t pick up');
+    expect(out).toContain('What the AI does Calls Sam using your script, plus: Second try.');
+    expect(text(renderToString(<StepCard {...props(call, { open: true, canAddMissed: false })} />))).not.toContain('Text them if they don’t pick up');
   });
 
-  it('a call with no instructions says it uses the usual script', () => {
-    const own = [newStep('voice')];
-    expect(text(renderToString(<TimelineStep steps={own} index={0} at={1440} selected={false} invalid={false} onSelect={noop} />))).toContain(
-      'Uses your AI Call Agent’s usual script',
-    );
-    expect(conditionShort(own, 0)).toBeNull();
-  });
-});
-
-describe('StepSettings', () => {
-  const steps = stepsFromPreset(preset('no-answer'));
-  const render = (index: number, extra: Partial<StepSettingsProps> = {}) =>
-    text(
-      renderToString(
-        <StepSettings
-          steps={steps}
-          index={index}
-          at={summarizeSteps(steps).totals[index]}
-          problem={null}
-          voicemail={null}
-          onChannel={noop}
-          onWait={noop}
-          onText={noop}
-          onNote={noop}
-          onOnlyIf={noop}
-          onVoicemail={noop}
-          onMove={noop}
-          onDuplicate={noop}
-          onRemove={noop}
-          {...extra}
-        />,
-      ),
-    );
-
-  it('a text: its type, wait, the one condition that fits, and the message with lead details to insert', () => {
-    const html = render(1);
-    expect(html).toContain('Step 2 · Text message');
-    expect(html).toContain('after step 1');
-    expect(html).toContain('Only if they didn’t pick up the call before');
-    expect(html).toContain('Insert:');
-    expect(html).toContain('First name');
-  });
-
-  it('a call: instructions for the AI and what to do on voicemail; the first step has no condition', () => {
-    const html = render(0);
-    expect(html).toContain('AI call instructions');
-    expect(html).toContain('If voicemail picks up');
-    expect(html).toContain('after they join');
-    expect(html).not.toContain('Only if');
-  });
-
-  it('shows what to fix', () => {
-    expect(render(1, { problem: 'Write the text this step sends.' })).toContain('Write the text this step sends.');
-  });
-});
-
-describe('SequencePreview', () => {
-  it('reads the sequence back as a lead lives it, texts filled in for a sample lead', () => {
-    const steps = stepsFromPreset(preset('canceled'));
-    const html = text(
-      renderToString(
-        <SequencePreview
-          joiners={['Cancelled meeting']}
-          steps={steps}
-          totals={summarizeSteps(steps).totals}
-          closeOutHours={48}
-          closeOutUnresponsive
-          details={{ brokerage: 'Oakline Realty' } as never}
-          voicemail={null}
-          rules={contactRulesOf(null)}
-        />,
-      ),
-    );
-    expect(html).toContain('sorry we missed you! Would you like to pick a new time to meet with Oakline Realty?');
-    expect(html).toContain('only if no reply yet');
-    expect(html).toContain('The sequence stops automatically when the lead:');
-    expect(html).toContain('Books an appointment');
-    expect(html).toContain('Wait 2 days after the final follow-up. If the lead doesn’t respond, update their status to Unresponsive.');
-    expect(html).toContain('Day 4');
-  });
-
-  it('an empty sequence says so', () => {
-    const html = text(
-      renderToString(
-        <SequencePreview joiners={[]} steps={[]} totals={[]} closeOutHours={48} closeOutUnresponsive details={null} voicemail={null} rules={contactRulesOf(null)} />,
-      ),
-    );
-    expect(html).toContain('No steps added yet.');
+  it('shows what to fix, on the closed row and in the open editor', () => {
+    const empty = newStep('sms', []);
+    expect(text(renderToString(<StepCard {...props(empty, { problem: 'Write the text this step sends.' })} />))).toContain('Write a message… Write the text this step sends.');
+    expect(renderToString(<StepCard {...props(empty, { open: true, problem: 'Write the text this step sends.' })} />)).toContain('role="alert"');
   });
 
   it('says what a call does on voicemail, from the step or the office setting', () => {
-    const vm = { detect: true, enabled: true, message: '', defaultMessage: '', detectionPricePerCall: 0 };
-    expect(voicemailLabel({ voicemail: 'skip' }, vm)).toBe('Hangs up, leaves nothing');
-    expect(voicemailLabel({}, vm)).toBe('Leaves your voicemail message (your usual setting)');
-    expect(voicemailLabel({ voicemail: 'leave' }, { ...vm, detect: false })).toMatch(/detection is off/);
+    expect(voicemailSentence('leave', { detect: true, enabled: false } as StepCardProps['voicemail'])).toBe('Leaves a voicemail if no one answers.');
+    expect(voicemailSentence('default', { detect: true, enabled: false } as StepCardProps['voicemail'])).toBe('Leaves no voicemail.');
+    expect(voicemailSentence('default', null)).toBe('Voicemail as in your AI Call Agent settings.');
+    expect(voicemailSentence('leave', { detect: false, enabled: true } as StepCardProps['voicemail'])).toBeNull();
+    expect(stepSummary({ ...call, voicePrompt: 'Ask about the open house.' }, 'X', null)).toBe('Ask about the open house.');
   });
 });
 
-describe('MessageEditor', () => {
-  it('puts a field where the cursor is, with a space when it would run into a word', () => {
-    expect(insertAt('Hi', '{{firstName}}', 2, 2)).toEqual({ text: 'Hi {{firstName}}', caret: 16 });
-    expect(insertAt('Hi , welcome', '{{firstName}}', 3, 3)).toEqual({ text: 'Hi {{firstName}}, welcome', caret: 16 });
-    expect(insertAt('', '{{brokerage}}', 0, 0)).toEqual({ text: '{{brokerage}}', caret: 13 });
-    expect(insertAt('Hi NAME!', '{{firstName}}', 3, 7).text).toBe('Hi {{firstName}}!');
+describe('launch dialog', () => {
+  it('offers to start today’s matching leads only when there are some, and says the cap', () => {
+    expect(startTodayLabel(null)).toEqual({ text: 'Also start the leads that match today', available: false });
+    expect(startTodayLabel({ byTrigger: {}, total: 0, cap: 500 }).available).toBe(false);
+    expect(startTodayLabel({ byTrigger: {}, total: 1, cap: 500 }).text).toBe('Also start the 1 lead that matches today');
+    expect(startTodayLabel({ byTrigger: {}, total: 14, cap: 500 }).text).toBe('Also start the 14 leads that match today');
+    expect(startTodayLabel({ byTrigger: {}, total: 812, cap: 500 }).text).toBe('Also start the first 500 of the 812 leads that match today');
+  });
+});
+
+describe('message details', () => {
+  it('reads {{keys}} as {Labels} and saves them back, leaving anything else as written', () => {
+    const saved = "Hi {{firstName}}, it's {{ brokerage }} in {{location}}. {{agent}}";
+    expect(toFriendly(saved)).toBe("Hi {First name}, it's {Brokerage} in {Area}. {{agent}}");
+    expect(fromFriendly(toFriendly(saved))).toBe("Hi {{firstName}}, it's {{brokerage}} in {{location}}. {{agent}}");
+    expect(fromFriendly('Hi {first  name}!')).toBe('Hi {{firstName}}!');
   });
 
-  it('reads a message with the fields named, and leaves unknown ones alone', () => {
-    expect(readableTemplate('Hi {{firstName}} from {{ brokerage }} about {{location}}')).toBe('Hi [First name] from [Brokerage] about [Area]');
-    expect(readableTemplate('{{unknown}}')).toBe('{{unknown}}');
+  it('names {words} that are not a detail we fill in', () => {
+    expect(unknownFields('Hi {{firstName}} {Agent} and {Agent} {Area}')).toEqual(['Agent']);
+    expect(unknownFields('Hi {{agent}}')).toEqual([]);
+  });
+
+  it('puts a detail where the cursor is, with a space when it would run into a word', () => {
+    expect(insertAt('Hi', '{First name}', 2, 2)).toEqual({ text: 'Hi {First name}', caret: 15 });
+    expect(insertAt('Hi ', '{First name}', 3, 3)).toEqual({ text: 'Hi {First name}', caret: 15 });
   });
 });

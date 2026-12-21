@@ -880,8 +880,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             <strong>Start AI Outreach</strong> appears when outreach has not started yet for this lead.
           </li>
           <li>
-            The tabs show the lead's details, their texts, their AI calls (with recording, summary and transcript)
-            and their appointments.
+            The tabs show the lead's details, their texts, their AI calls (with recording, summary and transcript),
+            their appointments, and a History of everything the outreach did for them and why.
           </li>
         </ul>
         <Fig
@@ -962,7 +962,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>
         <p>
           A follow-up sequence keeps in touch with leads who need a follow-up, with texts and AI calls over days
-          or weeks. Leads join a sequence by themselves: you tick the situations it is for, such as "No response",
+          or weeks. Leads join a sequence by themselves: you pick the lead categories it is for, such as "No response",
           "Warm lead" or "Cold lead".
         </p>
         <Fig
@@ -974,21 +974,33 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <ul>
           <li>
             <strong>Answers the AI call.</strong> The AI talks to them and the sequence stops. What they said
-            decides what's next: a hot lead goes to an agent, a warm or cold lead joins the sequence for it.
+            decides what's next: a hot lead goes to an agent, a warm or cold lead joins the sequence for it. If
+            that is the sequence they were in, it goes on from the step they were on, not from the start.
           </li>
           <li>
-            <strong>Asks for a call or text later.</strong> The AI schedules it, and nothing else is sent before
-            then.
+            <strong>Asks for a call or text at a time,</strong> on a call or by text ("call me in 5 minutes"). The
+            AI sets it, and nothing else is sent before then. If they miss that call, they go back to the sequence
+            they were in, at the step they were on.
           </li>
           <li>
-            <strong>Texts back.</strong> The AI replies, and the next step waits until the chat goes quiet. With AI
-            texting off, the sequence pauses and your team is told.
+            <strong>Texts back.</strong> The AI replies, and the next step waits until the chat goes quiet. If they
+            only chatted, the steps then carry on as planned. A "text them if they don't pick up" is skipped when
+            they have already texted you since that call. With AI texting off, the sequence pauses and your team
+            is told.
+          </li>
+          <li>
+            <strong>Asks for an agent, or is ready to buy.</strong> They become a hot lead, the sequence stops and
+            your team is told.
           </li>
           <li>
             <strong>Books a meeting.</strong> Everything stops.
           </li>
           <li>
-            <strong>Says STOP or not interested.</strong> Everything stops.
+            <strong>Says STOP or not interested,</strong> on a call or by text. Everything stops.
+          </li>
+          <li>
+            <strong>Texts you when no sequence is running.</strong> The AI replies, and the lead is flagged so an
+            agent reaches out.
           </li>
           <li>
             <strong>Never responds.</strong> After the last step they get a little time to reply, then are marked
@@ -1003,8 +1015,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <h3>Create a sequence</h3>
         <Fig
           name="23-sequence-editor"
-          alt="The sequence page: a timeline of who receives it, each step with its day, and what happens if they never reply, with the picked step's settings in a panel on the right"
-          caption={<>The timeline on the left: who receives it, each step with its day and wait, and what happens if they never reply. The settings of what you click open on the right.</>}
+          alt="The sequence page in three parts: who gets it, the follow-up steps by day with one step open for editing, and what happens if they never reply"
+          caption={<>One page, three parts: who gets it, the steps by day (click one to edit it and see what the lead gets), and what happens if they never reply.</>}
         />
         <Steps>
           <li>
@@ -1012,36 +1024,46 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             when you have none yet).
           </li>
           <li>
-            Pick a template, or <strong>Start from scratch</strong>. Each template shows who it is for and its plan,
-            such as "1 AI call · 2 texts · last step on Day 75", and fills in the page. Start from scratch opens an
-            empty page where you name the sequence, pick who receives it and add your own steps.
+            Click <strong>Start from scratch</strong>, or pick a playbook. Each playbook shows its steps, such as "Day 1 ·
+            Call, Day 1 · Text if missed, Day 3 · Call", and fills in the page. You can change everything after.
           </li>
           <li>
-            Click any step to change it in the panel on the right: AI call or text, the wait before it, whether it
-            goes only if they didn't pick up or haven't texted back, and the message (for a text) or instructions for
-            the AI and what to do on voicemail (for a call). The panel can also move, duplicate or delete the step.
-            Use <strong>Add step</strong> to add an AI call or a text.
+            <strong>Who gets it:</strong> pick one or more lead categories. The page shows how many leads match now.
           </li>
           <li>
-            Click <strong>Preview</strong> to read it as a lead would get it, then <strong>Create sequence</strong>.
-            It is switched on unless you switch it off first.
+            <strong>Follow-up steps:</strong> click <strong>Add step</strong> for an AI call or a text. Click a step to
+            open it: the day it goes out, the message (for a text) or a note for the AI and what to do on voicemail (for
+            a call). The right side shows what the lead gets. On a call, <strong>Text them if they don't pick up</strong>{' '}
+            adds a text that goes the same day, only if the call was missed.
+          </li>
+          <li>
+            <strong>If they never reply:</strong> how long to wait after the last step, and whether to mark them
+            Unresponsive or leave them in Follow-up.
+          </li>
+          <li>
+            Click <strong>Launch</strong>. Choose whether only new leads join from now on, or the leads that match today
+            start too, then click <strong>Launch</strong> again.
           </li>
         </Steps>
         <p>
-          <strong>Choose which leads enter this sequence</strong> at the top can take more than one lead category. Each
-          lead category can only be assigned to one active sequence at a time; if another one already has it, the page
-          tells you. <strong>If the lead doesn't respond</strong> at the bottom sets what happens after the last step: by default a lead
-          gets 2 days to reply and is then marked Unresponsive. A lead who replied or talked on a call is never marked
-          Unresponsive; if nothing was booked, the lead is flagged for an agent to reach out. Day 1 is the day a lead
-          joins, so a step 14 days after joining is on Day 15.
+          Day 0 is the day a lead joins. The first step you add is on Day 0, and each new step two days after the last;
+          change the day in the step. Until you launch, the sequence is a draft and saves by itself ("Draft · saved" next
+          to the name). If Launch can't be clicked yet, the text next to it says what is missing, such as "Pick who gets
+          it to launch". Click the name to rename it.
         </p>
         <p>
-          To switch a sequence on or off, use the switch on its card. Off sends nothing: new leads don't join, and leads
-          already in it wait where they are. Switch it back on and they carry on from there. If you edit the steps
-          while leads are in it, each lead keeps its place and never gets a step twice. To change it, click{' '}
-          <strong>Edit</strong>; the
-          same page opens, with <strong>Save changes</strong> at the top. It says Unsaved changes until you save. To remove it, click the bin icon: every
-          lead in it stops getting it, and the leads table keeps their history.
+          Each lead category can be in only one live sequence at a time. If another live sequence already has it, the
+          page says which one; click <strong>Move it here</strong> to take it over when you launch. A lead who replied or
+          talked on a call is never marked Unresponsive; if nothing was booked, the lead is flagged for an agent to reach
+          out.
+        </p>
+        <p>
+          To pause a live sequence or make it live again, use the switch on its card. Paused sends nothing: new leads
+          don't join, and leads already in it wait where they are. Make it live again and they carry on from there. To
+          change a live sequence, click <strong>Edit</strong>; your changes reach leads only when you click{' '}
+          <strong>Save changes</strong>. If you edit the steps while leads are in it, each lead keeps its place and never
+          gets a step twice. A draft's card has <strong>Continue</strong> instead. To remove a sequence, click the bin
+          icon: every lead in it stops getting it, and the leads table keeps their history.
         </p>
       </>
     ),

@@ -1,0 +1,25 @@
+/// A signed provider webhook we act on, keyed by the provider's own event id (Telnyx: data.id). A repeated
+/// delivery of the same event is dropped at the door; one whose work failed, or never finished because the
+/// server stopped, is picked up again by WebhookInboxService. Processed rows are deleted after a few days.
+model WebhookEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  provider    String    @db.VarChar(30)
+  eventId     String    @map("event_id") @db.VarChar(200)
+  eventType   String    @map("event_type") @db.VarChar(100)
+  orgId       String?   @map("organization_id") @db.Uuid
+  payload     Json
+  /// received → processed; or failed / processing (picked up again by the sweep) → processed, or dead after the last try.
+  status        String    @default("received") @db.VarChar(20)
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error") @db.VarChar(1000)
+  receivedAt    DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  /// When the sweep may take it: a while after it came in, after a failed try, or after a claim (a lease).
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  processedAt   DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  organization Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, eventId])
+  @@index([status, nextAttemptAt])
+  @@map("webhook_events")
+}

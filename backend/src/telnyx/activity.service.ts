@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { CallDisposition, CallStatus, FollowUpReason, LeadStatus } from '@prisma/client';
+import { CallDisposition, CallStatus, DeliveryStatus, FollowUpReason, LeadStatus } from '@prisma/client';
 import { spoken } from '@/calendar/booking/booking-time';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
@@ -10,6 +10,7 @@ import { IN_STRATEGY_STATUSES, callbackPending } from '@/lead/lead-status';
 import { fullName } from '@/lead/lead-scope';
 import { AssistantService, DEFAULT_GREETING } from './assistant.service';
 import { RECORDING_NOTICE } from './recording-notice';
+import { disclosedScript, type Disclosure, type DisclosureSettings } from './call-disclosure';
 import { CallSlots } from './calls/call-slots';
 import { CONVERSATION_MIN_SECS, type CallIntent } from './calls/call.types';
 import { LeadInsightsService } from './lead-insights.service';
@@ -31,9 +32,19 @@ interface AttachPlan {
   /** The organization announces recording: the assistant opens with the notice, and the call records from when it speaks. */
   announce: boolean;
   variables: Record<string, string>;
-  /** Replaces the assistant's own greeting: a callback the lead asked for, or any greeting with the notice in front. */
+  /**
+   * Replaces the assistant's own greeting, always when there is an assistant: the office's greeting (or
+   * the callback's) with the recording notice and the disclosures in front (call-disclosure.ts).
+   */
   greeting?: string;
+  /** What was added to the office's greeting, kept on the call with the line itself. */
+  disclosed?: Disclosure[];
 }
+
+const disclosureSettings = (s: { callOptOutNotice?: boolean | null; callNumberNotice?: boolean | null } | null | undefined): DisclosureSettings => ({
+  optOutNotice: s?.callOptOutNotice ?? false,
+  numberNotice: s?.callNumberNotice ?? false,
+});
 
 /** A callback call is one placed this close to the time the lead asked for. */
 const CALLBACK_WINDOW_MS = 2 * 60 * 60_000;
@@ -69,7 +80,7 @@ interface MachineCall {
   stage: 'waiting_beep' | 'speaking' | 'done';
   timer?: NodeJS.Timeout;
   /** The message and voice, prepared during the greeting so it starts right at the beep; null when it cannot be. */
-  ready: Promise<{ payload: string; voice: string | null } | null>;
+  ready: Promise<{ payload: string; voice: string | null; added: Disclosure[] } | null>;
 }
 
 /**
@@ -133,21 +144,31 @@ export class ActivityService {
   ) {}
 
   async recordSms(orgId: string, leadId: string, text: string, ok: boolean, providerIdOrReason?: string | null): Promise<void> {
+    const data = {
+      orgId,
+      leadId,
+      senderType: 'ai' as const,
+      direction: 'outbound' as const,
+      channel: 'sms' as const,
+      body: text,
+      providerMessageId: ok ? (providerIdOrReason ?? null) : null,
+      deliveryStatus: ok ? DeliveryStatus.sent : DeliveryStatus.failed,
+      sentAt: new Date(),
+      ...(ok ? {} : { failedAt: new Date(), failureCode: 'send_error', failureReason: (providerIdOrReason || 'The text could not be sent').slice(0, 255) }),
+    };
     try {
-      await this.prisma.message.create({
-        data: {
-          orgId,
-          leadId,
-          senderType: 'ai',
-          direction: 'outbound',
-          channel: 'sms',
-          body: text,
-          providerMessageId: ok ? (providerIdOrReason ?? null) : null,
-          deliveryStatus: ok ? 'sent' : 'failed',
-          sentAt: new Date(),
-          ...(ok ? {} : { failedAt: new Date(), failureCode: 'send_error', failureReason: (providerIdOrReason || 'The text could not be sent').slice(0, 255) }),
-        },
-      });
+      const providerId = data.providerMessageId;
+      if (!providerId) await this.prisma.message.create({ data });
+      else {
+        // Once per provider id, under the lock its delivery receipt takes (InboundSmsService): a receipt
+        // that got here first (it stored the text as the AI's), or a send Telnyx replayed for its
+        // idempotency key (a resend after a restart), leaves one row, not two.
+        await this.prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sms:${providerId}`}))`;
+          const known = await tx.message.findFirst({ where: { providerMessageId: providerId, direction: 'outbound' }, select: { id: true } });
+          if (!known) await tx.message.create({ data });
+        });
+      }
     } catch (error) {
       this.logger.error(`recordSms: ${(error as Error).message}`);
     }
@@ -157,10 +178,17 @@ export class ActivityService {
 
   async startCall(orgId: string, leadId: string, providerCallId?: string | null, intent: CallIntent = {}): Promise<void> {
     if (providerCallId) this.prepareAttach(providerCallId, orgId, leadId, intent);
+    const data = { orgId, leadId, provider: 'telnyx', providerCallId: providerCallId ?? null, status: CallStatus.ringing, startedAt: new Date() };
     try {
-      await this.prisma.call.create({
-        data: { orgId, leadId, provider: 'telnyx', providerCallId: providerCallId ?? null, status: CallStatus.ringing, startedAt: new Date() },
-      });
+      if (!providerCallId) await this.prisma.call.create({ data });
+      else {
+        // Once per call: the webhook controller may already have recorded it from its own events
+        // (TelnyxWebhookController.adopt, when this server was slow or stopped before this ran).
+        await this.prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`call:${providerCallId}`}))`;
+          if (!(await tx.call.findFirst({ where: { providerCallId }, select: { id: true } }))) await tx.call.create({ data });
+        });
+      }
     } catch (error) {
       this.logger.error(`startCall: ${(error as Error).message}`);
     }
@@ -231,11 +259,18 @@ export class ActivityService {
     await bookkeeping;
   }
 
-  async onCallHangup(ccid: string, payload: { hangup_cause?: string; sip_hangup_cause?: string } = {}): Promise<void> {
+  /**
+   * Ends the call once. Returns whether this hang-up was the one that ended it: the same event
+   * again (a Telnyx retry, the failover URL) finds the call already over and returns false, so
+   * what runs after a call (the callback's retry count) runs once. With `retry` (the inbox's sweep
+   * running a hang-up whose first run failed or stopped part-way), a call already ended by that run
+   * has what follows its end run again, and true is returned so the caller finishes too.
+   */
+  async onCallHangup(ccid: string, payload: { hangup_cause?: string; sip_hangup_cause?: string } = {}, opts: { retry?: boolean } = {}): Promise<boolean> {
     const verdict = this.verdicts.get(ccid) ?? null;
     this.forget(ccid);
     const call = await this.callByProvider(ccid);
-    if (!call) return;
+    if (!call) return false;
     await this.slots.release(call.orgId, ccid).catch((error) => this.logger.warn(`release slot ${ccid}: ${(error as Error).message}`));
     const cause = String(payload.hangup_cause ?? '');
     const sipCause = String(payload.sip_hangup_cause ?? '');
@@ -257,7 +292,13 @@ export class ActivityService {
       });
       return { disposition, durationSeconds };
     });
-    if (!result) return;
+    if (!result) {
+      if (!opts.retry) return false;
+      const ended = await this.prisma.call.findUnique({ where: { id: call.id }, select: { disposition: true, endedAt: true } });
+      if (!ended?.endedAt || !ended.disposition) return false;
+      this.logger.warn(`hangup ${ccid}: run again after an earlier run stopped part-way; finishing what follows the end`);
+      return this.afterHangup(call, ended.disposition, cause, sipCause);
+    }
     const { disposition, durationSeconds } = result;
     this.state.quietly({
       orgId: call.orgId,
@@ -269,20 +310,26 @@ export class ActivityService {
       reason: cause || null,
       payload: { disposition, durationSeconds, answeredBy: verdict, sip: sipCause || null },
     });
+    return this.afterHangup(call, disposition, cause, sipCause);
+  }
+
+  /** What follows a call's end, by how it ended. Safe to run twice (the inbox may finish a run that stopped part-way). */
+  private async afterHangup(call: { orgId: string; leadId: string; id: string }, disposition: CallDisposition, cause: string, sipCause: string): Promise<boolean> {
     if (disposition === CallDisposition.invalid_number) {
       await this.markInvalid(call.leadId, `Invalid number (${cause}${sipCause ? `, SIP ${sipCause}` : ''})`);
-      return;
+      return true;
     }
     if (disposition === CallDisposition.connected) {
       // A conversation is the lead's first response; a pick-up-and-hang-up is not.
       await this.prisma.lead.updateMany({ where: { id: call.leadId, firstResponseAt: null }, data: { firstResponseAt: new Date() } });
       // A callback set on this call keeps the lead parked for it, out of the strategy's statuses.
       const lead = await this.prisma.lead.findUnique({ where: { id: call.leadId }, select: { callbackAt: true } });
-      if (lead && callbackPending(lead)) return;
+      if (lead && callbackPending(lead)) return true;
       await this.state.move(call.leadId, LeadStatus.engaged, { source: 'call', reason: 'Talked on the call', channel: 'voice', callId: call.id });
-      return;
+      return true;
     }
     await this.noteAttemptFailure(call.leadId, cause ? `No answer on the last call (${cause})` : 'No answer on the last call');
+    return true;
   }
 
   async onRecordingSaved(ccid: string, payload: any): Promise<void> {
@@ -373,7 +420,10 @@ export class ActivityService {
       const c = await this.creds.getCreds(orgId);
       if (!c?.apiKey) return null;
       const [settings, leadVars] = await Promise.all([
-        this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { callRecordingEnabled: true, callRecordingAnnounce: true } }),
+        this.prisma.organizationSetting.findUnique({
+          where: { orgId },
+          select: { callRecordingEnabled: true, callRecordingAnnounce: true, callOptOutNotice: true, callNumberNotice: true },
+        }),
         c.assistantId ? this.leadVariables(orgId, leadId) : Promise.resolve({} as Record<string, string>),
         c.assistantId ? this.assistants.ensureCallSetup(orgId) : Promise.resolve(),
         c.assistantId ? this.callTools.ensure(orgId) : Promise.resolve(),
@@ -382,13 +432,18 @@ export class ActivityService {
       const variables = intent.context ? { ...leadVars, call_context: intent.context } : leadVars;
       const record = settings?.callRecordingEnabled ?? true;
       const announce = record && (settings?.callRecordingAnnounce ?? true);
-      let greeting = variables.callback_due === 'yes' ? fillTemplate(CALLBACK_GREETING, variables) : undefined;
+      if (!c.assistantId) return { apiKey: c.apiKey, assistantId: null, record, announce, variables };
+      // The greeting is always sent, so what the lead hears is the office's script with what it must say
+      // for itself in front (call-disclosure.ts); a script that leaves it out cannot drop it.
+      const own =
+        variables.callback_due === 'yes'
+          ? fillTemplate(CALLBACK_GREETING, variables)
+          : fillTemplate((await this.assistants.greetingOf(orgId).catch(() => null)) ?? DEFAULT_GREETING, variables);
+      const opening = disclosedScript(own, { brokerage: variables.brokerage ?? '', fromNumber: c.fromNumber }, disclosureSettings(settings), 'live');
+      if (opening.added.includes('ai_identity')) this.logger.warn(`greeting for org ${orgId} does not say it is an AI for the brokerage: the identity sentence was added`);
       // Announced: the assistant says the notice itself, first thing, so the lead hears no gap before it.
-      if (announce && c.assistantId) {
-        const own = greeting ?? fillTemplate((await this.assistants.greetingOf(orgId).catch(() => null)) ?? DEFAULT_GREETING, variables);
-        greeting = `${RECORDING_NOTICE} ${own}`;
-      }
-      return { apiKey: c.apiKey, assistantId: c.assistantId || null, record, announce, variables, greeting };
+      const greeting = announce ? `${RECORDING_NOTICE} ${opening.text}` : opening.text;
+      return { apiKey: c.apiKey, assistantId: c.assistantId, record, announce, variables, greeting, disclosed: opening.added };
     })().catch((error) => {
       this.logger.error(`prepare attach ${ccid}: ${(error as Error).message}`);
       return null;
@@ -493,7 +548,17 @@ export class ActivityService {
     if (!started) {
       this.logger.error(`assistant did not start on ${ccid}; hanging up instead of leaving the lead in silence`);
       await this.action(ccid, p.apiKey, 'hangup', {});
+      return;
     }
+    if (p.greeting) await this.keepOpening(ccid, p.greeting, p.disclosed ?? []);
+  }
+
+  /** The first thing said on the call, as sent, kept on its row: what the lead was told, for later review. */
+  private async keepOpening(ccid: string, line: string, added: Disclosure[]): Promise<void> {
+    const kept = added.length ? `${line}\n[added: ${added.join(', ')}]` : line;
+    await this.prisma.call
+      .updateMany({ where: { providerCallId: ccid }, data: { openingLine: kept.slice(0, 2000) } })
+      .catch((error) => this.logger.warn(`opening line ${ccid}: ${(error as Error).message}`));
   }
 
   /**
@@ -532,8 +597,16 @@ export class ActivityService {
       await this.action(ccid, c.apiKey, 'hangup', {});
       return;
     }
-    const ready = Promise.all([this.leadVariables(call.orgId, call.leadId), this.assistants.voiceFor(call.orgId)])
-      .then(([variables, voice]) => ({ payload: fillTemplate(settings.message, variables), voice }))
+    const ready = Promise.all([
+      this.leadVariables(call.orgId, call.leadId),
+      this.assistants.voiceFor(call.orgId),
+      this.prisma.organizationSetting.findUnique({ where: { orgId: call.orgId }, select: { callOptOutNotice: true, callNumberNotice: true } }),
+    ])
+      .then(([variables, voice, notices]) => {
+        // The same identity and notices as a live call: the voicemail is the same AI voice.
+        const said = disclosedScript(fillTemplate(settings.message, variables), { brokerage: variables.brokerage ?? '', fromNumber: c.fromNumber }, disclosureSettings(notices), 'voicemail');
+        return { payload: said.text, voice, added: said.added };
+      })
       .catch((error) => {
         this.logger.warn(`voicemail ${ccid}: ${(error as Error).message}`);
         return null;
@@ -553,14 +626,15 @@ export class ActivityService {
     machine.timer.unref();
     const message = await machine.ready;
     if (!message) return this.endVoicemail(ccid, false);
-    const { payload, voice } = message;
+    const { payload, voice, added } = message;
     if (!voice) this.logger.warn(`voicemail fell back to ${FALLBACK_TTS_VOICE} for org ${machine.orgId}: the assistant's voice could not be read`);
     let spoken = await this.action(ccid, machine.apiKey, 'speak', { payload, voice: voice ?? FALLBACK_TTS_VOICE });
     if (!spoken && voice) {
       this.logger.warn(`voicemail fell back to ${FALLBACK_TTS_VOICE} for org ${machine.orgId}: speak refused voice ${voice}`);
       spoken = await this.action(ccid, machine.apiKey, 'speak', { payload, voice: FALLBACK_TTS_VOICE });
     }
-    if (!spoken) await this.endVoicemail(ccid, false);
+    if (!spoken) return this.endVoicemail(ccid, false);
+    await this.keepOpening(ccid, payload, added);
   }
 
   /** Hangs up a voicemail call, once; `left` when the whole message was played. */
