@@ -13,6 +13,7 @@ import { formatDateTime } from '../../lib/datetime';
 import { ListPager } from '../common/ListPager';
 import { LoadError } from '../common/LoadError';
 import { MessageThread } from '../conversations/MessageThread';
+import { PageLoader } from '../common/PageLoader';
 
 /** Threads per page of the list. */
 const PAGE_SIZE = 50;
@@ -126,15 +127,12 @@ export const ConversationsView: React.FC = () => {
                 retrying={threadsQuery.refreshing}
               />
             ) : (
-              threads.length === 0 && (
-                <div className="text-xs text-slate-500 py-8 text-center">
-                  {threadsQuery.data === null
-                    ? 'Loading…'
-                    : search
-                      ? 'No threads match.'
-                      : 'No SMS threads yet.'}
-                </div>
-              )
+              threads.length === 0 &&
+              (threadsQuery.data === null ? (
+                <PageLoader size="sm" label="Loading conversations" />
+              ) : (
+                <div className="text-xs text-slate-500 py-8 text-center">{search ? 'No threads match.' : 'No SMS threads yet.'}</div>
+              ))
             )}
 
             {threads.map((t) => (

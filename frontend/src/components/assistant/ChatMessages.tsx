@@ -5,7 +5,7 @@ import type { Feedback, RefLink } from '../../utils/assistantChatApi';
 import { AnswerFeedback } from './AnswerFeedback';
 import { AnswerSources } from './AnswerSources';
 import { DRAFT_ID, type ChatMessage } from './AssistantProvider';
-import { RichText } from './RichText';
+import { closeOpenBold, RichText } from './RichText';
 
 interface ChatMessagesProps {
   messages: ChatMessage[];
@@ -23,7 +23,8 @@ interface ChatMessagesProps {
 const isSaved = (m: ChatMessage) => !m.pending && m.id !== DRAFT_ID && !m.id.startsWith('local-');
 
 export const ChatMessages: React.FC<ChatMessagesProps> = ({ messages, busy, onDecide, compact = false, refs = {}, onRate }) => (
-  <div className={compact ? 'space-y-3' : 'space-y-5'} aria-live="polite">
+  // aria-busy while a reply is being written: screen readers wait and read it once, not word by word.
+  <div className={compact ? 'space-y-3' : 'space-y-5'} aria-live="polite" aria-busy={busy || undefined}>
     {messages.map((m) => (
       <React.Fragment key={m.id}>
         {m.earlierSummarized && <SummaryLine />}
@@ -42,14 +43,15 @@ const SummaryLine: React.FC = () => (
   </div>
 );
 
-const Message: React.FC<{
+/** Memo: while a reply is written word by word, only its own bubble draws again. */
+const Message = React.memo<{
   message: ChatMessage;
   busy: boolean;
   onDecide: ChatMessagesProps['onDecide'];
   compact: boolean;
   refs: Record<string, RefLink>;
   onRate?: ChatMessagesProps['onRate'];
-}> = ({ message, busy, onDecide, compact, refs, onRate }) => {
+}>(function Message({ message, busy, onDecide, compact, refs, onRate }) {
   if (message.role === 'user') {
     return (
       <div className="flex justify-end">
@@ -85,7 +87,7 @@ const Message: React.FC<{
           Thinking…
         </p>
       )}
-      {message.text && <RichText text={message.text} refs={refs} />}
+      {message.text && <RichText text={message.pending ? closeOpenBold(message.text) : message.text} refs={refs} caret={message.pending} />}
       {message.actions.map((a) => (
         <ApprovalCard key={a.id} action={a} disabled={busy} onDecide={(d, count) => onDecide(a.id, d, count)} />
       ))}
@@ -103,4 +105,4 @@ const Message: React.FC<{
       {body}
     </div>
   );
-};
+});

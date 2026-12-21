@@ -143,37 +143,40 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           alt="The Ask RealtyVA home screen with a question box, four suggested questions and an activity panel"
           caption={
             <>
-              Ask RealtyVA, your first screen. Type a question or pick a suggestion. The <b>Activity</b> panel on the
-              right shows what happened with your leads in the last 24 hours.
+              Ask RealtyVA, your first screen. Type a question or pick a suggestion. On the right, <b>Your chats</b> lists
+              your earlier chats and <b>Recent activity</b> shows what happened with your leads in the last 24 hours.
             </>
           }
         />
         <h3>The sidebar</h3>
         <ul>
           <li>
-            <strong>Overview:</strong> Ask RealtyVA and the Dashboard.
+            <strong>Home:</strong> Ask RealtyVA and the Dashboard.
           </li>
           <li>
-            <strong>Leads:</strong> All Leads, Conversations, AI Calls, Follow-ups, Import Review and Duplicates.
+            <strong>Build:</strong> Call Assistant and Integrations.
           </li>
           <li>
-            <strong>Scheduling:</strong> Appointments.
+            <strong>Leads:</strong> All Leads, Follow-ups, Import Review and Duplicates.
           </li>
           <li>
-            <strong>Team:</strong> Team Members and Roles &amp; Permissions.
+            <strong>Data:</strong> Call History and Chat History.
           </li>
           <li>
-            <strong>Lead Sources:</strong> Integrations.
+            <strong>Scheduling:</strong> Appointments, and My Availability if you also take leads.
           </li>
           <li>
-            <strong>Setup:</strong> AI Call Agent, Plans &amp; Billing and Settings.
+            <strong>System:</strong> Settings, Team and Roles &amp; Permissions.
+          </li>
+          <li>
+            <strong>Help:</strong> Help &amp; Support, and this guide.
           </li>
         </ul>
         <p>
-          The top bar has the <strong>Ask RealtyVA</strong> button (when the assistant is on for your office), the
-          palette button for the app's look, and your profile menu. If your account has both the Owner and Agent
-          roles, the profile menu also lets you switch to the agent app under <strong>View as</strong>, where you
-          see your own leads and availability.
+          The top bar has the <strong>Ask RealtyVA</strong> button (when the assistant is on for your office), a
+          sun and moon button that switches between light and dark, and your profile menu. If your account has both
+          the Owner and Agent roles, the profile menu also lets you switch to the agent app under{' '}
+          <strong>View as</strong>, where you see your own leads and availability.
         </p>
         <h3>The Dashboard</h3>
         <Fig
@@ -212,8 +215,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     body: (
       <>
         <p>
-          Open <strong>Settings</strong> from the bottom of the sidebar. It has six tabs: General, Calendar, Telnyx,
-          Ask RealtyVA, Billing and Appearance.
+          Open <strong>Settings</strong> under System in the sidebar. It has four tabs: General, Calendar, Ask
+          RealtyVA and Appearance.
         </p>
         <Fig
           name="04-settings-general"
@@ -242,7 +245,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <h3>The other tabs</h3>
         <ul>
           <li>
-            <strong>Calendar</strong> and <strong>Telnyx</strong> are covered in their own sections below.
+            <strong>Calendar</strong> is covered in its own section below. Telnyx is no longer in Settings: you
+            connect it on <strong>Call Assistant</strong> (see Connect Telnyx).
           </li>
           <li>
             <strong>Ask RealtyVA</strong> turns the assistant on or off for your office, sets a monthly limit and
@@ -251,7 +255,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           </li>
           <li>
             <strong>Appearance</strong> sets dark, light or system look, your brand color, and the shape and style
-            of buttons. The palette button in the top bar opens the same settings.
+            of buttons. <strong>Appearance</strong> in your profile menu opens the same settings. The sun and moon
+            button in the top bar only switches between light and dark.
           </li>
         </ul>
       </>
@@ -272,44 +277,45 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             Keys. The account needs at least one phone number. If it has none, buy one in the Telnyx portal first.
           </li>
           <li>
-            In RealtyVA, go to <strong>Call Assistant</strong> (under Build in the sidebar) and click <strong>Connect Telnyx</strong>.
+            In RealtyVA, open <strong>Call Assistant</strong> (under Build in the sidebar). Until Telnyx is
+            connected, the page shows the connection form.
           </li>
           <li>
             Paste your API key and click <strong>Verify</strong>. Then choose the <strong>From number</strong> your
-            calls and texts go out from, give the account a name, paste your public key and click{' '}
-            <strong>Connect Telnyx</strong>.
+            calls and texts go out from, give the connection a name if you like, paste your public key and click{' '}
+            <strong>Connect</strong>.
           </li>
           <li>
-            The window moves on to the <strong>AI assistant</strong> tab. Click <strong>Attach</strong> next to a
-            Telnyx AI assistant you already have, or use <strong>Create a new one</strong> →{' '}
-            <strong>Create assistant</strong>.
+            The form moves on to the <strong>AI assistant</strong> tab. Pick a Telnyx AI assistant you already have
+            from the list (picking one attaches it straight away), or type a name under{' '}
+            <strong>Create a new one</strong> and click <strong>Create assistant</strong>.
           </li>
           <li>
-            Click <strong>Done</strong>. The card now shows whether voice calling, texting and the AI assistant are
-            ready.
+            The Call Assistant settings open. The bar at the top shows your Telnyx account and whether calls and
+            texts are ready.
           </li>
         </Steps>
         <Fig
-          name="05-settings-telnyx"
-          alt="Settings, Telnyx tab, showing a connected account with calling, texting and the AI assistant ready"
-          caption={<>A connected Telnyx account. Click <b>Manage connection</b> to change the number, swap the key or pick another AI assistant.</>}
+          name="05-telnyx-connect"
+          alt="Call Assistant before Telnyx is connected, showing the form with the API key, from number, connection display name and public key"
+          caption={<>Before Telnyx is connected, Call Assistant shows this form. The public key confirms that call and text events really come from Telnyx. It is not a secret.</>}
         />
         <Fig
-          name="05b-telnyx-connect"
-          alt="The Telnyx connection window with the API key, from number, connection display name and public key"
-          caption={<>The connection window. The public key confirms that call and text events really come from Telnyx. It is not a secret.</>}
+          name="05b-telnyx-manage"
+          alt="The Telnyx window opened from Manage, with the saved API key, the from number and a button to add another Telnyx account"
+          caption={<>Once you are connected, click <b>Manage</b> on the bar at the top of Call Assistant to change the number, swap the key, add another Telnyx account or pick another AI assistant.</>}
         />
         <Note>
           <p>
             RealtyVA finds your Call Control Application and Messaging Profile from the API key, so you can leave{' '}
-            <strong>Advanced settings</strong> alone. If the window shows <strong>Texts off</strong>, assign your
-            number to a Messaging Profile in Telnyx to turn texting on.
+            <strong>Advanced settings</strong> alone. If the bar shows <strong>SMS off</strong>, assign your number
+            to a Messaging Profile in Telnyx to turn texting on.
           </p>
         </Note>
         <h3>Need a phone number?</h3>
         <p>
           Once Telnyx is connected and an AI assistant is attached, go to{' '}
-          <strong>AI Call Agent → Agent &amp; prompt → Phone Number</strong>, search by area code and click{' '}
+          <strong>Call Assistant → Agent &amp; prompt → Phone Number</strong>, search by area code and click{' '}
           <strong>Buy &amp; use</strong> on the number you want. Buying charges your Telnyx account, and nothing is
           bought until you click it.
         </p>
@@ -318,19 +324,19 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   },
   {
     id: 'ai-agent',
-    title: 'Set up the AI Call Agent',
+    title: 'Set up the Call Assistant',
     body: (
       <>
         <p>
-          <strong>AI Call Agent</strong> in the sidebar is where you decide how the AI talks, sounds and reaches out
-          to leads. It has six tabs. The <strong>Save changes</strong> button at the bottom saves the persona,
+          <strong>Call Assistant</strong> (under Build in the sidebar) is where you decide how the AI talks, sounds
+          and reaches out to leads. It has six tabs. The <strong>Save changes</strong> button at the bottom saves the persona,
           prompt, voice, call and data settings. Cards that have their own Save button, such as the strategy,
           contact hours and questions, save on their own.
         </p>
         <h3>Agent &amp; prompt</h3>
         <Fig
           name="06-ai-prompt"
-          alt="AI Call Agent, Agent and prompt tab, with the phone number and the voice persona"
+          alt="Call Assistant, Agent and prompt tab, with the phone number and the voice persona"
           caption={<>The phone number the AI uses, and its persona: tone, greeting, language model and instructions.</>}
         />
         <p>
@@ -341,7 +347,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <h3>Outreach</h3>
         <Fig
           name="07-ai-outreach"
-          alt="AI Call Agent, Outreach tab, showing the outbound strategy steps and a preview of the first text"
+          alt="Call Assistant, Outreach tab, showing the outbound strategy steps and a preview of the first text"
           caption={<>The outreach strategy: the texts and calls every new lead gets. The preview shows exactly what the lead receives.</>}
         />
         <p>Out of the box, every new lead gets:</p>
@@ -388,7 +394,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <h3>Voice &amp; calls</h3>
         <Fig
           name="08-ai-voice"
-          alt="AI Call Agent, Voice and calls tab, with the voice picker, speaking pace and call recording"
+          alt="Call Assistant, Voice and calls tab, with the voice picker, speaking pace and call recording"
           caption={<>Pick the voice, pace and background sound, turn call recording on or off, and set voicemail.</>}
         />
         <p>
@@ -399,7 +405,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <h3>Qualification</h3>
         <Fig
           name="09-ai-qualification"
-          alt="AI Call Agent, Qualification tab, with the list of qualifying questions"
+          alt="Call Assistant, Qualification tab, with the list of qualifying questions"
           caption={<>The questions the AI asks, one at a time, on calls and in text chats.</>}
         />
         <p>
@@ -459,12 +465,12 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>
         <Fig
           name="10-team"
-          alt="Team Members list with an owner and three agents"
-          caption={<>Team Members. The eye, pencil and bin buttons view, edit and delete a member.</>}
+          alt="The Team page listing an owner and three agents"
+          caption={<>The Team page. The eye, pencil and bin buttons view, edit and delete a member.</>}
         />
         <Steps>
           <li>
-            Go to <strong>Team Members</strong> and click <strong>Add Member</strong>.
+            Go to <strong>Team</strong> (under System in the sidebar) and click <strong>Add Member</strong>.
           </li>
           <li>
             Enter their first and last name, the email they will sign in with, and their phone: pick the country
@@ -577,7 +583,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <h3>Letting the AI book meetings</h3>
         <p>
           The AI can book meetings during calls and text chats with Calendly. Choose a round-robin event type in{' '}
-          <strong>AI Call Agent → Qualification → In-call booking</strong>. The AI checks the calendar, offers the
+          <strong>Call Assistant → Qualification → In-call booking</strong>. The AI checks the calendar, offers the
           lead two or three open times, needs their email to book, and never books a second meeting for a lead who already has one. If
           Calendly picks one of your agents as the host, the lead is assigned to that agent, unless they are at
           their lead capacity.
@@ -912,10 +918,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     title: 'Texts and AI calls',
     body: (
       <>
-        <h3>Conversations</h3>
+        <h3>Chat History</h3>
         <Fig
           name="20-conversations"
-          alt="Conversations page with a list of text threads and one thread open"
+          alt="Chat History with a list of text threads and one thread open"
           caption={<>Every text thread: what was sent, what came back, and who asked to stop.</>}
         />
         <ul>
@@ -936,7 +942,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             outreach stays paused. An opt-out cannot be undone from inside RealtyVA.
           </p>
         </Note>
-        <h3>AI Calls</h3>
+        <h3>Call History</h3>
         <Fig
           name="21-calls"
           alt="Call History with stats, filters, a list of calls and one call's recording and lead qualification"
@@ -1132,8 +1138,9 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             browsers that support speech input, you can also hold it to speak.
           </li>
           <li>
-            Earlier chats are under <strong>Your chats</strong> on the Ask RealtyVA page (on wide screens), and
-            behind the <strong>Past chats</strong> icon in the small chat. After 8 hours away, a new chat starts,
+            Earlier chats are under <strong>Your chats</strong> on the Ask RealtyVA page (on wide screens), with{' '}
+            <strong>New chat</strong> at the top of the list, and behind the <strong>Past chats</strong> icon in the
+            small chat. After 8 hours away, a new chat starts,
             with a link to carry on the old one. A chat is deleted after 90 days without a new message.
           </li>
           <li>
@@ -1206,8 +1213,9 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     body: (
       <>
         <p>
-          Agents sign in to a simpler app with five pages: Dashboard, My Leads, Conversations, Appointments and My
-          Availability. Ask RealtyVA is there too when the office has it on and the agent's role allows it.
+          Agents sign in to a simpler app with five pages under My Workspace: Dashboard, My Leads, Conversations,
+          Appointments and My Availability. Ask RealtyVA is there too when the office has it on and the agent's role
+          allows it, and Help &amp; Support and this guide are under Help.
         </p>
         <Fig
           name="27-agent-dashboard"
@@ -1283,7 +1291,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           <li>Calls and texts follow each lead's local time, and the do-not-contact list always wins.</li>
           <li>Leads from connected apps and files wait for your approval. Webhook leads do not.</li>
           <li>Leads you add by hand are only contacted once their consent is recorded.</li>
-          <li>Everything the AI said on a call is in AI Calls, and every text is in Conversations.</li>
+          <li>Everything the AI said on a call is in Call History, and every text is in Chat History.</li>
         </ul>
       </>
     ),
@@ -1298,8 +1306,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           <li>Set your time zone and business hours in Settings → General.</li>
           <li>Connect Telnyx in Call Assistant and check that calls and texts are ready.</li>
           <li>Connect Calendly or Cal.com, and check that each agent's calendar email matches their RealtyVA email.</li>
-          <li>Read through the AI Call Agent: greeting, outreach steps, contact hours and questions.</li>
-          <li>Add your agents on Team Members.</li>
+          <li>Read through the Call Assistant: greeting, outreach steps, contact hours and questions.</li>
+          <li>Add your agents on Team.</li>
           <li>Connect your lead sources, or set up a webhook.</li>
           <li>Create at least one follow-up sequence, for instance for leads who don't answer.</li>
           <li>

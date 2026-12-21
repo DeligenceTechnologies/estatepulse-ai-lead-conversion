@@ -78,6 +78,7 @@ import { TakeoverGreetingCard } from './TakeoverGreetingCard';
 import { BusinessDetailsCard } from './BusinessDetailsCard';
 import { KnowledgeCard } from './KnowledgeCard';
 import { ToolEditorModal } from '../modals/ToolEditorModal';
+import { PageLoader } from '../common/PageLoader';
 import { formatDate } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
 import { toE164 } from '../../lib/validation';
@@ -683,11 +684,7 @@ export const AISettingsView: React.FC = () => {
       {telnyxOpen && status && (
         <TelnyxConnectModal status={status} onClose={() => setTelnyxOpen(false)} onChange={refreshStatus} />
       )}
-      {status === null && !statusError && (
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl text-xs text-slate-400 flex items-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" /> Checking your Telnyx connection…
-        </div>
-      )}
+      {status === null && !statusError && <PageLoader label="Checking your Telnyx connection" />}
 
       {/* The check failed. With a status from before, the page stays as it was; with none, it waits for a
           retry rather than claiming nothing is connected. */}

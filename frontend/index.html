@@ -39,12 +39,53 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="theme-color" content="#021e40" />
+    <!--
+      The app's loader (src/components/common/PageLoader.tsx): the logo's roof and window, its four
+      panes lighting up in turn. Its CSS lives here rather than in index.css so the copy in #root below
+      shows before any of the app's scripts or styles have loaded. Colours come from theme.css once it
+      has loaded; the fallbacks are the brand navy and teal.
+    -->
+    <style>
+      .rv-loader { --rv-accent: var(--color-brand-500, #14b8a6); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; color: var(--color-slate-100, #0b2545); animation: rv-loader-in 0.3s ease-out var(--rv-delay, 0.2s) both; }
+      .rv-loader--now { animation: none; }
+      .rv-loader--screen { --rv-delay: 0.25s; position: fixed; inset: 0; z-index: 60; background: var(--color-slate-950, transparent); }
+      .rv-loader--page { width: 100%; min-height: min(60vh, 30rem); padding: 2rem 1rem; }
+      .rv-loader--sm { width: 100%; padding: 2.25rem 1rem; gap: 0.75rem; }
+      .rv-loader-mark { position: relative; display: block; width: 3rem; height: 3rem; }
+      .rv-loader--screen .rv-loader-mark { width: 4rem; height: 4rem; }
+      .rv-loader--sm .rv-loader-mark { width: 2.25rem; height: 2.25rem; }
+      .rv-loader-mark::before { content: ''; position: absolute; inset: -45%; border-radius: 9999px; background: radial-gradient(closest-side, color-mix(in oklab, var(--rv-accent) 26%, transparent), transparent); animation: rv-loader-glow 2.4s ease-in-out infinite; }
+      .rv-loader-mark svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
+      .rv-loader-roof { fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+      .rv-loader-pane { fill: currentColor; fill-opacity: 0.16; animation: rv-loader-pane 1.6s ease-in-out infinite; }
+      .rv-loader-pane.rv-1 { animation-delay: 0s; }
+      .rv-loader-pane.rv-2 { animation-delay: 0.2s; }
+      .rv-loader-pane.rv-3 { animation-delay: 0.4s; }
+      .rv-loader-pane.rv-4 { animation-delay: 0.6s; }
+      .rv-loader-word { margin: -0.25rem 0 0; font-size: 1.375rem; line-height: 1.75rem; font-weight: 800; letter-spacing: -0.02em; }
+      .rv-loader-word > span { color: var(--rv-accent); }
+      .rv-loader-label { margin: 0; font-size: 0.8125rem; line-height: 1.25rem; font-weight: 500; text-align: center; color: var(--color-slate-500, #64748b); }
+      .rv-loader-bar { width: 7.5rem; height: 3px; border-radius: 9999px; overflow: hidden; background: color-mix(in oklab, currentColor 12%, transparent); }
+      .rv-loader-bar > span { display: block; width: 40%; height: 100%; border-radius: inherit; background: var(--rv-accent); animation: rv-loader-bar 1.3s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+      .rv-loader-later { opacity: 0; animation: rv-loader-in 0.4s ease-out 3s forwards; }
+      .rv-loader-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      @keyframes rv-loader-in { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes rv-loader-pane { 0%, 100% { fill: currentColor; fill-opacity: 0.16; } 25%, 55% { fill: var(--rv-accent); fill-opacity: 1; } }
+      @keyframes rv-loader-glow { 0%, 100% { opacity: 0.45; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.06); } }
+      @keyframes rv-loader-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) {
+        .rv-loader-mark::before, .rv-loader-pane, .rv-loader-bar > span { animation: none; }
+        .rv-loader-pane { fill: var(--rv-accent); fill-opacity: 1; }
+        .rv-loader-bar { display: none; }
+      }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   </head>
   <body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-emerald-500 selection:text-on-accent">
-    <div id="root"></div>
+    <!-- Shown until the app renders (React replaces it); the same as <PageLoader fullScreen />. -->
+    <div id="root"><div role="status" class="rv-loader rv-loader--screen"><span class="rv-loader-mark" aria-hidden="true"><svg viewBox="0 0 64 64" focusable="false"><path class="rv-loader-roof" d="M7 33 32 10 57 33"></path><rect class="rv-loader-pane rv-1" x="21.25" y="33.5" width="9.5" height="9.5" rx="2"></rect><rect class="rv-loader-pane rv-2" x="33.25" y="33.5" width="9.5" height="9.5" rx="2"></rect><rect class="rv-loader-pane rv-3" x="33.25" y="45.5" width="9.5" height="9.5" rx="2"></rect><rect class="rv-loader-pane rv-4" x="21.25" y="45.5" width="9.5" height="9.5" rx="2"></rect></svg></span><p class="rv-loader-word" aria-hidden="true">Realty<span>VA</span></p><span class="rv-loader-bar" aria-hidden="true"><span></span></span><p class="rv-loader-label rv-loader-later" aria-hidden="true">Just a moment…</p><span class="rv-loader-sr">Loading RealtyVA</span></div></div>
     <noscript>
       <h1>RealtyVA</h1>
       <p>RealtyVA is an AI assistant for real estate teams, made by Deligence Technologies Inc. It texts and calls every new lead within minutes, qualifies them and books the meeting with your agent.</p>

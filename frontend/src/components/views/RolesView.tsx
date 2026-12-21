@@ -5,7 +5,6 @@ import {
   Check,
   ChevronRight,
   KeyRound,
-  Loader2,
   Lock,
   Minus,
   Plus,
@@ -32,6 +31,7 @@ import {
   type Role,
 } from '../../utils/usersApi';
 import { Button } from '../common/Button';
+import { PageLoader } from '../common/PageLoader';
 
 /** What the editor holds: a role being edited, or a new one (`id` null). */
 interface Draft {
@@ -327,9 +327,7 @@ export const RolesView: React.FC = () => {
           className={`${mobileEditor ? 'flex' : 'hidden lg:flex'} flex-col min-h-0 bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden`}
         >
           {loading ? (
-            <div className="flex-1 flex items-center justify-center">
-              <Loader2 className="w-5 h-5 text-slate-500 animate-spin" />
-            </div>
+            <PageLoader size="sm" label="Loading roles" className="flex-1" />
           ) : !selected && !isNew ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 p-10 text-center">
               <Shield className="w-7 h-7 text-slate-600" />

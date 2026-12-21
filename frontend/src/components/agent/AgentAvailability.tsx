@@ -4,8 +4,7 @@ import {
   CalendarCheck,
   CalendarX,
   ExternalLink,
-  Loader2,
-} from 'lucide-react';
+  } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, messageFor } from '../../lib/api';
@@ -20,6 +19,7 @@ import {
 } from '../../utils/calendarApi';
 import { formatDate } from '../../lib/datetime';
 import { Button } from '../common/Button';
+import { PageLoader } from '../common/PageLoader';
 
 const field =
   'bg-slate-950 border border-slate-800 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs text-slate-100 ' +
@@ -150,7 +150,7 @@ export const AgentAvailability: React.FC = () => {
             {errorBanner}
           </>
         ) : (
-          <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+          <PageLoader label="Loading your availability" />
         )}
       </div>
     );
