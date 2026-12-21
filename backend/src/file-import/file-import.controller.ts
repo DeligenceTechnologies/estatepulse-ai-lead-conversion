@@ -41,8 +41,9 @@ function parseMapping(raw: string | undefined): ColumnMapping[] | null {
   return columns;
 }
 
-function parseApproveRows(raw: string | undefined): number[] {
-  if (raw === undefined) return [];
+/** The ticked rows; null when the client sent none (an older client's "only the ready" import approves them all). */
+function parseApproveRows(raw: string | undefined): number[] | null {
+  if (raw === undefined) return null;
   const dto = plainToInstance(ApproveOnImportDto, { approveRows: parseJson(raw, 'approveRows') });
   const errors = validateSync(dto).flatMap((e) => Object.values(e.constraints ?? {}).map((message) => ({ path: 'approveRows', message })));
   if (errors.length) throw new AppError('VALIDATION_ERROR', 'Invalid approval', errors);

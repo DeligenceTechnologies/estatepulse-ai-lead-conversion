@@ -93,6 +93,8 @@ export interface BuiltRow {
   lead?: LeadFields;
   externalId?: string;
   reviewReasons: string[];
+  /** A phone written with no country code that no known number matched: the text, for a second try. */
+  bareNumber?: string;
 }
 
 const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -227,6 +229,8 @@ export function buildRow(
     labels: Map<string, string>;
     mappings: StoredMapping[];
     identity: Identity;
+    /** Numbers written with no country code, resolved to the one known number they match (see resolveBareNumbers). */
+    phones?: ReadonlyMap<string, string>;
   },
 ): BuiltRow {
   const cell = (fieldKey: string): string => {
@@ -241,6 +245,8 @@ export function buildRow(
   const values: Record<string, CanonicalValue> = {};
   const custom: Record<string, string> = {};
   const warnings: string[] = [];
+  // Kept apart: they go away when the number is resolved below.
+  const phoneWarnings: string[] = [];
 
   for (const m of ctx.mappings) {
     const raw = cell(m.source_field_key);
@@ -252,7 +258,7 @@ export function buildRow(
     }
     const { value, warning } = applyTransform(m.transform, [raw], raw);
     if (value !== null && value !== '') values[m.target_field] = value;
-    if (warning) warnings.push(`${label}: ${warning}`);
+    if (warning) (m.target_field === 'phone' ? phoneWarnings : warnings).push(`${label}: ${warning}`);
   }
 
   const validated = validateCanonicalValues(values);
@@ -262,8 +268,17 @@ export function buildRow(
   warnings.push(...validated.warnings);
   const v = validated.values;
 
-  const phone = str(v.phone);
-  const normalizedPhone = isDialable(phone) ? phone : null;
+  let phone = str(v.phone);
+  let normalizedPhone = isDialable(phone) ? phone : null;
+  // No country code, but the same digits are a number we already know (another row, or a lead): that one.
+  const resolved = !normalizedPhone && phone ? ctx.phones?.get(phone) : undefined;
+  if (resolved) {
+    phone = resolved;
+    normalizedPhone = resolved;
+  } else {
+    warnings.push(...phoneWarnings);
+  }
+  const bareNumber = phone && !normalizedPhone && !phone.startsWith('+') ? phone : undefined;
   const email = str(v.email);
   const emailValid = email ? isValidEmail(email) : false;
   const normalizedEmail = emailValid ? email!.toLowerCase() : null;
@@ -280,7 +295,7 @@ export function buildRow(
 
   if (!firstName) return { rowNumber, blank: false, issue: 'NO_NAME', key: idKey, reviewReasons: [] };
   if (!normalizedPhone && !emailValid) {
-    return { rowNumber, blank: false, issue: contactIssue(phone), key: idKey, reviewReasons: [] };
+    return { rowNumber, blank: false, issue: contactIssue(phone), key: idKey, reviewReasons: [], bareNumber };
   }
 
   const nameKey = `${firstName} ${lastName ?? ''}`.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -304,17 +319,19 @@ export function buildRow(
     custom_fields: custom,
   };
 
-  const reviewReasons = [...warnings];
+  // One cell can fill two fields (a budget range is min and max): say each problem once.
+  const reviewReasons = [...new Set(warnings)];
   if (phone && !normalizedPhone) reviewReasons.push(PHONE_UNPARSED_REASON);
 
   return {
     rowNumber,
     blank: false,
     key,
-    hash: sha256(stable({ values: v, custom })),
+    hash: sha256(stable({ values: resolved ? { ...v, phone } : v, custom })),
     lead,
     externalId,
     reviewReasons,
+    bareNumber,
   };
 }
 

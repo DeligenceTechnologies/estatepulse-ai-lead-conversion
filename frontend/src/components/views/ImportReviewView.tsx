@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Ban, Eye, FileUp, History, Inbox, PhoneOff } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
@@ -161,6 +161,8 @@ export const ImportReviewView: React.FC = () => {
   /** Manual leads added without consent (the "Consent needed" tab). */
   const [consentTotal, setConsentTotal] = useState<number | undefined>(undefined);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The owner ticked or unticked by hand on this tab: reloads keep their choice instead of the default.
+  const touched = useRef(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | 'more' | 'approve' | 'reject'>(null);
@@ -197,7 +199,16 @@ export const ImportReviewView: React.FC = () => {
         setCursor(page.nextCursor);
         setTotals((t) => ({ ...t, [tab]: page.total }));
         // Clean rows start ticked, so one click approves them; the owner unticks what should wait.
-        setSelected(new Set(tab === 'pending' ? page.items.filter(clean).map((i) => i.rowId) : []));
+        // A reload (a live update, or after a decision) keeps the owner's own ticks on the rows still here:
+        // it never ticks rows behind their back.
+        const ids = new Set(page.items.map((i) => i.rowId));
+        setSelected((prev) =>
+          tab !== 'pending'
+            ? new Set()
+            : touched.current
+              ? new Set([...prev].filter((id) => ids.has(id)))
+              : new Set(page.items.filter(clean).map((i) => i.rowId)),
+        );
       }
       setError(null);
     } catch (e) {
@@ -221,6 +232,7 @@ export const ImportReviewView: React.FC = () => {
   );
 
   const switchTab = (t: Tab) => {
+    touched.current = false;
     setTab(t);
     setItems([]);
     setCursor(null);
@@ -234,7 +246,8 @@ export const ImportReviewView: React.FC = () => {
     try {
       const page = await reviewQueue({ state: tab === 'rejected' ? 'rejected' : 'pending', sourceId, cursor, limit: 50 });
       setItems((xs) => [...xs, ...page.items]);
-      if (tab === 'pending') setSelected((s) => new Set([...s, ...page.items.filter(clean).map((i) => i.rowId)]));
+      // More rows: their clean ones start ticked, unless the owner already chose by hand.
+      if (tab === 'pending' && !touched.current) setSelected((s) => new Set([...s, ...page.items.filter(clean).map((i) => i.rowId)]));
       setCursor(page.nextCursor);
     } catch (e) {
       setError(errorText(e));
@@ -246,13 +259,28 @@ export const ImportReviewView: React.FC = () => {
   // What the checkboxes can select: rejected rows are read-only here.
   const visibleIds = useMemo(() => (tab === 'pending' ? items.map((i) => i.rowId) : []), [tab, items]);
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
-  const toggle = (id: string) =>
+  /**
+   * The "select all" box: with anything ticked it unticks everything, so "untick all" never turns
+   * into "tick all" (it used to, whenever some rows were unticked); with nothing ticked it ticks
+   * every row shown. Some ticked shows as a dash.
+   */
+  const toggleAll = () => {
+    touched.current = true;
+    setSelected(selected.size > 0 ? new Set() : new Set(visibleIds));
+  };
+  const someSelected = selected.size > 0 && !allSelected;
+  const headerBox = useCallback((el: HTMLInputElement | null) => {
+    if (el) el.indeterminate = someSelected;
+  }, [someSelected]);
+  const toggle = (id: string) => {
+    touched.current = true;
     setSelected((s) => {
       const n = new Set(s);
       if (n.has(id)) n.delete(id);
       else n.add(id);
       return n;
     });
+  };
 
   /**
    * Two clicks for every decision: the first arms, the second acts. With
@@ -294,6 +322,8 @@ export const ImportReviewView: React.FC = () => {
           ),
         );
       }
+      // Decided: what is left starts from the default again (its clean rows ticked).
+      touched.current = false;
       setSelected(new Set());
       // Approved leads join the Leads list: tell the shell, so its count follows.
       if (what === 'approve') window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
@@ -335,6 +365,7 @@ export const ImportReviewView: React.FC = () => {
               value={filter}
               onChange={(e) => {
                 setFilter(e.target.value);
+                touched.current = false;
                 setSelected(new Set());
               }}
               className="h-8 bg-slate-950 border border-slate-800 rounded-lg px-3 text-xs text-slate-100 max-w-[16rem] focus:outline-none focus:border-emerald-600"
@@ -404,7 +435,15 @@ export const ImportReviewView: React.FC = () => {
               {selected.size > 0 && (
                 <>
                   <span className="text-2xs font-semibold text-slate-400">{selected.size} selected</span>
-                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setSelected(new Set())}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      touched.current = true;
+                      setSelected(new Set());
+                    }}
+                  >
                     Clear
                   </Button>
                 </>
@@ -459,12 +498,8 @@ export const ImportReviewView: React.FC = () => {
             <div className="@4xl:hidden space-y-2">
               {tab === 'pending' && (
                 <label className="flex items-center gap-2 px-1 text-xs text-slate-400 cursor-pointer w-fit">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))}
-                  />
-                  Select all shown
+                  <input ref={headerBox} type="checkbox" checked={allSelected} onChange={toggleAll} />
+                  {selected.size > 0 ? 'Untick all' : 'Select all shown'}
                 </label>
               )}
               <ul className="grid gap-2 @xl:grid-cols-2" aria-label={tab === 'pending' ? 'Leads waiting for review' : 'Rejected leads'}>
@@ -492,10 +527,12 @@ export const ImportReviewView: React.FC = () => {
                     {tab === 'pending' && (
                       <th className="px-2.5 py-2.5 w-10">
                         <input
+                          ref={headerBox}
                           type="checkbox"
                           checked={allSelected}
-                          onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))}
-                          aria-label="Select all shown"
+                          onChange={toggleAll}
+                          aria-label={selected.size > 0 ? 'Untick all' : 'Select all shown'}
+                          title={selected.size > 0 ? 'Untick all' : 'Select all shown'}
                         />
                       </th>
                     )}
@@ -667,8 +704,8 @@ export const ImportReviewView: React.FC = () => {
       {upload && (
         <FileImportModal
           onClose={() => setUpload(false)}
-          onImported={(b) => {
-            toast.success(`${b.rows?.imported ?? 0} lead${b.rows?.imported === 1 ? '' : 's'} from ${b.name} added for review.`);
+          onImported={() => {
+            // The dialog itself says what the import did (new, approved, waiting, matched, skipped).
             void load();
           }}
         />

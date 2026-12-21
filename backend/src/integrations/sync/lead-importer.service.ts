@@ -5,6 +5,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { DUPLICATE_REASON } from '@/lead/duplicates/duplicate-reasons';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { normalizeEmail, normalizePhone } from '@/lead/duplicates/identity';
+import { resolveBareNumbers } from '@/lead/duplicates/bare-numbers';
 import { LeadIntakeService, type SubmissionChannel } from '@/lead/duplicates/lead-intake.service';
 import { PHONE_UNPARSED_REASON } from '@/lead/review-reasons';
 import type { ImportedRecord } from '../adapters/adapter.interface';
@@ -72,7 +73,7 @@ export interface ImportTarget {
 /** The fields whose change means "import this record again". Order-stable, so the hash is too. */
 function contentHash(record: ImportedRecord): string {
   // `meta` is bookkeeping for write-back, not content: it must not make every record look changed.
-  const { objectType: _o, externalId: _e, customFields, meta: _m, ...values } = record;
+  const { objectType: _o, externalId: _e, customFields, meta: _m, warnings: _w, ...values } = record;
   const sortedCustom = Object.fromEntries(Object.entries(customFields ?? {}).sort(([a], [b]) => a.localeCompare(b)));
   const sortedValues = Object.fromEntries(Object.entries(values).sort(([a], [b]) => a.localeCompare(b)));
   return createHash('sha256').update(JSON.stringify([sortedValues, sortedCustom])).digest('hex');
@@ -119,8 +120,17 @@ export class LeadImporterService {
       return { outcome: prior.leadId ? 'unchanged' : 'skipped', leadId: prior.leadId };
     }
 
-    const rawPhone = record.phone?.trim() || null;
-    const normalizedPhone = normalizePhone(rawPhone);
+    let rawPhone = record.phone?.trim() || null;
+    let normalizedPhone = normalizePhone(rawPhone);
+    // No country code: when the same digits are already one lead's number, it is that number (the
+    // match says which country), so this row joins that lead instead of standing apart. Else unchanged.
+    if (rawPhone && !normalizedPhone) {
+      const resolved = (await resolveBareNumbers(this.prisma, target.orgId, [rawPhone])).get(rawPhone);
+      if (resolved) {
+        rawPhone = resolved;
+        normalizedPhone = resolved;
+      }
+    }
     const normalizedEmail = normalizeEmail(record.email);
     // Nobody to contact and nothing to match on: not a lead.
     if (!rawPhone && !normalizedEmail) {
@@ -170,6 +180,7 @@ export class LeadImporterService {
           ...(rawPhone && !normalizedPhone ? [PHONE_UNPARSED_REASON] : []),
           ...(dnc ? [DNC_REASON] : []),
           ...(conflictWith.length ? [DUPLICATE_REASON] : []),
+          ...(record.warnings ?? []),
         ];
         const created = await tx.lead.create({
           data: {

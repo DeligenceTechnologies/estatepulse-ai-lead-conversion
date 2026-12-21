@@ -76,6 +76,8 @@ export interface ImportedRecord {
   bedrooms?: number | null;
   /** Everything else worth keeping on the lead, verbatim. */
   customFields?: Record<string, string>;
+  /** What the owner should check about a value the adapter read (a budget in pounds, a negative amount). Held for review. */
+  warnings?: string[];
   /** Provider facts about the record (never shown, never a secret), e.g. `{ phoneProperty: 'mobilephone' }`. Not content. */
   meta?: Record<string, string>;
 }

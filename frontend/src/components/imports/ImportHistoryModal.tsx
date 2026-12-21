@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { FileUp, History, Inbox, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { importHistory, removeImport, type ImportBatch, type ImportKind } from '../../utils/fileImportApi';
-import { ISSUE_TEXT } from '../../utils/importMapping';
+import { skipLines } from '../../utils/importMapping';
 import { SheetError, SheetModal, errorText } from '../common/SheetModal';
 import { Button, IconButton } from '../common/Button';
 import { formatDateTime } from '../../lib/datetime';
@@ -42,11 +42,7 @@ const Figure: React.FC<{ value: number; label: string; tone: string }> = ({ valu
   </div>
 );
 
-const skippedText = (skipped: Partial<Record<string, number>> | undefined): string =>
-  Object.entries(skipped ?? {})
-    .filter(([, n]) => n)
-    .map(([code, n]) => `${n} ${(ISSUE_TEXT[code] ?? code).toLowerCase()}`)
-    .join(', ');
+const skippedText = (skipped: Partial<Record<string, number>> | undefined): string => skipLines(skipped).join('; ');
 
 /**
  * Every uploaded file so far, with who imported it, what it held, and where
@@ -81,9 +77,11 @@ export const ImportHistoryModal: React.FC<{ onClose: () => void; onReview: (batc
     setBusy(b.id);
     try {
       const r = await removeImport(b.id);
+      // Rows that matched an existing lead count as approved on the server, but they made no lead.
+      const kept = Math.max(0, r.approvedKept - (b.rows?.attached ?? 0));
       toast.success(
         `Removed ${b.name}: ${r.rejected} lead${r.rejected === 1 ? '' : 's'} waiting for review rejected` +
-          (r.approvedKept ? `, ${r.approvedKept} approved lead${r.approvedKept === 1 ? '' : 's'} kept` : '') +
+          (kept ? `, ${kept} approved lead${kept === 1 ? '' : 's'} kept` : '') +
           '.',
       );
       setConfirm(null);
@@ -126,6 +124,10 @@ export const ImportHistoryModal: React.FC<{ onClose: () => void; onReview: (batc
             const errors = Object.values(r?.skipped ?? {}).reduce((a, n) => a + (n ?? 0), 0);
             const badge = BADGE[b.kind] ?? BADGE.file_upload;
             const Icon = badge.icon;
+            // A row that matched a lead you already had is recorded as decided ("approved") but made no lead:
+            // leave it out of Approved, so the figures count only the leads this file made.
+            const approved = Math.max(0, b.review.approved - (r?.attached ?? 0));
+            const imported = r?.imported ?? 0;
             return (
               <li key={b.id} className="bg-slate-950/50 border border-slate-800 rounded-xl hover:border-slate-700 transition-colors">
                 <div className="p-4 flex flex-col lg:flex-row lg:items-center gap-4">
@@ -151,9 +153,11 @@ export const ImportHistoryModal: React.FC<{ onClose: () => void; onReview: (batc
                           <>
                             <span
                               className="text-slate-300 font-semibold"
-                              title={[`${r.blank ?? 0} blank`, skipped && `Not imported: ${skipped}`].filter(Boolean).join('\n')}
+                              title={[`${r.total ?? '?'} rows in the file`, `${r.blank ?? 0} empty`, skipped && `Skipped: ${skipped}`]
+                                .filter(Boolean)
+                                .join('\n')}
                             >
-                              {r.imported ?? 0} of {r.total ?? '?'} rows imported
+                              {imported} new lead{imported === 1 ? '' : 's'}
                             </span>
                             {r.withWarnings ? (
                               <span className="px-1.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25">
@@ -161,16 +165,20 @@ export const ImportHistoryModal: React.FC<{ onClose: () => void; onReview: (batc
                               </span>
                             ) : null}
                             {errors ? (
-                              <span className="px-1.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/25" title={skipped}>
+                              <span className="px-1.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/25 cursor-help" title={skipped}>
                                 {errors} skipped
                               </span>
                             ) : null}
                             {r.attached ? (
                               <span
                                 className="px-1.5 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/25"
-                                title="Already a lead: added to that lead's history instead of becoming a new lead"
+                                title={
+                                  r.repeated
+                                    ? `${r.attached - r.repeated} already in your leads, ${r.repeated} repeated an earlier row of the file. No new lead was made for these: each only filled in details its lead was missing.`
+                                    : 'Already in your leads: no new lead was made. The row only filled in details the lead was missing.'
+                                }
                               >
-                                {r.attached} added to existing leads
+                                {r.attached} matched a lead
                               </span>
                             ) : null}
                             {r.possibleDuplicates ? (
@@ -190,7 +198,7 @@ export const ImportHistoryModal: React.FC<{ onClose: () => void; onReview: (batc
                   <div className="flex items-center gap-1 bg-slate-900/60 border border-slate-800 rounded-xl px-2 py-2 shrink-0">
                     <Figure value={b.review.pending} label="Pending" tone="text-amber-300" />
                     <span className="w-px h-7 bg-slate-800" aria-hidden />
-                    <Figure value={b.review.approved} label="Approved" tone="text-green-300" />
+                    <Figure value={approved} label="Approved" tone="text-green-300" />
                     <span className="w-px h-7 bg-slate-800" aria-hidden />
                     <Figure value={b.review.rejected} label="Rejected" tone="text-rose-300" />
                   </div>
@@ -220,7 +228,7 @@ export const ImportHistoryModal: React.FC<{ onClose: () => void; onReview: (batc
                       {b.review.pending > 0
                         ? `${b.review.pending} pending lead${b.review.pending === 1 ? '' : 's'} will be rejected and never contacted.`
                         : 'Nothing is pending.'}
-                      {b.review.approved > 0 ? ` ${b.review.approved} approved stay as they are.` : ''}
+                      {approved > 0 ? ` ${approved} approved lead${approved === 1 ? '' : 's'} stay as they are.` : ''}
                     </div>
                     <div className="flex gap-2">
                       <Button

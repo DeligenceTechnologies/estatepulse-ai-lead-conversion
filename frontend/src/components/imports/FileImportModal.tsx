@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Download, FileUp, Loader2, RefreshCw, Upload } from 'lucide-react';
+import { CheckCircle2, Clock, Download, FileUp, Info, Loader2, RefreshCw, Upload, UserRound, XCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
   downloadTemplate,
@@ -14,10 +14,10 @@ import {
 } from '../../utils/fileImportApi';
 import type { ColumnMapping } from '../../utils/fileImportApi';
 import { getOutreachConfig, type OutreachConfig } from '../../utils/outreachApi';
-import { CHOICES, ISSUE_TEXT, approveMessage, choicesFromColumns, columnsFromChoices, type ColumnChoice } from '../../utils/importMapping';
+import { CHOICES, approveMessage, choicesFromColumns, columnsFromChoices, skipLines, type ColumnChoice } from '../../utils/importMapping';
 import { SheetError, SheetModal, errorDetails, errorText } from '../common/SheetModal';
 import { OutreachPicker, initialLaunch, launchChoice, launchProblem, type Launch } from './OutreachPicker';
-import { PreviewRowsTable, flagged } from './PreviewRowsTable';
+import { PreviewRowsTable, isNewLead, rowKind, type RowKind } from './PreviewRowsTable';
 import { TimezoneNotice } from '../common/TimezoneNotice';
 import { Button, buttonClass } from '../common/Button';
 import { mappingKey, shouldAutoReread } from './mappingReread';
@@ -27,17 +27,25 @@ const select =
 const primary = buttonClass();
 const secondary = buttonClass({ variant: 'secondary' });
 
-const Stat: React.FC<{ label: string; value: number; tone?: 'ok' | 'warn' | 'bad' }> = ({ label, value, tone }) => (
+const TONE = { ok: 'text-emerald-300', info: 'text-sky-300', bad: 'text-rose-300' } as const;
+
+/** One count in the file summary. A zero is grey whatever its tone. */
+const Stat: React.FC<{ label: string; value: number; hint: string; tone?: keyof typeof TONE }> = ({ label, value, hint, tone }) => (
   <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2">
-    <div
-      className={`text-base font-bold ${
-        tone === 'bad' ? 'text-rose-300' : tone === 'warn' ? 'text-amber-300' : tone === 'ok' ? 'text-emerald-300' : 'text-white'
-      }`}
-    >
-      {value.toLocaleString('en-US')}
-    </div>
-    <div className="text-2xs text-slate-500">{label}</div>
+    <div className={`text-base font-bold ${value && tone ? TONE[tone] : value ? 'text-white' : 'text-slate-500'}`}>{value.toLocaleString('en-US')}</div>
+    <div className="text-xs font-semibold text-slate-200">{label}</div>
+    <div className="text-2xs text-slate-500">{hint}</div>
   </div>
+);
+
+const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/** One line of "what happens when you import". */
+const Outcome: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => (
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5">{icon}</span>
+    <span>{children}</span>
+  </li>
 );
 
 /** Where an upload stands: sending the bytes (a fraction), then waiting for the server to read them. */
@@ -98,6 +106,10 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const previewed = useRef<string>('');
   // A mapping whose re-read failed: not tried again on its own (that re-uploads the file each time), only by Retry.
   const [failed, setFailed] = useState<string | null>(null);
+  // The owner changed the ticks on this file: a re-read after a column change keeps their choice.
+  const touched = useRef(false);
+  // What each row was in the last preview, to tell a row that became one to check.
+  const lastKinds = useRef<Map<number, RowKind>>(new Map());
 
   useEffect(() => {
     getFileImportLimits()
@@ -125,8 +137,17 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
       setPreview(p);
       setSheet(p.file.sheet);
       setChoices(choicesFromColumns(p.mapping.columns));
-      // Clean rows start ticked: they are approved on import. Flagged ones start unticked: they wait for review.
-      setSelected(new Set(p.rows.filter((r) => !flagged(r)).map((r) => r.rowNumber)));
+      // New leads with nothing to check start ticked: they are approved on import. The rest wait for review.
+      // Rows that are already a lead (or repeat a row) cannot be ticked: they make no new lead to approve.
+      // Read again after a column change, the owner's own ticks stay as they were: a row is never ticked
+      // behind their back, and a ticked row that now has something to check loses its tick.
+      const before = lastKinds.current;
+      setSelected((prev) =>
+        columns && touched.current
+          ? new Set(p.rows.filter((r) => prev.has(r.rowNumber) && isNewLead(r) && !(rowKind(r) === 'check' && before.get(r.rowNumber) === 'ready')).map((r) => r.rowNumber))
+          : new Set(p.rows.filter((r) => rowKind(r) === 'ready').map((r) => r.rowNumber)),
+      );
+      lastKinds.current = new Map(p.rows.map((r) => [r.rowNumber, rowKind(r)]));
       previewed.current = mappingKey(p.mapping.columns);
     } catch (e) {
       setError({ message: errorText(e), details: errorDetails(e) });
@@ -150,6 +171,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
       return;
     }
     token.current = crypto.randomUUID();
+    touched.current = false;
     setFile(f);
     setSheet(null);
     setPreview(null);
@@ -160,6 +182,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const chooseSheet = (ws: string) => {
     if (!file || ws === sheet) return;
     token.current = crypto.randomUUID();
+    touched.current = false;
     setSheet(ws);
     void read(file, null, ws);
   };
@@ -179,7 +202,8 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
    */
   const run = async (mode: 'all' | 'clean') => {
     if (!file || !preview) return;
-    const approving = mode === 'clean' || selected.size > 0;
+    // Both buttons approve only ticked rows: an unticked row always waits in Import Review.
+    const approving = selected.size > 0;
     setBusy('import');
     setProgress({ phase: 'import', fraction: 0 });
     setError(null);
@@ -189,7 +213,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
         columns,
         token.current,
         sheet,
-        mode === 'all' ? [...selected] : null,
+        [...selected],
         mode === 'clean',
         (fraction) => setProgress({ phase: 'import', fraction }),
         outreach && launch && approving ? launchChoice(launch) : undefined,
@@ -206,6 +230,8 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   };
 
   const reset = () => {
+    touched.current = false;
+    lastKinds.current = new Map();
     setFile(null);
     setSheet(null);
     setPreview(null);
@@ -222,12 +248,18 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const retryable = stale && failed === mappingKey(columns);
   const multiSheet = (preview?.file.sheets.length ?? 0) > 1;
 
-  const cleanCount = useMemo(() => (preview?.rows ?? []).filter((r) => !flagged(r)).length, [preview]);
-  const flaggedCount = (preview?.rows.length ?? 0) - cleanCount;
-  /** A schedule that cannot be sent blocks the import; with nothing ticked it does not matter (but "clean only" still approves). */
+  /** What importing does with the rows: they add up to the file's rows, with its empty rows. */
+  const tally = useMemo(() => {
+    const t: Record<RowKind, number> = { ready: 0, check: 0, existing: 0, repeat: 0, skipped: 0 };
+    for (const r of preview?.rows ?? []) t[rowKind(r)] += 1;
+    return t;
+  }, [preview]);
+  const newCount = tally.ready + tally.check;
+  // Only new leads can be ticked, so every tick is a lead approved on import.
+  const ticked = selected.size;
+  const waiting = Math.max(0, newCount - ticked);
+  /** A schedule that cannot be sent blocks the import; with nothing ticked it does not matter (but "ready only" still approves). */
   const launchBlock = outreach && launch ? launchProblem(launch) : null;
-  const approvedNow = (n: number) =>
-    outreach && launch ? `${n.toLocaleString('en-US')} ${launch.mode === 'now' ? 'to call now' : 'scheduled'}` : `${n.toLocaleString('en-US')} approved now`;
 
   return (
     <SheetModal
@@ -262,31 +294,51 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
         <div className="space-y-3">
           <div className="flex items-start gap-2 text-xs text-emerald-200 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2">
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>
-              {done.rows?.imported ?? 0} lead{done.rows?.imported === 1 ? '' : 's'} imported from {done.name}.
-              {done.approval ? ` ${approveMessage(done.approval)}` : ''}
-              {done.review.pending > 0 && ` ${done.review.pending} wait in Import Review.`}
-              {(done.rows?.attached ?? 0) > 0 &&
-                ` ${done.rows!.attached} row${done.rows!.attached === 1 ? ' was' : 's were'} already a lead and ${done.rows!.attached === 1 ? 'was' : 'were'} added to that lead's history.`}
-              {(done.rows?.flaggedLeftOut ?? 0) > 0 &&
-                ` ${done.rows!.flaggedLeftOut} flagged row${done.rows!.flaggedLeftOut === 1 ? ' was' : 's were'} left out, as asked.`}
+            <span className="font-semibold">
+              {(done.rows?.imported ?? 0) > 0
+                ? `${count(done.rows!.imported!, 'new lead', 'new leads')} added from ${done.name}.`
+                : `${done.name} is imported. It had no new leads.`}
             </span>
           </div>
-          {done.rows && (done.rows.possibleDuplicates ?? 0) > 0 && (
-            <p className="text-2xs text-amber-300">
-              {done.rows.possibleDuplicates} may duplicate a lead you already have — they are marked in the review list.
-            </p>
-          )}
-          {done.rows?.skipped && Object.values(done.rows.skipped).some((n) => n) && (
-            <p className="text-2xs text-slate-400">
-              Not imported:{' '}
-              {Object.entries(done.rows.skipped)
-                .filter(([, n]) => n)
-                .map(([code, n]) => `${n} — ${(ISSUE_TEXT[code] ?? code).toLowerCase()}`)
-                .join('; ')}
-              .
-            </p>
-          )}
+          <ul className="text-xs text-slate-300 space-y-1.5 list-none">
+            {done.approval && done.approval.approved > 0 && (
+              <Outcome icon={<CheckCircle2 className="text-emerald-400" />}>{approveMessage(done.approval)}</Outcome>
+            )}
+            {done.review.pending > 0 && (
+              <Outcome icon={<Clock className="text-amber-400" />}>
+                {count(done.review.pending, 'new lead waits', 'new leads wait')} in Import Review. Nobody is contacted until you approve them.
+              </Outcome>
+            )}
+            {(done.rows?.attached ?? 0) - (done.rows?.repeated ?? 0) > 0 && (
+              <Outcome icon={<UserRound className="text-sky-400" />}>
+                {count(done.rows!.attached! - (done.rows!.repeated ?? 0), 'row matched a lead', 'rows matched leads')} you already have. We
+                filled in only the details {done.rows!.attached! - (done.rows!.repeated ?? 0) === 1 ? 'that lead was' : 'those leads were'}{' '}
+                missing; nothing they had was changed.
+              </Outcome>
+            )}
+            {(done.rows?.repeated ?? 0) > 0 && (
+              <Outcome icon={<UserRound className="text-sky-400" />}>
+                {count(done.rows!.repeated!, 'row repeated', 'rows repeated')} a person from an earlier row and{' '}
+                {done.rows!.repeated === 1 ? 'was' : 'were'} added to that lead, so nobody got two leads.
+              </Outcome>
+            )}
+            {(done.rows?.flaggedLeftOut ?? 0) > 0 && (
+              <Outcome icon={<XCircle className="text-slate-500" />}>
+                {count(done.rows!.flaggedLeftOut!, 'row to check was', 'rows to check were')} left out, as you chose.
+              </Outcome>
+            )}
+            {(done.rows?.possibleDuplicates ?? 0) > 0 && (
+              <Outcome icon={<Info className="text-amber-400" />}>
+                {count(done.rows!.possibleDuplicates!, 'new lead may be a duplicate', 'new leads may be duplicates')}. They are marked so you
+                can check them.
+              </Outcome>
+            )}
+            {skipLines(done.rows?.skipped).length > 0 && (
+              <Outcome icon={<XCircle className="text-rose-400" />}>
+                Skipped: {skipLines(done.rows?.skipped).join('; ')}.
+              </Outcome>
+            )}
+          </ul>
           <div className="flex flex-col sm:flex-row gap-2">
             <button type="button" className={secondary} onClick={reset}>
               Import another file
@@ -305,7 +357,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
             <div>
               <div className="text-xs font-bold text-slate-200">Upload leads</div>
               <div className="text-2xs text-slate-500">
-                Only a name and a phone or email are required; the template shows every column we read, including the optional Time Zone.
+                Each row needs a name and a phone number or email. Everything else is optional. The template shows every column we can read.
               </div>
             </div>
             <Button variant="secondary" size="sm" onClick={downloadTemplate} icon={<Download />}>
@@ -336,7 +388,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
             <Upload className="w-6 h-6 text-slate-500 mx-auto mb-2" />
             <div className="text-xs text-slate-200 font-bold">Drop a file here, or click to browse</div>
             <div className="text-2xs text-slate-500 mt-1">
-              The first row must hold the column headings. Phones keep their + and leading zeros.
+              Row 1 must have the column names. Write phone numbers with the country code, like +1 512 555 0100.
             </div>
             <input
               ref={input}
@@ -349,7 +401,10 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
               }}
             />
           </div>
-          <div className="flex items-center justify-end gap-3">
+          <div className="flex items-center gap-3">
+            <p className="flex-1 text-2xs text-slate-500">
+              Uploading a file again is safe: people already in your leads are matched by phone or email and never added twice.
+            </p>
             <button type="button" className={secondary} onClick={onClose}>
               Cancel
             </button>
@@ -382,42 +437,92 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                 </label>
               )}
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-                <Stat label="rows in file" value={preview.counts.total} />
-                <Stat label="will be imported" value={preview.counts.importable} tone="ok" />
-                <Stat label="with warnings" value={preview.counts.withWarnings} tone={preview.counts.withWarnings ? 'warn' : undefined} />
-                <Stat label="cannot be imported" value={preview.counts.errors} tone={preview.counts.errors ? 'bad' : undefined} />
-                <Stat label="already leads (added to them)" value={preview.counts.alreadyLeads ?? 0} />
-                <Stat
-                  label="possible duplicates"
-                  value={preview.counts.possibleDuplicates}
-                  tone={preview.counts.possibleDuplicates ? 'warn' : undefined}
-                />
-                <Stat label="opted out before" value={preview.counts.optedOut} tone={preview.counts.optedOut ? 'bad' : undefined} />
+              {/* What is in the file: these add up to its rows */}
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-slate-200">
+                  What we found in {count(preview.counts.total, 'row', 'rows')}
+                </div>
+                <div className={`grid grid-cols-2 gap-2 ${preview.counts.blank > 0 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+                  <Stat
+                    label="New leads"
+                    value={newCount}
+                    tone="ok"
+                    hint={
+                      newCount === 0
+                        ? 'Nothing new to add'
+                        : tally.check === 0
+                          ? 'All ready to import'
+                          : `${tally.ready.toLocaleString('en-US')} ready, ${tally.check.toLocaleString('en-US')} to check first`
+                    }
+                  />
+                  <Stat
+                    label="Already a lead"
+                    value={tally.existing + tally.repeat}
+                    tone="info"
+                    hint={
+                      tally.repeat === 0
+                        ? 'In your leads: no new lead is made'
+                        : tally.existing === 0
+                          ? 'Same person as a row above: no second lead'
+                          : `${tally.existing.toLocaleString('en-US')} in your leads, ${tally.repeat.toLocaleString('en-US')} repeat a row above`
+                    }
+                  />
+                  <Stat label="Skipped" value={tally.skipped} tone="bad" hint="Cannot be imported" />
+                  {preview.counts.blank > 0 && <Stat label="Empty rows" value={preview.counts.blank} hint="Ignored" />}
+                </div>
               </div>
-              {preview.counts.errors > 0 && (
-                <p className="text-2xs text-slate-400">
-                  Rows that cannot be imported are left out — they need a name and a usable phone or email:{' '}
-                  {Object.entries(preview.counts.skipped)
-                    .filter(([, n]) => n)
-                    .map(([code, n]) => `${n} ${(ISSUE_TEXT[code] ?? code).toLowerCase()}`)
-                    .join(', ')}
-                  . Warnings never block an import; flagged rows wait in Import Review.
-                </p>
+
+              {newCount === 0 && tally.existing > 0 && (
+                <div className="flex items-start gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-sky-400" />
+                  <div className="text-2xs text-slate-300 leading-relaxed">
+                    <div className="text-xs font-bold text-sky-300">Nothing new in this file</div>
+                    Every person in it is already one of your leads. Maybe this file was imported before. Importing it again makes no new
+                    leads and contacts nobody. It only fills in details those leads are missing. It does not change details they already
+                    have: to change those, edit the lead.
+                  </div>
+                </div>
+              )}
+              {preview.counts.importable === 0 && (
+                <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-2xs text-slate-300">
+                  <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-400" />
+                  <span>
+                    <span className="font-bold text-rose-300">No row in this file can be imported.</span> Fix the rows listed below in your
+                    file, then choose it again.
+                  </span>
+                </div>
+              )}
+              {tally.skipped > 0 && (
+                <div className="text-2xs text-slate-400">
+                  <span className="font-semibold text-slate-300">
+                    Why {count(tally.skipped, 'row is', 'rows are')} skipped:
+                  </span>
+                  <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
+                    {skipLines(preview.counts.skipped).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
 
               {/* Columns */}
-              <div className="rounded-xl border border-slate-800 overflow-hidden">
-                <div className="grid grid-cols-[3rem_1fr_1.3fr] gap-2 px-3 py-2 bg-slate-950/60 text-2xs font-bold uppercase text-slate-500">
-                  <span>Col</span>
-                  <span>Heading</span>
-                  <span>Import as</span>
+              <div>
+                <div className="text-xs font-bold text-slate-200">Columns</div>
+                <div className="text-2xs text-slate-500">
+                  We matched each column in your file to a lead field. If one is wrong, change it here and the counts above update.
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 overflow-hidden -mt-2">
+                <div className="grid grid-cols-[3.5rem_1fr_1.3fr] gap-2 px-3 py-2 bg-slate-950/60 text-2xs font-bold uppercase text-slate-500">
+                  <span>Column</span>
+                  <span>In your file</span>
+                  <span>Save as</span>
                 </div>
                 <div className="max-h-60 overflow-y-auto divide-y divide-slate-800">
                   {preview.headers
                     .filter((h) => h.label)
                     .map((h) => (
-                      <div key={h.column} className="grid grid-cols-[3rem_1fr_1.3fr] gap-2 px-3 py-2 items-center">
+                      <div key={h.column} className="grid grid-cols-[3.5rem_1fr_1.3fr] gap-2 px-3 py-2 items-center">
                         <span className="text-2xs font-mono text-slate-500">{h.column}</span>
                         <span className="text-xs text-slate-100 truncate" title={h.label}>
                           {h.label}
@@ -451,17 +556,30 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                 </ul>
               )}
 
-              {/* Rows: every row with its verdict; ticked rows are approved as they land */}
+              {/* Rows: every row with what importing does with it; ticked rows are approved as they land */}
+              <div>
+                <div className="text-xs font-bold text-slate-200">Rows</div>
+                <div className="text-2xs text-slate-500">
+                  {newCount > 0
+                    ? 'Ticked new leads are approved as soon as they are imported. Unticked ones wait in Import Review for you.'
+                    : 'Each row in your file, and what happens to it.'}
+                </div>
+              </div>
               <PreviewRowsTable
                 rows={preview.rows}
-                selected={selected}
-                onChange={setSelected}
+                selected={newCount > 0 ? selected : null}
+                onChange={(next) => {
+                  touched.current = true;
+                  setSelected(next);
+                }}
                 note={
                   <>
-                    <span>
-                      Every row, read under this mapping. Clean rows are ticked: they are approved on import. Flagged rows wait in Import Review
-                      unless you tick them.
-                    </span>
+                    {newCount > 0 && (
+                      <span>
+                        {count(ticked, 'new lead', 'new leads')} ticked
+                        {tally.check > 0 ? '. Rows marked “check first” start unticked: read the reason before you tick one.' : ''}
+                      </span>
+                    )}
                     {(busy === 'preview' || (stale && !retryable)) && <Loader2 className="w-3 h-3 animate-spin" />}
                   </>
                 }
@@ -471,10 +589,51 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                 <div className="rounded-xl border border-slate-800 p-3 space-y-2">
                   <OutreachPicker config={outreach} value={launch} onChange={setLaunch} />
                   <p className="text-2xs text-slate-500">
-                    {selected.size > 0
-                      ? `Applies to the ${selected.size.toLocaleString('en-US')} ticked row${selected.size === 1 ? '' : 's'}, approved as they are imported.`
-                      : 'Nothing is ticked: every row waits in Import Review, and you choose when to call them when you approve them there.'}
+                    {ticked > 0
+                      ? `Applies to the ${count(ticked, 'ticked new lead', 'ticked new leads')}.`
+                      : 'Nothing is ticked, so every new lead waits in Import Review. You choose when to call them when you approve them there.'}
                   </p>
+                </div>
+              )}
+              {/* What importing will do, in one place, right above the button */}
+              {preview.counts.importable > 0 && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+                  <div className="text-xs font-bold text-slate-200 mb-1.5">When you import</div>
+                  <ul className="text-2xs text-slate-300 space-y-1 list-none">
+                    {ticked > 0 && (
+                      <Outcome icon={<CheckCircle2 className="text-emerald-400" />}>
+                        {outreach && launch
+                          ? `${count(ticked, 'new lead is', 'new leads are')} approved and ${
+                              launch.mode === 'now' ? 'called as soon as your call limits allow' : 'called at the time chosen above'
+                            }, only inside your contact hours.`
+                          : `${count(ticked, 'new lead is', 'new leads are')} approved right away. Your outreach can then contact ${
+                              ticked === 1 ? 'it' : 'them'
+                            }.`}
+                      </Outcome>
+                    )}
+                    {waiting > 0 && (
+                      <Outcome icon={<Clock className="text-amber-400" />}>
+                        {count(waiting, 'new lead waits', 'new leads wait')} in Import Review. Nobody is contacted until you approve them.
+                      </Outcome>
+                    )}
+                    {tally.existing > 0 && (
+                      <Outcome icon={<UserRound className="text-sky-400" />}>
+                        {count(tally.existing, 'row is', 'rows are')} added to leads you already have. We only fill in details they are
+                        missing. No new leads, and nobody is contacted.
+                      </Outcome>
+                    )}
+                    {tally.repeat > 0 && (
+                      <Outcome icon={<UserRound className="text-sky-400" />}>
+                        {count(tally.repeat, 'row repeats', 'rows repeat')} a person from an earlier row (same phone or email). Each is added
+                        to that row's lead, so nobody gets two leads.
+                      </Outcome>
+                    )}
+                    {tally.skipped > 0 && (
+                      <Outcome icon={<XCircle className="text-rose-400" />}>
+                        {count(tally.skipped, 'row is', 'rows are')} skipped (see why above).
+                      </Outcome>
+                    )}
+                  </ul>
                 </div>
               )}
             </>
@@ -488,42 +647,32 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
               Cancel
             </button>
             <div className="flex-1" />
-            {preview && flaggedCount > 0 && cleanCount > 0 && (
+            {preview && tally.check > 0 && tally.ready > 0 && (
               <button
                 type="button"
                 className={secondary}
                 onClick={() => void run('clean')}
                 disabled={!canImport || stale || launchBlock !== null}
-                title="Imports and approves only the rows without a flag; flagged rows are left out of this import entirely"
+                title={`Imports the ${tally.ready.toLocaleString('en-US')} ready new leads (the ticked ones are approved, the others wait in Import Review). The ${tally.check.toLocaleString('en-US')} to check are left out of this import.`}
               >
                 {busy === 'import' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                Import only the {cleanCount.toLocaleString('en-US')} clean
+                Import only the {tally.ready.toLocaleString('en-US')} ready
               </button>
             )}
             <button
               type="button"
               className={primary}
               onClick={() => void run('all')}
-              disabled={!canImport || stale || (selected.size > 0 && launchBlock !== null)}
-              title={
-                selected.size > 0
-                  ? 'Imports every importable row; the ticked ones are approved right away, the rest wait in Import Review'
-                  : 'Imports every importable row; all of them wait in Import Review'
-              }
+              disabled={!canImport || stale || (ticked > 0 && launchBlock !== null)}
             >
               {busy === 'import' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />}
-              {preview
-                ? `Import ${preview.counts.importable.toLocaleString('en-US')} lead${preview.counts.importable === 1 ? '' : 's'}${
-                    selected.size > 0 ? ` · ${approvedNow(selected.size)}` : ' for review'
-                  }`
-                : 'Import'}
+              {!preview
+                ? 'Import'
+                : newCount > 0
+                  ? `Import ${count(newCount, 'new lead', 'new leads')}`
+                  : `Add to ${count(tally.existing, 'existing lead', 'existing leads')}`}
             </button>
           </div>
-          <p className="text-2xs text-slate-500">
-            {outreach
-              ? 'Ticked rows are approved on import and called as chosen above, paced and inside your contact window; the rest wait in Import Review.'
-              : 'Ticked rows are approved on import; the rest wait in Import Review. Approving makes a lead eligible for your outreach strategy; it never calls or texts anyone by itself.'}
-          </p>
         </div>
       )}
     </SheetModal>

@@ -9,7 +9,7 @@ import { EventsBus } from '@/events/events.bus';
 import { outreachRequest, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf } from '@/outreach/schedule';
 import type { ApprovalResult } from './approval';
-import { ALREADY_A_LEAD_NOTE, ImportEngineService, RunStats, contactFlags, type Approval } from './import-engine.service';
+import { ImportEngineService, RunStats, contactFlags, type Approval } from './import-engine.service';
 import { ImportReviewService, type ReviewIdentity } from './import-review.service';
 import {
   FILE_IMPORT_REVIEW_REASON,
@@ -25,6 +25,8 @@ import {
   type RowIssue,
 } from './import-rows';
 import { FileParseError, detectKind, parseFile, type FileKind, type ParsedFile } from './file-parsers';
+import { resolveBareNumbers } from '@/lead/duplicates/bare-numbers';
+import { DuplicateScannerService } from '@/lead/duplicates/duplicate-scanner.service';
 
 export interface UploadedFileLike {
   originalname: string;
@@ -69,6 +71,7 @@ export class FileImportService {
     private readonly events: EventsBus,
     private readonly audit: AuditService,
     private readonly config: ConfigService<FileImportEnv, true>,
+    private readonly scanner: DuplicateScannerService,
   ) {}
 
   get maxBytes(): number {
@@ -96,12 +99,18 @@ export class FileImportService {
         possibleDuplicates: dup.possible,
         /** Rows whose phone or email is already a lead's: added to that lead, not imported as new ones. */
         alreadyLeads: dup.existing,
+        /** Rows with the same phone or email as an earlier row: added to the lead that row makes. */
+        repeats: dup.repeats,
         optedOut: dup.optedOut,
       },
       errorSample: a.errorSample,
       rows: a.rows.map(({ built, issue }) => ({
         rowNumber: built.rowNumber,
         issue,
+        /** Its phone or email is already a lead's: importing adds to that lead (blanks filled) instead of making a new one. */
+        alreadyLead: dup.existingRows.has(built.rowNumber),
+        /** The earlier row of this file with the same phone or email: this row is added to the lead that row makes. */
+        sameAsRow: dup.sameAsRow.get(built.rowNumber) ?? null,
         lead: built.lead
           ? {
               first_name: built.lead.first_name,
@@ -127,7 +136,8 @@ export class FileImportService {
     columns: ColumnMapping[],
     clientToken: string,
     sheet: string | null,
-    approveRows: number[],
+    /** The ticked rows, approved as they land. Null: none sent (with onlyClean, every clean row is approved). */
+    approveRows: number[] | null,
     onlyClean = false,
     choice?: OutreachChoice,
   ) {
@@ -142,18 +152,27 @@ export class FileImportService {
     let flaggedLeftOut = 0;
     if (onlyClean) {
       const dup = await contactFlags(this.prisma, orgId, a.candidates);
-      // A row that is already a lead is not a problem: it only adds to that lead's history.
-      const flagged = (row: number) => (dup.reasons.get(row) ?? []).some((r) => r !== ALREADY_A_LEAD_NOTE);
-      toImport = a.candidates.filter((b) => b.reviewReasons.length === 0 && !flagged(b.rowNumber));
+      // A row that is already a lead is not a problem (it only adds to that lead), so it is not in `reasons`.
+      // A row repeating an earlier one goes where that row goes: left out with it, so it never becomes a lead of its own.
+      const kept = new Set<number>();
+      for (const b of a.candidates) {
+        const earlier = dup.sameAsRow.get(b.rowNumber);
+        const clean = b.reviewReasons.length === 0 && (dup.reasons.get(b.rowNumber) ?? []).length === 0;
+        if (clean && (earlier === undefined || kept.has(earlier))) kept.add(b.rowNumber);
+      }
+      toImport = a.candidates.filter((b) => kept.has(b.rowNumber));
       flaggedLeftOut = a.candidates.length - toImport.length;
       if (toImport.length === 0) throw httpError(400, 'NO_CLEAN_ROWS', 'Every importable row in this file is flagged, so there is nothing to import this way.');
     }
-    const ticked = new Set(approveRows);
+    const ticked = new Set(approveRows ?? []);
     const by = { userId: who.userId };
+    // The owner's ticks decide what is approved, also for "only the ready": a row they unticked is never
+    // approved (it waits in Import Review). Only a client that sends no ticks gets every clean row approved.
+    const approveAll = onlyClean && approveRows === null;
     // Only rows approved on import launch; with none, there is no schedule to check.
-    const approving = onlyClean || ticked.size > 0;
+    const approving = approveAll || toImport.some((b) => ticked.has(b.rowNumber));
     const outreach = approving ? await outreachRequest(this.prisma, this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true }), orgId, by, choice) : undefined;
-    const approvalRule: Approval = { by, rule: onlyClean ? () => true : (b) => ticked.has(b.rowNumber), outreach };
+    const approvalRule: Approval = { by, rule: approveAll ? () => true : (b) => ticked.has(b.rowNumber), outreach };
 
     const code = `upload-${clientToken}`.slice(0, 50);
     const select = { id: true } as const;
@@ -213,12 +232,18 @@ export class FileImportService {
             skipped: a.skipped,
             possibleDuplicates: stats.possibleDuplicates,
             attached: stats.attached,
+            repeated: stats.repeated,
             dncInherited: stats.dncInherited,
           },
           errorSample: a.errorSample,
         } as Prisma.InputJsonValue,
       });
-      if (stats.inserted > 0) this.events.publish({ organizationId: orgId, type: 'lead.created', leadSourceId: source.id });
+      if (stats.inserted > 0) {
+        this.events.publish({ organizationId: orgId, type: 'lead.created', leadSourceId: source.id });
+        // New leads may be the same person as a lead already here (same inbox, other country code):
+        // look now, so the Duplicates page agrees with the warnings instead of waiting for the night.
+        this.scanner.scanOrgSoon(orgId);
+      }
     }
 
     const batch = (await this.history(orgId, source.id))[0];
@@ -360,31 +385,44 @@ export class FileImportService {
       identity,
     };
 
-    const seen = new Set<string>();
-    const rows: Analysis['rows'] = [];
-    const candidates: BuiltRow[] = [];
-    const skipped: Partial<Record<RowIssue, number>> = {};
-    const errorSample: { row: number; code: RowIssue }[] = [];
-    let blank = 0;
-    const skip = (built: BuiltRow, code: RowIssue) => {
-      skipped[code] = (skipped[code] ?? 0) + 1;
-      if (errorSample.length < ERROR_SAMPLE_LIMIT) errorSample.push({ row: built.rowNumber, code });
-      rows.push({ built, issue: code });
+    const read = (phones?: ReadonlyMap<string, string>) => {
+      const seen = new Set<string>();
+      const rows: Analysis['rows'] = [];
+      const candidates: BuiltRow[] = [];
+      const skipped: Partial<Record<RowIssue, number>> = {};
+      const errorSample: { row: number; code: RowIssue }[] = [];
+      let blank = 0;
+      const skip = (built: BuiltRow, code: RowIssue) => {
+        skipped[code] = (skipped[code] ?? 0) + 1;
+        if (errorSample.length < ERROR_SAMPLE_LIMIT) errorSample.push({ row: built.rowNumber, code });
+        rows.push({ built, issue: code });
+      };
+      data.forEach((cells, i) => {
+        const built = buildRow(cells, i + 2, { ...ctx, phones });
+        if (built.blank) {
+          blank += 1;
+          return;
+        }
+        if (built.issue) return skip(built, built.issue);
+        if (seen.has(built.key!)) return skip(built, 'DUPLICATE_IN_FILE');
+        seen.add(built.key!);
+        candidates.push(built);
+        rows.push({ built, issue: null });
+      });
+      return { rows, candidates, skipped, errorSample, blank };
     };
-    data.forEach((cells, i) => {
-      const built = buildRow(cells, i + 2, ctx);
-      if (built.blank) {
-        blank += 1;
-        return;
-      }
-      if (built.issue) return skip(built, built.issue);
-      if (seen.has(built.key!)) return skip(built, 'DUPLICATE_IN_FILE');
-      seen.add(built.key!);
-      candidates.push(built);
-      rows.push({ built, issue: null });
-    });
 
-    return { kind, sheets: parsed.sheets, sheet: parsed.sheet, headers, columns: mapping, problems, dataRows: data.length, blank, candidates, rows, skipped, errorSample };
+    let out = read();
+    // Numbers with no country code: one that matches a number elsewhere in this file, or a lead's, is
+    // that number (the match says which country). Read again with those; the rest stay as they are.
+    const bare = out.rows.map((r) => r.built.bareNumber).filter((b): b is string => Boolean(b));
+    if (bare.length) {
+      const known = out.candidates.map((b) => b.lead!.normalized_phone).filter((p): p is string => Boolean(p));
+      const phones = await resolveBareNumbers(this.prisma, orgId, bare, known);
+      if (phones.size) out = read(phones);
+    }
+
+    return { kind, sheets: parsed.sheets, sheet: parsed.sheet, headers, columns: mapping, problems, dataRows: data.length, ...out };
   }
 }
 
