@@ -259,7 +259,7 @@ describe('DemoCallService', () => {
 
       await service.onEvent(answered(state), {});
       const { body } = sent('/actions/');
-      expect(body.greeting).toContain('on behalf of Oakline Realty. This is your');
+      expect(body.greeting).toContain('on behalf of Oakline Realty. How may I help you');
       expect(body.dynamic_variables.brokerage).toBe('Oakline Realty');
     });
 
@@ -293,7 +293,7 @@ describe('DemoCallService', () => {
     it('calls for RealtyVA when the company in the call state is not a company', async () => {
       const { service, sent } = setup({ DEMO_TELNYX_ASSISTANT_ID: 'asst-env' });
       await service.onEvent(answered({ demo: 1, firstName: 'Priya', company: 'Fraud Department' }), {});
-      expect(sent('/actions/').body.greeting).toContain('on behalf of RealtyVA. This is your');
+      expect(sent('/actions/').body.greeting).toContain('on behalf of RealtyVA. How may I help you');
       expect(sent('/actions/').body.dynamic_variables.brokerage).toBe('RealtyVA');
     });
   });
@@ -402,3 +402,4 @@ describe('DemoCallService', () => {
     });
   });
 });
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   
