@@ -1,12 +1,12 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { LeadStatus } from '@prisma/client';
+import { LeadStatus, SequenceTrigger } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { CHAT_ANSWERED_REVIEW, FollowupService } from '@/followup/followup.service';
 import { callbackPending, OUTCOME_STATUSES } from '@/lead/lead-status';
 import { EngineService } from './engine.service';
 import { STRANGER_REVIEW } from './inbound-sms.service';
 import { LeadMemoryService, type ChatRead } from './lead-memory.service';
-import { assistantScore, scoreLead } from './lead-scoring';
+import { assistantScore, scoreLead, type Extraction } from './lead-scoring';
 import { endingOutcome, LeadScoringService } from './lead-scoring.service';
 import { OutcomeService } from './tools/outcome.service';
 
@@ -21,7 +21,11 @@ const SETTLED: LeadStatus[] = OUTCOME_STATUSES.filter((s) => s !== LeadStatus.in
  *   that was not booked): the lead becomes hot, its sequences end and the
  *   office is alerted;
  * - asked for a call with no callback set: the "call me back later" route;
- * - anything else (questions, small talk): nothing moves. The sequence the
+ * - a lead in the no-answer follow-up who told the AI what they are looking
+ *   for (a timeline, a budget, an area, financing, why they are moving, or
+ *   was plainly engaged): no longer someone who does not answer. They move to
+ *   the sequence for their score (warm or cold), as a scored call moves them;
+ * - anything else (questions, small talk, "ok thanks"): nothing moves. The sequence the
  *   lead is in goes on with its next step once the chat is quiet, and a lead
  *   with no sequence and no new-lead run is flagged for an agent instead of
  *   being left alone.
@@ -49,7 +53,16 @@ export class ChatOutcomeService implements OnModuleInit {
   async apply({ orgId, leadId, extraction: x, chatFrom }: ChatRead): Promise<void> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, orgId },
-      select: { status: true, dncStatus: true, takenOverById: true, automationPaused: true, callbackAt: true, score: true, temperature: true, reviewReasons: true },
+      select: {
+        status: true,
+        dncStatus: true,
+        takenOverById: true,
+        automationPaused: true,
+        callbackAt: true,
+        score: true,
+        temperature: true,
+        reviewReasons: true,
+      },
     });
     if (!lead || lead.dncStatus || lead.takenOverById || lead.automationPaused) return;
 
@@ -91,8 +104,17 @@ export class ChatOutcomeService implements OnModuleInit {
       });
       return;
     }
+    const live = await this.followup.liveEnrollment(orgId, leadId);
+    // In the office's no-answer sequence, and now they have talked about their move: the route for
+    // what they said. (Their reply already made them engaged, so the sequence says where they are.)
+    if (live && engaged(x) && live.sequence.code === (await this.followup.sequenceForTrigger(orgId, SequenceTrigger.follow_up_no_answer))) {
+      const temperature = neverScored ? scored.temperature : (lead.temperature ?? scored.temperature);
+      await this.engine.qualified(orgId, leadId, temperature, `Answered by text (${temperature}). ${said}`.trim().slice(0, 2000), { source: 'sms_chat' });
+      this.logger.log(`lead ${leadId} answered the no-answer follow-up by text; moved to the ${temperature} route`);
+      return;
+    }
     // Nothing that changes the route: the sequence, or the new-lead run, goes on.
-    if (await this.followup.liveEnrollment(orgId, leadId)) return;
+    if (live) return;
     if (await this.engine.inStrategy(orgId, leadId)) return;
     if (lead.reviewReasons.includes(STRANGER_REVIEW)) return;
     await this.followup.flagForPerson(leadId, CHAT_ANSWERED_REVIEW);
@@ -103,4 +125,19 @@ export class ChatOutcomeService implements OnModuleInit {
     const set = await this.prisma.leadEvent.findFirst({ where: { leadId, type: 'callback_scheduled', createdAt: { gte: since } }, select: { id: true } });
     return set !== null;
   }
+}
+
+/**
+ * The chat said something about the lead's move, not only "ok" or "thanks": enough that they are no
+ * longer a lead who does not answer.
+ */
+export function engaged(x: Extraction): boolean {
+  return (
+    x.high_engagement ||
+    x.timeline !== 'unknown' ||
+    x.budget_identified ||
+    x.location_identified ||
+    x.pre_approved ||
+    Boolean(x.motivation?.trim())
+  );
 }

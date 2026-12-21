@@ -1,0 +1,36 @@
+/// One piece of consent evidence for a lead, kept for the record (never edited except to mark it
+/// withdrawn). Express consent (a ticked box, START, a person recording it), an inquiry or a business
+/// relationship (Canada's implied consent, which runs out), or the lead's own request for one contact
+/// (a callback). Which of them lets a given message go is decided at send time by the office's policy
+/// (compliance/consent-standing.ts); the lead's consent_status stays the quick switch.
+model ConsentRecord {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  orgId         String    @map("organization_id") @db.Uuid
+  leadId        String    @map("lead_id") @db.Uuid
+  /// The number it was given for, normalized; a STOP on that number withdraws it.
+  phone         String?   @db.VarChar(20)
+  /// sms | voice | all
+  channel       String    @db.VarChar(10)
+  /// marketing (any outreach) | callback (one call the lead asked for)
+  purpose       String    @db.VarChar(20)
+  /// express | inquiry | relationship | request
+  basis         String    @db.VarChar(20)
+  /// Where it came from: custom_webhook, manual_entry, consent_review, sms_start, inbound_sms, callback_request, agent…
+  source        String    @db.VarChar(50)
+  /// What shows it: a message or call id, a submission id, the words the lead used, who recorded it. No secrets.
+  evidence      Json      @default("{}")
+  obtainedAt    DateTime  @map("obtained_at") @db.Timestamptz(6)
+  /// A fixed end (a contract's end, a callback's time); null: the office's policy decides how long it lasts.
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason String?   @map("revoked_reason") @db.VarChar(200)
+  recordedBy    String?   @map("recorded_by") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+  @@index([orgId, phone])
+  @@map("consent_records")
+}

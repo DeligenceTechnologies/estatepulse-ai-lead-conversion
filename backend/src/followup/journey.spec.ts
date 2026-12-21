@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LIMITS, DUPLICATE_GAP_MINUTES, fitConditions, limitSlot, limitsOf, skipDaysOf, unmetCondition } from './journey';
+import { DEFAULT_LIMITS, DUPLICATE_GAP_MINUTES, conditionCheck, fitConditions, limitSlot, limitsOf, skipDaysOf, unmetCondition } from './journey';
 
 describe('step conditions', () => {
   it('no condition: the step always runs', () => {
@@ -8,9 +8,21 @@ describe('step conditions', () => {
   });
 
   it('"only if the last call was not answered" holds for every way a call goes unanswered', () => {
-    for (const lastCall of ['no_answer', 'voicemail', 'busy', 'rejected', 'short', 'failed'] as const) {
+    for (const lastCall of ['no_answer', 'voicemail', 'busy', 'rejected', 'short'] as const) {
       expect(unmetCondition({ lastCallMissed: true }, { lastCall, replied: false })).toBeNull();
     }
+  });
+
+  it('a call that failed on the provider side, or went to a number that does not exist, is not a missed call', () => {
+    expect(unmetCondition({ lastCallMissed: true }, { lastCall: 'failed', replied: false })).toMatch(/never reached the lead \(it failed on the carrier or provider side\)/);
+    expect(unmetCondition({ lastCallMissed: true }, { lastCall: 'invalid_number', replied: false })).toMatch(/the number does not exist/);
+  });
+
+  it('records how a branch condition was judged, and nothing for a step without one', () => {
+    expect(conditionCheck(undefined, { lastCall: 'no_answer', replied: false })).toBeNull();
+    expect(conditionCheck({ lastCallMissed: true }, { lastCall: 'voicemail', replied: false })).toEqual({ kind: 'lastCallMissed', met: true, lastCall: 'voicemail', replied: false });
+    expect(conditionCheck({ lastCallMissed: true }, { lastCall: 'failed', replied: false })).toMatchObject({ kind: 'lastCallMissed', met: false });
+    expect(conditionCheck({ noReply: true }, { lastCall: null, replied: true })).toEqual({ kind: 'noReply', met: false, lastCall: null, replied: true });
   });
 
   it('…and not after a conversation, or before any call has ended', () => {

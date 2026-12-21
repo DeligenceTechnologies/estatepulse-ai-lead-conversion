@@ -1,13 +1,16 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, forwardRef } from '@nestjs/common';
-import { CallDisposition, CallStatus, FollowUpReason, LeadStatus, type LeadTemperature, type Prisma, type SequenceTrigger } from '@prisma/client';
+import { CallDisposition, CallStatus, ConsentStatus, FollowUpReason, LeadStatus, type LeadTemperature, type Prisma, type SequenceTrigger } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { isOrgSuspended } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
-import { FollowupService } from '@/followup/followup.service';
+import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService } from '@/followup/followup.service';
 import { skipDaysOf, unmetCondition } from '@/followup/journey';
-import { CONSENT_WITHDRAWN, mayContact } from '@/lead/consent';
+import { consentPolicyOf, consentRequired } from '@/compliance/outbound-gate';
+import { leadOrigin } from '@/compliance/consent-standing';
+import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_WITHDRAWN, mayContact } from '@/lead/consent';
+import { smsConsentFor } from '@/lead/consent-records';
 import { LeadStateService, type Actor } from '@/lead/lead-state.service';
 import { INACTIVE_STATUSES, IN_STRATEGY_STATUSES, OUTCOME_STATUSES, callbackPending, textBackPending, textBackRecheckAt } from '@/lead/lead-status';
 import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
@@ -112,6 +115,8 @@ interface Guardrails {
   quietHours?: QuietHours;
   maxVoiceAttempts?: number;
   skipDays?: unknown;
+  /** The office's consent policy (ConsentPolicy); read with consentPolicyOf. */
+  consent?: unknown;
 }
 
 interface Enrollment {
@@ -399,17 +404,8 @@ export class EngineService implements OnModuleDestroy {
       if (isHot) await this.followup.stopForLead(orgId, leadId, 'lead_interested');
       // Scored from a call: the sequence the lead was in ends now, not at its next step, or it would
       // block the sequence for what they said (a lead is in one at a time).
-      const left = opts.callStartedAt ? await this.followup.stopForConversation(orgId, leadId, opts.callStartedAt) : [];
-      if (left.length > 0) {
-        this.state.quietly({
-          orgId,
-          leadId,
-          type: 'sequence_stopped',
-          source: 'scoring',
-          callId: opts.callId ?? null,
-          reason: 'The lead talked on a call; the call scoring decides what comes next',
-        });
-      }
+      // (Its history line is written with the stop.)
+      const left = opts.callStartedAt ? await this.followup.stopForConversation(orgId, leadId, opts.callStartedAt, opts.callId ?? null) : [];
       const code =
         (!isHot ? await this.followup.sequenceForTrigger(orgId, `follow_up_${reason}` as SequenceTrigger) : undefined) ??
         (await this.followup.sequenceForTrigger(orgId, `qualified_${temperature}` as SequenceTrigger));
@@ -419,6 +415,20 @@ export class EngineService implements OnModuleDestroy {
       else if (code) await this.followup.enroll(orgId, leadId, code, { resume: left });
     } catch (error) {
       this.logger.error(`auto-enrol ${leadId} (${temperature}): ${(error as Error).message}`);
+    }
+    // Asked to be called back, with no time set and no sequence to call them (none for callbacks, or it
+    // is off): a person calls, so the request is never left to lapse.
+    if (opts.callbackRequested && !isHot) await this.flagUnscheduledCallback(orgId, leadId);
+  }
+
+  private async flagUnscheduledCallback(orgId: string, leadId: string): Promise<void> {
+    try {
+      const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { callbackAt: true } });
+      if (!lead || callbackPending(lead)) return;
+      if (await this.followup.liveEnrollment(orgId, leadId)) return;
+      await this.followup.flagForPerson(leadId, CALLBACK_UNSCHEDULED_REVIEW);
+    } catch (error) {
+      this.logger.error(`callback check ${leadId}: ${(error as Error).message}`);
     }
   }
 
@@ -517,10 +527,7 @@ export class EngineService implements OnModuleDestroy {
   private async switchSequence(orgId: string, leadId: string, code: string, source: string): Promise<void> {
     const live = await this.followup.liveEnrollment(orgId, leadId);
     if (live?.sequence.code === code) return;
-    if (live) {
-      await this.followup.stopLive(orgId, leadId, 'moved_to_other_sequence');
-      this.state.quietly({ orgId, leadId, type: 'sequence_stopped', source, reason: 'Moved to the sequence for what the lead said or was set to' });
-    }
+    if (live) await this.followup.stopLive(orgId, leadId, 'moved_to_other_sequence', { source });
     await this.followup.enroll(orgId, leadId, code);
   }
 
@@ -548,6 +555,10 @@ export class EngineService implements OnModuleDestroy {
     if (e.sent.has(step.id)) return this.next(e, Date.now() + (e.queue[0] ? offsetMs(e.queue[0].after) : 0), office, guardrails);
     const lead = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
     if (!lead || lead.dncStatus || lead.automationPaused || OUTCOME_STATUSES.includes(lead.status)) return this.stop(e);
+    // Moved out of the strategy (to a follow-up, say) by something that could not stop this timer: a
+    // person on another server, or a status written straight to the database. Its call is dropped the
+    // same way (CallWorker.stillEnrolled).
+    if (!IN_STRATEGY_STATUSES.includes(lead.status)) return this.stop(e);
     if (!mayContact(lead)) {
       // Withdrawn consent ends the strategy for this lead.
       this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: CONSENT_WITHDRAWN });
@@ -682,16 +693,28 @@ export class EngineService implements OnModuleDestroy {
       e.sent.add(step.id);
     }
 
+    let blocked: { reason: string; review: string } | null = null;
     if (call.talked) {
       this.logger.log(`lead ${e.leadId}: step ${step.id} skipped — the lead already talked on the last call`);
       this.state.quietly({ ...event, type: 'step_skipped', reason: 'The lead already talked on the last call' });
     } else if (unmet) {
       this.state.quietly({ ...event, type: 'step_skipped', reason: unmet });
+    } else if (step.channel === 'sms' && (blocked = await this.textBlocked(e, lead, guardrails))) {
+      // The office texts only leads with consent on record (for every lead, or for imported ones), or
+      // CASL: a Canadian number with no consent to text in force. The new-lead run does not wait (its
+      // steps are minutes apart): the text is skipped, said so, and a person is asked to record the
+      // consent. A follow-up sequence holds the first kind and skips the second. Calls: the call worker.
+      e.sent.delete(step.id);
+      this.state.quietly({ ...event, type: 'step_skipped', reason: blocked.reason });
+      await this.followup.flagForPerson(e.leadId, blocked.review);
     } else if (step.channel === 'sms') {
       const variables = await this.activity.leadVariables(e.orgId, e.leadId);
       const text = fillTemplate(step.message ?? '', { ...variables, brokerage: office.brokerage });
       try {
-        const sent = await this.sms.sendSms(e.orgId, phone ?? '', text, { outreach: true });
+        // One key per step of this run of the strategy (its start, firstContactAt, survives a restart): a step
+        // resent after a restart that stopped it between the send and its step_sent line, or by a second
+        // server running the same lead, is answered by Telnyx with the first send, not sent twice.
+        const sent = await this.sms.sendSms(e.orgId, phone ?? '', text, { outreach: true, idempotencyKey: `strategy:${e.leadId}:${e.startedAt}:${step.id}` });
         await this.activity.recordSms(e.orgId, e.leadId, sent.text, true, sent.id);
         this.state.quietly({ ...event, type: 'step_sent' });
         this.conversations
@@ -746,6 +769,18 @@ export class EngineService implements OnModuleDestroy {
 
   /** The calls placed since the strategy started: one queued but not on record yet counts as open. */
   /** Whether the lead has texted back since the strategy started, and when the chat last moved, on either side. */
+  /**
+   * Why a strategy text may not go for consent reasons, or null. The office's rule first (consent on
+   * record for every lead, or for imported ones), then CASL for a Canadian number.
+   */
+  private async textBlocked(e: Enrollment, lead: { consentStatus: ConsentStatus; leadSourceId: string | null }, guardrails: Guardrails | undefined): Promise<{ reason: string; review: string } | null> {
+    const policy = consentPolicyOf(guardrails?.consent);
+    const source = lead.leadSourceId ? await this.prisma.leadSource.findUnique({ where: { id: lead.leadSourceId }, select: { provider: true, connectionMethod: true } }) : null;
+    if (consentRequired(policy, 'sms', leadOrigin(source)) && lead.consentStatus !== ConsentStatus.granted) return { reason: CONSENT_POLICY_REVIEW, review: CONSENT_POLICY_REVIEW };
+    const casl = await smsConsentFor(this.prisma, e.orgId, e.leadId, policy);
+    return casl.applies && !casl.standing.ok ? { reason: casl.standing.reason, review: CASL_CONSENT_REVIEW } : null;
+  }
+
   private async chatState(e: Enrollment): Promise<{ replied: boolean; lastAt: number }> {
     const since = new Date(e.startedAt);
     const [reply, last] = await Promise.all([

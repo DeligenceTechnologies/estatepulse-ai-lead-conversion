@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DeliveryStatus } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { sha256Hex } from '@/common/utils/crypto';
 import { assertOrgNotSuspended } from '@/common/utils/org-suspension';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { NumberNotAllowedError, orgDestinationRefusal } from './destinations';
@@ -48,7 +49,20 @@ export interface SmsSendOptions {
   evenIfOptedOut?: boolean;
   /** A strategy or sequence step: it gets who is texting and how to stop when the rules ask for them (sms-compliance.ts). */
   outreach?: boolean;
+  /**
+   * Sent (hashed, see telnyxIdempotencyKey) as Telnyx's Idempotency-Key: the same key within 24 hours
+   * returns the first send's answer instead of sending again (only a send that succeeded is replayed).
+   * A sequence step has one for all its tries, a strategy step one per run of the strategy.
+   */
+  idempotencyKey?: string;
 }
+
+/**
+ * The Idempotency-Key header for one of our keys. Telnyx takes 1-255 letters, digits, hyphens and
+ * underscores and refuses anything else with a 400 (10015), so our keys (which hold colons) go as
+ * their SHA-256: always 64 hex characters, and the same key always gives the same header.
+ */
+export const telnyxIdempotencyKey = (key: string): string => sha256Hex(key);
 
 @Injectable()
 export class SmsService {
@@ -82,6 +96,7 @@ export class SmsService {
       res = await telnyx<{ data?: { id?: string } }>(c.apiKey, '/messages', {
         method: 'POST',
         body: JSON.stringify({ from: c.fromNumber, to, text: body }),
+        ...(opts.idempotencyKey ? { headers: { 'Idempotency-Key': telnyxIdempotencyKey(opts.idempotencyKey) } } : {}),
       });
     } catch (error) {
       if (isTelnyxKeyRejected(error)) await this.creds.keyRejected(orgId).catch(() => undefined);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AWAITING_CONSENT_REVIEW, CONSENT_REVIEW_REASON } from './consent';
+import { AWAITING_CONSENT_REVIEW, CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_REVIEW_REASON } from './consent';
 import { ConsentReviewService } from './consent-review.service';
 import { OUTSIDE_CONSENT_REVIEW } from './lead-scope';
 import { ManualLeadService } from './manual-lead.service';
@@ -12,6 +12,7 @@ describe('manual lead consent review', () => {
     const created: any[] = [];
     const tx = {
       lead: { create: vi.fn(async (args: any) => (created.push(args.data), { id: 'lead-1' })) },
+      consentRecord: { create: vi.fn(async (_args?: any) => ({})) },
     };
     const prisma = {
       organizationSetting: { findUnique: vi.fn(async () => ({ defaultRegion: 'US' })) },
@@ -50,16 +51,18 @@ describe('manual lead consent review', () => {
     expect(OUTSIDE_CONSENT_REVIEW).toMatchObject({ NOT: AWAITING_CONSENT_REVIEW });
   });
 
-  const review = (ids: string[]) => {
-    const tx = { $queryRaw: vi.fn(async () => ids.map((id) => ({ id }))) };
+  /** ids: what the manual-review update returns; policyIds: what the policy-review update returns. */
+  const review = (ids: string[], policyIds: string[] = []) => {
+    const tx = { $queryRaw: vi.fn(async () => ids.map((id) => ({ id }))), consentRecord: { create: vi.fn(async () => ({})) } };
+    tx.$queryRaw.mockResolvedValueOnce(ids.map((id) => ({ id, normalized_phone: '+12895550100' }))).mockResolvedValueOnce(policyIds.map((id) => ({ id, normalized_phone: null })));
     const prisma = { $transaction: vi.fn(async (run: (t: unknown) => unknown) => run(tx)) };
     const audit = { recordMany: vi.fn(async () => undefined) };
     const state = { quietly: vi.fn() };
     return { service: new ConsentReviewService(prisma as any, audit as any, state as any), tx, audit, state };
   };
-  /** The tagged-template SQL sent, with nested Prisma.sql fragments inlined. */
-  const sqlOf = (tx: { $queryRaw: { mock: { calls: any[][] } } }) => {
-    const [strings, ...values] = tx.$queryRaw.mock.calls[0] as [string[], ...unknown[]];
+  /** The tagged-template SQL sent (the nth statement), with nested Prisma.sql fragments inlined. */
+  const sqlOf = (tx: { $queryRaw: { mock: { calls: any[][] } } }, n = 0) => {
+    const [strings, ...values] = tx.$queryRaw.mock.calls[n] as [string[], ...unknown[]];
     return strings.map((part, i) => part + ((values[i] as { sql?: string } | undefined)?.sql ?? '?')).join('');
   };
 
@@ -73,6 +76,18 @@ describe('manual lead consent review', () => {
     expect(sql).toContain('array_remove(review_reasons');
     expect(audit.recordMany).toHaveBeenCalledWith([expect.objectContaining({ action: 'lead.consent_recorded', entityId: 'lead-1', actorId: 'user-1' })], tx);
     expect(state.quietly).toHaveBeenCalledWith(expect.objectContaining({ type: 'consent_recorded', leadId: 'lead-1' }));
+    // The evidence is kept: express consent, both channels, who recorded it and when.
+    expect(tx.consentRecord.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ orgId: ORG, leadId: 'lead-1', phone: '+12895550100', channel: 'all', purpose: 'marketing', basis: 'express', source: 'consent_review', recordedBy: 'user-1', obtainedAt: expect.any(Date) }),
+    });
+  });
+
+  it('a lead whose texts CASL skipped is listed and cleared by recording consent, like a policy hold', async () => {
+    const { service, tx } = review([], ['lead-9']);
+    expect(await service.approve(ORG, 'user-1', ['lead-9'])).toEqual({ approved: 1 });
+    // The second update (policy and CASL holds) matches the CASL reason and takes it off the lead.
+    expect(JSON.stringify(tx.$queryRaw.mock.calls[1])).toContain(CASL_CONSENT_REVIEW);
+    expect(tx.consentRecord.create).toHaveBeenCalledWith({ data: expect.objectContaining({ leadId: 'lead-9', basis: 'express' }) });
   });
 
   it('rejecting closes the lead and keeps it paused', async () => {
@@ -82,5 +97,35 @@ describe('manual lead consent review', () => {
     expect(sql).toContain("status = 'closed'");
     expect(sql).toContain('automation_paused = true');
     expect(audit.recordMany).toHaveBeenCalledWith([expect.objectContaining({ action: 'lead.consent_rejected', entityId: 'lead-2' })], tx);
+  });
+
+  it('a lead held only by the consent policy: consent recorded and the flag cleared, but its pause is left alone', async () => {
+    const { service, tx, audit, state } = review([], ['lead-3']);
+    expect(await service.approve(ORG, 'user-1', ['lead-3'])).toEqual({ approved: 1 });
+    const sql = sqlOf(tx, 1);
+    expect(sql).toContain("consent_source = 'owner_attested'");
+    expect(sql).not.toContain('automation_paused');
+    // A lead who withdrew consent is never turned back into a contactable one at review.
+    expect(sql).toContain('consent_status <>');
+    expect(audit.recordMany).toHaveBeenCalledWith([expect.objectContaining({ action: 'lead.consent_recorded', entityId: 'lead-3' })], tx);
+    expect(state.quietly).toHaveBeenCalledWith(expect.objectContaining({ type: 'consent_recorded', leadId: 'lead-3' }));
+  });
+
+  it('never counts or audits one lead twice', async () => {
+    const { service, audit } = review(['lead-1'], ['lead-1']);
+    expect(await service.approve(ORG, 'user-1', ['lead-1'])).toEqual({ approved: 1 });
+    expect((audit.recordMany.mock.calls[0] as any)[0]).toHaveLength(1);
+  });
+
+  it('lists policy-held leads beside manual ones, and says which is which', async () => {
+    const rows = [
+      { id: 'a', firstName: 'Ana', lastName: null, phone: '+1', email: null, createdAt: new Date(), reviewReasons: [CONSENT_REVIEW_REASON] },
+      { id: 'b', firstName: 'Ben', lastName: null, phone: '+2', email: null, createdAt: new Date(), reviewReasons: [CONSENT_POLICY_REVIEW] },
+    ];
+    const prisma = { lead: { findMany: vi.fn(async () => rows), count: vi.fn(async () => 2) } };
+    const service = new ConsentReviewService(prisma as any, {} as any, {} as any);
+    const { items, total } = await service.list(ORG);
+    expect(total).toBe(2);
+    expect(items.map((i) => i.kind)).toEqual(['manual', 'policy']);
   });
 });

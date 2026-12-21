@@ -153,6 +153,7 @@ function worker(
   const conversations = { appendOurMessage: vi.fn(async () => undefined) };
   const w = new TextBackWorker(prisma as any, config as any, followup as any, state as any, tools as any, sms as any, activity as any, conversations as any);
   const job = {
+    id: 'text-abc',
     name: 'text-back',
     data: { orgId: 'org-1', leadId: 'lead-1', at },
     attemptsMade: opts.attemptsMade ?? 0,
@@ -171,7 +172,7 @@ describe('TextBackWorker', () => {
     await s.w.process(s.job as any);
     vi.useRealTimers();
     const text = "Hi Ana, it's Skyline again, following up as you asked. Is now a better time to chat?";
-    expect(s.sms.sendSms).toHaveBeenCalledWith('org-1', '+12895550100', text);
+    expect(s.sms.sendSms).toHaveBeenCalledWith('org-1', '+12895550100', text, { idempotencyKey: 'text-back:text-abc' });
     expect(s.activity.recordSms).toHaveBeenCalledWith('org-1', 'lead-1', text, true, 'msg-1');
     expect(s.conversations.appendOurMessage).toHaveBeenCalledWith('org-1', '+12895550100', text);
     expect(s.prisma.lead.updateMany).not.toHaveBeenCalled();
@@ -259,5 +260,15 @@ describe('TextBackWorker', () => {
     await last.w.process(last.job as any);
     expect(last.activity.recordSms).toHaveBeenCalledWith('org-1', 'lead-1', expect.any(String), false, 'Telnyx unreachable');
     expect(last.events()).toEqual(['text_back_dropped']);
+  });
+
+  it('every try of one text-back sends the same Telnyx key, so a retry after a timeout cannot text the lead twice', async () => {
+    const first = worker({ sendFails: true });
+    await expect(first.w.process(first.job as any)).rejects.toThrow();
+    const retry = worker({ attemptsMade: 1 });
+    await retry.w.process(retry.job as any);
+    const keyOf = (s: ReturnType<typeof worker>) => (s.sms.sendSms.mock.calls[0] as unknown[])[3];
+    expect(keyOf(first)).toEqual({ idempotencyKey: 'text-back:text-abc' });
+    expect(keyOf(retry)).toEqual(keyOf(first));
   });
 });

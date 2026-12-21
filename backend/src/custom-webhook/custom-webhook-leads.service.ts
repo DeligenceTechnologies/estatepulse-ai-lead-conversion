@@ -5,6 +5,7 @@ import { DUPLICATE_REASON } from '@/lead/duplicates/duplicate-reasons';
 import { LeadIntakeService } from '@/lead/duplicates/lead-intake.service';
 import { CAPTURED_DURING_SETUP_REASON } from './constants';
 import { mapPayload, type MappingField } from './mapping';
+import { recordConsent } from '@/lead/consent-records';
 
 const DNC_REASON = 'This phone or email is on the do-not-contact list from an earlier lead';
 
@@ -107,6 +108,20 @@ export class CustomWebhookLeadsService {
           },
           select: { id: true },
         });
+        // The payload's consent field said yes: kept as evidence, with which webhook and when it came.
+        if (consented) {
+          await recordConsent(tx, {
+            orgId: ctx.orgId,
+            leadId: created.id,
+            phone: normalizedPhone,
+            channel: 'all',
+            purpose: 'marketing',
+            basis: 'express',
+            source: 'custom_webhook',
+            evidence: { how: "The webhook's mapped consent field was true", leadSourceId: ctx.leadSourceId },
+            obtainedAt: ctx.receivedAt,
+          });
+        }
         return created.id;
       },
     );

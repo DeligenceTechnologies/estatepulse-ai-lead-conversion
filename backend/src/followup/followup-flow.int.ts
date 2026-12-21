@@ -11,9 +11,10 @@ import { LeadWatcherService } from '@/telnyx/lead-watcher.service';
 import { DEFAULT_POINTS, DEFAULT_THRESHOLDS, type Extraction } from '@/telnyx/lead-scoring';
 import { OptOutService } from '@/telnyx/opt-out.service';
 import { CallbackService } from '@/telnyx/tools/callback.service';
+import { WebhookInboxService } from '@/telnyx/webhook-inbox.service';
 import { OutcomeService } from '@/telnyx/tools/outcome.service';
 import { FollowupRunner } from './followup.runner';
-import { CHAT_ANSWERED_REVIEW, FollowupService } from './followup.service';
+import { CHAT_ANSWERED_REVIEW, FollowupService, STEP_UNCERTAIN_REVIEW } from './followup.service';
 
 /**
  * Follow-up sequences end to end on the real database (backend/.env): a lead's replies, callbacks,
@@ -41,10 +42,16 @@ const followup = new FollowupService(prisma, strategies as never, state);
 /** Everything sent, in order: texts with their words, calls with what queued them. */
 const outbox: { leadId: string; kind: 'text' | 'call' | 'callback'; text?: string; at?: Date }[] = [];
 const phoneToLead = new Map<string, string>();
+/** As Telnyx does with an Idempotency-Key: a key it has answered before gets that answer again, and nothing more is sent. */
+const answeredKeys = new Map<string, { id: string; text: string }>();
 const sms = {
-  sendSms: vi.fn(async (_org: string, phone: string, text: string) => {
+  sendSms: vi.fn(async (_org: string, phone: string, text: string, opts?: { idempotencyKey?: string }) => {
+    const prior = opts?.idempotencyKey ? answeredKeys.get(opts.idempotencyKey) : undefined;
+    if (prior) return prior;
     outbox.push({ leadId: phoneToLead.get(phone) ?? 'unknown', kind: 'text', text });
-    return { id: `fake-sms-${randomUUID()}`, text };
+    const answer = { id: `fake-sms-${randomUUID()}`, text };
+    if (opts?.idempotencyKey) answeredKeys.set(opts.idempotencyKey, answer);
+    return answer;
   }),
 };
 const calls = {
@@ -423,7 +430,243 @@ describe('follow-up: replies, callbacks and status changes inside a sequence', (
       return await where(id);
     });
 
+    await scenario(
+      'R1: every sequence move is in the lead history, with its reason',
+      'joining writes sequence_enrolled; a stop writes sequence_stopped from active, with the enrolment id and the reason code',
+      async () => {
+        const id = await parkedLead('History');
+        await followup.enroll(orgId, id, SEQUENCES.noResponse.code);
+        await followup.stopForLead(orgId, id, 'lead_not_interested');
+        const rows = await prisma.leadEvent.findMany({ where: { leadId: id, type: { startsWith: 'sequence_' } }, orderBy: { createdAt: 'asc' }, select: { type: true, reason: true, payload: true } });
+        const enr = await prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId: id }, select: { id: true } });
+        check(rows.map((r) => r.type).join() === 'sequence_enrolled,sequence_stopped', `events ${rows.map((r) => r.type)}`);
+        const stopped = rows[1].payload as Record<string, unknown>;
+        check(stopped.enrollmentId === enr.id && stopped.from === 'active' && stopped.to === 'stopped' && stopped.reasonCode === 'lead_not_interested', `payload ${JSON.stringify(stopped)}`);
+        check(rows[1].reason === 'The lead said they are not interested', `reason ${rows[1].reason}`);
+        return rows.map((r) => `${r.type} (${r.reason})`).join('; ');
+      },
+    );
+
+    await scenario(
+      'R2: a step claimed by a run that died is not sent again after a restart',
+      'the database refuses a second claim of the same try (unique idempotency key); the rerun sends nothing and says so',
+      async () => {
+        const id = await parkedLead('Restart', { followUpReason: 'not_ready', temperature: 'warm' });
+        await followup.enroll(orgId, id, SEQUENCES.warm.code);
+        const e = await prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId: id, status: 'active' } });
+        await runStep(id); // w1 goes out
+        check(sent(id).filter((o) => o.kind === 'text').length === 1, `first run sent ${JSON.stringify(sent(id))}`);
+        // The server died right after sending: the text is on record, but neither the step_sent line
+        // (written without waiting) nor the move to step 2 made it. Only the claim is left.
+        await prisma.leadEvent.deleteMany({ where: { leadId: id, type: 'step_sent' } });
+        await prisma.sequenceEnrollment.update({ where: { id: e.id }, data: { currentStep: 1 } });
+        await runStep(id);
+        check(sent(id).filter((o) => o.kind === 'text').length === 1, `sent twice: ${JSON.stringify(sent(id))}`);
+        const claims = await prisma.leadEvent.count({ where: { leadId: id, type: 'step_started' } });
+        check(claims === 1, `${claims} claims`);
+        const skipped = await prisma.leadEvent.findFirst({ where: { leadId: id, type: 'step_skipped' }, orderBy: { createdAt: 'desc' }, select: { reason: true } });
+        check(/already went out before a restart/.test(skipped?.reason ?? ''), `skipped: ${skipped?.reason}`);
+        // And the index itself refuses a second row with the key.
+        const key = `followup:${e.id}:w1:0`;
+        let refused = false;
+        try {
+          await prisma.leadEvent.create({ data: { orgId, leadId: id, type: 'step_started', source: 'followup', actorType: 'system', idempotencyKey: key } });
+        } catch (error) {
+          refused = (error as { code?: string }).code === 'P2002';
+        }
+        check(refused, 'the database took a second claim');
+        return `one text, one claim; rerun: "${skipped?.reason}"`;
+      },
+    );
+
+    await scenario(
+      'R3: a stop that comes in while a run holds the step wins',
+      'the run finds its claim gone and sends nothing; the enrolment stays stopped',
+      async () => {
+        const id = await parkedLead('Raced', { followUpReason: 'not_ready', temperature: 'warm' });
+        await followup.enroll(orgId, id, SEQUENCES.warm.code);
+        const e = await prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId: id, status: 'active' } });
+        await prisma.sequenceEnrollment.update({ where: { id: e.id }, data: { lockedBy: (runner as any).instanceId, lockedAt: new Date(), nextActionAt: new Date() } });
+        // The lead opts out (or an agent stops it) while this run holds the row.
+        await followup.stopForLead(orgId, id, 'opted_out');
+        await (runner as any).execute({ id: e.id, organization_id: e.orgId, lead_id: e.leadId, sequence_id: e.sequenceId, current_step: e.currentStep, attempts: 1, enrolled_at: e.enrolledAt });
+        await sleep(300);
+        check(sent(id).length === 0, `sent ${JSON.stringify(sent(id))}`);
+        const after = await prisma.sequenceEnrollment.findUniqueOrThrow({ where: { id: e.id }, select: { status: true, stoppedReason: true, lockedBy: true } });
+        check(after.status === 'stopped' && after.stoppedReason === 'opted_out' && after.lockedBy === null, `enrolment ${JSON.stringify(after)}`);
+        return `${after.status} (${after.stoppedReason}), nothing sent`;
+      },
+    );
+
+    await scenario(
+      'R4: a call that failed on the provider side is placed once more, not treated as missed',
+      'a retry call for the same enrolment and step 10 min later; after a second failure "text if missed" is skipped',
+      async () => {
+        const id = await parkedLead('Carrier');
+        await followup.enroll(orgId, id, SEQUENCES.noResponse.code);
+        await runStep(id); // n1: the call
+        await placeCall(id, 'failed');
+        calls.schedule.mockClear();
+        await runStep(id); // n2 looks at the call: failed on the carrier's side
+        check(calls.schedule.mock.calls.length === 1, `retries queued: ${calls.schedule.mock.calls.length}`);
+        const [job, at, key] = calls.schedule.mock.calls[0] as unknown as [Record<string, unknown>, Date, string];
+        const e = await prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId: id, status: 'active' } });
+        check(job.enrollmentId === e.id && job.step === 1 && key === `followup:${e.id}:1:provider-retry`, `job ${JSON.stringify(job)} key ${key}`);
+        check(Math.abs(at.getTime() - Date.now() - 10 * 60_000) < 5_000, `retry at ${at.toISOString()}`);
+        check(!sent(id).some((o) => o.text === 'Sorry I missed you'), 'sent the missed-call text for a call that never rang');
+        // The retry is placed and fails as well.
+        await prisma.call.updateMany({ where: { leadId: id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+        await placeCall(id, 'failed');
+        await runStep(id);
+        check(calls.schedule.mock.calls.length === 1, 'retried twice');
+        check(!sent(id).some((o) => o.text === 'Sorry I missed you'), 'sent the missed-call text after the second failure');
+        check((await where(id)) === 'noResponse@3', `now ${await where(id)}`);
+        return `one retry (${key}); text skipped; now ${await where(id)}`;
+      },
+    );
+
+    await scenario(
+      'R5: in the no-answer follow-up, answered by text with what they want, then silent',
+      'moved to the sequence for their score (Warm), not kept in "No response"; never made hot by the reply alone',
+      async () => {
+        const id = await parkedLead('Answered');
+        await followup.enroll(orgId, id, SEQUENCES.noResponse.code);
+        await runStep(id);
+        await placeCall(id, 'no_answer');
+        await runStep(id); // "Sorry I missed you"
+        await leadTexts(id, 'Yes, still looking for a 3 bed in Leeds, in the next couple of months');
+        await chatRead(id, { timeline: '1_3_months', location_identified: true, location: 'Leeds', bedrooms: 3, lead_score: 55, lead_temperature: 'warm', summary: 'Wants a 3 bed in Leeds in 1-3 months.' });
+        const l = await leadNow(id);
+        check(l.status === 'follow_up' && l.followUpReason === 'not_ready' && l.temperature === 'warm', `lead ${JSON.stringify(l)}`);
+        check((await where(id)) === 'warm@1', `now ${await where(id)}`);
+        check((await stops(id)).at(-1)?.stoppedReason === 'moved_to_other_sequence', `stops ${JSON.stringify(await stops(id))}`);
+        const line = await prisma.leadEvent.findFirst({ where: { leadId: id, type: 'sequence_stopped' }, orderBy: { createdAt: 'desc' }, select: { source: true } });
+        check(line?.source === 'sms_chat', `stop logged by ${line?.source}`);
+        return `${l.status}/${l.followUpReason}/${l.temperature}; ${await where(id)}`;
+      },
+    );
+
+    await scenario(
+      'R6: the webhook inbox on the real database',
+      'the same event twice is acted on once; a failed one is kept and run again by the sweep; only its own provider is touched',
+      async () => {
+        const inbox = new WebhookInboxService(prisma);
+        const provider = `int-test-${randomUUID().slice(0, 8)}`;
+        const seen: string[] = [];
+        const event = { provider, eventId: `evt-${randomUUID()}`, eventType: 'message.received', orgId, payload: { n: 1 } };
+        check((await inbox.run(event, async (e) => void seen.push(e.eventId))) === 'processed', 'first delivery not processed');
+        check((await inbox.run(event, async (e) => void seen.push(e.eventId))) === 'duplicate', 'second delivery not dropped');
+        check(seen.length === 1, `acted on ${seen.length} times`);
+
+        const broken = { ...event, eventId: `evt-${randomUUID()}` };
+        check((await inbox.run(broken, async () => Promise.reject(new Error('db blip')))) === 'failed', 'failure not reported');
+        const kept = await prisma.webhookEvent.findUniqueOrThrow({ where: { provider_eventId: { provider, eventId: broken.eventId } } });
+        check(kept.status === 'failed' && kept.attempts === 1 && kept.lastError === 'db blip', `kept ${JSON.stringify(kept)}`);
+        inbox.register(provider, async (e) => void seen.push(e.eventId));
+        check((await inbox.sweep(new Date()), seen.length === 1), 'swept before its retry time');
+        await inbox.sweep(new Date(Date.now() + 10 * 60_000));
+        check(seen.at(-1) === broken.eventId, `sweep ran ${JSON.stringify(seen)}`);
+        const done = await prisma.webhookEvent.findUniqueOrThrow({ where: { provider_eventId: { provider, eventId: broken.eventId } } });
+        check(done.status === 'processed' && done.attempts === 2, `after the sweep ${done.status}/${done.attempts}`);
+        await prisma.webhookEvent.deleteMany({ where: { provider } });
+        return `acted on once; failed one retried by the sweep (${done.status} after ${done.attempts} tries)`;
+      },
+    );
+
+    await scenario(
+      'R7: a step claimed by a run that died before or during the send goes out once after a restart',
+      'nothing on record: sent again under the same key; a first send the provider took is answered by it, not repeated',
+      async () => {
+        // (a) The run died after the claim, before the text left: the restart sends it.
+        const a = await parkedLead('ClaimOnly', { followUpReason: 'not_ready', temperature: 'warm' });
+        await followup.enroll(orgId, a, SEQUENCES.warm.code);
+        const ea = await prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId: a, status: 'active' } });
+        await prisma.leadEvent.create({ data: { orgId, leadId: a, type: 'step_started', source: 'followup', actorType: 'system', idempotencyKey: `followup:${ea.id}:w1:0` } });
+        await runStep(a);
+        check(sent(a).filter((o) => o.kind === 'text').length === 1, `(a) sent ${JSON.stringify(sent(a))}`);
+        const resumed = await prisma.leadEvent.findFirst({ where: { leadId: a, type: 'step_sent' }, select: { payload: true } });
+        check((resumed?.payload as { resumed?: boolean } | null)?.resumed === true, `(a) step_sent ${JSON.stringify(resumed?.payload)}`);
+
+        // (b) The provider took the text, then the run died before anything was recorded: the restart's
+        // resend is answered by the provider under the same key, and the lead gets one text.
+        const b = await parkedLead('SentNotRecorded', { followUpReason: 'not_ready', temperature: 'warm' });
+        await followup.enroll(orgId, b, SEQUENCES.warm.code);
+        const eb = await prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId: b, status: 'active' } });
+        await runStep(b);
+        await prisma.message.deleteMany({ where: { leadId: b } });
+        await prisma.leadEvent.deleteMany({ where: { leadId: b, type: 'step_sent' } });
+        await prisma.sequenceEnrollment.update({ where: { id: eb.id }, data: { currentStep: 1 } });
+        await runStep(b);
+        check(sent(b).filter((o) => o.kind === 'text').length === 1, `(b) the lead got ${sent(b).length} texts`);
+        const rows = await prisma.message.count({ where: { leadId: b, direction: 'outbound' } });
+        check(rows === 1, `(b) ${rows} message rows`);
+        return 'claim only: sent once after the restart; sent but not recorded: provider answered the resend, one text';
+      },
+    );
+
+    await scenario(
+      'R8: a step claimed too long ago to deduplicate is not sent, and a person is asked',
+      'claimed 13 hours ago with nothing on record: skipped, flagged for a person',
+      async () => {
+        const id = await parkedLead('OldClaim', { followUpReason: 'not_ready', temperature: 'warm' });
+        await followup.enroll(orgId, id, SEQUENCES.warm.code);
+        const e = await prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId: id, status: 'active' } });
+        await prisma.leadEvent.create({
+          data: { orgId, leadId: id, type: 'step_started', source: 'followup', actorType: 'system', idempotencyKey: `followup:${e.id}:w1:0`, createdAt: new Date(Date.now() - 13 * 3_600_000) },
+        });
+        await runStep(id);
+        check(sent(id).length === 0, `sent ${JSON.stringify(sent(id))}`);
+        check((await leadNow(id)).reviewReasons.includes(STEP_UNCERTAIN_REVIEW), `reasons ${JSON.stringify((await leadNow(id)).reviewReasons)}`);
+        return 'not sent; flagged for a person';
+      },
+    );
+
+    await scenario(
+      'R9: a lead added to a sequence by hand while a callback is pending waits for the callback',
+      'the step is held (no text, no call) until the callback has had its time',
+      async () => {
+        const id = await parkedLead('CallbackFirst', { followUpReason: 'not_ready', temperature: 'warm', callbackAt: new Date(Date.now() + 2 * 3_600_000) });
+        const seq = await prisma.sequence.findFirstOrThrow({ where: { orgId, code: SEQUENCES.warm.code }, select: { id: true } });
+        const r = await followup.enrollLeads(orgId, seq.id, { leadIds: [id] } as never, null);
+        check(r.enrolled === 1, `enrolled ${JSON.stringify(r)}`);
+        await runStep(id);
+        check(sent(id).length === 0, `sent ${JSON.stringify(sent(id))}`);
+        const held = await prisma.leadEvent.findFirst({ where: { leadId: id, type: 'contact_held' }, select: { reason: true } });
+        check(/callback the lead asked for/.test(held?.reason ?? ''), `held: ${held?.reason}`);
+        const e = await prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId: id, status: 'active' } });
+        check(e.currentStep === 1 && !!e.nextActionAt && e.nextActionAt > new Date(), `enrolment ${e.currentStep} due ${e.nextActionAt?.toISOString()}`);
+        return `held: "${held?.reason}"`;
+      },
+    );
+
+    await scenario(
+      'R10: a text we sent and its receipt make one row, whichever lands first',
+      'the receipt stored it as the AI reply first (or the provider replayed a send): recordSms adds no second row',
+      async () => {
+        const id = await parkedLead('OneRow');
+        const providerId = `fake-sms-${randomUUID()}`;
+        await prisma.message.create({ data: { orgId, leadId: id, senderType: 'ai', direction: 'outbound', channel: 'sms', body: 'Hi', providerMessageId: providerId, deliveryStatus: 'delivered', sentAt: new Date() } });
+        await Promise.all([activity.recordSms(orgId, id, 'Hi', true, providerId), activity.recordSms(orgId, id, 'Hi', true, providerId)]);
+        const rows = await prisma.message.count({ where: { providerMessageId: providerId } });
+        check(rows === 1, `${rows} rows`);
+        return `${rows} row`;
+      },
+    );
+
+    await scenario(
+      'R11: a call is recorded once when its webhook and the worker both record it at the same moment',
+      'startCall twice at once for one call id (adoption racing the worker): one call row',
+      async () => {
+        const id = await parkedLead('OneCall');
+        const ccid = `fake-call-${randomUUID()}`;
+        await Promise.all([activity.startCall(orgId, id, ccid), activity.startCall(orgId, id, ccid), activity.startCall(orgId, id, ccid)]);
+        const rows = await prisma.call.count({ where: { providerCallId: ccid } });
+        check(rows === 1, `${rows} rows`);
+        return `${rows} row`;
+      },
+    );
+
     const failed = results.filter((r) => !r.pass);
     expect(failed.map((f) => `${f.name}: ${f.detail}`)).toEqual([]);
-  }, 180_000);
+  }, 300_000);
 });

@@ -4,10 +4,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '@/auth/auth.types';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { TenantContext } from '@/common/prisma/tenant-context';
-import { AssistantActionService } from './assistant-action.service';
+import { AssistantActionService, NOT_PERMITTED } from './assistant-action.service';
 import { AssistantBulkRunner } from './assistant-bulk.runner';
 import { AssistantRefService } from './assistant-ref.service';
 import { bulkTools } from './tools/bulk.tools';
+import { ToolRegistry } from './tools/tool-registry.service';
 
 /**
  * A bulk action on the real database (backend/.env), with the real tenant guard: the filter picks the
@@ -24,7 +25,19 @@ const pause = vi.fn(async (_auth: AuthContext, leadId: string) => {
   ran.push(leadId);
 });
 const [pauseTool] = bulkTools({ prisma: guarded, assignments: {}, engine: {}, followup: {}, control: { pause, resume: vi.fn() } } as never).filter((t) => t.name === 'leads_outreach_pause');
-const registry = { get: () => pauseTool, allows: () => true, entityVersion: async () => null, switchedOff: () => false };
+// The registry's own permission checks (denial, allows, planFeatures), so the approver's role is really
+// checked, as in a request. Only its lookups are stand-ins: the one tool under test, and an office whose
+// plan is not enforced (EntitlementService answers enforced: false).
+const real = ToolRegistry.prototype;
+const registry = {
+  get: () => pauseTool,
+  denial: real.denial,
+  allows: real.allows,
+  planFeatures: real['planFeatures'],
+  entitlements: { get: async () => ({ enforced: false, features: [] }) },
+  entityVersion: async () => null,
+  switchedOff: () => false,
+} satisfies Pick<ToolRegistry, 'get' | 'denial' | 'allows' | 'entityVersion' | 'switchedOff'> & Record<string, unknown>;
 const runner = { start: vi.fn() };
 const actions = new AssistantActionService(guarded, registry as never, {} as never, { quietly: vi.fn() } as never, refService, runner as never);
 const worker = new AssistantBulkRunner(guarded, prisma, registry as never, refService);
@@ -73,6 +86,16 @@ describe('a bulk action on the real database', () => {
     expect(action).toMatchObject({ status: 'proposed', bulkTotal: 11 });
     expect((action.preview as { bulk: unknown }).bulk).toMatchObject({ total: 11, skipped: { 'already paused': 1 } });
     expect(await prisma.assistantActionItem.count({ where: { actionId } })).toBe(11);
+  });
+
+  it('a user whose role lacks the tool\'s permission gets no card, and no lead is frozen', async () => {
+    const message = await prisma.assistantMessage.create({ data: { orgId, threadId, position: 1, role: 'assistant', content: [] } });
+    const viewer = { ...owner, permissions: ['lead.read'] };
+    const refused = await inOrg(() =>
+      actions.handle(viewer, threadId, message.id, { id: 'tu-viewer', name: 'leads_outreach_pause', input: { filter: { temperature: 'warm', location: 'austin' }, reason: 'Holiday' } }),
+    );
+    expect(refused).toMatchObject({ status: 'failed', error: NOT_PERMITTED });
+    expect(await prisma.assistantActionItem.count({ where: { actionId: refused.id } })).toBe(0);
   });
 
   it('approving needs the count, then starts the job', async () => {

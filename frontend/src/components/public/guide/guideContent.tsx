@@ -880,8 +880,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             <strong>Start AI Outreach</strong> appears when outreach has not started yet for this lead.
           </li>
           <li>
-            The tabs show the lead's details, their texts, their AI calls (with recording, summary and transcript)
-            and their appointments.
+            The tabs show the lead's details, their texts, their AI calls (with recording, summary and transcript),
+            their appointments, and a History of everything the outreach did for them and why.
           </li>
         </ul>
         <Fig

@@ -261,4 +261,10 @@ describe('sequences', () => {
     await inStrategy.refs.issue('sequence', [SEQ]);
     await expect(inStrategy.tools.sequence_enroll.preview(inStrategy.ctx, { lead: 'L1', sequence: 'S1' })).rejects.toThrow(/still in the AI outreach strategy/);
   });
+
+  it('refuses a lead that already reached a result, and says how to go on', async () => {
+    const done = await withLead(setup({ skipped: [{ leadId: LEAD, leadName: 'Maria Lopez', reason: 'outcome_status' }] }));
+    await done.refs.issue('sequence', [SEQ]);
+    await expect(done.tools.sequence_enroll.preview(done.ctx, { lead: 'L1', sequence: 'S1' })).rejects.toThrow(/already reached a result.*Change the status first/);
+  });
 });

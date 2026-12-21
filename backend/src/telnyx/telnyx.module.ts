@@ -32,6 +32,7 @@ import { SmsIntentService } from './sms/sms-intent.service';
 import { StrategyStoreService } from './strategy-store.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { TelnyxWebhookController } from './telnyx-webhook.controller';
+import { WebhookInboxService } from './webhook-inbox.service';
 import { TelnyxController } from './telnyx.controller';
 import { VoiceService } from './voice.service';
 import { TransferLegs } from './transfer-legs';
@@ -67,6 +68,7 @@ import { VoicemailService } from './voicemail/voicemail.service';
     CallToolsSettingsController,
   ],
   providers: [
+    WebhookInboxService,
     OutreachControlService,
     VoiceCatalogService,
     TelnyxCredentialsService,

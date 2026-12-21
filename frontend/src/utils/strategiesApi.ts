@@ -1,5 +1,5 @@
 import { apiFetch } from '../lib/api';
-import type { ContactLimits, StepConditions, StepVoicemail } from './journey';
+import type { ConsentPolicy, ContactLimits, StepConditions, StepVoicemail } from './journey';
 
 export interface StrategyStep {
   id: string;
@@ -32,6 +32,8 @@ export interface Guardrails {
   limits?: ContactLimits;
   /** Days of the week (0 = Sunday) nobody is contacted. */
   skipDays?: number[];
+  /** Whose consent each channel needs; missing = 'any' on both. */
+  consent?: ConsentPolicy;
 }
 
 export interface Strategy {

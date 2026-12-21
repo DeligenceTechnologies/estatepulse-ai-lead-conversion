@@ -202,6 +202,10 @@ export const AISettingsView: React.FC = () => {
   const [backgroundAudio, setBackgroundAudio] = useState('silence');
   const [allowInterruptions, setAllowInterruptions] = useState(true);
   const [recordCalls, setRecordCalls] = useState(true);
+  const [optOutNotice, setOptOutNotice] = useState(false);
+  const [numberNotice, setNumberNotice] = useState(false);
+  /** The saved greeting leaves out that this is an AI for the office: calls open with that sentence in front. */
+  const [identityAdded, setIdentityAdded] = useState(false);
   const [maxCallMins, setMaxCallMins] = useState(30);
   const [dynamicVars, setDynamicVars] = useState<Array<{ key: string; value: string }>>([]);
   // Advanced voice
@@ -315,6 +319,9 @@ export const AISettingsView: React.FC = () => {
         setBackgroundAudio(a.background_audio);
         setAllowInterruptions(a.allow_interruptions);
         setRecordCalls(a.record_calls);
+        setOptOutNotice(a.opt_out_notice ?? false);
+        setNumberNotice(a.number_notice ?? false);
+        setIdentityAdded(a.greeting_identity_added ?? false);
         setMaxCallMins(Math.round((a.max_call_secs || 1800) / 60));
         // The memory variables are kept by the server (Qualification Questions) and filled per lead: not edited here.
         setDynamicVars(
@@ -383,7 +390,7 @@ export const AISettingsView: React.FC = () => {
 
   // Every field Save changes sends, apart from the prompt (tracked on its own above).
   const formRest: Record<string, unknown> = {
-    tone, greeting, model, voice, voiceSpeed, backgroundAudio, allowInterruptions, recordCalls, maxCallMins,
+    tone, greeting, model, voice, voiceSpeed, backgroundAudio, allowInterruptions, recordCalls, optOutNotice, numberNotice, maxCallMins,
     dynamicVars, similarityBoost, style, useSpeakerBoost, expressiveMode, languageBoost, sttModel, sttLanguage,
     eotThreshold, eotTimeoutMs, userIdleSecs, postCall, userIdleReplySecs, noiseSuppression, fallbackDestination,
     disableDtmf, disableGreetingInterruption, interruptThreshold, dynamicVarsWebhook, dataRetention,
@@ -478,6 +485,8 @@ export const AISettingsView: React.FC = () => {
         eot_timeout_ms: eotTimeoutMs,
         allow_interruptions: allowInterruptions,
         record_calls: recordCalls,
+        opt_out_notice: optOutNotice,
+        number_notice: numberNotice,
         max_call_secs: Math.max(60, maxCallMins * 60),
         user_idle_timeout_secs: userIdleSecs,
         user_idle_reply_secs: userIdleReplySecs,
@@ -503,6 +512,7 @@ export const AISettingsView: React.FC = () => {
       const live = stripTone(saved?.instructions ?? applyTone(prompt, tone));
       setSystemPrompt((current) => (current === typed ? live : current));
       rememberPrompt(live);
+      setIdentityAdded(saved?.greeting_identity_added ?? false);
       if (!smsEnabled && variablesUrl !== dynamicVarsWebhook) setDynamicVarsWebhook(variablesUrl);
       setSavedRest({ ...sentRest, ...(smsEnabled ? {} : { dynamicVarsWebhook: variablesUrl }) });
       toast.success('AI agent settings saved & deployed');
@@ -845,7 +855,13 @@ export const AISettingsView: React.FC = () => {
                 onChange={(e) => setGreeting(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500"
               />
-              <span className="text-xs text-slate-500 mt-1 block">First line the agent speaks on a call</span>
+              {identityAdded ? (
+                <span className="text-xs text-amber-300 mt-1 block">
+                  Your saved greeting doesn’t say it’s an AI calling for your business, so every call starts with “This is an AI assistant calling on behalf of …” before it.
+                </span>
+              ) : (
+                <span className="text-xs text-slate-500 mt-1 block">First line the agent speaks on a call. It must say it’s an AI calling for your business; if it doesn’t, that sentence is said first.</span>
+              )}
             </div>
 
             <div>
@@ -1009,10 +1025,12 @@ export const AISettingsView: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-end gap-6">
+            <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
               {[
                 { label: 'Record Calls', on: recordCalls, set: setRecordCalls },
                 { label: 'Allow Interruptions', on: allowInterruptions, set: setAllowInterruptions },
+                { label: 'Say how to opt out', on: optOutNotice, set: setOptOutNotice },
+                { label: 'Say our phone number', on: numberNotice, set: setNumberNotice },
               ].map(({ label, on, set }) => (
                 <button
                   key={label}
@@ -1027,6 +1045,10 @@ export const AISettingsView: React.FC = () => {
                 </button>
               ))}
             </div>
+            <p className="text-xs text-slate-500">
+              Opt-out: the AI tells the lead they can ask not to be called (a voicemail says to text STOP). Phone number: the AI says the number it calls from.
+              They are said with the greeting (before its closing question) and at the end of voicemails. Ask your lawyer which your area requires.
+            </p>
           </div>
         </div>
 

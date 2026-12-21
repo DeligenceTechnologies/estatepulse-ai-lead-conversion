@@ -34,6 +34,7 @@ function setup(
       findMany: vi.fn(async () => [{ direction: 'inbound', body: 'latest' }]),
       create: vi.fn(async (_args?: any) => ({})),
       update: vi.fn(async () => ({})),
+      updateMany: vi.fn(async (_args?: any) => ({ count: 1 })),
     },
     lead: {
       findFirst: vi.fn(async () => (opts.stranger ? null : { ...lead })),
@@ -62,6 +63,8 @@ function setup(
       count: vi.fn(async ({ where }: any) => (where.reviewReasons ? (opts.strangers ?? 0) : leads.filter((l) => !where.takenOverById || l.takenOverById).length)),
     },
     leadEvent: { create: vi.fn(async () => ({})) },
+    // Consent evidence (lead/consent-records.ts): added on START, marked withdrawn on STOP.
+    consentRecord: { create: vi.fn(async (_args?: any) => ({})), updateMany: vi.fn(async (_args?: any) => ({ count: 0 })) },
     contactSuppression: {
       findMany: vi.fn(async ({ where }: any) => (where.normalizedPhone.in as string[]).filter((p) => suppressed.has(p)).map((normalizedPhone) => ({ normalizedPhone }))),
       upsert: vi.fn(async ({ create }: any) => suppressed.add(create.normalizedPhone)),
@@ -228,7 +231,71 @@ describe('InboundSmsService', () => {
     const s = setup({ status: 'contacting', dncStatus: false });
     s.prisma.message.findFirst.mockResolvedValueOnce({ id: 'row-1' });
     await s.finalize('our-msg-1', 'delivery_failed');
-    expect(s.prisma.message.update).toHaveBeenCalledWith({ where: { id: 'row-1' }, data: expect.objectContaining({ deliveryStatus: 'failed' }) });
+    expect(s.prisma.message.updateMany).toHaveBeenCalledWith({ where: { id: 'row-1' }, data: expect.objectContaining({ deliveryStatus: 'failed' }) });
+    expect(s.prisma.message.create).not.toHaveBeenCalled();
+  });
+
+  it('a receipt that is not final never overwrites one that is (receipts can come out of order)', async () => {
+    const s = setup({ status: 'contacting', dncStatus: false });
+    s.prisma.message.findFirst.mockResolvedValueOnce({ id: 'row-1' });
+    await s.finalize('our-msg-1', 'sent');
+    expect(s.prisma.message.updateMany).toHaveBeenCalledWith({
+      where: { id: 'row-1', deliveryStatus: { in: ['pending', 'sent'] } },
+      data: expect.objectContaining({ deliveryStatus: 'sent' }),
+    });
+  });
+
+  it('the same text delivered twice is stored and acted on once', async () => {
+    const s = setup({ status: 'engaged', dncStatus: false }, { ai: true });
+    const text = { id: 'm-dup', text: 'is it still for sale?', from: { phone_number: '+12899174129' }, to: [{ phone_number: '+17427245092' }] };
+    await s.service.onMessageReceived(text);
+    expect(s.prisma.message.create).toHaveBeenCalledTimes(1);
+    // The second delivery got past the first look (it ran at the same time); under the lock it finds the first.
+    s.prisma.message.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'row-dup' });
+    s.memory.onLeadText.mockClear();
+    await s.service.onMessageReceived(text);
+    expect(s.prisma.message.create).toHaveBeenCalledTimes(1);
+    expect(s.memory.onLeadText).not.toHaveBeenCalled();
+    expect(s.prisma.$executeRaw).toHaveBeenCalled();
+  });
+
+  describe("the inbox's retry of a text an earlier run stored and never finished acting on (a crash or an error after the store)", () => {
+    it('a STOP is still honoured: DNC set, sequences stopped, the text not stored twice', async () => {
+      const s = setup({ status: 'follow_up', dncStatus: false });
+      // Stored by the earlier run.
+      s.prisma.message.findFirst.mockResolvedValue({ id: 'stored-row' });
+      await s.receive('STOP', { retry: undefined });
+      // A plain repeat delivery is dropped as seen...
+      expect(s.optedOut()).toEqual([]);
+      // ...but the inbox's retry acts on it.
+      await s.service.onMessageReceived({ id: 'm-1', text: 'STOP', from: { phone_number: PHONE }, to: [{ phone_number: OUR_NUMBER }] }, { retry: true });
+      expect(s.optedOut()).toEqual(['lead-1']);
+      expect(s.followup.stopForLead).toHaveBeenCalledWith('org-1', 'lead-1', 'opted_out', s.prisma);
+      expect(s.prisma.message.create).not.toHaveBeenCalled();
+    });
+
+    it('a STOP the earlier run already applied is not applied or confirmed again', async () => {
+      const s = setup({ status: 'not_interested', dncStatus: true });
+      s.prisma.message.findFirst.mockResolvedValue({ id: 'stored-row' });
+      await s.service.onMessageReceived({ id: 'm-1', text: 'STOP', from: { phone_number: PHONE }, to: [{ phone_number: OUR_NUMBER }] }, { retry: true });
+      expect(s.notices()).toEqual([]);
+      expect(s.events()).toEqual([]);
+    });
+
+    it('a reply in other words is still read for what it says', async () => {
+      const s = setup({ status: 'follow_up', dncStatus: false }, { ai: true, intent: 'opt_out' });
+      s.prisma.message.findFirst.mockResolvedValue({ id: 'stored-row' });
+      await s.service.onMessageReceived({ id: 'm-1', text: "I'd rather you didn't message me", from: { phone_number: PHONE }, to: [{ phone_number: OUR_NUMBER }] }, { retry: true });
+      expect(s.intents.classify).toHaveBeenCalled();
+      expect(s.optedOut()).toEqual(['lead-1']);
+    });
+  });
+
+  it("the AI's reply is stored once even when its receipt comes twice at once", async () => {
+    const s = setup({ status: 'engaged', dncStatus: false }, { ai: true });
+    // Not ours (first look), and already stored by the other delivery (the look under the lock).
+    s.prisma.message.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'row-ai' });
+    await s.finalize('ai-msg-2');
     expect(s.prisma.message.create).not.toHaveBeenCalled();
   });
 

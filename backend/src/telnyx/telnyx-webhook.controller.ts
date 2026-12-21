@@ -1,11 +1,11 @@
-import { Body, Controller, HttpCode, HttpStatus, Logger, Post, Req, type RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Logger, Post, Req, type OnModuleInit, type RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
 import { leadByPhone } from '@/lead/duplicates/merged-redirect';
 import { Public } from '@/auth/decorators/public.decorator';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { verifyTelnyxSignature } from '@/common/utils/crypto';
 import { ActivityService } from './activity.service';
-import { callIntent } from './calls/call.types';
+import { callIntent, dialOf } from './calls/call.types';
 import { InboundSmsService } from './inbound-sms.service';
 import { LeadScoringService } from './lead-scoring.service';
 import { normalizePhone, phoneHint } from './phone';
@@ -13,19 +13,28 @@ import { VARIABLES_TIMEOUT_MS } from './sms/sms-conversation.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { CallbackService } from './tools/callback.service';
 import { TransferLegs } from './transfer-legs';
+import { WebhookInboxService, type InboxEvent } from './webhook-inbox.service';
 
 /**
- * Call and messaging events from Telnyx. Always answered 200 at once so
- * Telnyx never retries into a pile-up; the work runs after the response.
- * Every event must carry a valid Telnyx signature for the account's saved
- * public key, or it is ignored.
+ * Call and messaging events from Telnyx, answered 200 quickly so Telnyx never
+ * retries into a pile-up; the work runs after the response. Every event must
+ * carry a valid Telnyx signature for the account's saved public key, or it is
+ * ignored.
+ *
+ * The events that change what happens to a lead (a call's hang-up, a text in,
+ * a text's receipt) are signature-checked and stored in the webhook inbox
+ * BEFORE the 200: once Telnyx has its 200 it never sends the event again, so
+ * one not on disk by then is one a crash could lose. The same event twice is
+ * acted on once, and one whose work failed or never finished (the server
+ * stopped) is run again by the inbox's sweep. A failure before the event is
+ * stored answers 500, so Telnyx sends it again.
  */
 /** Half the assistant's budget: past this the next slow query would lose the lead's details entirely. */
 const SLOW_VARIABLES_MS = Math.floor(VARIABLES_TIMEOUT_MS / 2);
 
 @Public()
 @Controller('webhooks/telnyx')
-export class TelnyxWebhookController {
+export class TelnyxWebhookController implements OnModuleInit {
   private readonly logger = new Logger('TelnyxWebhook');
 
   constructor(
@@ -36,16 +45,27 @@ export class TelnyxWebhookController {
     private readonly prisma: PrismaService,
     private readonly callbacks: CallbackService,
     private readonly legs: TransferLegs,
+    private readonly inbox: WebhookInboxService,
   ) {}
+
+  onModuleInit(): void {
+    this.inbox.register(PROVIDER, (event) => this.replay(event));
+  }
 
   @Post('voice')
   @HttpCode(HttpStatus.OK)
-  voice(@Body() body: any, @Req() req: RawBodyRequest<Request>): { received: true } {
+  async voice(@Body() body: any, @Req() req: RawBodyRequest<Request>): Promise<{ received: true }> {
     const type: string | undefined = body?.data?.event_type;
     const payload = body?.data?.payload;
     const ccid: string | undefined = payload?.call_control_id;
     if (ccid && type) {
       const delivery = this.delivery(req);
+      // A lead call's hang-up is checked and stored before the 200 (see the class comment), and acted on after.
+      if (type === 'call.hangup') {
+        const taken = await this.takeHangup(ccid, payload, body, delivery);
+        if (taken) void this.inbox.process(taken.event, (e) => this.replay(e), taken.taken);
+        return { received: true };
+      }
       void (async () => {
         // A leg we dialed to an agent for a live transfer is no call of a lead's: its events go to the transfer.
         const leg = await this.legs.findAgentLeg(ccid, payload?.client_state);
@@ -53,20 +73,14 @@ export class TelnyxWebhookController {
           if (await this.signedFor(leg.orgId, delivery, true)) await this.legs.onAgentLegEvent(leg, ccid, type, payload);
           return;
         }
-        const call = await this.activity.callByProvider(ccid);
-        if (!call || !(await this.signedFor(call.orgId, delivery, true))) return;
+        const call = await this.leadCall(ccid, type, payload, delivery);
+        if (!call) return;
         const intent = callIntent(payload?.client_state);
         if (type === 'call.answered') await this.activity.onCallAnswered(ccid, intent);
         else if (type === 'call.machine.premium.detection.ended') await this.activity.onMachineDetection(ccid, payload?.result, intent);
         else if (type === 'call.machine.premium.greeting.ended') await this.activity.onGreetingEnded(ccid, intent);
         else if (type === 'call.speak.ended') await this.activity.onSpeakEnded(ccid, payload?.status);
         else if (type === 'call.conversation.created') await this.activity.onConversationStarted(ccid);
-        else if (type === 'call.hangup') {
-          // First: agents still being rung for this lead are let go at once.
-          await this.legs.onLeadHangup(ccid).catch((error) => this.logger.error(`transfer on hangup ${ccid}: ${(error as Error).message}`));
-          await this.activity.onCallHangup(ccid, payload);
-          await this.callbacks.onCallEnded(ccid);
-        }
         else if (type === 'call.recording.saved') await this.activity.onRecordingSaved(ccid, payload);
         else if (type === 'call.recording.transcription.saved') {
           await this.activity.onTranscriptionSaved(ccid, payload);
@@ -83,23 +97,23 @@ export class TelnyxWebhookController {
 
   @Post('messaging')
   @HttpCode(HttpStatus.OK)
-  messaging(@Body() body: any, @Req() req: RawBodyRequest<Request>): { received: true } {
+  async messaging(@Body() body: any, @Req() req: RawBodyRequest<Request>): Promise<{ received: true }> {
     const type: string | undefined = body?.data?.event_type;
     const payload = body?.data?.payload;
     if (payload && (type === 'message.received' || type === 'message.finalized')) {
       const delivery = this.delivery(req);
-      void (async () => {
-        // A received text is addressed to our number; a finalized one was sent from it.
-        const ours = type === 'message.received' ? (payload?.to?.[0]?.phone_number ?? payload?.to?.phone_number) : payload?.from?.phone_number;
-        const orgId = await this.creds.orgForNumber(normalizePhone(ours));
-        // A receipt for a text we sent can be placed without a signature. An inbound text never
-        // can: it is the lead speaking, and a forged one would set DNC, pause the outreach or
-        // put words in front of the AI classifier.
-        const receipt = type === 'message.finalized' ? () => this.weSent(payload?.id) : false;
-        if (!orgId || !(await this.signedFor(orgId, delivery, receipt))) return;
-        if (type === 'message.received') await this.inbound.onMessageReceived(payload);
-        else await this.inbound.onMessageFinalized(orgId, payload);
-      })().catch((error) => this.logger.error(`messaging ${type}: ${(error as Error).message}`));
+      // Checked and stored before the 200 (see the class comment); acted on after it.
+      // A received text is addressed to our number; a finalized one was sent from it.
+      const ours = type === 'message.received' ? (payload?.to?.[0]?.phone_number ?? payload?.to?.phone_number) : payload?.from?.phone_number;
+      const orgId = await this.creds.orgForNumber(normalizePhone(ours));
+      // A receipt for a text we sent can be placed without a signature. An inbound text never
+      // can: it is the lead speaking, and a forged one would set DNC, pause the outreach or
+      // put words in front of the AI classifier.
+      const receipt = type === 'message.finalized' ? () => this.weSent(payload?.id) : false;
+      if (!orgId || !(await this.signedFor(orgId, delivery, receipt))) return { received: true };
+      const event: InboxEvent = { provider: PROVIDER, eventId: eventIdOf(body, `${type}:${payload?.id ?? ''}`), eventType: type, orgId, payload };
+      const taken = await this.inbox.accept(event);
+      if (taken !== 'duplicate') void this.inbox.process(event, (e) => this.replay(e), taken);
     }
     return { received: true };
   }
@@ -176,6 +190,81 @@ export class TelnyxWebhookController {
     }
   }
 
+  /**
+   * A hang-up, checked and stored in the inbox: what process() then acts on, or null (a transfer leg's,
+   * handled on its own; not a call of ours; unsigned; or a repeat of one already stored).
+   */
+  private async takeHangup(
+    ccid: string,
+    payload: any,
+    body: any,
+    delivery: ReturnType<TelnyxWebhookController['delivery']>,
+  ): Promise<{ event: InboxEvent; taken: 'stored' | 'unstored' } | null> {
+    const leg = await this.legs.findAgentLeg(ccid, payload?.client_state);
+    if (leg) {
+      void (async () => {
+        if (await this.signedFor(leg.orgId, delivery, true)) await this.legs.onAgentLegEvent(leg, ccid, 'call.hangup', payload);
+      })().catch((error) => this.logger.error(`voice call.hangup (transfer leg): ${(error as Error).message}`));
+      return null;
+    }
+    const call = await this.leadCall(ccid, 'call.hangup', payload, delivery);
+    if (!call) return null;
+    const event: InboxEvent = { provider: PROVIDER, eventId: eventIdOf(body, `call.hangup:${ccid}`), eventType: 'call.hangup', orgId: call.orgId, payload };
+    const taken = await this.inbox.accept(event);
+    return taken === 'duplicate' ? null : { event, taken };
+  }
+
+  /** The lead call an event is about, once its signature checks out: the one on record, or one adopted from its own events. */
+  private async leadCall(ccid: string, type: string, payload: any, delivery: ReturnType<TelnyxWebhookController['delivery']>): Promise<{ orgId: string; leadId: string } | null> {
+    const call = await this.activity.callByProvider(ccid);
+    if (call) return (await this.signedFor(call.orgId, delivery, true)) ? call : null;
+    return this.adopt(ccid, type, payload, delivery);
+  }
+
+  /**
+   * A call the call worker dialed whose record was never written: the server stopped between Telnyx
+   * taking the dial and startCall. Its own events say who it is for (client_state, which only we set,
+   * with `dial` on every call the worker places), so the record is made from them: the AI still joins
+   * when the lead picks up, the hang-up is recorded, and the worker's next run of the job finds the
+   * call on record and does not dial again. Only an event signed with the organization's key can do
+   * this, and only for a lead of that organization. call.initiated is left alone: it can come before
+   * the worker's own startCall, which then records the call as usual.
+   */
+  private async adopt(ccid: string, type: string, payload: any, delivery: ReturnType<TelnyxWebhookController['delivery']>): Promise<{ orgId: string; leadId: string } | null> {
+    if (type === 'call.initiated') return null;
+    const dial = dialOf(payload?.client_state);
+    if (!dial || !(await this.signedFor(dial.orgId, delivery, false))) return null;
+    const lead = await this.prisma.lead.findFirst({ where: { id: dial.leadId, orgId: dial.orgId }, select: { id: true } });
+    if (!lead) return null;
+    this.logger.warn(`call ${ccid} to lead ${dial.leadId} (job ${dial.dial}) was placed but not on record; recorded from its ${type} event`);
+    await this.activity.startCall(dial.orgId, dial.leadId, ccid, callIntent(payload?.client_state));
+    return this.activity.callByProvider(ccid);
+  }
+
+  /**
+   * A lead's call ended. Its signature was checked when it came in; the sweep may run it again
+   * (`retry`), and then what follows the hang-up runs again too: the run before may have saved the
+   * end and stopped before the callback's follow-up.
+   */
+  private async onHangup(payload: any, retry = false): Promise<void> {
+    const ccid: string = payload?.call_control_id;
+    // First: agents still being rung for this lead are let go at once.
+    await this.legs.onLeadHangup(ccid).catch((error) => this.logger.error(`transfer on hangup ${ccid}: ${(error as Error).message}`));
+    // The same hang-up twice (Telnyx retrying) must not count a callback miss twice: only the run
+    // that ended the call, or a sweep finishing one that stopped part-way, goes on.
+    if (await this.activity.onCallHangup(ccid, payload, { retry })) await this.callbacks.onCallEnded(ccid);
+  }
+
+  /** A stored, already signed event, acted on (at delivery, or again by the inbox's sweep). */
+  private async replay(event: InboxEvent): Promise<void> {
+    const payload = event.payload as any;
+    const retry = event.retry === true;
+    if (event.eventType === 'call.hangup') return this.onHangup(payload, retry);
+    if (event.eventType === 'message.received') return this.inbound.onMessageReceived(payload, { retry });
+    if (event.eventType === 'message.finalized' && event.orgId) return this.inbound.onMessageFinalized(event.orgId, payload);
+    throw new Error(`no handler for stored ${event.eventType}`);
+  }
+
   private delivery(req: RawBodyRequest<Request>) {
     return {
       signature: req.header('telnyx-signature-ed25519'),
@@ -214,4 +303,12 @@ export class TelnyxWebhookController {
     const sent = await this.prisma.message.findFirst({ where: { providerMessageId, direction: 'outbound' }, select: { id: true } });
     return sent !== null;
   }
+}
+
+const PROVIDER = 'telnyx';
+
+/** Telnyx's own id for the event (the same on a retry), or a stand-in made from what it is about. */
+function eventIdOf(body: any, fallback: string): string {
+  const id = body?.data?.id;
+  return typeof id === 'string' && id ? id : fallback;
 }

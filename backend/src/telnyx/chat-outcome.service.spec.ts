@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CHAT_ANSWERED_REVIEW } from '@/followup/followup.service';
-import { ChatOutcomeService } from './chat-outcome.service';
+import { ChatOutcomeService, engaged } from './chat-outcome.service';
 import { STRANGER_REVIEW } from './inbound-sms.service';
 import { DEFAULT_POINTS, DEFAULT_THRESHOLDS, type Extraction } from './lead-scoring';
 
@@ -23,7 +23,7 @@ const chat = (over: Partial<Extraction> = {}): Extraction => ({
   ...over,
 });
 
-function setup(lead: Record<string, unknown> = {}, opts: { live?: boolean; inStrategy?: boolean; callbackSet?: boolean } = {}) {
+function setup(lead: Record<string, unknown> = {}, opts: { live?: boolean | string; inStrategy?: boolean; callbackSet?: boolean } = {}) {
   const row = {
     status: 'engaged',
     dncStatus: false,
@@ -42,7 +42,12 @@ function setup(lead: Record<string, unknown> = {}, opts: { live?: boolean; inStr
   const memory = { onChatRead: vi.fn() };
   const scoring = { getSettings: vi.fn(async () => ({ thresholds: DEFAULT_THRESHOLDS, points: DEFAULT_POINTS })) };
   const engine = { setStatus: vi.fn(async () => true), qualified: vi.fn(async () => undefined), inStrategy: vi.fn(async () => opts.inStrategy ?? false) };
-  const followup = { liveEnrollment: vi.fn(async () => (opts.live ? { id: 'en-1' } : null)), flagForPerson: vi.fn(async () => undefined) };
+  // live: true is some sequence; a string is the code of the sequence the lead is in.
+  const followup = {
+    liveEnrollment: vi.fn(async () => (opts.live ? { id: 'en-1', sequence: { code: typeof opts.live === 'string' ? opts.live : 'warm-nurture' } } : null)),
+    sequenceForTrigger: vi.fn(async (_org: string, trigger: string) => (trigger === 'follow_up_no_answer' ? 'no-answer' : undefined)),
+    flagForPerson: vi.fn(async () => undefined),
+  };
   const outcomes = { record: vi.fn(async () => ({ ok: true })) };
   const service = new ChatOutcomeService(prisma as any, memory as any, scoring as any, engine as any, followup as any, outcomes as any);
   const apply = (x: Extraction) => service.apply({ orgId: ORG, leadId: LEAD, extraction: x, chatFrom: CHAT_FROM });
@@ -154,5 +159,44 @@ describe('ChatOutcomeService', () => {
     const scored = setup({ score: 30 }, { live: true });
     await scored.apply(chat({ lead_score: 50, lead_temperature: 'warm' }));
     expect(scored.prisma.lead.update).not.toHaveBeenCalled();
+  });
+
+  describe('a lead in the no-answer follow-up who answers by text, then goes quiet', () => {
+    // Their reply made them engaged; the sequence they are in is the office's no-answer one.
+    const replied = { status: 'engaged', score: null, temperature: null };
+
+    it('told the AI about their move: no longer a lead who does not answer, so the route for their score', async () => {
+      const s = setup(replied, { live: 'no-answer' });
+      await s.apply(chat({ timeline: '3_6_months', location_identified: true, location: 'Austin', summary: 'Looking in Austin in a few months.' }));
+      expect(s.engine.qualified).toHaveBeenCalledWith(ORG, LEAD, expect.stringMatching(/^(warm|cold)$/), expect.stringContaining('Looking in Austin'), { source: 'sms_chat' });
+      expect(s.followup.flagForPerson).not.toHaveBeenCalled();
+    });
+
+    it('only "ok, thanks": the no-answer sequence goes on (the reply alone is no reason to move them)', async () => {
+      const s = setup(replied, { live: 'no-answer' });
+      await s.apply(chat({ summary: 'Said ok, thanks.' }));
+      s.nothingMoved();
+      expect(s.followup.flagForPerson).not.toHaveBeenCalled();
+    });
+
+    it('a lead in another sequence (not ready yet, warm) stays in it however much they said', async () => {
+      const s = setup(replied, { live: 'warm-nurture' });
+      await s.apply(chat({ timeline: '3_6_months', budget_identified: true }));
+      s.nothingMoved();
+    });
+
+    it('never makes a lead hot on its own: hot still needs a hot score, a person or a meeting asked for', async () => {
+      const s = setup(replied, { live: 'no-answer' });
+      await s.apply(chat({ high_engagement: true, summary: 'Chatty, no plans yet.' }));
+      expect(s.engine.qualified).toHaveBeenCalledWith(ORG, LEAD, expect.not.stringMatching(/^hot$/), expect.any(String), { source: 'sms_chat' });
+    });
+  });
+
+  it('what counts as having talked about their move', () => {
+    expect(engaged(chat())).toBe(false);
+    expect(engaged(chat({ motivation: '   ' }))).toBe(false);
+    for (const over of [{ high_engagement: true }, { timeline: '1_3_months' as const }, { budget_identified: true }, { location_identified: true }, { pre_approved: true }, { motivation: 'New job' }]) {
+      expect(engaged(chat(over))).toBe(true);
+    }
   });
 });

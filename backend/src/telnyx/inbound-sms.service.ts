@@ -20,6 +20,7 @@ import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { CallToolsService } from './tools/call-tools.service';
 import { TextBackService } from './tools/text-back.service';
 import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
+import { recordConsent } from '@/lead/consent-records';
 
 /** How many earlier texts the intent check reads with the newest one. */
 const INTENT_CONTEXT = 6;
@@ -73,7 +74,11 @@ export class InboundSmsService {
     private readonly slack: SlackAlerts,
   ) {}
 
-  async onMessageReceived(payload: any): Promise<void> {
+  /**
+   * `retry`: the inbox's sweep running a text whose first run failed or stopped part-way. The text is
+   * then usually stored already, and is acted on all the same (a STOP above all), never skipped as seen.
+   */
+  async onMessageReceived(payload: any, opts: { retry?: boolean } = {}): Promise<void> {
     const from = normalizePhone(payload?.from?.phone_number);
     const to = normalizePhone(payload?.to?.[0]?.phone_number ?? payload?.to?.phone_number);
     const text = String(payload?.text ?? '');
@@ -93,9 +98,12 @@ export class InboundSmsService {
       this.logger.warn(`message.received from ${from}, one of our own numbers: ignored`);
       return;
     }
+    // Seen: a repeat delivery, which is dropped; or, on the inbox's retry, the text the run before stored
+    // and then never finished acting on, which goes on from here without being stored twice.
+    let seen = false;
     if (providerId) {
-      const seen = await this.prisma.message.findFirst({ where: { providerMessageId: providerId, direction: 'inbound' }, select: { id: true } });
-      if (seen) return;
+      seen = (await this.prisma.message.findFirst({ where: { providerMessageId: providerId, direction: 'inbound' }, select: { id: true } })) !== null;
+      if (seen && !opts.retry) return;
     }
     let lead = await leadByPhone(this.prisma, orgId, from, LEAD_FIELDS);
     const word = smsKeyword(text, payload?.autoresponse_type);
@@ -105,29 +113,48 @@ export class InboundSmsService {
       if (!lead) return;
     }
 
-    await this.prisma.message
-      .create({
-        data: {
-          orgId,
-          leadId: lead.id,
-          senderType: 'lead',
-          direction: 'inbound',
-          channel: 'sms',
-          body: text,
-          providerMessageId: providerId,
-          deliveryStatus: 'delivered',
-          sentAt: receivedAt,
-          deliveredAt: receivedAt,
-          createdAt: receivedAt,
-        },
-      })
-      .catch((error) => this.logger.error(`storeInbound: ${(error as Error).message}`));
+    // Checked again and stored under a lock on the provider's id: the same text delivered twice at
+    // once (a Telnyx retry racing the first try) is acted on once. A store that fails is logged and the
+    // text is still acted on: what the lead said (STOP above all) must never be dropped.
+    const leadId = lead.id;
+    const fresh = seen
+      ? true
+      : await this.prisma
+          .$transaction(async (tx) => {
+            if (providerId) {
+              await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sms:${providerId}`}))`;
+              if (await tx.message.findFirst({ where: { providerMessageId: providerId, direction: 'inbound' }, select: { id: true } })) return false;
+            }
+            await tx.message.create({
+              data: {
+                orgId,
+                leadId,
+                senderType: 'lead',
+                direction: 'inbound',
+                channel: 'sms',
+                body: text,
+                providerMessageId: providerId,
+                deliveryStatus: 'delivered',
+                sentAt: receivedAt,
+                deliveredAt: receivedAt,
+                createdAt: receivedAt,
+              },
+            });
+            return true;
+          })
+          .catch((error) => {
+            this.logger.error(`storeInbound: ${(error as Error).message}`);
+            return true;
+          });
+    if (!fresh) return;
     this.events.publish({ organizationId: orgId, type: 'conversation.updated', leadSourceId: null, leadId: lead.id });
     await this.textBacks.onLeadTexted(orgId, lead.id).catch((error) => this.logger.warn(`text back check: ${(error as Error).message}`));
 
     const isFirst = !lead.firstResponseAt;
     const aiOn = await this.conversations.isEnabled(orgId);
     if (word?.kind === 'opt_out') {
+      // Finishing a run that stopped part-way, on a lead already opted out by it: done, and no second confirmation.
+      if (seen && (lead.dncStatus || (await isSuppressed(this.prisma, orgId, from)))) return;
       // Telnyx confirmed its own keywords, and the AI has already answered a chat it holds.
       const confirm = !word.byTelnyx && !(await this.aiAnswers(orgId, from, aiOn));
       return this.onOptOut(orgId, lead.id, from, word.byTelnyx ? 'Opted out by SMS' : `Asked by SMS to stop: ${quote(text)}`, { isFirst, confirm, french: word.french, aiOn });
@@ -178,6 +205,8 @@ export class InboundSmsService {
         },
         select: LEAD_FIELDS,
       });
+      // The lead wrote to the office first: an inquiry, which in Canada is implied consent for a time.
+      await recordConsent(tx, { orgId, leadId: lead.id, phone, channel: 'all', purpose: 'marketing', basis: 'inquiry', source: 'inbound_sms', evidence: { how: 'The lead texted the office first' }, obtainedAt: new Date() });
       return { lead, created: true };
     });
     if (!made) {
@@ -237,28 +266,40 @@ export class InboundSmsService {
         : {}),
       ...(carrier ? { carrier } : {}),
     };
+    // A receipt that is not final (still "sent") never overwrites one that is: receipts can arrive out of order.
+    const settled = delivered || failed;
     const known = await this.prisma.message.findFirst({ where: { providerMessageId: providerId, direction: 'outbound' }, select: { id: true } });
     if (known) {
-      await this.prisma.message.update({ where: { id: known.id }, data: outcome });
+      await this.prisma.message.updateMany({
+        where: { id: known.id, ...(settled ? {} : { deliveryStatus: { in: [DeliveryStatus.pending, DeliveryStatus.sent] } }) },
+        data: outcome,
+      });
       return;
     }
     const to = normalizePhone(recipient.phone_number);
     if (!to || !(await this.conversations.isEnabled(orgId))) return;
     const lead = await leadByPhone(this.prisma, orgId, to, { id: true, takenOverById: true });
     if (!lead) return;
-    await this.prisma.message.create({
-      data: {
-        orgId,
-        leadId: lead.id,
-        senderType: 'ai',
-        direction: 'outbound',
-        channel: 'sms',
-        body: String(payload?.text ?? ''),
-        providerMessageId: providerId,
-        sentAt: providerTime(payload?.sent_at) ?? new Date(),
-        ...outcome,
-      },
+    // The AI's reply, stored once even when its receipt comes twice at once.
+    const stored = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sms:${providerId}`}))`;
+      if (await tx.message.findFirst({ where: { providerMessageId: providerId, direction: 'outbound' }, select: { id: true } })) return false;
+      await tx.message.create({
+        data: {
+          orgId,
+          leadId: lead.id,
+          senderType: 'ai',
+          direction: 'outbound',
+          channel: 'sms',
+          body: String(payload?.text ?? ''),
+          providerMessageId: providerId,
+          sentAt: providerTime(payload?.sent_at) ?? new Date(),
+          ...outcome,
+        },
+      });
+      return true;
     });
+    if (!stored) return;
     await this.prisma.lead.update({ where: { id: lead.id }, data: { lastContactAt: new Date() } }).catch(() => undefined);
     this.events.publish({ organizationId: orgId, type: 'conversation.updated', leadSourceId: null, leadId: lead.id });
     // The AI answered in a chat an agent holds: a new conversation (inactivity), or a text that beat the pause. Pause it again.

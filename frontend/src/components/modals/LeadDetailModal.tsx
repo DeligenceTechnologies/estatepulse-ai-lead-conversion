@@ -15,6 +15,7 @@ import {
   Globe,
   AlertTriangle,
   Pencil,
+  History,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT, leadsApi, type LeadTimezone } from '../../api/client';
@@ -26,6 +27,7 @@ import { LeadAppointments, LeadBookMeeting, useLeadBookingOptions } from '../lea
 import { LeadQualificationMemory } from '../leads/LeadQualificationMemory';
 import { LeadTeamNotes } from '../leads/LeadTeamNotes';
 import { LeadSourcesPanel } from '../leads/LeadSourcesPanel';
+import { LeadHistory } from '../leads/LeadHistory';
 import { NewLeadModal } from './NewLeadModal';
 import { enrollLead, getLeadFlow, getLeadOutreach, type LeadFlow, type LeadOutreachState } from '../../utils/assistantApi';
 import {
@@ -158,7 +160,7 @@ export const LeadDetailModal: React.FC = () => {
     findLead,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'conversation' | 'calls' | 'appointments'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'conversation' | 'calls' | 'appointments' | 'history'>('overview');
 
   // The assignment just made from this modal, shown at once rather than after
   // the pipeline's refetch lands. Cleared when a different lead is opened.
@@ -482,6 +484,7 @@ export const LeadDetailModal: React.FC = () => {
             { id: 'conversation', label: `SMS${count(activity?.messages.length)}` },
             { id: 'calls', label: `AI Calls${count(activity?.calls.length)}` },
             { id: 'appointments', label: 'Appointments' },
+            { id: 'history', label: 'History' },
           ].map(tab => (
             <button
               key={tab.id}
@@ -702,6 +705,15 @@ export const LeadDetailModal: React.FC = () => {
               <LeadAppointments leadId={lead.id} agentKey={liveAgent?.id ?? null} booking={booking} />
             ) : (
               <EmptyTab icon={<Calendar className="w-6 h-6" />} text="No appointments booked with this lead." />
+            )
+          )}
+
+          {/* TAB 5: HISTORY — what the outreach and the sequences did, and why. Loaded when opened. */}
+          {activeTab === 'history' && (
+            isLive ? (
+              <LeadHistory leadId={lead.id} />
+            ) : (
+              <EmptyTab icon={<History className="w-6 h-6" />} text="Nothing has happened with this lead yet." />
             )
           )}
 

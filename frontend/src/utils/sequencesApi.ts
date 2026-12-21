@@ -139,7 +139,29 @@ export interface Enrollment {
   lastError: string | null;
   /** 'auto' | 'manual' | 'bulk' — how this lead got here. */
   enrolledBy: string;
+  /** Where the lead stands in the sequence, worked out by the server; missing on an older server. */
+  phase?: EnrollmentPhase;
+  /** The callback the lead asked for, when one is still ahead. */
+  callbackAt?: string | null;
 }
+
+/**
+ * What a lead in a sequence is doing now. More than the stored status: a running lead may be
+ * waiting for a reply or texting with the AI, and a stopped one may have a callback booked,
+ * been moved to another sequence or opted out.
+ */
+export type EnrollmentPhase =
+  | 'scheduled'
+  | 'executing'
+  | 'waiting_for_response'
+  | 'conversation_active'
+  | 'callback_pending'
+  | 'paused'
+  | 'transferred'
+  | 'completed'
+  | 'stopped'
+  | 'suppressed'
+  | 'failed';
 
 export const listSequences = (): Promise<Sequence[]> =>
   apiFetch<Sequence[]>('/v1/sequences', { auth: true });
@@ -255,6 +277,11 @@ const STOP_REASONS: Record<string, string> = {
   sequence_archived: 'Sequence deleted',
   failed: 'Kept failing',
   merged: 'Merged into another lead',
+  lead_merged: 'Merged into another lead',
+  lead_closed: 'Lead closed',
+  paused: 'Outreach paused',
+  outreach_paused: 'Outreach paused',
+  no_time_zone: 'Time zone unknown',
 };
 
 export const stopReasonLabel = (reason: string): string => {

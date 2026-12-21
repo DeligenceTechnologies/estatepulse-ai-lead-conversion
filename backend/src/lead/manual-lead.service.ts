@@ -11,6 +11,7 @@ import { DUPLICATE_REASON } from './duplicates/duplicate-reasons';
 import { normalizeEmail } from './duplicates/identity';
 import { DuplicateScannerService } from './duplicates/duplicate-scanner.service';
 import { LeadIntakeService } from './duplicates/lead-intake.service';
+import { recordConsent } from './consent-records';
 
 const DNC_REASON = 'This phone or email is on the do-not-contact list from an earlier lead';
 
@@ -130,6 +131,21 @@ export class ManualLeadService {
           },
           select: { id: true },
         });
+        // The box the person ticked is kept as evidence: who said the lead agreed, and when.
+        if (input.consent) {
+          await recordConsent(tx, {
+            orgId,
+            leadId: created.id,
+            phone: normalizedPhone,
+            channel: 'all',
+            purpose: 'marketing',
+            basis: 'express',
+            source: 'manual_entry',
+            evidence: { how: 'Consent box ticked when the lead was added by hand', recordedBy: userId },
+            obtainedAt: now,
+            recordedBy: userId,
+          });
+        }
         return created.id;
       },
     );

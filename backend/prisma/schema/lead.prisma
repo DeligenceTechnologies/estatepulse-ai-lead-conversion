@@ -73,24 +73,25 @@ model Lead {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization  Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  leadSource    LeadSource?          @relation(fields: [leadSourceId], references: [id], onDelete: SetNull)
-  assignedTo    User?                @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  takenOverBy   User?                @relation("LeadChatTakeover", fields: [takenOverById], references: [id], onDelete: SetNull)
-  messages      Message[]
-  calls         Call[]
-  enrollments   SequenceEnrollment[]
-  meetings      CalendarMeeting[]
-  callTransfers CallTransfer[]
-  outreachItems OutreachBatchLead[]
-  events        LeadEvent[]
-  notes         LeadNote[]
-  mergedInto    Lead?                @relation("LeadMergedInto", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedLeads   Lead[]               @relation("LeadMergedInto")
-  submissions   LeadSubmission[]
-  importRows    ImportRow[]
-  duplicatesAsA DuplicateCandidate[] @relation("DuplicateLeadA")
-  duplicatesAsB DuplicateCandidate[] @relation("DuplicateLeadB")
+  organization            Organization            @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  leadSource              LeadSource?             @relation(fields: [leadSourceId], references: [id], onDelete: SetNull)
+  assignedTo              User?                   @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  takenOverBy             User?                   @relation("LeadChatTakeover", fields: [takenOverById], references: [id], onDelete: SetNull)
+  messages                Message[]
+  calls                   Call[]
+  enrollments             SequenceEnrollment[]
+  meetings                CalendarMeeting[]
+  callTransfers           CallTransfer[]
+  outreachItems           OutreachBatchLead[]
+  events                  LeadEvent[]
+  consentRecords          ConsentRecord[]
+  notes                   LeadNote[]
+  mergedInto              Lead?                   @relation("LeadMergedInto", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedLeads             Lead[]                  @relation("LeadMergedInto")
+  submissions             LeadSubmission[]
+  importRows              ImportRow[]
+  duplicatesAsA           DuplicateCandidate[]    @relation("DuplicateLeadA")
+  duplicatesAsB           DuplicateCandidate[]    @relation("DuplicateLeadB")
   customWebhookDeliveries CustomWebhookDelivery[]
 
   @@index([orgId, createdAt(sort: Desc)])
@@ -150,6 +151,8 @@ model Call {
   recordingUrl     String?          @map("recording_url")
   transcript       String?
   aiSummary        String?          @map("ai_summary")
+  /// What the AI was told to say first on this call, identity and notices included, as sent (audit).
+  openingLine      String?          @map("opening_line")
   extractedIntel   Json?            @map("extracted_intel")
   handoffRequested Boolean          @default(false) @map("handoff_requested")
   dncDetected      Boolean          @default(false) @map("dnc_detected")
@@ -188,21 +191,24 @@ model ContactSuppression {
 /// What the outreach decided about a lead, one row per decision and in order:
 /// status moves, steps sent, held or skipped, calls ended, replies received.
 model LeadEvent {
-  id         String      @id @default(uuid(7)) @db.Uuid
-  orgId      String      @map("organization_id") @db.Uuid
-  leadId     String      @map("lead_id") @db.Uuid
-  type       String      @db.VarChar(50)
-  fromStatus LeadStatus? @map("from_status")
-  toStatus   LeadStatus? @map("to_status")
-  reason     String?
-  channel    String?     @db.VarChar(10)
+  id             String      @id @default(uuid(7)) @db.Uuid
+  orgId          String      @map("organization_id") @db.Uuid
+  leadId         String      @map("lead_id") @db.Uuid
+  type           String      @db.VarChar(50)
+  fromStatus     LeadStatus? @map("from_status")
+  toStatus       LeadStatus? @map("to_status")
+  reason         String?
+  channel        String?     @db.VarChar(10)
   /// What decided it: strategy, followup, call, scoring, sms_reply, calendar, agent, …
-  source     String      @db.VarChar(30)
-  actorType  ActorType   @map("actor_type")
-  actorId    String?     @map("actor_id") @db.Uuid
-  callId     String?     @map("call_id") @db.Uuid
-  payload    Json?
-  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  source         String      @db.VarChar(30)
+  actorType      ActorType   @map("actor_type")
+  actorId        String?     @map("actor_id") @db.Uuid
+  callId         String?     @map("call_id") @db.Uuid
+  payload        Json?
+  /// Set on an event that claims work, such as a sequence step being started: unique where set (a partial
+  /// index in the migration, which Prisma cannot express), so the same step is never started twice.
+  idempotencyKey String?     @map("idempotency_key") @db.VarChar(200)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)

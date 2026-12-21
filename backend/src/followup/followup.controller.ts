@@ -77,6 +77,6 @@ export class FollowupController {
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
   stop(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.followup.stopEnrollment(auth.organizationId, id);
+    return this.followup.stopEnrollment(auth.organizationId, id, auth.userId ?? null);
   }
 }

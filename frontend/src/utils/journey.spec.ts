@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LIMITS, SEQUENCE_PRESETS, STRATEGY_PRESETS, allowedConditions, dailyLimitClash, fitConditions, fitSteps } from './journey';
+import { DEFAULT_CONSENT_POLICY, DEFAULT_LIMITS, SEQUENCE_PRESETS, STRATEGY_PRESETS, allowedConditions, consentPolicyOf, dailyLimitClash, fitConditions, fitSteps } from './journey';
 import { runningTotals, toMinutes } from './duration';
 
 describe('step conditions follow the step before', () => {
@@ -80,5 +80,28 @@ describe('steps that plan more on one day than the daily limits', () => {
       const totals = runningTotals(steps.map((s) => s.delayMinutes));
       expect(dailyLimitClash(steps.map((s, i) => ({ channel: s.actionType, at: totals[i] })), DEFAULT_LIMITS), p.key).toBeNull();
     }
+  });
+});
+
+describe('consent policy', () => {
+  it('reads what is stored, each channel on its own', () => {
+    expect(consentPolicyOf({ sms: 'recorded', voice: 'any' })).toMatchObject({ sms: 'recorded', voice: 'any', imports: 'any' });
+    expect(consentPolicyOf({ voice: 'recorded', imports: 'recorded' })).toMatchObject({ sms: 'any', voice: 'recorded', imports: 'recorded' });
+  });
+
+  it('nothing stored, or anything it does not know, is the default: every lead but those who withdrew', () => {
+    expect(DEFAULT_CONSENT_POLICY).toEqual({ sms: 'any', voice: 'any', imports: 'any', casl: { enabled: true, inquiryMonths: 6, relationshipMonths: 24 } });
+    expect(consentPolicyOf(undefined)).toEqual(DEFAULT_CONSENT_POLICY);
+    expect(consentPolicyOf(null)).toEqual(DEFAULT_CONSENT_POLICY);
+    expect(consentPolicyOf(['recorded'])).toEqual(DEFAULT_CONSENT_POLICY);
+    expect(consentPolicyOf({ sms: 'yes', voice: true, imports: 1 })).toEqual(DEFAULT_CONSENT_POLICY);
+  });
+
+  it('CASL periods can be shortened, never lengthened; only an explicit false turns the check off', () => {
+    expect(consentPolicyOf({ casl: { inquiryMonths: 3, relationshipMonths: 12 } }).casl).toEqual({ enabled: true, inquiryMonths: 3, relationshipMonths: 12 });
+    expect(consentPolicyOf({ casl: { inquiryMonths: 9, relationshipMonths: 36 } }).casl).toEqual({ enabled: true, inquiryMonths: 6, relationshipMonths: 24 });
+    expect(consentPolicyOf({ casl: { inquiryMonths: 0, relationshipMonths: 2.5 } }).casl).toEqual({ enabled: true, inquiryMonths: 6, relationshipMonths: 24 });
+    expect(consentPolicyOf({ casl: { enabled: false } }).casl.enabled).toBe(false);
+    expect(consentPolicyOf({ casl: { enabled: 'no' } }).casl.enabled).toBe(true);
   });
 });

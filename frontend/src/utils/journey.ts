@@ -3,7 +3,7 @@ import type { EnrollTrigger, StepDraft } from './sequencesApi';
 
 /** When a strategy or sequence step runs; both set means both must hold. Unset: always. */
 export interface StepConditions {
-  /** Only if the last call was not answered (no answer, voicemail, busy, declined, hung up at once, failed). */
+  /** Only if the last call was not answered (no answer, voicemail, busy, declined, hung up at once); a call that did not go through is not a missed call. */
   lastCallMissed?: boolean;
   /** Only if the lead has not texted back since this journey started. */
   noReply?: boolean;
@@ -48,6 +48,56 @@ export interface ContactLimits {
 }
 
 export const DEFAULT_LIMITS: ContactLimits = { callsPerDay: 2, smsPerDay: 3, redialGapMinutes: 30, chatQuietMinutes: 30 };
+
+/**
+ * Whose consent a channel needs. 'any': every lead is contacted unless they withdrew
+ * consent (leads from forms, webhooks and CRMs filled in their own details). 'recorded':
+ * only leads whose consent is on record (a consent box ticked, approved in consent review,
+ * or the lead texted START). A callback the lead asked for is not held by it.
+ */
+export type ConsentRequirement = 'any' | 'recorded';
+
+/**
+ * Canada (CASL): implied consent to text runs out. An inquiry gives it for up to 6 months, a business
+ * relationship (a purchase, lease or contract) for up to 24; an office may shorten either, never lengthen.
+ */
+export interface CaslPolicy {
+  enabled: boolean;
+  inquiryMonths: number;
+  relationshipMonths: number;
+}
+
+export interface ConsentPolicy {
+  sms: ConsentRequirement;
+  voice: ConsentRequirement;
+  /** Leads that came from a CRM, a spreadsheet or a file, on both channels; form leads are not held by it. */
+  imports: ConsentRequirement;
+  casl: CaslPolicy;
+}
+
+export const CASL_LIMITS = { inquiryMonths: 6, relationshipMonths: 24 } as const;
+export const DEFAULT_CASL_POLICY: CaslPolicy = { enabled: true, ...CASL_LIMITS };
+export const DEFAULT_CONSENT_POLICY: ConsentPolicy = { sms: 'any', voice: 'any', imports: 'any', casl: DEFAULT_CASL_POLICY };
+
+const requirementOf = (v: unknown): ConsentRequirement => (v === 'recorded' ? 'recorded' : 'any');
+const monthsOf = (v: unknown, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max ? v : max);
+const objectOf = (raw: unknown): Record<string, unknown> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {});
+
+/** The stored policy, each part checked; anything missing or unknown is the default, as the server reads it. */
+export function consentPolicyOf(raw: unknown): ConsentPolicy {
+  const v = objectOf(raw);
+  const c = objectOf(v.casl);
+  return {
+    sms: requirementOf(v.sms),
+    voice: requirementOf(v.voice),
+    imports: requirementOf(v.imports),
+    casl: {
+      enabled: c.enabled !== false,
+      inquiryMonths: monthsOf(c.inquiryMonths, CASL_LIMITS.inquiryMonths),
+      relationshipMonths: monthsOf(c.relationshipMonths, CASL_LIMITS.relationshipMonths),
+    },
+  };
+}
 
 /**
  * Where the steps plan more AI calls or texts on one day than the daily limits

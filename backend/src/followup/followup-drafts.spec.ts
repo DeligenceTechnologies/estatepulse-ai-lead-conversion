@@ -173,9 +173,11 @@ describe('leads that match now', () => {
       sequenceEnrollment: {
         createManyAndReturn: vi.fn(async (args: { data: object[] }) => {
           created.push(...args.data);
-          return [{ leadId: 'l1' }];
+          return [{ id: 'enr-1', orgId: 'org-1', leadId: 'l1', sequenceId: 'seq-1', currentStep: 1 }];
         }),
       },
+      leadEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
+      $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma)),
     };
     const state = { moveMany: vi.fn(async () => undefined) };
     const svc = new FollowupService(prisma as any, {} as any, state as any);
@@ -185,5 +187,28 @@ describe('leads that match now', () => {
     const where = (prisma.lead.findMany.mock.calls[0] as unknown as [{ where: { AND: object[] } }])[0].where;
     expect(where.AND[1]).toEqual({ OR: [{ followUpReason: 'not_ready', temperature: 'warm' }] });
     expect(created[0]).toMatchObject({ leadId: 'l1', enrolledBy: 'bulk', currentStep: 1 });
+    expect((prisma.leadEvent.createMany.mock.calls[0] as any)[0].data[0]).toMatchObject({
+      type: 'sequence_enrolled',
+      actorType: 'user',
+      actorId: 'user-1',
+      payload: { enrollmentId: 'enr-1', reasonCode: 'added_with_matching_leads' },
+    });
+  });
+
+  it('does not add a lead that already reached a result (booked, hot, not interested...), and says so', async () => {
+    const prisma = {
+      sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [SequenceTrigger.qualified_warm], steps: [text] })) },
+      lead: {
+        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Sam', lastName: null, dncStatus: false, status: 'not_interested', firstContactAt: new Date(), automationPaused: false, consentStatus: 'granted' }]),
+        count: vi.fn(async () => 1),
+      },
+      sequenceEnrollment: { createManyAndReturn: vi.fn() },
+    };
+    const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
+    const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
+    expect(result.enrolled).toBe(0);
+    expect(result.skipped).toEqual([{ leadId: 'l1', leadName: 'Sam', reason: 'outcome_status' }]);
+    expect(prisma.sequenceEnrollment.createManyAndReturn).not.toHaveBeenCalled();
   });
 });

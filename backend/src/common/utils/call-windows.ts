@@ -12,16 +12,20 @@ import type { QuietHours } from './quiet-hours';
  * went out at night.
  *
  * Each rule records where it came from and how it was checked. `statute_text`
- * means the statute itself was read on `reviewedAt`; `secondary_source` means
- * only compliance summaries were, the stricter reading was taken where they
- * disagreed, and legal review is still owed. Checking hours is one part of
- * compliance: consent, do-not-call lists, registration and per-day call caps
- * (Florida and Oklahoma) are not handled here.
+ * means the statute itself was read on `reviewedAt` on the legislature's own
+ * site; `enacted_text` means the enacted bill was read there, not the section
+ * as codified now, so a later amendment would be missed; `secondary_source`
+ * means only compliance summaries were, the stricter reading was taken where
+ * they disagreed. None of these is a legal opinion: legal review is still owed
+ * for every rule (docs/follow-up-production-readiness.md, "Calling rules"). Checking hours is one part of
+ * compliance: consent, do-not-call lists and registration are not handled here.
+ * The states' caps on calls in 24 hours are LEGAL_CALL_CAPS below, enforced by
+ * the call worker right before the dial.
  *
  * Not modelled yet: statutory-holiday bans (Ontario, Nova Scotia, Alberta,
- * British Columbia), per-day call caps, provincial deference under the CRTC rules.
+ * British Columbia), provincial deference under the CRTC rules.
  */
-export const LEGAL_RULES_VERSION = '2026-11-02';
+export const LEGAL_RULES_VERSION = '2026-12-18';
 
 export interface LegalRule {
   /** 'US', 'CA', or 'US-FL' style. */
@@ -33,7 +37,7 @@ export interface LegalRule {
   scope: 'telephone_solicitation';
   source: string;
   reviewedAt: string;
-  verification: 'statute_text' | 'secondary_source';
+  verification: 'statute_text' | 'enacted_text' | 'secondary_source';
   notes?: string;
 }
 
@@ -64,12 +68,36 @@ export const LEGAL_RULES: readonly LegalRule[] = [
   { jurisdiction: 'CA', days: MON_FRI, window: { start: '09:00', end: '21:30' }, scope: SCOPE, source: 'CRTC Unsolicited Telecommunications Rules, Part III (Telecom Decision CRTC 2007-48)', reviewedAt: REVIEWED, verification: 'secondary_source', notes: 'Local time of the consumer. Provincial holiday bans not modelled.' },
   { jurisdiction: 'CA', days: SAT_SUN, window: { start: '10:00', end: '18:00' }, scope: SCOPE, source: 'CRTC Unsolicited Telecommunications Rules, Part III (Telecom Decision CRTC 2007-48)', reviewedAt: REVIEWED, verification: 'secondary_source' },
   // States read from the statute text
-  daily('US-FL', '08:00', '20:00', 'Fla. Stat. §501.616(6)(a)', 'statute_text', 'Local time in the called person\'s time zone. (6)(b) also caps calls at three per 24 hours on the same subject; not enforced here.'),
+  {
+    ...daily(
+      'US-FL',
+      '08:00',
+      '20:00',
+      'Fla. Stat. §501.616(6)(a) (2025 Statutes, flsenate.gov)',
+      'statute_text',
+      'Local time in the called person\'s time zone. §501.604 exempts real estate licensees from the part except §501.616(6) and (7), so the hours apply to them. ' +
+        '(6) covers "commercial telephone solicitation", defined as an unsolicited call: whether a call the lead asked for is outside it is not settled here, so every call is held to it. ' +
+        'Texts are not named. The 2026 edition was not read. (6)(b) also caps calls at three per 24 hours on the same subject: LEGAL_CALL_CAPS.',
+    ),
+    reviewedAt: '2026-12-18',
+  },
+  { jurisdiction: 'US-MD', days: ALL, window: { start: '08:00', end: '20:00' }, scope: SCOPE, source: 'Md. Code, Com. Law §14-4502(c)(1) (mgaleg.maryland.gov)', reviewedAt: '2026-12-18', verification: 'statute_text', notes: 'Bars calls between 8 p.m. and 8 a.m. in the called party\'s time zone. The (a)(1) exemptions do not reach (c), and nothing exempts a call the person asked for or an existing relationship. §14-4503(b) presumes a call to a Maryland area code reaches a resident. "Telephone solicitation" (PUA §8-205) does not say whether texts count. (c)(2) caps calls at three per 24 hours: LEGAL_CALL_CAPS.' },
   daily('US-WA', '08:00', '20:00', 'RCW 80.36.390(8)', 'statute_text', 'Call recipient\'s local time. (1)(b) exempts calls answering the called party\'s request; the exemption is not used.'),
   { jurisdiction: 'US-TX', days: MON_SAT, window: { start: '09:00', end: '21:00' }, scope: SCOPE, source: 'Tex. Bus. & Com. Code §301.051(b)(2)', reviewedAt: REVIEWED, verification: 'statute_text', notes: '(a) exempts calls at the consumer\'s express request and existing relationships; not used. The text names no time zone; applied in the lead\'s.' },
   { jurisdiction: 'US-TX', days: SUN, window: { start: '12:00', end: '21:00' }, scope: SCOPE, source: 'Tex. Bus. & Com. Code §301.051(b)(2)', reviewedAt: REVIEWED, verification: 'statute_text' },
   // States from compliance summaries only (stricter reading where they disagree) — legal review owed
-  daily('US-OK', '08:00', '20:00', '15 O.S. §775C.3', 'secondary_source', 'Also caps calls at three per 24 hours on the same subject; not enforced here.'),
+  {
+    ...daily(
+      'US-OK',
+      '08:00',
+      '20:00',
+      '15 O.S. §775C.4(A)(1), as enacted by HB 3168 (2022), in force Nov 1, 2022 (oklegislature.gov)',
+      'enacted_text',
+      'Before 8 a.m. or after 8 p.m. in the called person\'s time zone. §775C.5(23) exempts a licensed real estate agent soliciting within the license, and (20) an existing business relationship, from the whole act; ' +
+        'applied anyway, so a lead whose agent status or relationship is not on record is never called at night. The current codified text was not read. A.2 caps calls at three per 24 hours: LEGAL_CALL_CAPS.',
+    ),
+    reviewedAt: '2026-12-18',
+  },
   daily('US-MA', '08:00', '20:00', 'M.G.L. c.159C §3', 'secondary_source'),
   { jurisdiction: 'US-RI', days: MON_FRI, window: { start: '09:00', end: '18:00' }, scope: SCOPE, source: 'R.I. Gen. Laws §5-61.1-5', reviewedAt: REVIEWED, verification: 'secondary_source', notes: 'Summaries disagree (one says 09:00–21:00); the stricter one is used.' },
   { jurisdiction: 'US-RI', days: SAT, window: { start: '10:00', end: '17:00' }, scope: SCOPE, source: 'R.I. Gen. Laws §5-61.1-5', reviewedAt: REVIEWED, verification: 'secondary_source' },
@@ -113,6 +141,63 @@ function codesFor(j: Jurisdiction, zone: string): string[] {
   if (j.status === 'estimated') return fromPhone;
   const northAmerican = j.country ? j.country === 'US' || j.country === 'CA' : NORTH_AMERICA.test(zone);
   return [...new Set([...fromPhone, ...(northAmerican ? ['US', 'CA'] : [])])];
+}
+
+/**
+ * A state's cap on calls to one person in a rolling window ("more than three ... over a 24-hour
+ * period on the same subject matter or issue, regardless of the phone number used"). Every call
+ * from the office to the number counts, a callback included: none of these statutes carves out a
+ * call the person asked for from the cap, so the stricter reading is used.
+ */
+export interface LegalCallCap {
+  jurisdiction: string;
+  calls: number;
+  hours: number;
+  source: string;
+  reviewedAt: string;
+  verification: LegalRule['verification'];
+  /** What the text leaves open and how it is read here. */
+  notes?: string;
+}
+
+export const LEGAL_CALL_CAPS: readonly LegalCallCap[] = [
+  {
+    jurisdiction: 'US-FL',
+    calls: 3,
+    hours: 24,
+    source: 'Fla. Stat. §501.616(6)(b) (2025 Statutes, flsenate.gov)',
+    reviewedAt: '2026-12-18',
+    verification: 'statute_text',
+    notes: '"More than three ... over a 24-hour period on the same subject matter or issue, regardless of the phone number used." The text does not say rolling or calendar day: rolling is used. Same open points as the hours rule (unsolicited calls only? texts?).',
+  },
+  {
+    jurisdiction: 'US-MD',
+    calls: 3,
+    hours: 24,
+    source: 'Md. Code, Com. Law §14-4502(c)(2) (mgaleg.maryland.gov)',
+    reviewedAt: '2026-12-18',
+    verification: 'statute_text',
+    notes: '"More than three times to the same called party during a 24-hour period on the same subject matter or issue." Rolling or calendar day not stated: rolling is used. Whether texts count is not stated.',
+  },
+  {
+    jurisdiction: 'US-OK',
+    calls: 3,
+    hours: 24,
+    source: '15 O.S. §775C.4(A)(2), as enacted by HB 3168 (2022) (oklegislature.gov)',
+    reviewedAt: '2026-12-18',
+    verification: 'enacted_text',
+    notes: 'Same words as Florida\'s. §775C.5(23) exempts licensed real estate agents from the act; applied anyway (see the hours rule). Current codified text not read.',
+  },
+];
+
+/**
+ * The cap that applies to the number's state, from the number itself (its area code), whatever zone
+ * is stored: a cap is about the person called, and the number is the best sign of where they are.
+ */
+export function legalCallCap(j: Jurisdiction): LegalCallCap | null {
+  if (!j.country || !j.region) return null;
+  const code = `${j.country}-${j.region}`;
+  return LEGAL_CALL_CAPS.find((c) => c.jurisdiction === code) ?? null;
 }
 
 /** The legal quiet windows for one local day of `zone` (`weekday` 0 = Sunday). */

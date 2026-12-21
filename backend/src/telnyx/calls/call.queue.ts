@@ -20,17 +20,37 @@ export class CallQueue {
     return this.add(data, dedupeKey, Math.max(0, at.getTime() - Date.now()));
   }
 
+  /**
+   * Whether the job is still to run: waiting, delayed (a slot, the lead's hours, the redial gap) or
+   * running now. False once it finished, failed or is gone (finished jobs are kept a day).
+   */
+  async isPending(jobId: string): Promise<boolean> {
+    const state = await this.bounded(
+      (async () => {
+        const job = await this.queue.getJob(jobId);
+        return job ? job.getState() : 'unknown';
+      })(),
+    );
+    return PENDING_STATES.has(state);
+  }
+
   private async add(data: CallJobData, dedupeKey: string, delay: number): Promise<string> {
-    const add = this.queue.add(CallJob.Dial, data, { jobId: `call-${sha256Hex(dedupeKey).slice(0, 40)}`, ...(delay ? { delay } : {}) });
+    const job = await this.bounded(this.queue.add(CallJob.Dial, data, { jobId: `call-${sha256Hex(dedupeKey).slice(0, 40)}`, ...(delay ? { delay } : {}) }));
+    return job.id!;
+  }
+
+  /** Redis that does not answer in ENQUEUE_TIMEOUT_MS is taken as down: the caller gets an error rather than waiting. */
+  private async bounded<T>(work: Promise<T>): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new ServiceUnavailableException('The call queue is unavailable')), ENQUEUE_TIMEOUT_MS);
     });
     try {
-      const job = await Promise.race([add, timeout]);
-      return job.id!;
+      return await Promise.race([work, timeout]);
     } finally {
       clearTimeout(timer);
     }
   }
 }
+
+const PENDING_STATES = new Set<string>(['waiting', 'delayed', 'active', 'prioritized', 'waiting-children']);

@@ -17,12 +17,18 @@ describe('enroll: back in a sequence it left part-way', () => {
     const prisma = {
       lead: { findFirst: vi.fn(async () => ({ dncStatus: false, status: 'follow_up', firstContactAt: new Date(0), automationPaused: false, callbackAt: null, consentStatus: 'granted' })) },
       sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'warm', status: 'active', steps: STEPS, closeOutHours: 48 })) },
-      sequenceEnrollment: { findFirst: vi.fn(async () => last), create: vi.fn(async () => ({})) },
+      sequenceEnrollment: {
+        findFirst: vi.fn(async () => last),
+        create: vi.fn(async (a: any) => ({ id: 'enr-new', orgId: 'org-1', leadId: 'lead-1', sequenceId: 'seq-1', currentStep: a.data.currentStep })),
+      },
+      leadEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
+      $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma)),
     };
     const svc = new FollowupService(prisma as any, {} as any, {} as any);
     vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date('2026-12-20T10:00:00Z'));
     const startedAt = () => (prisma.sequenceEnrollment.create.mock.calls[0] as any)[0].data.currentStep;
-    return { svc, prisma, startedAt };
+    const joined = () => (prisma.leadEvent.createMany.mock.calls[0] as any)[0].data[0];
+    return { svc, prisma, startedAt, joined };
   };
   const stoppedAgo = (ms: number, stoppedReason: string, currentStep = 3) => ({ status: 'stopped', stoppedReason, stoppedAt: new Date(Date.now() - ms), currentStep });
 
@@ -31,6 +37,17 @@ describe('enroll: back in a sequence it left part-way', () => {
     expect(await s.svc.enroll('org-1', 'lead-1', 'warm')).toBe(true);
     expect(s.startedAt()).toBe(3);
     expect(s.svc.dueAt).toHaveBeenCalledWith('org-1', 5);
+    // The lead's history says it joined again, from the step it had reached.
+    expect(s.joined()).toMatchObject({ type: 'sequence_enrolled', payload: { enrollmentId: 'enr-new', step: 3, resumed: true, reasonCode: 'resumed_where_it_left_off' } });
+  });
+
+  it('never starts a sales sequence on a lead that already reached a result', async () => {
+    for (const status of ['interested', 'appointment_booked', 'not_interested', 'unresponsive', 'invalid', 'closed']) {
+      const s = setup(null);
+      s.prisma.lead.findFirst.mockResolvedValue({ dncStatus: false, status, firstContactAt: new Date(0), automationPaused: false, callbackAt: null, consentStatus: 'granted' } as any);
+      expect(await s.svc.enroll('org-1', 'lead-1', 'warm')).toBe(false);
+      expect(s.prisma.sequenceEnrollment.create).not.toHaveBeenCalled();
+    }
   });
 
   it('starts again when the last time ended for another reason, ran to its end, or was long ago', async () => {
@@ -56,15 +73,41 @@ describe('enroll: back in a sequence it left part-way', () => {
 });
 
 describe('stopLive', () => {
-  it('ends the live sequence and says where it stood', async () => {
-    const updateManyAndReturn = vi.fn(async () => [{ sequenceId: 'seq-1', currentStep: 2 }]);
-    const svc = new FollowupService({ sequenceEnrollment: { updateManyAndReturn } } as any, {} as any, {} as any);
+  it('ends the live sequence, says where it stood, and logs why in the same transaction', async () => {
+    const prisma: any = {
+      sequenceEnrollment: {
+        findMany: vi.fn(async () => [{ id: 'enr-1', status: 'active' }]),
+        updateManyAndReturn: vi.fn(async () => [{ id: 'enr-1', orgId: 'org-1', leadId: 'lead-1', sequenceId: 'seq-1', currentStep: 2 }]),
+      },
+      leadEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
+    };
+    prisma.$transaction = vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma));
+    const svc = new FollowupService(prisma, {} as any, {} as any);
     expect(await svc.stopLive('org-1', 'lead-1', 'moved_to_other_sequence')).toEqual([{ sequenceId: 'seq-1', currentStep: 2 }]);
-    expect(updateManyAndReturn).toHaveBeenCalledWith(
+    expect(prisma.sequenceEnrollment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { orgId: 'org-1', leadId: 'lead-1', status: { in: ['active', 'paused'] } } }),
+    );
+    expect(prisma.sequenceEnrollment.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { orgId: 'org-1', leadId: 'lead-1', status: { in: ['active', 'paused'] } },
+        where: { id: { in: ['enr-1'] }, status: { in: ['active', 'paused'] } },
         data: expect.objectContaining({ status: 'stopped', stoppedReason: 'moved_to_other_sequence', nextActionAt: null }),
       }),
     );
+    expect(prisma.leadEvent.createMany.mock.calls[0][0].data[0]).toMatchObject({
+      type: 'sequence_stopped',
+      payload: { enrollmentId: 'enr-1', from: 'active', to: 'stopped', reasonCode: 'moved_to_other_sequence' },
+    });
+  });
+
+  it('logs nothing and moves nothing when no sequence is live', async () => {
+    const prisma: any = {
+      sequenceEnrollment: { findMany: vi.fn(async () => []), updateManyAndReturn: vi.fn() },
+      leadEvent: { createMany: vi.fn() },
+    };
+    prisma.$transaction = vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma));
+    const svc = new FollowupService(prisma, {} as any, {} as any);
+    expect(await svc.stopLive('org-1', 'lead-1', 'callback_requested')).toEqual([]);
+    expect(prisma.sequenceEnrollment.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(prisma.leadEvent.createMany).not.toHaveBeenCalled();
   });
 });
