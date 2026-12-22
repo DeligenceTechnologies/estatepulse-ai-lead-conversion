@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AuditService } from '@/audit/audit.service';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import type { IntegrationEnv } from '@/common/utils/interface';
+import { enqueueOutreach, outreachRequest, type OutreachChoice } from '@/outreach/batches';
+import { summaryOf, type OutreachRequest, type OutreachSummary } from '@/outreach/schedule';
 import { countryRefusal } from '@/telnyx/destinations';
 import { RELEASABLE_LEAD } from './lead-scope';
 import { LeadStateService } from './lead-state.service';
@@ -9,10 +13,13 @@ import { LeadStateService } from './lead-state.service';
 /** What approving many leads at once did, counted; `held` by reason. */
 export interface ReviewApprovals {
   approved: number;
+  /** Unpaused at once (no scheduling), or queued on `outreach`'s batch (scheduling on). */
   released: number;
   held: Partial<Record<NonNullable<ReviewApproval['held']>, number>>;
   /** Not waiting for review any more (approved meanwhile, merged, gone), or not this person's to approve. */
   skipped: number;
+  /** Scheduling on: the batch the released leads were queued on, to be called now or at the chosen time. */
+  outreach?: OutreachSummary;
 }
 
 export interface ReviewApproval {
@@ -36,6 +43,7 @@ export class LeadReviewService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly state: LeadStateService,
+    private readonly config: ConfigService<IntegrationEnv, true>,
   ) {}
 
   /**
@@ -43,11 +51,18 @@ export class LeadReviewService {
    * every lead gets its own audit entry and its own release. A lead no longer waiting is skipped,
    * not an error, because someone may have approved it a moment ago.
    */
-  async approveMany(orgId: string, userId: string, leadIds: readonly string[]): Promise<ReviewApprovals> {
+  async approveMany(orgId: string, userId: string, leadIds: readonly string[], choice?: OutreachChoice): Promise<ReviewApprovals> {
+    // With scheduling on, the leads that can be contacted go out through one outreach batch, like an
+    // approved import: paced by the call limits, now or at the chosen time. Off, each is released at once.
+    const enabled = this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true });
+    if (!enabled && choice?.mode === 'scheduled') throw new AppError('VALIDATION_ERROR', 'Scheduling calls is not switched on for this server. Choose Start now.');
+    // No choice sent (an older screen, or the settings had not loaded): start now, still paced, never all at once.
+    const picked: OutreachChoice | undefined = choice ?? (enabled ? { mode: 'now' } : undefined);
+    const outreach = picked ? await outreachRequest(this.prisma, enabled, orgId, { userId }, picked) : undefined;
     const out: ReviewApprovals = { approved: 0, released: 0, held: {}, skipped: 0 };
     for (const leadId of leadIds) {
       try {
-        const r = await this.approve(orgId, userId, leadId);
+        const r = await this.approve(orgId, userId, leadId, outreach);
         out.approved += 1;
         if (r.released) out.released += 1;
         if (r.held) out.held[r.held] = (out.held[r.held] ?? 0) + 1;
@@ -56,10 +71,12 @@ export class LeadReviewService {
         else throw error;
       }
     }
-    return out;
+    const summary = summaryOf(outreach);
+    return summary ? { ...out, outreach: summary } : out;
   }
 
-  async approve(orgId: string, userId: string, leadId: string): Promise<ReviewApproval> {
+  /** `outreach`: queue the lead on that batch instead of releasing it (approveMany with scheduling on). */
+  async approve(orgId: string, userId: string, leadId: string, outreach?: OutreachRequest): Promise<ReviewApproval> {
     const result = await this.prisma.$transaction(async (tx) => {
       const lead = await tx.lead.findFirst({
         where: { id: leadId, orgId },
@@ -77,11 +94,16 @@ export class LeadReviewService {
       await tx.lead.update({ where: { id: leadId }, data: { needsReview: false, reviewReasons: [] } });
       const released = abroad
         ? []
-        : await tx.$queryRaw<{ id: string }[]>`
+        : outreach
+          ? await tx.$queryRaw<{ id: string }[]>`
+        SELECT l.id FROM leads AS l WHERE l.organization_id = ${orgId}::uuid AND l.id = ${leadId}::uuid AND ${RELEASABLE_LEAD}`
+          : await tx.$queryRaw<{ id: string }[]>`
         UPDATE leads AS l
            SET automation_paused = false, updated_at = now()
          WHERE l.organization_id = ${orgId}::uuid AND l.id = ${leadId}::uuid AND ${RELEASABLE_LEAD}
         RETURNING l.id`;
+      // Only a lead that was held back joins the batch; one flagged mid-outreach was never paused for review.
+      if (outreach && lead.automationPaused) await enqueueOutreach(tx, this.audit, orgId, outreach, released.map((r) => r.id), released.length ? 0 : 1);
       await this.audit.record(
         {
           orgId,
@@ -90,7 +112,7 @@ export class LeadReviewService {
           action: 'lead.review_approved',
           entityType: 'lead',
           entityId: leadId,
-          payload: { reasons: lead.reviewReasons, released: released.length > 0 },
+          payload: { reasons: lead.reviewReasons, released: released.length > 0, outreachBatchId: released.length ? (outreach?.batchId ?? null) : null },
         },
         tx,
       );

@@ -13,7 +13,7 @@ import { AssignLeadDto } from './dto/assign-lead.dto';
 import { CreateLeadDto } from './dto/create-lead.dto';
 import { SetLeadTimezoneDto } from './dto/set-lead-timezone.dto';
 import { RecordConsentDto } from './dto/record-consent.dto';
-import { LeadIdsDto } from './dto/consent-review.dto';
+import { ApproveReviewsDto } from './dto/consent-review.dto';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_REVIEW_REASON } from './consent';
 import { originOf, recordConsent, smsConsentFor, CONSENT_LEAD_FIELDS } from './consent-records';
 import { consentPolicyOf } from '@/compliance/outbound-gate';
@@ -337,10 +337,10 @@ export class LeadsController {
   @Post('review/approve')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
-  async approveReviews(@CurrentAuth() auth: AuthContext, @Body() body: LeadIdsDto) {
+  async approveReviews(@CurrentAuth() auth: AuthContext, @Body() body: ApproveReviewsDto) {
     const visible = await this.prisma.lead.findMany({ where: { id: { in: body.leadIds }, ...visibleLeads(auth) }, select: { id: true } });
     const ids = new Set(visible.map((l) => l.id));
-    const result = await this.reviews.approveMany(auth.organizationId, auth.userId, body.leadIds.filter((id) => ids.has(id)));
+    const result = await this.reviews.approveMany(auth.organizationId, auth.userId, body.leadIds.filter((id) => ids.has(id)), body.outreach);
     return { ...result, skipped: result.skipped + (body.leadIds.length - ids.size) };
   }
 

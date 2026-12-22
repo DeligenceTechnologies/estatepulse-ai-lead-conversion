@@ -29,6 +29,8 @@ export interface OutreachConfig {
   timeZone: string;
   /** Null when the organization does not hold outreach back at night. */
   quietHours: { start: string; end: string } | null;
+  /** Days of the week (0 = Sunday) nobody is contacted. Missing from a server older than the field: none. */
+  skipDays?: number[];
   /** The concurrent call limit the call worker enforces (Call Capacity card). */
   maxConcurrentCalls: number;
   reservedCallSlots: number;

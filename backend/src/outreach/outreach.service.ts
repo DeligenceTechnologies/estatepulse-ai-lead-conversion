@@ -4,6 +4,7 @@ import { AuditService } from '@/audit/audit.service';
 import { httpError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { QuietHours } from '@/common/utils/quiet-hours';
+import { skipDaysOf } from '@/followup/journey';
 import { DEFAULT_CALL_LIMIT } from '@/telnyx/calls/call.types';
 import { StrategyStoreService } from '@/telnyx/strategy-store.service';
 import type { RescheduleDto } from './outreach.dto';
@@ -39,10 +40,12 @@ export class OutreachService {
       this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { timezone: true, maxConcurrentCalls: true, reservedCallSlots: true } }),
       this.strategies.getStrategy(orgId),
     ]);
-    const guard = (strategy.guardrails ?? {}) as { respectQuietHours?: boolean; quietHours?: QuietHours };
+    const guard = (strategy.guardrails ?? {}) as { respectQuietHours?: boolean; quietHours?: QuietHours; skipDays?: unknown };
     return {
       timeZone: settings?.timezone ?? 'UTC',
       quietHours: guard.respectQuietHours === false ? null : (guard.quietHours ?? null),
+      /** Days of the week (0 = Sunday) nobody is contacted, on each lead's own clock; the runner skips them too. */
+      skipDays: ((d) => (d.length >= 7 ? [] : d))(skipDaysOf(guard.skipDays)),
       maxConcurrentCalls: settings?.maxConcurrentCalls ?? DEFAULT_CALL_LIMIT,
       reservedCallSlots: settings?.reservedCallSlots ?? 1,
     };

@@ -21,6 +21,7 @@ import { PreviewRowsTable, isNewLead, rowKind, type RowKind } from './PreviewRow
 import { TimezoneNotice } from '../common/TimezoneNotice';
 import { Button, buttonClass } from '../common/Button';
 import { mappingKey, shouldAutoReread } from './mappingReread';
+import { calledLine, paceOf, wallLabel } from '../../utils/callPlanCopy';
 
 const select =
   'w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-green-500/60';
@@ -585,7 +586,8 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                 }
               />
 
-              {outreach && launch && (
+              {/* Only when someone new could be called: a file of people already here has nothing to schedule. */}
+              {outreach && launch && newCount > 0 && (
                 <div className="rounded-xl border border-slate-800 p-3 space-y-2">
                   <OutreachPicker config={outreach} value={launch} onChange={setLaunch} />
                   <p className="text-2xs text-slate-500">
@@ -603,9 +605,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                     {ticked > 0 && (
                       <Outcome icon={<CheckCircle2 className="text-emerald-400" />}>
                         {outreach && launch
-                          ? `${count(ticked, 'new lead is', 'new leads are')} approved and ${
-                              launch.mode === 'now' ? 'called as soon as your call limits allow' : 'called at the time chosen above'
-                            }, only inside your contact hours.`
+                          ? calledLine(count(ticked, 'new lead is', 'new leads are'), launch.mode, paceOf(outreach), wallLabel(launch.date, launch.time, launch.timeZone))
                           : `${count(ticked, 'new lead is', 'new leads are')} approved right away. Your outreach can then contact ${
                               ticked === 1 ? 'it' : 'them'
                             }.`}

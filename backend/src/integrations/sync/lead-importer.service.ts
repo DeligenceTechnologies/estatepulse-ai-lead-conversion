@@ -7,13 +7,19 @@ import { isSuppressed } from '@/lead/contact-suppression';
 import { normalizeEmail, normalizePhone } from '@/lead/duplicates/identity';
 import { resolveBareNumbers } from '@/lead/duplicates/bare-numbers';
 import { LeadIntakeService, type SubmissionChannel } from '@/lead/duplicates/lead-intake.service';
-import { PHONE_UNPARSED_REASON } from '@/lead/review-reasons';
+import { NO_PHONE_REASON, PHONE_UNPARSED_REASON } from '@/lead/review-reasons';
 import type { ImportedRecord } from '../adapters/adapter.interface';
+import { heldRecordKey } from '../call-plan';
 import type { SyncField, SyncValues } from './two-way';
 
 const DNC_REASON = 'This phone or email is on the do-not-contact list from an earlier lead';
+/** The lead's extra field for what an adapter warned about (a budget in pounds): noted, never a reason to hold. */
+export const IMPORT_NOTE_FIELD = 'Import note';
 
-/** On every imported lead: nobody consented to RealtyVA calling them, so a person approves first. */
+/**
+ * On a lead held for the owner (the first import of an app, or a list app whose later contacts wait):
+ * the owner chooses when to call it, on the connection or in Needs review. call-plan.ts matches it.
+ */
 export const importReviewReason = (providerName: string) => `Imported from ${providerName} — awaiting owner approval`;
 
 export type ImportOutcome = 'created' | 'attached' | 'unchanged' | 'skipped';
@@ -68,6 +74,13 @@ export interface ImportTarget {
   /** "Airtable", for the review reason. */
   providerName: string;
   channel: SubmissionChannel;
+  /**
+   * What happens to a new lead (call-plan.ts arrivalPolicy): `hold` waits for the owner; `call` joins
+   * outreach at once. Either way a lead with something to check first waits in Needs review.
+   */
+  policy: 'hold' | 'call';
+  /** Old records the first import could not read (call-plan.ts heldRecords): held even when the policy is `call`. */
+  held?: ReadonlySet<string>;
 }
 
 /** The fields whose change means "import this record again". Order-stable, so the hash is too. */
@@ -88,8 +101,11 @@ const cap = (v: string | null | undefined, max: number) => (v ? v.slice(0, max) 
  * - a new or changed record goes through LeadIntakeService, so a person who is
  *   already a lead (same phone or email, from any source) is attached to that
  *   lead with blanks filled — never duplicated, never overwritten;
- * - a new lead is held for review and paused: the provider gives no consent to
- *   be called, so the owner approves before any outreach.
+ * - a new lead follows the connection's policy (call-plan.ts): held for the
+ *   owner, or released to outreach at once. Something to check first (no phone
+ *   that can be dialed, do-not-contact, a possible duplicate) holds it in
+ *   Needs review either way. A value the adapter warns about (a budget it
+ *   could not read) is noted on the lead, not held: it is not needed to call.
  */
 @Injectable()
 export class LeadImporterService {
@@ -147,6 +163,8 @@ export class LeadImporterService {
         },
       })) > 0;
 
+    // A record the first import could not read is old, whatever the policy says now.
+    const policy = target.policy === 'call' && !target.held?.has(heldRecordKey(record.objectType, record.externalId)) ? 'call' : 'hold';
     const now = new Date();
     const values = {
       firstName: cap(record.firstName, 100),
@@ -173,15 +191,18 @@ export class LeadImporterService {
         customFields: record.customFields,
         submittedAt: now,
         actor: { type: 'system' },
+        // Only a record never seen before is a new arrival: an edit to an old one releases nothing.
+        releaseHeld: policy === 'call' && !prior,
       },
       async (tx, conflictWith) => {
         const reasons = [
-          importReviewReason(target.providerName),
+          ...(policy === 'hold' ? [importReviewReason(target.providerName)] : []),
+          ...(!rawPhone ? [NO_PHONE_REASON] : []),
           ...(rawPhone && !normalizedPhone ? [PHONE_UNPARSED_REASON] : []),
           ...(dnc ? [DNC_REASON] : []),
           ...(conflictWith.length ? [DUPLICATE_REASON] : []),
-          ...(record.warnings ?? []),
         ];
+        const note = record.warnings?.length ? { [IMPORT_NOTE_FIELD]: record.warnings.join('; ').slice(0, 1000) } : {};
         const created = await tx.lead.create({
           data: {
             orgId: target.orgId,
@@ -197,11 +218,12 @@ export class LeadImporterService {
             status: LeadStatus.new,
             temperature: LeadTemperature.cold,
             score: 0,
-            customFields: (record.customFields ?? {}) as Prisma.InputJsonValue,
+            customFields: { ...(record.customFields ?? {}), ...note } as Prisma.InputJsonValue,
             consentStatus: ConsentStatus.pending,
             dncStatus: dnc,
-            automationPaused: true,
-            needsReview: true,
+            // Released (policy `call`, nothing to check): the lead watcher starts its outreach on its next tick.
+            automationPaused: reasons.length > 0,
+            needsReview: reasons.length > 0,
             reviewReasons: reasons,
             lastSubmissionAt: now,
           },

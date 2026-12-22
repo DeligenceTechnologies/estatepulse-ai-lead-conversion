@@ -14,6 +14,7 @@ import { NangoEnvCredentialsSync } from '../nango/env-credentials-sync.service';
 import { NangoError, NangoService, type SessionOwner } from '../nango/nango.service';
 import { ProviderNotReadyError, ProvidersService } from '../providers/providers.service';
 import { SyncService, runView } from '../sync/sync.service';
+import { firstImportDone, importCapped, keptSettings, readCallPlan, readyToCall, replaceAppSettings, sourceKind } from '../call-plan';
 
 export interface ConnectionFilter {
   provider?: string;
@@ -272,16 +273,18 @@ export class ConnectionsService {
     if (!adapter.setup) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} has nothing to set up.`);
     const saved = await this.callProvider(connection, adapter, () => adapter.setup!.saveSettings(this.context(connection, auth.userId), input));
     // Kept from before primary sync: the import skips the columns "Send leads" filled (airtable.adapter.ts ownColumnsOf).
-    const leadPush = (connection.settings as Record<string, unknown> | null)?.leadPush;
-    const settings = leadPush === undefined ? saved : { ...saved, leadPush };
+    const previous = connection.settings as Record<string, unknown> | null;
+    const leadPush = previous?.leadPush;
+    // The call plan and the first-import mark are RealtyVA's, not the app's: kept (call-plan.ts). The mark
+    // holds the setup's fingerprint, so another form, table or field map starts a fresh first import by itself.
+    const settings = { ...keptSettings(previous), ...saved, ...(leadPush === undefined ? {} : { leadPush }) };
     const sourceName = adapter.import?.sourceName(settings);
+    const own = { ...saved, ...(leadPush === undefined ? {} : { leadPush }) };
 
     const row = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.integrationConnection.update({
-        where: { id: connection.id },
-        data: { settings: settings as Prisma.InputJsonValue },
-        include: CONNECTION_INCLUDE,
-      });
+      // RealtyVA's keys are taken from the row as it is now: a plan chosen or a first import finished meanwhile stays.
+      await replaceAppSettings(tx, connection.id, own);
+      const updated = await tx.integrationConnection.findUniqueOrThrow({ where: { id: connection.id }, include: CONNECTION_INCLUDE });
       if (sourceName && updated.leadSourceId) {
         await tx.leadSource.update({ where: { id: updated.leadSourceId }, data: { name: sourceName.slice(0, 100) } });
       }
@@ -519,6 +522,7 @@ export class ConnectionsService {
       metadata: (row.metadata ?? {}) as Record<string, unknown>,
       setup: adapter?.setup ? adapter.setup.state(settings) : null,
       settings,
+      calling: adapter?.import ? await this.calling(row, settings) : null,
       canSync: this.sync.blocker(row) === null,
       lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
       lastError: row.lastErrorCode || row.lastErrorMessage
@@ -530,6 +534,23 @@ export class ConnectionsService {
       canBePrimary: Boolean(adapter?.primary),
       connectedAt: row.createdAt.toISOString(),
       disconnectedAt: row.disconnectedAt?.toISOString() ?? null,
+    };
+  }
+
+  /** When this account's leads are called, and how many wait for the owner (call-plan.ts). */
+  private async calling(row: ConnectionRow, settings: Record<string, unknown>): Promise<NonNullable<ConnectionView['calling']>> {
+    const [counts] = await this.prisma.$queryRaw<{ ready: number; check: number }[]>`
+      SELECT count(DISTINCT l.id) FILTER (WHERE ${readyToCall(row.orgId, row.id)})::int AS ready,
+             count(DISTINCT l.id) FILTER (WHERE NOT (${readyToCall(row.orgId, row.id)}))::int AS check
+        FROM integration_records AS r JOIN leads AS l ON l.id = r.lead_id
+       WHERE r.connection_id = ${row.id}::uuid AND l.organization_id = ${row.orgId}::uuid
+         AND l.merged_into_id IS NULL AND l.needs_review`;
+    return {
+      kind: sourceKind(row.provider),
+      firstImportDone: firstImportDone(settings),
+      capped: firstImportDone(settings) ? null : importCapped(settings),
+      later: readCallPlan(settings)?.later ?? null,
+      waiting: { ready: counts?.ready ?? 0, check: counts?.check ?? 0 },
     };
   }
 

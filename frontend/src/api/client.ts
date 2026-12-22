@@ -9,6 +9,7 @@ import {
 import type { FollowUpReason } from '../types';
 import type { Paginated } from '../utils/usersApi';
 import type { ReviewApprovals } from '../utils/leadReview';
+import type { OutreachChoice } from '../utils/outreachApi';
 
 /**
  * Typed client for the RealtyVA ingestion API.
@@ -357,8 +358,8 @@ export const leadsApi = {
       body: JSON.stringify({ agentId }),
     }),
   /** All Leads → Needs review: approves many held leads at once, each as on its own page. Needs import.approve. */
-  approveReviews: (leadIds: string[]) =>
-    request<ReviewApprovals>('/v1/leads/review/approve', { method: 'POST', body: JSON.stringify({ leadIds }) }),
+  approveReviews: (leadIds: string[], outreach?: OutreachChoice) =>
+    request<ReviewApprovals>('/v1/leads/review/approve', { method: 'POST', body: JSON.stringify(outreach ? { leadIds, outreach } : { leadIds }) }),
   /** Approves a lead held for review: its reasons clear and outreach starts, unless `held` says why it cannot. Needs lead.update. */
   approveReview: (leadId: string) =>
     request<{ released: boolean; held: 'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'COUNTRY_NOT_CONTACTED' | 'NOT_RELEASABLE' | null }>(

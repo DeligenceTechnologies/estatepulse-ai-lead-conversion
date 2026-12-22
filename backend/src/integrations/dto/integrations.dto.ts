@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { IntegrationConnectionStatus } from '@prisma/client';
+import { OutreachChoiceDto } from '@/outreach/outreach.dto';
 
 /** Nango provider names and integration keys: lowercase slugs, digits, dashes, underscores, dots. */
 export const PROVIDER_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/;
@@ -112,4 +113,18 @@ export class ChoosePrimarySyncDto {
   /** The owner ticked "I understand my lead data will be written to this app". Refused unless true. */
   @IsBoolean()
   confirm!: boolean;
+}
+
+/** The owner's calling choices for one connected app (call-plan.ts). Either or both. */
+export class UpdateCallPlanDto {
+  /** List apps only: contacts added after the first import are called as they arrive, or wait for approval. */
+  @IsOptional()
+  @IsIn(['call', 'review'])
+  later?: 'call' | 'review';
+
+  /** Call the leads from this app that wait only for the owner's go-ahead: now, or at a time. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => OutreachChoiceDto)
+  launch?: OutreachChoiceDto;
 }

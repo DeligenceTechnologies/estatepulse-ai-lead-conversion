@@ -105,6 +105,19 @@ export interface ConnectionView {
   setup: SetupState | null;
   /** The provider-specific settings (Airtable base/table/field map). No secrets are ever stored there. */
   settings: Record<string, unknown>;
+  /** Apps that import leads: when their leads are called (call-plan.ts). Null for the others. */
+  calling: {
+    /** form: a new response is called at once. list: `later` decides for contacts added after the first import. */
+    kind: 'form' | 'list';
+    /** Everything that was in the app when it was connected (or its form, table or field map last changed) has been read. */
+    firstImportDone: boolean;
+    /** The source holds more records than one sync reads (this many), so the first import cannot finish and new arrivals wait. */
+    capped: number | null;
+    /** List apps: contacts added later are called as they arrive, or wait for approval. Null: never chosen (they wait). */
+    later: 'call' | 'review' | null;
+    /** Leads from this account waiting in Needs review: `ready` only for the owner's go-ahead, `check` for something else. */
+    waiting: { ready: number; check: number };
+  } | null;
   canSync: boolean;
   lastSyncedAt: string | null;
   lastError: { code: string | null; message: string | null; at: string | null } | null;

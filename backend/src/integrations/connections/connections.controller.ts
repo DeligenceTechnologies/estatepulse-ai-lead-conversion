@@ -4,7 +4,8 @@ import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import type { SetupResource } from '../adapters/adapter.interface';
-import { ConfirmConnectionDto, ListConnectionsQueryDto, ListResourcesQueryDto, PROVIDER_ID, UpdateSettingsDto } from '../dto/integrations.dto';
+import { ConfirmConnectionDto, ListConnectionsQueryDto, ListResourcesQueryDto, PROVIDER_ID, UpdateCallPlanDto, UpdateSettingsDto } from '../dto/integrations.dto';
+import { CallPlanService, type LaunchResult } from '../call-plan.service';
 import { INTEGRATIONS_ROUTE } from '../integrations.constants';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
 import { ConnectionsService } from './connections.service';
@@ -16,7 +17,10 @@ import { ConnectionsService } from './connections.service';
  */
 @Controller(INTEGRATIONS_ROUTE)
 export class ConnectionsController {
-  constructor(private readonly connections: ConnectionsService) {}
+  constructor(
+    private readonly connections: ConnectionsService,
+    private readonly callPlans: CallPlanService,
+  ) {}
 
   /** A Nango Connect session for one more account of this provider. */
   @Post(':providerId/connect')
@@ -81,5 +85,21 @@ export class ConnectionsController {
     @Body() body: UpdateSettingsDto,
   ): Promise<ConnectionView> {
     return this.connections.updateSettings(auth, id, body.settings);
+  }
+
+  /**
+   * When this app's leads are called: a list app's later contacts (call as they arrive, or wait), and
+   * calling the leads that wait only for the go-ahead, now or at a time. Deciding who is called is
+   * approving leads, hence import.approve.
+   */
+  @Put('connections/:id/calling')
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
+  updateCalling(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateCallPlanDto,
+  ): Promise<{ connection: ConnectionView; launched: LaunchResult | null }> {
+    if (body.later === undefined && !body.launch) throw new BadRequestException('Nothing to change.');
+    return this.callPlans.update(auth, id, { later: body.later, launch: body.launch });
   }
 }

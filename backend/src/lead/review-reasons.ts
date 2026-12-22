@@ -1,5 +1,7 @@
 /** Written on a lead whose phone could not be parsed. */
 export const PHONE_UNPARSED_REASON = 'Phone number could not be parsed — this lead must not be auto-dialled';
+/** Written on a lead that came with an email but no phone: the AI calls and texts, so nothing can start until someone adds one. */
+export const NO_PHONE_REASON = 'No phone number — add one with its country code (e.g. +1) to start outreach';
 /** Starts the reason written on an imported lead that came without a name. */
 const NO_NAME_REASON_PREFIX = 'No name in ';
 
@@ -41,6 +43,8 @@ export const isPhoneReason = (r: string): boolean => r === PHONE_UNPARSED_REASON
 const CONTRADICTED: { matches: (reason: string) => boolean; stale: (lead: ReviewFacts) => boolean }[] = [
   // Corrected at the source and synced, or the number was taken out altogether.
   { matches: isPhoneReason, stale: (l) => l.phoneValid || !l.phone },
+  // A phone that can be dialed was added since. One without its country code is still a reason, said as one (below).
+  { matches: (r) => r === NO_PHONE_REASON, stale: (l) => l.phoneValid },
   // A later sync filled the name in. Matches the sheet approval's own rule (sheet-review.service).
   { matches: (r) => r.startsWith(NO_NAME_REASON_PREFIX), stale: (l) => Boolean(l.firstName ?? l.lastName) },
 ];
@@ -48,11 +52,14 @@ const CONTRADICTED: { matches: (reason: string) => boolean; stale: (lead: Review
 /** The stored reasons minus the ones the lead's current values disprove, each said once. */
 export const liveReviewReasons = (lead: ReviewFacts): string[] => {
   const live = lead.reviewReasons.filter((r) => !CONTRADICTED.some((c) => c.matches(r) && c.stale(lead)));
-  const phone = live.filter(isPhoneReason);
+  // "No phone" on a lead that has one now (not dialable): the number's own problem is the reason.
+  const hasPhone = Boolean(lead.phone?.trim());
+  const aboutPhone = (r: string) => isPhoneReason(r) || (hasPhone && r === NO_PHONE_REASON);
+  const phone = live.filter(aboutPhone);
   if (phone.length === 0) return live;
   // Which of the two it is: what the validator said, or failing that the number itself — no
   // leading "+" is the missing-code case, the same test the import makes (transforms.ts).
   const noCode = phone.some((r) => r.includes('no country code')) || !lead.phone?.trim().startsWith('+');
   const one = noCode ? PHONE_NO_CODE_REASON : PHONE_UNREADABLE_REASON;
-  return live.flatMap((r) => (!isPhoneReason(r) ? [r] : r === phone[0] ? [one] : []));
+  return live.flatMap((r) => (!aboutPhone(r) ? [r] : r === phone[0] ? [one] : []));
 };

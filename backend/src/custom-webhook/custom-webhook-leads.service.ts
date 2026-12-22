@@ -6,6 +6,7 @@ import { LeadIntakeService } from '@/lead/duplicates/lead-intake.service';
 import { CAPTURED_DURING_SETUP_REASON } from './constants';
 import { mapPayload, type MappingField } from './mapping';
 import { recordConsent } from '@/lead/consent-records';
+import { NO_PHONE_REASON } from '@/lead/review-reasons';
 
 const DNC_REASON = 'This phone or email is on the do-not-contact list from an earlier lead';
 
@@ -35,9 +36,11 @@ export interface DeliveryContext {
  * (blanks filled, nothing overwritten) instead of making a second one.
  *
  * A webhook is the person filling in a form themselves, so a new lead joins
- * outreach as a form submission does (see lead/consent.ts). It is paused and
- * flagged instead when it is on the do-not-contact list, may be someone else's
- * duplicate, or was captured before the owner had checked the mapping.
+ * outreach at once, with no approval (see lead/consent.ts and
+ * integrations/call-plan.ts). It waits in Needs review instead, paused, only
+ * when something must be checked first: no phone, or one that cannot be dialed
+ * (no country code), the do-not-contact list, a possible duplicate, or a
+ * delivery captured before the owner had checked the mapping.
  */
 @Injectable()
 export class CustomWebhookLeadsService {
@@ -73,10 +76,14 @@ export class CustomWebhookLeadsService {
         customFields: mapped.customFields,
         submittedAt: ctx.receivedAt,
         actor: { type: 'system' },
+        // A test delivery while the webhook was being set up starts nothing.
+        releaseHeld: !ctx.capturedDuringSetup,
       },
       async (tx, conflictWith) => {
         const reasons = [
           ...(ctx.capturedDuringSetup ? [CAPTURED_DURING_SETUP_REASON] : []),
+          // Email only: the AI calls and texts, so there is nothing it could start.
+          ...(!values.phone ? [NO_PHONE_REASON] : []),
           ...mapped.reviewReasons,
           ...(dnc ? [DNC_REASON] : []),
           ...(conflictWith.length ? [DUPLICATE_REASON] : []),
@@ -101,7 +108,8 @@ export class CustomWebhookLeadsService {
             consentSource: consented ? 'custom_webhook' : null,
             consentAt: consented ? ctx.receivedAt : null,
             dncStatus: dnc,
-            automationPaused: dnc || ctx.capturedDuringSetup || conflictWith.length > 0,
+            // Anything to check holds it: Needs review promises nobody there is called until approved.
+            automationPaused: reasons.length > 0,
             needsReview: reasons.length > 0,
             reviewReasons: reasons,
             lastSubmissionAt: ctx.receivedAt,

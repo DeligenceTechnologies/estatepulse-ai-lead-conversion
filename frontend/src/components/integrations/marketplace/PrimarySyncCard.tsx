@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCheck, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
 import { primarySyncApi, type PrimarySyncView } from '../../../utils/integrationsApi';
@@ -8,7 +9,7 @@ import { Select } from '../../common/Select';
 import { Notice } from '../../calendar/shared/ui';
 import { Badge, relativeTime } from './parts';
 
-type Busy = 'retry' | 'off' | 'dismiss' | 'approve' | null;
+type Busy = 'retry' | 'off' | 'dismiss' | null;
 
 const OFF = '';
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -26,7 +27,7 @@ export const PrimarySyncCard: React.FC<{
   onChanged: (view: PrimarySyncView) => void;
 }> = ({ view, canEdit, onChoose, onChanged }) => {
   const [busy, setBusy] = useState<Busy>(null);
-  const [confirming, setConfirming] = useState<'off' | 'approve' | null>(null);
+  const [confirming, setConfirming] = useState<'off' | null>(null);
   const p = view.primary;
   const waiting = view.awaitingApproval ?? { quick: 0, other: 0 };
 
@@ -129,36 +130,16 @@ export const PrimarySyncCard: React.FC<{
         </div>
       )}
 
+      {/* When to call them is chosen on each app (its card's calling panel) or in Needs review: one choice, not a third button here. */}
       {p && waiting.quick > 0 && (
-        <div className="rounded-lg border border-brand-500/25 bg-brand-500/5 px-3 py-2 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-2xs text-slate-200">
-              <span className="font-semibold tabular-nums">{plural(waiting.quick, 'lead')}</span> imported from your apps {waiting.quick === 1 ? 'is' : 'are'} waiting
-              for approval. Approve to sync them.
-            </span>
-            {canEdit && confirming !== 'approve' && (
-              <Button size="sm" icon={<CheckCheck />} disabled={busy !== null} onClick={() => setConfirming('approve')}>
-                Approve &amp; sync
-              </Button>
-            )}
-          </div>
-          {confirming === 'approve' && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-2xs text-slate-400">They also become ready for outreach, as if approved one by one.</span>
-              <div className="flex gap-1.5">
-                <Button
-                  size="sm"
-                  loading={busy === 'approve'}
-                  onClick={() => void act('approve', primarySyncApi.approveWaiting, `${plural(waiting.quick, 'lead')} approved. Syncing now.`)}
-                >
-                  Approve {waiting.quick}
-                </Button>
-                <Button size="sm" variant="ghost" disabled={busy === 'approve'} onClick={() => setConfirming(null)}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          )}
+        <div className="rounded-lg border border-brand-500/25 bg-brand-500/5 px-3 py-2 text-2xs text-slate-200">
+          <span className="font-semibold tabular-nums">{plural(waiting.quick, 'lead')}</span> imported from your apps {waiting.quick === 1 ? 'is' : 'are'} waiting
+          for you to choose when to call {waiting.quick === 1 ? 'it' : 'them'}. {waiting.quick === 1 ? 'It syncs' : 'They sync'} here once approved. Open the app below to
+          call or schedule them, or approve them in{' '}
+          <Link to="/leads?tab=review" className="underline underline-offset-2 hover:text-white">
+            All Leads → Needs review
+          </Link>
+          .
         </div>
       )}
 

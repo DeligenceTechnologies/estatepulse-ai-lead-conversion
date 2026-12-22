@@ -626,11 +626,20 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             start importing as soon as you connect.
           </li>
         </Steps>
-        <Note title="Leads from apps wait for you">
+        <Note title="You choose when they are called">
           <p>
-            Leads imported from these apps are not contacted straight away. They wait in Leads with a "Waiting
-            for review" banner: open the lead and click <strong>Approve and start outreach</strong>. A lead whose phone or email already belongs to another lead
-            is added to that lead instead: blanks are filled and nothing is overwritten.
+            The leads already in an app when you connect it are not called straight away. Once they are in, the app's
+            card says how many are ready and asks when to call them: <strong>Start now</strong> or{' '}
+            <strong>Schedule</strong>. It also says what happens, in your own numbers: how many calls go out at once,
+            how many lines stay free for new leads, and each lead's calling hours.
+          </p>
+          <p>
+            After that, a new response to a connected form (Tally, Typeform, Jotform, Google Forms) is called right
+            away, with no approval. For HubSpot, Follow Up Boss, Airtable, Google Sheets and Gmail you choose whether
+            contacts added later are called right away or wait for you. A lead with something to fix first, such as
+            a phone number without its country code, always waits in Leads → Needs review. A lead whose phone or email
+            already belongs to another lead is added to that lead instead: blanks are filled and nothing is
+            overwritten.
           </p>
         </Note>
         <ul>
@@ -1201,8 +1210,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           </li>
           <li>
             Lead import is optional: choose a label, how far back to start (7 to 90 days) and, if you like, a search
-            such as <code>from:realtor.com</code>. Use Preview to check, then Save. Leads from Gmail wait for your
-            approval like other app leads.
+            such as <code>from:realtor.com</code>. Use Preview to check, then Save. You choose when leads from Gmail
+            are called, like other app leads.
           </li>
         </ul>
       </>
@@ -1276,7 +1285,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         </div>
         <ul>
           <li>Calls and texts follow each lead's local time, and the do-not-contact list always wins.</li>
-          <li>Leads from connected apps and files wait for your approval. Webhook leads do not.</li>
+          <li>
+            Bulk leads (file uploads and what is already in an app when you connect it) wait until you choose when to
+            call them. New form responses and webhook leads are called right away, unless something needs a fix first.
+          </li>
           <li>Leads you add by hand are only contacted once their consent is recorded.</li>
           <li>Everything the AI said on a call is in Call History, and every text is in Chat History.</li>
         </ul>

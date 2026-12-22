@@ -20,6 +20,7 @@ import { ConnectedAppsController } from './connected-apps/connected-apps.control
 import { ConnectedAppsService } from './connected-apps/connected-apps.service';
 import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
+import { CallPlanService } from './call-plan.service';
 import { MailboxService } from './mailbox/mailbox.service';
 import { INTEGRATION_ADAPTERS } from './integrations.constants';
 import { NangoModule } from './nango/nango.module';
@@ -73,6 +74,7 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     AdapterRegistry,
     ProvidersService,
     ConnectionsService,
+    CallPlanService,
     SyncService,
     LeadImporterService,
     PrimarySyncService,

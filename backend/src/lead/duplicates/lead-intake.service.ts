@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { LeadStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { FILE_IMPORT_REVIEW_REASON } from '@/file-import/import-rows';
 import { isSuppressed } from '@/lead/contact-suppression';
+import { NO_PHONE_REASON } from '@/lead/review-reasons';
 import { type Actor, LeadStateService } from '@/lead/lead-state.service';
 import { FILLABLE_FIELDS, type FillableValues, fillBlanks, mergeObjects } from './merge-rules';
 import { withSurvivors } from './merged-redirect';
@@ -24,7 +26,16 @@ export interface Submission {
   customFields?: Record<string, unknown>;
   submittedAt: Date;
   actor?: Actor;
+  /**
+   * The arrival starts outreach by itself: a form response or webhook lead, or a new contact from
+   * an app set to call new contacts right away. Attached to a lead held only for the owner's
+   * go-ahead on an app's import, or only for a phone it now brings, it releases that lead.
+   */
+  releaseHeld?: boolean;
 }
+
+/** An app import's hold ("Imported from Tally — awaiting owner approval"); a file import has its own approval. */
+const isAppImportHold = (r: string) => /^Imported from .+ — awaiting owner approval$/.test(r) && r !== FILE_IMPORT_REVIEW_REASON;
 
 export type ExactMatch =
   | { kind: 'none' }
@@ -141,7 +152,18 @@ export class LeadIntakeService {
   async attach(tx: Tx, leadId: string, by: 'phone' | 'email', s: Submission): Promise<void> {
     const lead = await tx.lead.findUniqueOrThrow({
       where: { id: leadId },
-      select: { ...FILL_SELECT, status: true, customFields: true, reviewReasons: true, dncStatus: true, lastSubmissionAt: true },
+      select: {
+        ...FILL_SELECT,
+        status: true,
+        customFields: true,
+        reviewReasons: true,
+        dncStatus: true,
+        lastSubmissionAt: true,
+        needsReview: true,
+        automationPaused: true,
+        normalizedPhone: true,
+        takenOverById: true,
+      },
     });
     const filled = fillBlanks(lead, s.values);
     const data: Prisma.LeadUncheckedUpdateInput = { ...(filled as Prisma.LeadUncheckedUpdateInput) };
@@ -170,6 +192,18 @@ export class LeadIntakeService {
         data.needsReview = true;
       }
     }
+    // They raised their hand again, now with whatever was missing: outreach starts as for a new lead.
+    // Only a lead held for nothing but the app import's go-ahead or the missing phone, and still new.
+    let released = false;
+    const phoneNow = filled.phone ? s.normalizedPhone : lead.normalizedPhone;
+    if (s.releaseHeld && lead.needsReview && lead.automationPaused && lead.status === LeadStatus.new && !lead.takenOverById && phoneNow) {
+      const reasons = (data.reviewReasons as string[] | undefined) ?? lead.reviewReasons;
+      const left = reasons.filter((r) => !isAppImportHold(r) && r !== NO_PHONE_REASON);
+      if (left.length === 0 && !lead.dncStatus && data.dncStatus !== true) {
+        Object.assign(data, { needsReview: false, reviewReasons: [], automationPaused: false });
+        released = true;
+      }
+    }
     data.submissionCount = { increment: 1 };
     if (!lead.lastSubmissionAt || s.submittedAt > lead.lastSubmissionAt) data.lastSubmissionAt = s.submittedAt;
     await tx.lead.update({ where: { id: leadId }, data });
@@ -182,8 +216,8 @@ export class LeadIntakeService {
         type: 'resubmitted',
         source: s.channel,
         actor: s.actor,
-        reason: `Submitted again via ${source} (matched by ${by})`,
-        payload: { leadSourceId: s.leadSourceId, matchedBy: by, filled: Object.keys(filled) },
+        reason: `Submitted again via ${source} (matched by ${by})${released ? '; outreach starts' : ''}`,
+        payload: { leadSourceId: s.leadSourceId, matchedBy: by, filled: Object.keys(filled), ...(released ? { released: true } : {}) },
       },
       tx,
     );

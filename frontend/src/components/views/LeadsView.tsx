@@ -29,7 +29,9 @@ import { LEADS_CHANGED_EVENT, leadsApi, type LeadStats, type ListLeadsParams, ty
 import { useAuth } from '../../context/AuthContext';
 import { useLiveEvents } from '../../lib/liveEvents';
 import { fileImportEnabled } from '../../utils/fileImportApi';
-import { startLabel } from '../../utils/outreachApi';
+import { getOutreachConfig, startLabel, type OutreachChoice, type OutreachConfig } from '../../utils/outreachApi';
+import { ApproveOutreachModal } from '../imports/ApproveOutreachModal';
+import { errorText } from '../common/SheetModal';
 import { FileImportModal } from '../imports/FileImportModal';
 import { NewLeadModal } from '../modals/NewLeadModal';
 import { PAGE_SIZE_OPTIONS, Pagination } from '../common/Pagination';
@@ -320,6 +322,10 @@ export const LeadsView: React.FC = () => {
   /** Needs review: the leads ticked for "Approve", and whether the confirm popup is open. */
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirmApprove, setConfirmApprove] = useState(false);
+  /** When to call the approved leads (outreach scheduling): null when the server has it off, undefined until read. */
+  const [outreachConfig, setOutreachConfig] = useState<OutreachConfig | null | undefined>(undefined);
+  const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
   if (pageFilterKey !== filterKey) {
     setPageFilterKey(filterKey);
     setPage(1);
@@ -443,11 +449,30 @@ export const LeadsView: React.FC = () => {
       return next;
     });
   const allPicked = rows.length > 0 && rows.every((l) => picked.has(l.id));
-  const approvePicked = async () => {
-    const result = await leadsApi.approveReviews([...picked]);
+  const approvePicked = async (choice?: OutreachChoice) => {
+    const result = await leadsApi.approveReviews([...picked], choice);
     toast.success(reviewApprovalsMessage(result));
     setPicked(new Set());
     window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
+  };
+  // Approving many is a bulk launch: read the call limits once, so the dialog can offer Start now / Schedule.
+  useEffect(() => {
+    if (!canApprove || outreachConfig !== undefined) return;
+    getOutreachConfig()
+      .then(setOutreachConfig)
+      .catch(() => setOutreachConfig(null));
+  }, [canApprove, outreachConfig]);
+  const approveWithChoice = async (choice: OutreachChoice) => {
+    setApproving(true);
+    setApproveError(null);
+    try {
+      await approvePicked(choice);
+      setConfirmApprove(false);
+    } catch (e) {
+      setApproveError(errorText(e));
+    } finally {
+      setApproving(false);
+    }
   };
   const cols = canApprove ? 8 : 7;
 
@@ -668,11 +693,18 @@ export const LeadsView: React.FC = () => {
         {reviewing && (
           <div className="px-4 py-3 border-b border-slate-800 bg-amber-500/5 flex flex-col sm:flex-row sm:items-center gap-3">
             <p className="text-xs text-slate-300 flex-1 leading-relaxed">
-              These leads are not called or texted until someone approves them. Most came from a connected app such as Google
-              Sheets; others were flagged when they arrived. The reason is under each name.
+              Nobody here is called or texted until you approve them. Some came from a connected app and only wait for your go-ahead;
+              others need a fix first, such as a phone number without its country code. The reason is under each name.
             </p>
             {canApprove && (
-              <Button size="sm" icon={<CheckCircle2 />} disabled={picked.size === 0} onClick={() => setConfirmApprove(true)}>
+              <Button
+                size="sm"
+                icon={<CheckCircle2 />}
+                // Waits for the call settings, so the choice of when to call is always offered.
+                disabled={picked.size === 0 || outreachConfig === undefined}
+                loading={outreachConfig === undefined && picked.size > 0}
+                onClick={() => setConfirmApprove(true)}
+              >
                 {`Approve (${picked.size})`}
               </Button>
             )}
@@ -897,7 +929,21 @@ export const LeadsView: React.FC = () => {
         </div>
       </div>
 
-      {confirmApprove && (
+      {confirmApprove && outreachConfig && (
+        <ApproveOutreachModal
+          count={picked.size}
+          flaggedLeftOut={0}
+          config={outreachConfig}
+          busy={approving}
+          error={approveError}
+          onClose={() => {
+            setConfirmApprove(false);
+            setApproveError(null);
+          }}
+          onConfirm={(choice) => void approveWithChoice(choice)}
+        />
+      )}
+      {confirmApprove && !outreachConfig && (
         <ConfirmDialog
           title={`Approve ${picked.size} ${picked.size === 1 ? 'lead' : 'leads'}?`}
           icon={<CheckCircle2 className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}

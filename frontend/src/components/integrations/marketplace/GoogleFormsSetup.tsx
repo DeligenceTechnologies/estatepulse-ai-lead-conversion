@@ -118,7 +118,7 @@ export const GoogleFormsSetup: React.FC<{
     setError(null);
     try {
       const updated = await integrationsApi.updateSettings(connection.id, { formId: parsed.id, fieldMap });
-      toast.success(updated.latestRun ? 'Saved. Importing responses from Google Forms now.' : 'Saved.');
+      toast.success(updated.latestRun ? 'Saved. Importing the responses already in the form. You choose when to call them; new responses are called right away.' : 'Saved.');
       onSaved(updated);
     } catch (e) {
       setError(messageFor(e));
