@@ -1,3 +1,4 @@
+import { parseBudget } from '@/file-import/processing/transforms';
 import type { ImportedRecord } from '../adapter.interface';
 import { cellNumber, splitName } from '../airtable/airtable.mapping';
 
@@ -151,6 +152,21 @@ export function toImportedRecord(
     if (value) customFields[c.key] = value.slice(0, MAX_CUSTOM_VALUE);
   }
 
+  // Budgets are read like an uploaded file's: "$1,000,000 - $1,500,000" is a range, "£500,000" and
+  // "-50000" are kept back with a warning. One "Budget" column holding a range fills both ends.
+  const warnings: string[] = [];
+  const budget = (target: 'minBudget' | 'maxBudget') => {
+    const cell = text(target);
+    if (!cell) return null;
+    const b = parseBudget(cell);
+    warnings.push(...b.warnings.map((w) => `${map[target]}: ${w}`));
+    return b;
+  };
+  const min = budget('minBudget');
+  const max = budget('maxBudget');
+  const minBudget = min ? min.min : max?.range ? max.min : null;
+  const maxBudget = max ? max.max : min?.range ? min.max : null;
+
   const bedrooms = textNumber(text('bedrooms'));
   return {
     objectType,
@@ -162,10 +178,11 @@ export function toImportedRecord(
     location: text('location'),
     timeline: text('timeline'),
     motivation: text('motivation'),
-    minBudget: textNumber(text('minBudget')),
-    maxBudget: textNumber(text('maxBudget')),
+    minBudget,
+    maxBudget,
     bedrooms: bedrooms === null ? null : Math.round(bedrooms),
     customFields,
+    ...(warnings.length ? { warnings: [...new Set(warnings)] } : {}),
     // Where the row was on this read. Informational only: rows move.
     meta: { row: String(rowNumber) },
   };

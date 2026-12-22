@@ -33,7 +33,10 @@ const fake = () => new Proxy({}, { get: () => vi.fn(async () => ({})) }) as any;
 const engine = { setStatus: vi.fn(async () => true), enroll: vi.fn(async () => undefined), qualified: vi.fn(async () => undefined), canReachLeads: vi.fn(async () => true) };
 const portal = new PortalLeadsController(prisma, engine as any, { getStrategy: async () => ({ name: 'S', steps: [], guardrails: {} }) } as any, fake());
 const timezones = new LeadTimezoneService(prisma, fake(), fake(), fake());
-const reviews = { approve: vi.fn(async () => ({ approved: true })) };
+const reviews = {
+  approve: vi.fn(async () => ({ approved: true })),
+  approveMany: vi.fn(async (_org: string, _user: string, ids: string[]) => ({ approved: ids.length, released: 0, held: {}, skipped: 0 })),
+};
 const leads = new LeadsController(prisma, fake(), fake(), timezones, reviews as any, new LeadEditService(prisma, fake(), fake(), fake(), timezones, fake()));
 const history = new HistoryService(prisma, fake());
 const agentApp = new AgentController(prisma, new ChatTakeoverService(prisma, fake(), fake(), fake(), fake(), fake(), fake(), fake(), fake()));
@@ -121,6 +124,20 @@ describe('every lead route stays inside what the user may see', () => {
   it("an admin of the lead's office gets through", async () => {
     await expect(leads.one(adminA, leadId)).resolves.toBeDefined();
     await expect(portal.events(adminA, leadId)).resolves.toBeDefined();
+  });
+
+  it("the takeover preview: only the lead's own agent sees what would be texted", async () => {
+    await expect(agentApp.takeOverPreview(agentA, leadId)).resolves.toMatchObject({ greeting: expect.any(String) });
+    await expect(agentApp.takeOverPreview(otherAgentA, leadId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(agentApp.takeOverPreview(adminB, leadId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('approving many at once skips the leads the person cannot see, and never approves them', async () => {
+    reviews.approveMany.mockClear();
+    await expect(leads.approveReviews(adminB, { leadIds: [leadId] })).resolves.toMatchObject({ approved: 0, skipped: 1 });
+    await expect(leads.approveReviews(otherAgentA, { leadIds: [leadId] })).resolves.toMatchObject({ approved: 0, skipped: 1 });
+    expect(reviews.approveMany.mock.calls.map((c) => c[2])).toEqual([[], []]);
+    await expect(leads.approveReviews(agentA, { leadIds: [leadId] })).resolves.toMatchObject({ approved: 1, skipped: 0 });
   });
 
   it('a write refused for another agent never reached its service', async () => {

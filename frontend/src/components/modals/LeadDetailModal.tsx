@@ -48,6 +48,7 @@ import { useAssistantOpenLead } from '../assistant/AssistantProvider';
 const HELD_TEXT = {
   DO_NOT_CONTACT: 'the lead is on the do-not-contact list',
   NO_DIALABLE_PHONE: 'there is no phone number to dial; fix it first',
+  COUNTRY_NOT_CONTACTED: 'the number is in a country your office does not contact. Add it on the Call Assistant page (Outreach tab, Countries the AI Contacts), then resume outreach',
   NOT_RELEASABLE: 'the lead is no longer new, or an agent is handling it',
 } as const;
 
@@ -223,7 +224,8 @@ export const LeadDetailModal: React.FC = () => {
   // Esc closes the dossier, like every other dialog — but only the edit form while it is open on top.
   useEffect(() => {
     if (!selectedLeadId || editing) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelectedLeadId(null); };
+    // A popup on top (a merge confirm) takes Escape for itself and marks it handled.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) setSelectedLeadId(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedLeadId, setSelectedLeadId, editing]);

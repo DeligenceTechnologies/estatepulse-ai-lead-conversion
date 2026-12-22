@@ -5,6 +5,8 @@ import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { suppressedPhones } from '@/lead/contact-suppression';
 import { DUPLICATE_REASON } from '@/lead/duplicates/duplicate-reasons';
+import { canonicalEmail, nationalNumber } from '@/lead/duplicates/identity';
+import { DUPLICATE_REASON_PREFIX } from '@/lead/duplicates/merge-rules';
 import { LeadIntakeService, decideMatch } from '@/lead/duplicates/lead-intake.service';
 import { withSurvivors } from '@/lead/duplicates/merged-redirect';
 import type { OutreachRequest } from '@/outreach/schedule';
@@ -12,8 +14,6 @@ import { approveImportRows } from './approval';
 import type { BuiltRow, LeadFields, RowIssue } from './import-rows';
 
 export const DNC_REASON = 'This contact previously opted out — imported as do-not-contact';
-/** Preview note on a row whose phone or email is already a lead's. */
-export const ALREADY_A_LEAD_NOTE = 'Already a lead — this row will be added to that lead\'s history, not imported as a new lead';
 
 const DB_BATCH = 500;
 const CONTACT_CHUNK = 2_000;
@@ -39,6 +39,8 @@ export class RunStats {
   possibleDuplicates = 0;
   /** Rows whose phone or email was already a lead's: attached to that lead, no new lead made. */
   attached = 0;
+  /** Of those, rows that repeated an earlier row of the same import: added to the lead that row made. */
+  repeated = 0;
   autoApproved = 0;
   autoReleased = 0;
   autoHeld: { rowId: string; leadId: string; reason: string }[] = [];
@@ -51,6 +53,35 @@ export class RunStats {
     if (this.errorSample.length < ERROR_SAMPLE_LIMIT) this.errorSample.push({ row, code });
   }
 }
+
+/**
+ * What this import has done so far, across its batches: a later row with the same phone or email
+ * joins the lead an earlier row made (or was added to), and one close to an earlier row is flagged.
+ */
+interface RunIndex {
+  phones: Set<string>;
+  emails: Set<string>;
+  /** Newest first: leads this import made or added to, under the keys its rows brought. */
+  leads: { id: string; normalizedPhone: string | null; normalizedEmail: string | null; dncStatus: boolean }[];
+  /** Leads this import made. */
+  created: Set<string>;
+  inboxes: Set<string>;
+  nationals: Set<string>;
+}
+
+const newRun = (): RunIndex => ({ phones: new Set(), emails: new Set(), leads: [], created: new Set(), inboxes: new Set(), nationals: new Set() });
+const copyRun = (r: RunIndex): RunIndex => ({
+  phones: new Set(r.phones),
+  emails: new Set(r.emails),
+  leads: [...r.leads],
+  created: new Set(r.created),
+  inboxes: new Set(r.inboxes),
+  nationals: new Set(r.nationals),
+});
+/** Puts `run` back as `saved` was, in place: the caller's later batches share the same object. */
+const restoreRun = (run: RunIndex, saved: RunIndex): void => {
+  Object.assign(run, copyRun(saved));
+};
 
 interface Tracked {
   id: string;
@@ -97,10 +128,9 @@ export class ImportEngineService {
   ): Promise<void> {
     const tracked = await this.prisma.importRow.findMany({ where: { orgId, leadSourceId: sourceId }, select: TRACKED_FIELDS });
     const known = new Map(tracked.map((t) => [t.rowKey, t]));
-    const runPhones = new Set<string>();
-    const runEmails = new Set<string>();
+    const run = newRun();
     for (let i = 0; i < rows.length; i += DB_BATCH) {
-      await this.persistBatch(orgId, sourceId, defaultConsent, rows.slice(i, i + DB_BATCH), known, runPhones, runEmails, stats, importReason, approve);
+      await this.persistBatch(orgId, sourceId, defaultConsent, rows.slice(i, i + DB_BATCH), known, run, stats, importReason, approve);
     }
   }
 
@@ -110,13 +140,16 @@ export class ImportEngineService {
     defaultConsent: ConsentStatus,
     batch: BuiltRow[],
     known: Map<string, Tracked>,
-    runPhones: Set<string>,
-    runEmails: Set<string>,
+    run: RunIndex,
     stats: RunStats,
     importReason: string,
     approve: Approval | null,
     retried = false,
   ): Promise<void> {
+    // A batch redone after a lost race must start from the run as it was, not from what the failed try added.
+    const before = copyRun(run);
+    const runPhones = run.phones;
+    const runEmails = run.emails;
     const fresh: BuiltRow[] = [];
     const refresh: { row: BuiltRow; tracked: Tracked }[] = [];
     const relink = new Map<string, string>();
@@ -162,9 +195,16 @@ export class ImportEngineService {
       const e = l.normalized_email;
       const others = contacts.filter((c) => c.id !== self && ((p && c.normalizedPhone === p) || (e && c.normalizedEmail === e)));
       const dnc = others.some((c) => c.dncStatus) || Boolean(self && ownDnc.get(self)) || Boolean(p && optedOut.has(p));
-      const duplicate = others.length > 0 || Boolean((p && runPhones.has(p)) || (e && runEmails.has(e)));
+      // Close to a row this import already took: the same inbox written with dots or a +tag, or the
+      // same number under another country code. Not the same key, so not joined: flagged for a person.
+      const inbox = canonicalEmail(e);
+      const national = nationalNumber(p);
+      const near = Boolean((inbox && run.inboxes.has(inbox)) || (national && run.nationals.has(national)));
+      const duplicate = others.length > 0 || near || Boolean((p && runPhones.has(p)) || (e && runEmails.has(e)));
       if (p) runPhones.add(p);
       if (e) runEmails.add(e);
+      if (inbox) run.inboxes.add(inbox);
+      if (national) run.nationals.add(national);
       return { dnc, duplicate };
     };
     const reasons = (dnc: boolean, duplicate: boolean, rest: string[]) => [
@@ -186,15 +226,24 @@ export class ImportEngineService {
     const conflicts: { leadId: string; others: string[] }[] = [];
     let dncCount = 0;
     let dupCount = 0;
+    let repeatCount = 0;
     for (const b of fresh) {
       const p = b.lead!.normalized_phone;
       const e = b.lead!.normalized_email;
-      // `contacts` holds leads already in the database only, so a repeat of a row this run is creating
-      // still comes out as a flagged possible duplicate (assess) rather than attaching to an unsaved lead.
-      const match = decideMatch(p, e, contacts);
+      // The leads this import made or added to come first: a row repeating an earlier row's phone or
+      // email joins that row's lead (folded in after the batch commits, when the lead exists), whether
+      // the earlier row was in this batch or an earlier one.
+      const match = decideMatch(p, e, [...run.leads, ...contacts]);
       if (match.kind === 'match') {
         if (p) runPhones.add(p);
         if (e) runEmails.add(e);
+        const inbox = canonicalEmail(e);
+        const national = nationalNumber(p);
+        if (inbox) run.inboxes.add(inbox);
+        if (national) run.nationals.add(national);
+        if (run.created.has(match.leadId)) repeatCount += 1;
+        const target = run.leads.find((l) => l.id === match.leadId) ?? contacts.find((c) => c.id === match.leadId);
+        run.leads.unshift({ id: match.leadId, normalizedPhone: p, normalizedEmail: e, dncStatus: Boolean(target?.dncStatus) });
         const existing = relink.get(b.key!);
         const trackingId = existing ?? randomUUID();
         attach.push({ row: b, trackingId, leadId: match.leadId, by: match.by });
@@ -219,7 +268,9 @@ export class ImportEngineService {
       if (dnc) dncCount += 1;
       if (duplicate) dupCount += 1;
       const leadId = randomUUID();
-      if (match.kind === 'conflict') conflicts.push({ leadId, others: match.leadIds });
+      if (match.kind === 'conflict') conflicts.push({ leadId, others: [...new Set(match.leadIds)] });
+      run.leads.unshift({ id: leadId, normalizedPhone: p, normalizedEmail: e, dncStatus: dnc });
+      run.created.add(leadId);
       leads.push({
         id: leadId,
         orgId,
@@ -305,12 +356,14 @@ export class ImportEngineService {
           select: TRACKED_FIELDS,
         });
         for (const t of again) known.set(t.rowKey, t);
-        return this.persistBatch(orgId, sourceId, defaultConsent, batch, known, runPhones, runEmails, stats, importReason, approve, true);
+        restoreRun(run, before);
+        return this.persistBatch(orgId, sourceId, defaultConsent, batch, known, run, stats, importReason, approve, true);
       }
       throw error;
     }
     stats.inserted += fresh.length - attach.length;
     stats.attached += attach.length;
+    stats.repeated += repeatCount;
     stats.relinked += relinks.length;
     stats.updated += refreshValues.length;
     stats.dncInherited += dncCount;
@@ -361,49 +414,108 @@ export class ImportEngineService {
   }
 }
 
-/** Which of the candidates' phones and emails already belong to a lead, and whether that lead opted out. */
-export async function contactFlags(prisma: PrismaService, orgId: string, candidates: BuiltRow[]) {
+/** Reasons a preview row is a possible duplicate (all start with "Possible duplicate", like the one stored on the lead). */
+export const SAME_INBOX_AS_ROW = (row: number) => `${DUPLICATE_REASON_PREFIX}: same email inbox as row ${row} (only dots or a +tag differ)`;
+export const SAME_NUMBER_AS_ROW = (row: number) => `${DUPLICATE_REASON_PREFIX}: same number as row ${row}, with a different country code`;
+export const SPLIT_CONTACT = `${DUPLICATE_REASON_PREFIX}: its phone belongs to one lead and its email to another`;
+
+export interface ContactFlags {
+  /** Rows that are possible duplicates (a split match, or close to an earlier row): imported as new leads, flagged. */
+  possible: number;
+  existing: number;
+  repeats: number;
+  optedOut: number;
+  /** What is worth a look before approving, per row. Being a lead already, or repeating a row, is not in here. */
+  reasons: Map<number, string[]>;
+  /** Rows whose phone or email is a lead's: added to that lead, no new lead. */
+  existingRows: Set<number>;
+  /** Rows with the same phone or email as an earlier row of the file: added to that row's lead. Row -> earlier row. */
+  sameAsRow: Map<number, number>;
+}
+
+/**
+ * What importing will do with each candidate row, worked out the way the import does it
+ * (decideMatch, one lead per person) so the preview says what will happen:
+ * - same phone or email as a lead: added to that lead (existingRows);
+ * - same phone or email as an earlier row: added to the lead that row makes (sameAsRow);
+ * - phone one lead's and email another's, or close to an earlier row (same inbox written with dots or
+ *   a +tag, same number under another country code): a new lead, flagged as a possible duplicate;
+ * - opted out before: flagged.
+ */
+export async function contactFlags(prisma: PrismaService, orgId: string, candidates: BuiltRow[]): Promise<ContactFlags> {
   const phones = [...new Set(candidates.map((b) => b.lead!.normalized_phone).filter((p): p is string => !!p))];
   const emails = [...new Set(candidates.map((b) => b.lead!.normalized_email).filter((e): e is string => !!e))];
-  const known = { phones: new Map<string, boolean>(), emails: new Map<string, boolean>() };
+  const select = { id: true, normalizedPhone: true, normalizedEmail: true, dncStatus: true } as const;
+  const found = new Map<string, { id: string; normalizedPhone: string | null; normalizedEmail: string | null; dncStatus: boolean; createdAt?: Date }>();
   for (let i = 0; i < phones.length; i += CONTACT_CHUNK) {
-    const found = await prisma.lead.findMany({
+    const rows = await prisma.lead.findMany({
       where: { orgId, mergedIntoId: null, normalizedPhone: { in: phones.slice(i, i + CONTACT_CHUNK) } },
-      select: { normalizedPhone: true, dncStatus: true },
+      select: { ...select, createdAt: true },
     });
-    for (const f of found) if (f.normalizedPhone) known.phones.set(f.normalizedPhone, (known.phones.get(f.normalizedPhone) ?? false) || f.dncStatus);
+    for (const r of rows) found.set(r.id, r);
   }
   for (let i = 0; i < emails.length; i += CONTACT_CHUNK) {
-    const found = await prisma.lead.findMany({
+    const rows = await prisma.lead.findMany({
       where: { orgId, mergedIntoId: null, normalizedEmail: { in: emails.slice(i, i + CONTACT_CHUNK) } },
-      select: { normalizedEmail: true, dncStatus: true },
+      select: { ...select, createdAt: true },
     });
-    for (const f of found) if (f.normalizedEmail) known.emails.set(f.normalizedEmail, (known.emails.get(f.normalizedEmail) ?? false) || f.dncStatus);
+    for (const r of rows) found.set(r.id, r);
   }
-
+  // Newest first, as the import reads them: old duplicates sharing a key resolve to the newest.
+  const known = [...found.values()].sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
   const suppressed = await suppressedPhones(prisma, orgId, phones);
 
-  const inFile = { phones: new Set<string>(), emails: new Set<string>() };
-  const reasons = new Map<number, string[]>();
-  let possible = 0;
-  let existing = 0;
-  let optedOut = 0;
+  const out: ContactFlags = { possible: 0, existing: 0, repeats: 0, optedOut: 0, reasons: new Map(), existingRows: new Set(), sameAsRow: new Map() };
+  const dncOf = new Map(known.map((l) => [l.id, l.dncStatus]));
+  /** Leads this import makes or adds to, as it goes: "row:<n>" for a row's new lead, a lead id otherwise. */
+  const run: { id: string; normalizedPhone: string | null; normalizedEmail: string | null }[] = [];
+  const firstInbox = new Map<string, number>();
+  const firstNational = new Map<string, number>();
+
   for (const b of candidates) {
     const p = b.lead!.normalized_phone;
     const e = b.lead!.normalized_email;
-    const dnc = Boolean((p && (known.phones.get(p) || suppressed.has(p))) || (e && known.emails.get(e)));
-    // Already a lead: the import attaches the row to it (LeadIntakeService) instead of making another.
-    const isLead = Boolean((p && known.phones.has(p)) || (e && known.emails.has(e)));
-    const duplicate = !isLead && Boolean((p && inFile.phones.has(p)) || (e && inFile.emails.has(e)));
-    if (p) inFile.phones.add(p);
-    if (e) inFile.emails.add(e);
-    if (dnc) optedOut += 1;
-    if (isLead) existing += 1;
-    if (duplicate) possible += 1;
-    const why = [...(dnc ? [DNC_REASON] : []), ...(isLead ? [ALREADY_A_LEAD_NOTE] : []), ...(duplicate ? [DUPLICATE_REASON] : [])];
-    if (why.length) reasons.set(b.rowNumber, why);
+    const why: string[] = [];
+    let dnc = Boolean(p && suppressed.has(p));
+    const match = decideMatch(p, e, [...run, ...known]);
+    if (match.kind === 'match') {
+      if (match.leadId.startsWith('row:')) {
+        out.sameAsRow.set(b.rowNumber, Number(match.leadId.slice(4)));
+        out.repeats += 1;
+      } else {
+        out.existingRows.add(b.rowNumber);
+        out.existing += 1;
+      }
+      dnc ||= Boolean(dncOf.get(match.leadId));
+      // Later rows with this row's other key find the same lead (the import fills it in).
+      run.unshift({ id: match.leadId, normalizedPhone: p, normalizedEmail: e });
+    } else {
+      if (match.kind === 'conflict') {
+        why.push(SPLIT_CONTACT);
+        dnc ||= match.leadIds.some((id) => dncOf.get(id));
+      }
+      const inbox = canonicalEmail(e);
+      const national = nationalNumber(p);
+      const inboxRow = inbox ? firstInbox.get(inbox) : undefined;
+      const nationalRow = national ? firstNational.get(national) : undefined;
+      if (inboxRow !== undefined) why.push(SAME_INBOX_AS_ROW(inboxRow));
+      else if (nationalRow !== undefined) why.push(SAME_NUMBER_AS_ROW(nationalRow));
+      if (why.length) out.possible += 1;
+      const id = `row:${b.rowNumber}`;
+      dncOf.set(id, dnc);
+      run.unshift({ id, normalizedPhone: p, normalizedEmail: e });
+    }
+    const inbox = canonicalEmail(e);
+    const national = nationalNumber(p);
+    if (inbox && !firstInbox.has(inbox)) firstInbox.set(inbox, b.rowNumber);
+    if (national && !firstNational.has(national)) firstNational.set(national, b.rowNumber);
+    if (dnc) {
+      out.optedOut += 1;
+      why.unshift(DNC_REASON);
+    }
+    if (why.length) out.reasons.set(b.rowNumber, why);
   }
-  return { possible, existing, optedOut, reasons };
+  return out;
 }
 
 export function leadColumns(l: LeadFields, externalId: string | null) {

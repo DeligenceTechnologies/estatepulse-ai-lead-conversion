@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Ban,
   CalendarClock,
+  CheckCircle2,
   ChevronRight,
   ClipboardList,
   Contact,
@@ -22,6 +23,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
+import { toast } from 'react-toastify';
 import { useApp } from '../../context/AppContext';
 import { LEADS_CHANGED_EVENT, leadsApi, type LeadStats, type ListLeadsParams, type LiveLead } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -37,6 +39,8 @@ import { followUpReasonLabel, normalizeStatus, statusDot, statusLabel, statusTon
 import { formatDateTime } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
 import { Select } from '../common/Select';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { reviewApprovalsMessage } from '../../utils/leadReview';
 
 /**
  * Lead pipeline — live rows only.
@@ -128,10 +132,11 @@ const sourceIcon = (l: LiveLead): LucideIcon => {
  */
 const attentionReasons = (l: LiveLead): string[] => [
   ...(l.needsReview ? l.reviewReasons : []),
-  // A known phone or email is attached to its lead on arrival; what is left sharing one (older leads, a
-  // phone that is one lead's and an email that is another's) waits on the Duplicates screen to be merged.
-  ...(l.contactLeadCount > 1
-    ? [`${l.contactLeadCount} leads in your pipeline share this phone number or email — review them under Leads → Duplicates to merge them into one.`]
+  // Only while the Duplicates screen still asks about this lead: a pair answered "Not the same
+  // person" (a couple on one phone) stops warning. Said once, when the lead carries no
+  // "Possible duplicate" warning of its own.
+  ...(l.openDuplicates > 0 && !(l.needsReview && l.reviewReasons.some((r) => r.startsWith('Possible duplicate')))
+    ? [`May be the same person as ${l.openDuplicates === 1 ? 'another lead' : `${l.openDuplicates} other leads`} — review it under Leads → Duplicates.`]
     : []),
   // Such a lead must never be auto-dialed. Only said here when the lead carries no warning of
   // its own about the number — otherwise this is the same news twice.
@@ -231,8 +236,8 @@ function outreachLine(o: LiveLead['outreach']): { Icon: LucideIcon; text: string
   }
 }
 
-type Tab = 'all' | LeadTemperature | 'new' | 'booked';
-const TABS: readonly Tab[] = ['all', 'hot', 'warm', 'cold', 'new', 'booked'];
+type Tab = 'all' | 'review' | LeadTemperature | 'new' | 'booked';
+const TABS: readonly Tab[] = ['all', 'review', 'hot', 'warm', 'cold', 'new', 'booked'];
 
 /** Poll cadence while the live stream is connected. Module-level, so it is one stable object. */
 const STREAM_UP_CADENCE = { baseIntervalMs: 60_000, maxIntervalMs: 60_000 } as const;
@@ -261,8 +266,10 @@ function readPageSize(): number {
 }
 
 /** What a tab asks the server for. */
-const TAB_FILTER: Record<Tab, Pick<ListLeadsParams, 'status' | 'temperature'>> = {
+const TAB_FILTER: Record<Tab, Pick<ListLeadsParams, 'status' | 'temperature' | 'needsReview'>> = {
   all: {},
+  // Waiting for a person: imported from a connected app (Google Sheets, HubSpot…), or flagged on arrival.
+  review: { needsReview: true },
   hot: { temperature: 'hot' },
   warm: { temperature: 'warm' },
   cold: { temperature: 'cold' },
@@ -310,9 +317,13 @@ export const LeadsView: React.FC = () => {
   // filter came back empty ("No leads match" beside "Hot (24)").
   const filterKey = JSON.stringify([debouncedSearch, selectedTab, sourceFilter, agentFilter, pageSize]);
   const [pageFilterKey, setPageFilterKey] = useState(filterKey);
+  /** Needs review: the leads ticked for "Approve", and whether the confirm popup is open. */
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirmApprove, setConfirmApprove] = useState(false);
   if (pageFilterKey !== filterKey) {
     setPageFilterKey(filterKey);
     setPage(1);
+    setPicked(new Set());
   }
 
   const params = useMemo<ListLeadsParams>(
@@ -420,6 +431,25 @@ export const LeadsView: React.FC = () => {
 
   // Tab counts cover every lead, not the page on screen; hidden until the first answer arrives.
   const tabCount = (n: number | undefined): string => (stats ? ` (${n ?? 0})` : '');
+
+  // Needs review: ticking and approving many at once. Approving is what the lead's own page does.
+  const reviewing = selectedTab === 'review';
+  const canApprove = reviewing && can('import.approve');
+  const togglePicked = (id: string) =>
+    setPicked((p) => {
+      const next = new Set(p);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allPicked = rows.length > 0 && rows.every((l) => picked.has(l.id));
+  const approvePicked = async () => {
+    const result = await leadsApi.approveReviews([...picked]);
+    toast.success(reviewApprovalsMessage(result));
+    setPicked(new Set());
+    window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
+  };
+  const cols = canApprove ? 8 : 7;
 
   const openLead = (lead: LiveLead) => setSelectedLeadId(lead.id);
 
@@ -546,6 +576,12 @@ export const LeadsView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
           {[
             { id: 'all', icon: null, label: `All Leads${tabCount(stats?.total)}` },
+            // Always there, even at 0: the Sheets notice, Import Review and the help point people to it.
+            {
+              id: 'review',
+              icon: <ShieldAlert className={`w-3.5 h-3.5 ${(stats?.needsReview ?? 0) > 0 ? 'text-amber-400' : 'text-slate-500'}`} />,
+              label: `Needs review${tabCount(stats?.needsReview)}`,
+            },
             { id: 'hot', icon: null, label: `Hot${tabCount(stats?.byTemperature.hot)}` },
             { id: 'warm', icon: null, label: `Warm${tabCount(stats?.byTemperature.warm)}` },
             { id: 'cold', icon: null, label: `Cold${tabCount(stats?.byTemperature.cold)}` },
@@ -629,6 +665,19 @@ export const LeadsView: React.FC = () => {
 
       {/* Leads Table (PRD Section 37) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+        {reviewing && (
+          <div className="px-4 py-3 border-b border-slate-800 bg-amber-500/5 flex flex-col sm:flex-row sm:items-center gap-3">
+            <p className="text-xs text-slate-300 flex-1 leading-relaxed">
+              These leads are not called or texted until someone approves them. Most came from a connected app such as Google
+              Sheets; others were flagged when they arrived. The reason is under each name.
+            </p>
+            {canApprove && (
+              <Button size="sm" icon={<CheckCircle2 />} disabled={picked.size === 0} onClick={() => setConfirmApprove(true)}>
+                {`Approve (${picked.size})`}
+              </Button>
+            )}
+          </div>
+        )}
         {/* `relative` makes this scroller the containing block of the sr-only
             "Actions" label (position: absolute); without it the label sat
             against the page and widened it sideways on phones and tablets. */}
@@ -636,6 +685,17 @@ export const LeadsView: React.FC = () => {
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-slate-950/60 text-slate-500 uppercase font-semibold text-2xs tracking-wider border-b border-slate-800">
               <tr>
+                {canApprove && (
+                  <th className="pl-4 pr-0 py-2.5 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Select every lead on this page"
+                      className="accent-emerald-500 cursor-pointer"
+                      checked={allPicked}
+                      onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((l) => l.id)))}
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-2.5">Lead</th>
                 <th className="px-4 py-2.5">Temperature</th>
                 <th className="px-4 py-2.5">Budget</th>
@@ -652,7 +712,7 @@ export const LeadsView: React.FC = () => {
                 // The first load failed: the banner above says why and offers Retry.
                 // A pulsing skeleton here would read as "still loading" forever.
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={cols} className="px-4 py-12 text-center text-slate-500">
                     Leads could not be loaded.
                   </td>
                 </tr>
@@ -688,6 +748,17 @@ export const LeadsView: React.FC = () => {
                         if (e.key === 'Enter' || e.key === ' ') openLead(lead);
                       }}
                     >
+                      {canApprove && (
+                        <td className="pl-4 pr-0 py-3.5 w-8" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${fullName(lead)}`}
+                            className="accent-emerald-500 cursor-pointer"
+                            checked={picked.has(lead.id)}
+                            onChange={() => togglePicked(lead.id)}
+                          />
+                        </td>
+                      )}
                       {/* Lead: the name, then the number to call (the email when there is none).
                           Anything worth a second look is one icon with the reasons on hover; the
                           dossier has the rest (email, location, timeline, other answers). */}
@@ -705,6 +776,13 @@ export const LeadsView: React.FC = () => {
                         <div className="text-2xs text-slate-400 mt-0.5 truncate max-w-[220px]">
                           {lead.phone || lead.email || <span className="text-slate-600">{DASH}</span>}
                         </div>
+                        {/* Needs review: why, as text, so a phone (no hover) shows it too. */}
+                        {reviewing && lead.reviewReasons.length > 0 && (
+                          <div className="text-2xs text-amber-300/90 mt-1 max-w-[320px] line-clamp-2" title={lead.reviewReasons.join('\n')}>
+                            {lead.reviewReasons[0]}
+                            {lead.reviewReasons.length > 1 && <span className="text-slate-500"> · +{lead.reviewReasons.length - 1} more</span>}
+                          </div>
+                        )}
                       </td>
 
                       {/* Temperature (Hot / Warm / Cold) — no numeric score in Milestone 2 */}
@@ -797,7 +875,7 @@ export const LeadsView: React.FC = () => {
                 })
               ) : stats?.total === 0 && !error ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center space-y-2">
+                  <td colSpan={cols} className="px-4 py-12 text-center space-y-2">
                     <Webhook className="w-6 h-6 text-slate-600 mx-auto" />
                     <div className="text-xs text-slate-400">No live leads yet.</div>
                     <div className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
@@ -807,8 +885,10 @@ export const LeadsView: React.FC = () => {
                 </tr>
               ) : (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
-                    No leads match the selected criteria.
+                  <td colSpan={cols} className="px-4 py-12 text-center text-slate-500">
+                    {reviewing && !debouncedSearch && sourceFilter === 'all' && agentFilter === 'all'
+                      ? 'Nothing is waiting for review.'
+                      : 'No leads match the selected criteria.'}
                   </td>
                 </tr>
               )}
@@ -816,6 +896,20 @@ export const LeadsView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {confirmApprove && (
+        <ConfirmDialog
+          title={`Approve ${picked.size} ${picked.size === 1 ? 'lead' : 'leads'}?`}
+          icon={<CheckCircle2 className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+          confirmLabel={`Approve ${picked.size} ${picked.size === 1 ? 'lead' : 'leads'}`}
+          onConfirm={approvePicked}
+          onCancel={() => setConfirmApprove(false)}
+          onDone={() => setConfirmApprove(false)}
+        >
+          <p>Your new-lead outreach starts for them: the AI calls and texts them within your contact hours.</p>
+          <p className="text-slate-400">A lead without a phone number that can be called, or one that asked not to be contacted, stays paused.</p>
+        </ConfirmDialog>
+      )}
 
       {/* Outside the card: its overflow-hidden would clip the rows-per-page menu, which opens upwards. */}
       {meta && (

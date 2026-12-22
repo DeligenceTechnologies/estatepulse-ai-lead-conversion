@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Copy, GitMerge, History, Inbox, Undo2 } from 'lucide-react';
+import { Copy, GitMerge, History, Inbox, Undo2, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
-import { messageFor } from '../../lib/api';
 import { formatDateTime } from '../../lib/datetime';
 import {
   CHANNEL_LABEL,
@@ -17,8 +16,13 @@ import {
   type LeadSubmission,
 } from '../../utils/duplicatesApi';
 import { Button } from '../common/Button';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { MergeSummary, NotSameSummary } from './MergeSummary';
 
 const box = 'bg-slate-950/60 border border-slate-800 rounded-xl px-4 py-3';
+
+/** The action waiting for the user to confirm it in a popup. */
+type Ask = { kind: 'merge' | 'dismiss'; dup: LeadDuplicate } | { kind: 'undo'; merge: LeadMergeEntry };
 
 /**
  * Who this person is across sources, on the lead's overview:
@@ -31,8 +35,7 @@ export const LeadSourcesPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
   const [dups, setDups] = useState<LeadDuplicate[]>([]);
   const [subs, setSubs] = useState<LeadSubmission[]>([]);
   const [merges, setMerges] = useState<LeadMergeEntry[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [armed, setArmed] = useState<string | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
 
   const load = useCallback(() => {
     leadDuplicates(leadId).then(setDups, () => setDups([]));
@@ -47,20 +50,12 @@ export const LeadSourcesPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
     load();
   }, [load]);
 
-  const act = async (key: string, run: () => Promise<unknown>, done: string) => {
-    if (armed !== key) return setArmed(key);
-    setBusy(key);
-    try {
-      await run();
-      toast.success(done);
-      window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
-      load();
-    } catch (e) {
-      toast.error(messageFor(e));
-    } finally {
-      setBusy(null);
-      setArmed(null);
-    }
+  /** Runs from the popup's Confirm; a failure stays in the popup, which says why. */
+  const act = async (run: () => Promise<unknown>, done: string) => {
+    await run();
+    toast.success(done);
+    window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
+    load();
   };
 
   const original = subs.find((s) => s.isOriginal);
@@ -87,19 +82,16 @@ export const LeadSourcesPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button variant="ghost" size="sm" disabled={busy !== null} loading={busy === `x${d.id}`} onClick={() => void act(`x${d.id}`, () => dismissDuplicate(d.id), 'Marked as different people.')} onBlur={() => setArmed(null)}>
-              {armed === `x${d.id}` ? 'Click again' : 'Not the same'}
+            <Button variant="ghost" size="sm" onClick={() => setAsk({ kind: 'dismiss', dup: d })}>
+              Not the same
             </Button>
             <Button
               size="sm"
               icon={<GitMerge />}
-              disabled={busy !== null}
-              loading={busy === `m${d.id}`}
-              onBlur={() => setArmed(null)}
-              onClick={() => void act(`m${d.id}`, () => mergeDuplicate(d.id, leadId), `Merged — ${d.other.name}'s history is now on this lead.`)}
+              onClick={() => setAsk({ kind: 'merge', dup: d })}
               title="Keep this lead; move the other lead's texts, calls, meetings and sources here"
             >
-              {armed === `m${d.id}` ? 'Click again to merge' : 'Merge into this lead'}
+              Merge into this lead
             </Button>
           </div>
         </div>
@@ -153,19 +145,63 @@ export const LeadSourcesPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
                     variant="outline"
                     size="sm"
                     icon={<Undo2 />}
-                    disabled={busy !== null}
-                    loading={busy === `u${m.id}`}
-                    onBlur={() => setArmed(null)}
                     title="Split the two leads again. Texts and calls since the merge stay on this lead."
-                    onClick={() => void act(`u${m.id}`, () => undoMerge(m.id), 'Merge undone — the two leads are separate again.')}
+                    onClick={() => setAsk({ kind: 'undo', merge: m })}
                   >
-                    {armed === `u${m.id}` ? 'Click again to undo' : 'Undo merge'}
+                    Undo merge
                   </Button>
                 )}
               </li>
             ))}
           </ul>
         </div>
+      )}
+
+      {ask?.kind === 'merge' && (
+        <ConfirmDialog
+          title="Merge into this lead?"
+          icon={<GitMerge className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+          confirmLabel="Confirm merge"
+          confirmIcon={<GitMerge />}
+          onConfirm={() => act(() => mergeDuplicate(ask.dup.id, leadId), `Merged. ${ask.dup.other.name}'s history is now on this lead.`)}
+          onCancel={() => setAsk(null)}
+          onDone={() => setAsk(null)}
+        >
+          <MergeSummary keep={null} remove={ask.dup.other} undoHint="You can undo this later, under “Merged into this lead” on this page." />
+        </ConfirmDialog>
+      )}
+      {ask?.kind === 'dismiss' && (
+        <ConfirmDialog
+          title="Not the same person?"
+          icon={<X className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />}
+          confirmLabel="Confirm"
+          onConfirm={() => act(() => dismissDuplicate(ask.dup.id), 'Marked as different people.')}
+          onCancel={() => setAsk(null)}
+          onDone={() => setAsk(null)}
+        >
+          <NotSameSummary other={ask.dup.other.name} />
+        </ConfirmDialog>
+      )}
+      {ask?.kind === 'undo' && (
+        <ConfirmDialog
+          title="Undo this merge?"
+          icon={<Undo2 className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+          confirmLabel="Confirm undo"
+          confirmIcon={<Undo2 />}
+          onConfirm={() => act(() => undoMerge(ask.merge.id), 'Merge undone. The two leads are separate again.')}
+          onCancel={() => setAsk(null)}
+          onDone={() => setAsk(null)}
+        >
+          <ul className="list-disc pl-4 space-y-1">
+            <li>
+              {ask.merge.mergedLead?.name ?? 'The merged lead'} becomes a separate lead again, with the texts, calls, meetings and sources it
+              brought.
+            </li>
+            <li>Details the merge filled in on this lead are taken off again.</li>
+            <li>Texts and calls since the merge stay on this lead.</li>
+            <li>The two are then listed under “Not duplicates”, so they are not suggested again.</li>
+          </ul>
+        </ConfirmDialog>
       )}
     </>
   );

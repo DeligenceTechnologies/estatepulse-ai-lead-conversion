@@ -13,6 +13,7 @@ import { AssignLeadDto } from './dto/assign-lead.dto';
 import { CreateLeadDto } from './dto/create-lead.dto';
 import { SetLeadTimezoneDto } from './dto/set-lead-timezone.dto';
 import { RecordConsentDto } from './dto/record-consent.dto';
+import { LeadIdsDto } from './dto/consent-review.dto';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_REVIEW_REASON } from './consent';
 import { originOf, recordConsent, smsConsentFor, CONSENT_LEAD_FIELDS } from './consent-records';
 import { consentPolicyOf } from '@/compliance/outbound-gate';
@@ -93,7 +94,7 @@ const LEAD_FIELDS = {
 type LeadListRow = Prisma.LeadGetPayload<{ select: typeof LEAD_FIELDS }>;
 
 /** One row of the lead list, as the Leads screen reads it. */
-const toLeadRow = (l: LeadListRow, contactLeadCount: number, outreach?: OutreachEntry) => ({
+const toLeadRow = (l: LeadListRow, openDuplicates: number, outreach?: OutreachEntry) => ({
   id: l.id,
   firstName: l.firstName,
   lastName: l.lastName,
@@ -126,7 +127,12 @@ const toLeadRow = (l: LeadListRow, contactLeadCount: number, outreach?: Outreach
   timezone: leadZone(l),
   customFields: l.customFields,
   submissionCount: l.submissionCount,
-  contactLeadCount,
+  /**
+   * Open pairs on the Duplicates screen this lead is in. Not "leads sharing its phone or email": a
+   * pair answered "Not the same person" (a couple on one phone) must stop warning, or the lead
+   * would point at an empty Duplicates screen for ever.
+   */
+  openDuplicates,
   source: l.leadSource
     ? {
         id: l.leadSource.id,
@@ -195,18 +201,18 @@ export class LeadsController {
         temperature: { type: 'enum', values: Object.values(LeadTemperature) },
         sourceId: { type: 'uuid', field: 'leadSourceId' },
         agentId: { type: 'uuid', field: 'assignedToId' },
+        // All Leads → Needs review, and the Dashboard's "Flagged for review": the same flag both count.
+        needsReview: { type: 'boolean' },
       },
       sortableFields: ['createdAt'] as const,
       defaultSort: [{ createdAt: 'desc' }],
       findMany: (args) => this.prisma.lead.findMany({ ...args, select: LEAD_FIELDS }),
       count: (args) => this.prisma.lead.count(args),
     });
-    const [contactCounts, outreach] = await Promise.all([
-      this.contactLeadCounts(auth, page.data),
-      this.outreachEntries(orgId, page.data.map((l) => l.id)),
-    ]);
+    const ids = page.data.map((l) => l.id);
+    const [duplicates, outreach] = await Promise.all([this.openDuplicateCounts(auth, ids), this.outreachEntries(orgId, ids)]);
 
-    return { data: page.data.map((l) => toLeadRow(l, contactCounts.get(l.id) ?? 1, outreach.get(l.id))), meta: page.meta };
+    return { data: page.data.map((l) => toLeadRow(l, duplicates.get(l.id) ?? 0, outreach.get(l.id))), meta: page.meta };
   }
 
   /** Each listed lead's latest outreach batch entry, if it was ever launched in one. */
@@ -221,7 +227,10 @@ export class LeadsController {
     return new Map(entries.map((e) => [e.lead_id, e]));
   }
 
-  /** Tab counts and the filter options, over every lead in the list, not just the page on screen. */
+  /**
+   * Tab counts and the filter options, over every lead in the list, not just the page on screen.
+   * The same leads the list shows: someone without lead.view_all counts only the leads assigned to them.
+   */
   @Get('stats')
   @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async stats(@CurrentAuth() auth: AuthContext) {
@@ -229,9 +238,10 @@ export class LeadsController {
     // The same leads as the list: the caller's own without lead.view_all, so the counts and the
     // source and agent options never show another agent's leads.
     const where = { ...visibleLeads(auth), ...OUTSIDE_CONSENT_REVIEW } satisfies Prisma.LeadWhereInput;
-    const [byStatusRows, byTemperatureRows, sources, agents] = await Promise.all([
+    const [byStatusRows, byTemperatureRows, needsReview, sources, agents] = await Promise.all([
       this.prisma.lead.groupBy({ by: ['status'], where, _count: { _all: true } }),
       this.prisma.lead.groupBy({ by: ['temperature'], where, _count: { _all: true } }),
+      this.prisma.lead.count({ where: { ...where, needsReview: true } }),
       // A source or an agent is an option once it holds a lead, as before pagination.
       // `code` comes too: names are not unique, so two sources can read the same in a dropdown
       // and only the code tells them apart.
@@ -254,6 +264,7 @@ export class LeadsController {
       byStatus,
       byTemperature,
       total: byStatusRows.reduce((sum, g) => sum + g._count._all, 0),
+      needsReview,
       sources,
       agents: agents.map((a) => ({ id: a.id, name: fullName(a.firstName, a.lastName, 'Unnamed agent') })),
     };
@@ -296,11 +307,11 @@ export class LeadsController {
       }
       throw new AppError('NOT_FOUND', 'No such lead');
     }
-    const [counts, outreach] = await Promise.all([
-      this.contactLeadCounts(auth, [lead]),
+    const [duplicates, outreach] = await Promise.all([
+      this.openDuplicateCounts(auth, [lead.id]),
       this.outreachEntries(auth.organizationId, [lead.id]),
     ]);
-    return toLeadRow(lead, counts.get(lead.id) ?? 1, outreach.get(lead.id));
+    return toLeadRow(lead, duplicates.get(lead.id) ?? 0, outreach.get(lead.id));
   }
 
   /** PUT: the body is the whole desired state, so repeating it changes nothing. */
@@ -317,6 +328,20 @@ export class LeadsController {
       assignmentType: AssignmentType.manual,
       reason: 'Assigned manually',
     });
+  }
+
+  /**
+   * All Leads → Needs review, many at once: each lead is approved as on its own page. Leads this
+   * person cannot see are skipped, the same rule as one lead.
+   */
+  @Post('review/approve')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
+  async approveReviews(@CurrentAuth() auth: AuthContext, @Body() body: LeadIdsDto) {
+    const visible = await this.prisma.lead.findMany({ where: { id: { in: body.leadIds }, ...visibleLeads(auth) }, select: { id: true } });
+    const ids = new Set(visible.map((l) => l.id));
+    const result = await this.reviews.approveMany(auth.organizationId, auth.userId, body.leadIds.filter((id) => ids.has(id)));
+    return { ...result, skipped: result.skipped + (body.leadIds.length - ids.size) };
   }
 
   /** A person has looked at a lead flagged for review: its reasons clear and, if it can be contacted, outreach starts. */
@@ -417,30 +442,28 @@ export class LeadsController {
   }
 
   /**
-   * How many leads the caller can see share each lead's phone (or email, when it has no phone): the
-   * caller's own without lead.view_all, so it never tells an agent another agent works the same person.
+   * How many open pairs each lead is in on the Duplicates screen, counted the way that screen lists
+   * them for the caller (both leads still live; without lead.view_all, only pairs of two of their own
+   * leads), so it never tells an agent another agent works the same person. A lead in none is left out.
    */
-  private async contactLeadCounts(
-    auth: AuthContext,
-    rows: { id: string; normalizedPhone: string | null; normalizedEmail: string | null }[],
-  ): Promise<Map<string, number>> {
-    const phones = [...new Set(rows.map((r) => r.normalizedPhone).filter((p): p is string => !!p))];
-    const emails = [...new Set(rows.filter((r) => !r.normalizedPhone).map((r) => r.normalizedEmail).filter((e): e is string => !!e))];
-    const [byPhone, byEmail] = await Promise.all([
-      phones.length
-        ? this.prisma.lead.groupBy({ by: ['normalizedPhone'], where: { ...visibleLeads(auth), normalizedPhone: { in: phones } }, _count: { _all: true } })
-        : [],
-      emails.length
-        ? this.prisma.lead.groupBy({ by: ['normalizedEmail'], where: { ...visibleLeads(auth), normalizedEmail: { in: emails } }, _count: { _all: true } })
-        : [],
-    ]);
-    const phoneCount = new Map(byPhone.map((g) => [g.normalizedPhone, g._count._all]));
-    const emailCount = new Map(byEmail.map((g) => [g.normalizedEmail, g._count._all]));
-    return new Map(
-      rows.map((r) => [
-        r.id,
-        (r.normalizedPhone ? phoneCount.get(r.normalizedPhone) : r.normalizedEmail ? emailCount.get(r.normalizedEmail) : 1) ?? 1,
-      ]),
-    );
+  private async openDuplicateCounts(auth: AuthContext, ids: string[]): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (!ids.length) return counts;
+    const pairs = await this.prisma.duplicateCandidate.findMany({
+      where: {
+        orgId: auth.organizationId,
+        status: 'open',
+        leadA: { mergedIntoId: null },
+        leadB: { mergedIntoId: null },
+        OR: [{ leadAId: { in: ids } }, { leadBId: { in: ids } }],
+        ...(canReadAllLeads(auth) ? {} : { AND: [{ leadA: { assignedToId: auth.userId } }, { leadB: { assignedToId: auth.userId } }] }),
+      },
+      select: { leadAId: true, leadBId: true },
+    });
+    const wanted = new Set(ids);
+    for (const p of pairs) {
+      for (const id of [p.leadAId, p.leadBId]) if (wanted.has(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
   }
 }

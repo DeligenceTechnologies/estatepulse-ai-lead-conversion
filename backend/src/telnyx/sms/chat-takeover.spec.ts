@@ -125,6 +125,29 @@ describe('ChatTakeoverService.takeOver', () => {
   });
 });
 
+describe('ChatTakeoverService.preview', () => {
+  it('shows the exact greeting taking over would text, and sends nothing', async () => {
+    const s = setup();
+    expect(await s.svc.preview(auth, 'lead-1')).toEqual({
+      greeting: "Hi Tara, this is Priya from DeligenceDT. I'm taking over from our assistant and will reply to you personally from here.",
+    });
+    expect(s.prisma.lead.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'lead-1', orgId: 'org-1', assignedToId: 'agent-1' } }));
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.prisma.lead.update).not.toHaveBeenCalled();
+  });
+
+  it('null when nothing would be sent: greeting off, opted out, or no phone', async () => {
+    expect(await setup({ greeting: { enabled: false } }).svc.preview(auth, 'lead-1')).toEqual({ greeting: null });
+    const lead = { firstName: 'Priya', lastName: 'Shah', email: 'priya@x.test' };
+    expect(await setup({ lead: { phone: PHONE, dncStatus: true, assignedTo: lead } }).svc.preview(auth, 'lead-1')).toEqual({ greeting: null });
+    expect(await setup({ lead: { phone: null, dncStatus: false, assignedTo: lead } }).svc.preview(auth, 'lead-1')).toEqual({ greeting: null });
+  });
+
+  it('a lead not assigned to this agent is not found', async () => {
+    await expect(setup({ lead: null }).svc.preview(auth, 'lead-1')).rejects.toThrow(/No such lead assigned to you/);
+  });
+});
+
 describe('ChatTakeoverService.handBack', () => {
   it('lets the AI answer again; automation stays paused', async () => {
     const s = setup({ locked: { phone: PHONE, taken_over_by_id: 'agent-1', taken_over_at: new Date() } });

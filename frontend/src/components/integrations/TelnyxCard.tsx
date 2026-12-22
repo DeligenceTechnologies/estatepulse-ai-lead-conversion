@@ -214,7 +214,7 @@ export const TelnyxCard: React.FC = () => {
               <>
                 The AI voice agent runs on <span className="text-slate-200">your own</span> Telnyx
                 account. Add your API key and the number to call from, then create or attach the
-                assistant — after that, prompt and tone are edited on AI Agent settings.
+                assistant — after that, prompt and tone are edited on the Call Assistant page.
               </>
             )}
           </div>

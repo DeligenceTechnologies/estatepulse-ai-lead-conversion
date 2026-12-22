@@ -88,6 +88,13 @@ export class AgentController {
     });
   }
 
+  /** What taking over would text the lead (the office's greeting, filled in), or null when nothing is sent. Changes nothing. */
+  @Get('me/leads/:leadId/takeover')
+  @RequirePermissions(PERMISSIONS.CONVERSATION_TAKEOVER)
+  takeOverPreview(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string) {
+    return this.chats.preview(auth, leadId);
+  }
+
   /** Takes over the lead's text chat: the AI stops answering them and no automated call or text reaches them. */
   @Post('me/leads/:leadId/takeover')
   @RequirePermissions(PERMISSIONS.CONVERSATION_TAKEOVER)

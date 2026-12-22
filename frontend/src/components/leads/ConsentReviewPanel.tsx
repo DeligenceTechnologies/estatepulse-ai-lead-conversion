@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Inbox, Loader2, ShieldCheck, UserPen } from 'lucide-react';
+import { AlertTriangle, Inbox, Loader2, ShieldCheck, UserPen, XCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
 import { approveConsent, listConsentReview, rejectConsent, type ConsentReviewItem } from '../../utils/consentReviewApi';
 import { errorText } from '../common/SheetModal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Button, type ButtonVariant } from '../common/Button';
 import { formatDateTime } from '../../lib/datetime';
 
@@ -22,7 +23,8 @@ export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | 'approve' | 'reject'>(null);
-  const [armed, setArmed] = useState<null | 'approve' | 'reject'>(null);
+  /** The decision waiting in the Confirm / Cancel popup. */
+  const [confirming, setConfirming] = useState<null | 'approve' | 'reject'>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -43,12 +45,8 @@ export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({
     void load();
   }, [load]);
 
+  /** Decides the selected leads. Throws on failure, so the popup that asked can show why. */
   const decide = async (what: 'approve' | 'reject') => {
-    if (armed !== what) {
-      setArmed(what);
-      return;
-    }
-    setArmed(null);
     setBusy(what);
     try {
       const ids = [...selected];
@@ -62,8 +60,6 @@ export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({
       setSelected(new Set());
       window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
       await load();
-    } catch (e) {
-      toast.error(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -81,13 +77,12 @@ export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({
   const decisionButton = (what: 'approve' | 'reject', label: string, variant: ButtonVariant) => (
     <Button
       size="sm"
-      variant={armed === what && what === 'reject' ? 'danger' : variant}
+      variant={variant}
       disabled={selected.size === 0 || (busy !== null && busy !== what)}
       loading={busy === what}
-      onClick={() => void decide(what)}
-      onBlur={() => armed === what && setArmed(null)}
+      onClick={() => setConfirming(what)}
     >
-      {armed === what ? `Click again to ${label.toLowerCase()} for ${selected.size}` : `${label} (${selected.size})`}
+      {`${label} (${selected.size})`}
     </Button>
   );
 
@@ -96,11 +91,6 @@ export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-xs text-slate-400 flex-1 min-w-[16rem]">
           Leads added by hand without the consent box ticked, and leads your consent setting holds until consent is on record. The AI does not call or text them until you mark their consent.
-          {selected.size > 0 && armed === 'approve' && (
-            <span className="block text-amber-300 mt-1">
-              By confirming, you state these leads gave prior express written consent to be called and texted, including by an AI assistant.
-            </span>
-          )}
         </p>
         {decisionButton('reject', 'Reject', 'danger-soft')}
         {decisionButton('approve', 'Mark consent given', 'primary')}
@@ -183,6 +173,34 @@ export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({
             ))}
           </tbody>
         </table>
+      )}
+      {confirming === 'approve' && (
+        <ConfirmDialog
+          title={`Mark consent given for ${plural(selected.size)}?`}
+          icon={<ShieldCheck className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+          confirmLabel="Confirm consent"
+          onConfirm={() => decide('approve')}
+          onCancel={() => setConfirming(null)}
+          onDone={() => setConfirming(null)}
+        >
+          <p className="text-amber-200">
+            By confirming, you state these leads gave prior express written consent to be called and texted, including by an AI assistant.
+          </p>
+          <p>They move to All Leads and the AI outreach starts for them.</p>
+        </ConfirmDialog>
+      )}
+      {confirming === 'reject' && (
+        <ConfirmDialog
+          title={`Reject ${plural(selected.size)}?`}
+          icon={<XCircle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />}
+          confirmLabel={`Reject ${plural(selected.size)}`}
+          tone="danger"
+          onConfirm={() => decide('reject')}
+          onCancel={() => setConfirming(null)}
+          onDone={() => setConfirming(null)}
+        >
+          <p>They are closed and never called or texted.</p>
+        </ConfirmDialog>
       )}
     </div>
   );

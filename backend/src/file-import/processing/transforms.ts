@@ -1,5 +1,6 @@
 import parsePhoneNumberFromString from 'libphonenumber-js';
 import { canonicalZone } from '@/common/utils/lead-timezone';
+import { normalizePhone } from '@/lead/duplicates/identity';
 import { isValidEmail } from '@/common/utils/email';
 import { isTimeZone } from '@/common/utils/zoned-time';
 
@@ -71,16 +72,31 @@ function splitName(input: string, part: 'first' | 'last'): string | null {
   return tokens.length > 1 ? tokens.slice(1).join(' ') : null;
 }
 
-function parseMoney(raw: string): number | null {
-  const m = raw.match(/([\d]+(?:[.,]\d+)?)\s*([kKmM])?/);
-  if (!m) return null;
-  const n = Number(m[1].replace(/,/g, ''));
+/**
+ * One amount as people type it: "1,000,000", "1000000.50", "45,00,000", "1.5", with an optional
+ * "k" or "m"/"million". Every comma group is part of the number: reading only the first one made
+ * "$1,000,000" a thousand dollars. A letter right after a k or m ("MXN") means it is not a suffix.
+ */
+const AMOUNT = /(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|thousand|mm|m|mil|million)?(?![a-z])/gi;
+
+function amountOf(digits: string, suffix: string | undefined): number | null {
+  const n = Number(digits.replace(/,/g, ''));
   if (!Number.isFinite(n)) return null;
-  const suffix = m[2]?.toLowerCase();
-  if (suffix === 'k') return Math.round(n * 1_000);
-  if (suffix === 'm') return Math.round(n * 1_000_000);
+  const s = suffix?.toLowerCase();
+  if (s === 'k' || s === 'thousand') return Math.round(n * 1_000);
+  if (s === 'm' || s === 'mm' || s === 'mil' || s === 'million') return Math.round(n * 1_000_000);
   return Math.round(n);
 }
+
+function parseMoney(raw: string): number | null {
+  const m = new RegExp(AMOUNT.source, 'i').exec(raw);
+  return m ? amountOf(m[1], m[2]) : null;
+}
+
+/** Dollars are what the app shows. Any other currency is kept as typed, never converted, and said so. */
+const OTHER_CURRENCY = /[£€¥₹₩₽₱₦]|\b(GBP|EUR|INR|AUD|NZD|JPY|CNY|RMB|MXN|CHF|SGD|HKD|AED|ZAR|BRL|Rs\.?)\b/i;
+/** "-50000", "– $50,000", "(50,000)": a negative amount, which no budget is. */
+const NEGATIVE = /^\s*(?:[-−–]\s*[$£€]?\s*\d|\(\s*[$£€]?\s*\d[\d,.]*\s*\)\s*$)/;
 
 function parseRange(raw: string, part: 'min' | 'max'): TransformResult {
   const text = raw.trim();
@@ -88,28 +104,45 @@ function parseRange(raw: string, part: 'min' | 'max'): TransformResult {
 
   if (/not sure|unsure|don'?t know|flexible|n\/?a/i.test(text)) return { value: null };
 
+  if (NEGATIVE.test(text)) return { value: null, warning: `"${text}" is a negative amount, so the budget was left empty` };
+
   const openLow = /^(under|below|less than|up to|<)/i.test(text);
   const openHigh = /(\+|and (up|above)|or more|plus)\s*$/i.test(text) || /^(over|above|more than|>)/i.test(text);
 
-  const numbers = Array.from(text.matchAll(/\$?\s*([\d][\d.,]*)\s*([kKmM])?/g))
-    .map((m) => parseMoney(`${m[1]}${m[2] ?? ''}`))
-    .filter((n): n is number => n !== null);
+  const found = Array.from(text.matchAll(AMOUNT)).map((m) => ({ digits: m[1], suffix: m[2] }));
+  // "300-450k", "1-1.5M": the suffix is written once, on the upper end, and belongs to both.
+  if (found.length === 2 && !found[0].suffix && found[1].suffix && Number(found[0].digits.replace(/,/g, '')) < Number(found[1].digits.replace(/,/g, ''))) {
+    found[0].suffix = found[1].suffix;
+  }
+  const numbers = found.map((f) => amountOf(f.digits, f.suffix)).filter((n): n is number => n !== null);
 
-  if (numbers.length === 0) return { value: null };
+  if (numbers.length === 0) return { value: null, warning: `Could not read an amount from "${text}"` };
+
+  const currency = OTHER_CURRENCY.exec(text)?.[0];
+  const foreign = currency ? `"${text}" is not in dollars (${currency}); saved as the same number without converting` : undefined;
 
   if (numbers.length === 1) {
     const n = numbers[0];
-    if (openLow) return { value: part === 'min' ? 0 : n };
+    if (openLow) return { value: part === 'min' ? 0 : n, warning: foreign };
     if (openHigh) {
       return part === 'min'
-        ? { value: n }
-        : { value: Math.round(n * 1.5), warning: 'Open-ended budget; max estimated at 1.5x' };
+        ? { value: n, warning: foreign }
+        : { value: Math.round(n * 1.5), warning: foreign ?? `"${text}" has no upper limit, so the max was set to 1.5 times ${n.toLocaleString('en-US')}` };
     }
-    return { value: n };
+    return { value: n, warning: foreign };
   }
 
   const sorted = [...numbers].sort((a, b) => a - b);
-  return { value: part === 'min' ? sorted[0] : sorted[sorted.length - 1] };
+  return { value: part === 'min' ? sorted[0] : sorted[sorted.length - 1], warning: foreign };
+}
+
+/** A budget cell read as a min and a max (a single amount is both), with what the owner should check. */
+export function parseBudget(raw: string): { min: number | null; max: number | null; range: boolean; warnings: string[] } {
+  const min = parseRange(raw, 'min');
+  const max = parseRange(raw, 'max');
+  const warnings = [...new Set([min.warning, max.warning].filter((w): w is string => Boolean(w)))];
+  const asNumber = (v: TransformResult['value']) => (typeof v === 'number' ? v : null);
+  return { min: asNumber(min.value), max: asNumber(max.value), range: asNumber(min.value) !== asNumber(max.value), warnings };
 }
 
 export function applyTransform(
@@ -143,8 +176,8 @@ export function applyTransform(
       // from — the same ten digits are valid in dozens of countries — so guessing one turns
       // a reachable lead into an unreachable number that still looks right. Leaving it
       // unparsed is what flags the row for review and keeps it out of the dialler.
-      const parsed = parsePhoneNumberFromString(scalarText);
-      if (!parsed?.isValid()) {
+      const number = normalizePhone(scalarText);
+      if (!number) {
         return {
           value: scalarText,
           warning: scalarText.trim().startsWith('+')
@@ -152,7 +185,7 @@ export function applyTransform(
             : `"${scalarText}" has no country code, so we cannot tell which country it is from — add one, e.g. +1 512 555 0100`,
         };
       }
-      return { value: parsed.number };
+      return { value: number };
     }
 
     case 'timezone': {

@@ -7,19 +7,21 @@ const LEAD = {
   automationPaused: true,
   dncStatus: false,
   normalizedPhone: '+14155550100' as string | null,
+  phone: '+14155550100' as string | null,
 };
 
 /** The service with just enough Prisma to see what it writes; `releases` is what the guarded unpause answers. */
-const setup = (lead: Partial<typeof LEAD> | null = {}, releases = true) => {
+const setup = (lead: Partial<typeof LEAD> | null = {}, releases = true, contactCountries: string[] | null = null) => {
   const update = vi.fn().mockResolvedValue({});
   const queryRaw = vi.fn().mockResolvedValue(releases ? [{ id: 'lead-1' }] : []);
   const findFirst = vi.fn().mockResolvedValue(lead && { ...LEAD, ...lead });
-  const tx = { lead: { findFirst, update }, $queryRaw: queryRaw };
+  const organizationSetting = { findUnique: vi.fn().mockResolvedValue(contactCountries && { contactCountries }) };
+  const tx = { lead: { findFirst, update }, organizationSetting, $queryRaw: queryRaw };
   const prisma = { $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)) };
   const audit = { record: vi.fn() };
   const state = { quietly: vi.fn() };
   const service = new LeadReviewService(prisma as never, audit as never, state as never);
-  return { service, findFirst, update, audit, approve: () => service.approve('org-1', 'user-1', 'lead-1') };
+  return { service, findFirst, update, audit, queryRaw, approve: () => service.approve('org-1', 'user-1', 'lead-1') };
 };
 
 describe('approving a lead held for review', () => {
@@ -50,7 +52,55 @@ describe('approving a lead held for review', () => {
     await expect(setup({ normalizedPhone: null }, false).approve()).resolves.toEqual({ released: false, held: 'NO_DIALABLE_PHONE' });
   });
 
+  test('a lead whose number is in a country the office does not contact is approved but stays paused, and says why', async () => {
+    const s = setup({ phone: '+919876543210', normalizedPhone: '+919876543210' });
+    await expect(s.approve()).resolves.toEqual({ released: false, held: 'COUNTRY_NOT_CONTACTED' });
+    expect(s.update).toHaveBeenCalledWith({ where: { id: 'lead-1' }, data: { needsReview: false, reviewReasons: [] } });
+    expect(s.queryRaw).not.toHaveBeenCalled();
+  });
+
+  test('once the office contacts that country, approving it lets outreach start', async () => {
+    const s = setup({ phone: '+919876543210', normalizedPhone: '+919876543210' }, true, ['US', 'CA', 'IN']);
+    await expect(s.approve()).resolves.toEqual({ released: true, held: null });
+  });
+
   test('a lead flagged mid-outreach was never held, so nothing is reported held', async () => {
     await expect(setup({ automationPaused: false }, false).approve()).resolves.toEqual({ released: false, held: null });
+  });
+});
+
+describe('approving many leads at once (All Leads → Needs review)', () => {
+  test('approves each, counts releases and holds, and skips one no longer waiting', async () => {
+    const leads: Record<string, Partial<typeof LEAD> | null> = {
+      a: {},
+      b: { normalizedPhone: null },
+      c: { needsReview: false },
+      d: null,
+    };
+    const update = vi.fn().mockResolvedValue({});
+    let current = '';
+    const findFirst = vi.fn(async ({ where }: { where: { id: string } }) => {
+      current = where.id;
+      const l = leads[where.id];
+      return l && { ...LEAD, ...l };
+    });
+    // Only a lead with a phone is released by the guarded unpause.
+    const queryRaw = vi.fn(async () => (leads[current]?.normalizedPhone === null ? [] : [{ id: current }]));
+    const tx = { lead: { findFirst, update }, organizationSetting: { findUnique: vi.fn(async () => null) }, $queryRaw: queryRaw };
+    const prisma = { $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)) };
+    const service = new LeadReviewService(prisma as never, { record: vi.fn() } as never, { quietly: vi.fn() } as never);
+
+    await expect(service.approveMany('org-1', 'user-1', ['a', 'b', 'c', 'd'])).resolves.toEqual({
+      approved: 2,
+      released: 1,
+      held: { NO_DIALABLE_PHONE: 1 },
+      skipped: 2,
+    });
+  });
+
+  test('a real failure is not swallowed', async () => {
+    const prisma = { $transaction: vi.fn(async () => Promise.reject(new Error('database down'))) };
+    const service = new LeadReviewService(prisma as never, { record: vi.fn() } as never, { quietly: vi.fn() } as never);
+    await expect(service.approveMany('org-1', 'user-1', ['a'])).rejects.toThrow(/database down/);
   });
 });

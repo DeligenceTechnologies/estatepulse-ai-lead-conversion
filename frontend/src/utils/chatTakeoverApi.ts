@@ -12,6 +12,10 @@ export interface TakeoverState {
   takenOverAt: string | null;
 }
 
+/** What taking over would text the lead (the office's greeting, filled in); null when nothing is sent. Changes nothing. */
+export const takeOverPreview = (leadId: string): Promise<{ greeting: string | null }> =>
+  apiFetch<{ greeting: string | null }>(`/agents/me/leads/${leadId}/takeover`, { auth: true });
+
 /** Takes over the lead's text chat: the AI stops answering them and no automated call or text reaches them. */
 export const takeOverChat = (leadId: string): Promise<TakeoverState> =>
   apiFetch<TakeoverState>(`/agents/me/leads/${leadId}/takeover`, { method: 'POST', auth: true });

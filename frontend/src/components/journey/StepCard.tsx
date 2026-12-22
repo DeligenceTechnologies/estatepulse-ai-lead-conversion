@@ -143,7 +143,7 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
                 placeholder="e.g. Second try. They haven’t answered yet, so keep it short and ask if they’re still looking."
                 className={area}
               />
-              <p className="text-2xs text-slate-500">The AI already follows your AI Call Agent instructions. Add anything special about this call.</p>
+              <p className="text-2xs text-slate-500">The AI already follows your Call Assistant instructions. Add anything special about this call.</p>
             </div>
             <StepVoicemailSelect voicemail={p.voicemail} onChange={p.onVoicemail} />
           </div>

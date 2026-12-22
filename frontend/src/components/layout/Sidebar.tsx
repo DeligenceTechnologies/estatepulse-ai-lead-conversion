@@ -133,7 +133,7 @@ export function useAppNav(): NavGroup[] {
         { id: 'leads', label: 'Leads', icon: Users, hint: 'Your leads (or every lead, with Whole office), with status and next step', badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
         { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
         ...(importsOn
-          ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Imported leads, and leads added by hand, to approve before the AI contacts them' }]
+          ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Leads from uploaded files, and leads added by hand, to approve before the AI contacts them' }]
           : consentOn
             ? [{ id: 'consent_review' as const, label: 'Consent Review', icon: ClipboardCheck, hint: 'Leads added by hand that need consent before the AI contacts them' }]
             : []),
@@ -158,7 +158,7 @@ export function useAppNav(): NavGroup[] {
       label: 'Scheduling',
       items: [
         { id: 'appointments', label: 'Appointments', icon: CalendarCheck, hint: 'Meetings booked with leads, by you or the AI agent' },
-        { id: 'my_availability', label: 'Availability', icon: Clock, hint: 'The hours leads can book you' },
+        { id: 'my_availability', label: 'Availability', icon: Clock, hint: 'Your working hours for live call transfers' },
       ],
     },
     {

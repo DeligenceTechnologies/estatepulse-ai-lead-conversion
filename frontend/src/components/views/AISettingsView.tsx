@@ -109,6 +109,13 @@ const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ classN
 
 const TAB_LABEL = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record<TabId, string>;
 
+/**
+ * The tabs whose fields "Save changes" sends. The other tabs hold only cards with their own Save
+ * button, so the bar is not shown there (unless edits from these tabs are still unsaved): a Save
+ * button that saves nothing on screen made people think their outreach texts were saved.
+ */
+const BAR_TABS: ReadonlySet<TabId> = new Set<TabId>(['agent', 'voice', 'data']);
+
 /** Which tab holds each card that other pages link to as /ai-settings#<id>. */
 const HASH_TAB: Record<string, TabId> = {
   'contact-window': 'outreach',
@@ -518,9 +525,9 @@ export const AISettingsView: React.FC = () => {
       setIdentityAdded(saved?.greeting_identity_added ?? false);
       if (!smsEnabled && variablesUrl !== dynamicVarsWebhook) setDynamicVarsWebhook(variablesUrl);
       setSavedRest({ ...sentRest, ...(smsEnabled ? {} : { dynamicVarsWebhook: variablesUrl }) });
-      toast.success('AI agent settings saved & deployed');
+      toast.success('Call Assistant settings saved');
     } catch (err: any) {
-      toast.error(err.message || "Couldn't save your AI agent settings. Please try again.");
+      toast.error(err.message || "Couldn't save your Call Assistant settings. Please try again.");
     } finally {
       setDeploying(false);
     }
@@ -1548,19 +1555,24 @@ export const AISettingsView: React.FC = () => {
             </p>
           </div>
           <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 text-xs text-slate-400 space-y-1">
-            <span className="font-semibold text-slate-200">Strict non-goals enforced in the system prompt:</span>
-            <p>The AI agent never gives legal advice, never guarantees mortgage approval, never makes unverified pricing promises, and escalates to a human whenever uncertain.</p>
+            <span className="font-semibold text-slate-200">Safety lines in your prompt:</span>
+            <p>
+              The starting prompt tells the AI to never give legal advice, never promise mortgage approval, and to hand
+              over to a person when unsure. These are only in the prompt: if you edit it on the Agent &amp; prompt tab,
+              keep these lines.
+            </p>
           </div>
         </div>
         </section>
 
-        {/* Always in reach, on every tab: the one button that deploys the agent's settings. */}
+        {/* In reach on the tabs it saves (BAR_TABS), and on any tab while their edits are unsaved. */}
         {/* Flush with the window bottom even though the page keeps --dock-space free under its
             content for the assistant button; the right padding keeps Save clear of that button and the hint under it. */}
+        {(BAR_TABS.has(tab) || dirty) && (
         <div className="sticky bottom-[calc(var(--dock-space,0px)_*_-1)] z-20 -mx-6 pl-6 pr-[calc(1.5rem_+_var(--dock-space,0px)_*_2)] py-3 bg-slate-950/90 backdrop-blur border-t border-slate-800/80 flex flex-wrap items-center gap-3">
           <p className="text-2xs text-slate-400 flex-1 min-w-[200px] leading-relaxed">
-            Saves the persona, prompt, voice, call and data settings to your live agent. Cards with their own Save button
-            (new-lead outreach, contact rules, questions…) save on their own.
+            Saves the {TAB_LABEL.agent}, {TAB_LABEL.voice} and {TAB_LABEL.data} tabs to your live agent. Cards with their own
+            Save button save on their own.
           </p>
           {dirty && !deploying && (
             <span className="text-2xs font-semibold text-amber-300 flex items-center gap-1.5">
@@ -1578,6 +1590,7 @@ export const AISettingsView: React.FC = () => {
             {deploying ? 'Deploying…' : 'Save changes'}
           </Button>
         </div>
+        )}
 
       </div>
       )}

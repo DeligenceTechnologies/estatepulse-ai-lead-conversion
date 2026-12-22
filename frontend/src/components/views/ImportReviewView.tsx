@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Ban, Eye, FileUp, History, Inbox, PhoneOff } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Ban, CheckCircle2, Eye, FileUp, History, Inbox, PhoneOff, XCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
 import { useLiveEvents } from '../../lib/liveEvents';
@@ -23,6 +24,7 @@ import { OutreachBatches } from '../imports/OutreachBatches';
 import { ImportHistoryModal, SourceBadge } from '../imports/ImportHistoryModal';
 import { KIND_NAME, ReviewLeadDrawer } from '../imports/ReviewLeadDrawer';
 import { errorText } from '../common/SheetModal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Button, IconButton, type ButtonVariant } from '../common/Button';
 import { Select } from '../common/Select';
 import { formatDate } from '../../lib/datetime';
@@ -43,6 +45,7 @@ const clean = (i: ReviewItem): boolean =>
 
 type Tab = 'pending' | 'rejected' | 'outreach' | 'consent';
 
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const card = 'bg-slate-900/90 border border-slate-800 rounded-2xl shadow-lg';
 
 function budget(min: number | null, max: number | null): string {
@@ -166,10 +169,13 @@ export const ImportReviewView: React.FC = () => {
   /** Manual leads added without consent (the "Consent needed" tab). */
   const [consentTotal, setConsentTotal] = useState<number | undefined>(undefined);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The owner ticked or unticked by hand on this tab: reloads keep their choice instead of the default.
+  const touched = useRef(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | 'more' | 'approve' | 'reject'>(null);
-  const [armed, setArmed] = useState<null | 'approve' | 'reject'>(null);
+  /** The decision waiting in the Confirm / Cancel popup. */
+  const [confirming, setConfirming] = useState<null | 'approve' | 'reject'>(null);
   const [upload, setUpload] = useState(false);
   // The row whose details are open in the side panel, or null. Read-only: an imported lead is
   // owned by the file it came from, and corrected there.
@@ -202,7 +208,16 @@ export const ImportReviewView: React.FC = () => {
         setCursor(page.nextCursor);
         setTotals((t) => ({ ...t, [tab]: page.total }));
         // Clean rows start ticked, so one click approves them; the owner unticks what should wait.
-        setSelected(new Set(tab === 'pending' ? page.items.filter(clean).map((i) => i.rowId) : []));
+        // A reload (a live update, or after a decision) keeps the owner's own ticks on the rows still here:
+        // it never ticks rows behind their back.
+        const ids = new Set(page.items.map((i) => i.rowId));
+        setSelected((prev) =>
+          tab !== 'pending'
+            ? new Set()
+            : touched.current
+              ? new Set([...prev].filter((id) => ids.has(id)))
+              : new Set(page.items.filter(clean).map((i) => i.rowId)),
+        );
       }
       setError(null);
     } catch (e) {
@@ -226,11 +241,11 @@ export const ImportReviewView: React.FC = () => {
   );
 
   const switchTab = (t: Tab) => {
+    touched.current = false;
     setTab(t);
     setItems([]);
     setCursor(null);
     setSelected(new Set());
-    setArmed(null);
   };
 
   const more = async () => {
@@ -239,7 +254,8 @@ export const ImportReviewView: React.FC = () => {
     try {
       const page = await reviewQueue({ state: tab === 'rejected' ? 'rejected' : 'pending', sourceId, cursor, limit: 50 });
       setItems((xs) => [...xs, ...page.items]);
-      if (tab === 'pending') setSelected((s) => new Set([...s, ...page.items.filter(clean).map((i) => i.rowId)]));
+      // More rows: their clean ones start ticked, unless the owner already chose by hand.
+      if (tab === 'pending' && !touched.current) setSelected((s) => new Set([...s, ...page.items.filter(clean).map((i) => i.rowId)]));
       setCursor(page.nextCursor);
     } catch (e) {
       setError(errorText(e));
@@ -251,29 +267,45 @@ export const ImportReviewView: React.FC = () => {
   // What the checkboxes can select: rejected rows are read-only here.
   const visibleIds = useMemo(() => (tab === 'pending' ? items.map((i) => i.rowId) : []), [tab, items]);
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
-  const toggle = (id: string) =>
+  /**
+   * The "select all" box: with anything ticked it unticks everything, so "untick all" never turns
+   * into "tick all" (it used to, whenever some rows were unticked); with nothing ticked it ticks
+   * every row shown. Some ticked shows as a dash.
+   */
+  const toggleAll = () => {
+    touched.current = true;
+    setSelected(selected.size > 0 ? new Set() : new Set(visibleIds));
+  };
+  const someSelected = selected.size > 0 && !allSelected;
+  const headerBox = useCallback((el: HTMLInputElement | null) => {
+    if (el) el.indeterminate = someSelected;
+  }, [someSelected]);
+  const toggle = (id: string) => {
+    touched.current = true;
     setSelected((s) => {
       const n = new Set(s);
       if (n.has(id)) n.delete(id);
       else n.add(id);
       return n;
     });
+  };
 
   /**
-   * Two clicks for every decision: the first arms, the second acts. With
-   * outreach scheduling on, approving opens the launch dialog instead.
+   * Every decision is asked first: approving starts real calls and texts, rejecting closes the
+   * leads. With outreach scheduling on, approving opens the launch dialog; otherwise a
+   * Confirm / Cancel popup says what will happen.
    */
-  const decide = async (what: 'approve' | 'reject', choice?: OutreachChoice) => {
-    if (what === 'approve' && outreach && !choice) {
+  const ask = (what: 'approve' | 'reject') => {
+    if (what === 'approve' && outreach) {
       setLaunchError(null);
       setLaunching(true);
       return;
     }
-    if (!choice && armed !== what) {
-      setArmed(what);
-      return;
-    }
-    setArmed(null);
+    setConfirming(what);
+  };
+
+  /** Decides the selected rows. Throws on failure, so the popup that asked can show why. */
+  const decide = async (what: 'approve' | 'reject', choice?: OutreachChoice) => {
     setBusy(what);
     const ids = [...selected];
     try {
@@ -299,14 +331,12 @@ export const ImportReviewView: React.FC = () => {
           ),
         );
       }
+      // Decided: what is left starts from the default again (its clean rows ticked).
+      touched.current = false;
       setSelected(new Set());
       // Approved leads join the Leads list: tell the shell, so its count follows.
       if (what === 'approve') window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
       await load();
-    } catch (e) {
-      // In the launch dialog a refused schedule (a time already past) is shown where it was picked.
-      if (choice) setLaunchError(errorText(e));
-      else toast.error(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -315,13 +345,12 @@ export const ImportReviewView: React.FC = () => {
   const decisionButton = (what: 'approve' | 'reject', label: string, variant: ButtonVariant) => (
     <Button
       size="sm"
-      variant={armed === what && what === 'reject' ? 'danger' : variant}
+      variant={variant}
       disabled={selected.size === 0 || (busy !== null && busy !== what)}
       loading={busy === what}
-      onClick={() => void decide(what)}
-      onBlur={() => armed === what && setArmed(null)}
+      onClick={() => ask(what)}
     >
-      {armed === what ? `Click again to ${label.toLowerCase()} ${selected.size}` : `${label} (${selected.size})`}
+      {`${label} (${selected.size})`}
     </Button>
   );
 
@@ -331,7 +360,14 @@ export const ImportReviewView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-white tracking-tight">Import Review</h2>
           <p className="text-xs text-slate-400">
-            Check imported leads before anyone is contacted. Clean rows are already selected.
+            Check leads from uploaded files before anyone is contacted. Clean rows are already selected.
+          </p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Leads from Google Sheets and other connected apps wait in{' '}
+            <Link to="/leads?tab=review" className="text-slate-300 underline underline-offset-2 hover:text-white">
+              All Leads → Needs review
+            </Link>
+            .
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -340,6 +376,7 @@ export const ImportReviewView: React.FC = () => {
               value={filter}
               onChange={(e) => {
                 setFilter(e.target.value);
+                touched.current = false;
                 setSelected(new Set());
               }}
               className="h-8 bg-slate-950 border border-slate-800 rounded-lg px-3 text-xs text-slate-100 max-w-[16rem] focus:outline-none focus:border-emerald-600"
@@ -409,7 +446,15 @@ export const ImportReviewView: React.FC = () => {
               {selected.size > 0 && (
                 <>
                   <span className="text-2xs font-semibold text-slate-400">{selected.size} selected</span>
-                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setSelected(new Set())}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      touched.current = true;
+                      setSelected(new Set());
+                    }}
+                  >
                     Clear
                   </Button>
                 </>
@@ -464,12 +509,8 @@ export const ImportReviewView: React.FC = () => {
             <div className="@4xl:hidden space-y-2">
               {tab === 'pending' && (
                 <label className="flex items-center gap-2 px-1 text-xs text-slate-400 cursor-pointer w-fit">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))}
-                  />
-                  Select all shown
+                  <input ref={headerBox} type="checkbox" checked={allSelected} onChange={toggleAll} />
+                  {selected.size > 0 ? 'Untick all' : 'Select all shown'}
                 </label>
               )}
               <ul className="grid gap-2 @xl:grid-cols-2" aria-label={tab === 'pending' ? 'Leads waiting for review' : 'Rejected leads'}>
@@ -497,10 +538,12 @@ export const ImportReviewView: React.FC = () => {
                     {tab === 'pending' && (
                       <th className="px-2.5 py-2.5 w-10">
                         <input
+                          ref={headerBox}
                           type="checkbox"
                           checked={allSelected}
-                          onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))}
-                          aria-label="Select all shown"
+                          onChange={toggleAll}
+                          aria-label={selected.size > 0 ? 'Untick all' : 'Select all shown'}
+                          title={selected.size > 0 ? 'Untick all' : 'Select all shown'}
                         />
                       </th>
                     )}
@@ -658,8 +701,35 @@ export const ImportReviewView: React.FC = () => {
           busy={busy === 'approve'}
           error={launchError}
           onClose={() => setLaunching(false)}
-          onConfirm={(choice) => void decide('approve', choice)}
+          // A refused schedule (a time already past) is shown in the dialog, where it was picked.
+          onConfirm={(choice) => void decide('approve', choice).catch((e) => setLaunchError(errorText(e)))}
         />
+      )}
+      {confirming === 'approve' && (
+        <ConfirmDialog
+          title={`Approve ${plural(selected.size, 'lead')}?`}
+          icon={<CheckCircle2 className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+          confirmLabel={`Approve ${plural(selected.size, 'lead')}`}
+          onConfirm={() => decide('approve')}
+          onCancel={() => setConfirming(null)}
+          onDone={() => setConfirming(null)}
+        >
+          <p>Your new-lead outreach starts for them: the AI calls and texts them within your contact hours.</p>
+          <p className="text-slate-400">A lead without a phone number that can be called stays paused.</p>
+        </ConfirmDialog>
+      )}
+      {confirming === 'reject' && (
+        <ConfirmDialog
+          title={`Reject ${plural(selected.size, 'lead')}?`}
+          icon={<XCircle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />}
+          confirmLabel={`Reject ${plural(selected.size, 'lead')}`}
+          tone="danger"
+          onConfirm={() => decide('reject')}
+          onCancel={() => setConfirming(null)}
+          onDone={() => setConfirming(null)}
+        >
+          <p>They are closed and never called or texted. You can still see them on the Rejected tab.</p>
+        </ConfirmDialog>
       )}
       {viewing && (
         <ReviewLeadDrawer
@@ -672,8 +742,8 @@ export const ImportReviewView: React.FC = () => {
       {upload && (
         <FileImportModal
           onClose={() => setUpload(false)}
-          onImported={(b) => {
-            toast.success(`${b.rows?.imported ?? 0} lead${b.rows?.imported === 1 ? '' : 's'} from ${b.name} added for review.`);
+          onImported={() => {
+            // The dialog itself says what the import did (new, approved, waiting, matched, skipped).
             void load();
           }}
         />

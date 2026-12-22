@@ -37,12 +37,12 @@ export function launchProblem(l: Launch): string | null {
  */
 export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; onChange: (l: Launch) => void }> = ({ config, value, onChange }) => {
   const navigate = useNavigate();
-  /** A "Change" link to one AI Settings card: the page scrolls to it and points it out. */
+  /** A "Change" link to one Call Assistant card: the page scrolls to it and points it out. */
   const change = (card: 'contact-window' | 'call-capacity' | 'call-pacing', where: string) => (
     <Button
       variant="link"
       onClick={() => navigate({ pathname: pathForView('ai_settings'), hash: card })}
-      title={`Change in AI Settings → ${where}`}
+      title={`Change in Call Assistant → ${where}`}
     >
       Change
     </Button>

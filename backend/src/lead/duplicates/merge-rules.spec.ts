@@ -132,8 +132,8 @@ describe('resolveMerge', () => {
   it('widens the history dates and adds up submissions', () => {
     expect(out).toMatchObject({ firstContactAt: merged.firstContactAt, lastContactAt: survivor.lastContactAt, submissionCount: 3 });
   });
-  it('answers the possible-duplicate note and keeps the others', () => {
-    expect(out.reviewReasons).toEqual(['Phone: x']);
+  it('keeps every review reason; the possible-duplicate note is answered after the pairs are settled', () => {
+    expect(out.reviewReasons).toEqual(['Possible duplicate: another lead has the same phone or email', 'Phone: x']);
   });
   it('unions custom fields (survivor wins) and joins memory notes', () => {
     expect(out.customFields).toEqual({ a: 1, b: 3 });

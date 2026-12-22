@@ -21,6 +21,30 @@ export class DuplicateScannerService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  private readonly scanning = new Map<string, boolean>();
+
+  /**
+   * A whole-organization scan in the background, after an import made leads. One at a time per
+   * organization: asked again while one runs, it runs once more after it, never twice at once.
+   */
+  scanOrgSoon(orgId: string): void {
+    if (this.scanning.has(orgId)) {
+      this.scanning.set(orgId, true);
+      return;
+    }
+    this.scanning.set(orgId, false);
+    void (async () => {
+      try {
+        do {
+          this.scanning.set(orgId, false);
+          await this.scanOrg(orgId).catch((error) => this.logger.warn(`duplicate scan of org ${orgId}: ${(error as Error).message}`));
+        } while (this.scanning.get(orgId));
+      } finally {
+        this.scanning.delete(orgId);
+      }
+    })();
+  }
+
   /** For bookkeeping that must never fail the work that triggered it. */
   scanLeadQuietly(orgId: string, leadId: string): void {
     this.scanLead(orgId, leadId).catch((error) => this.logger.warn(`duplicate scan of lead ${leadId}: ${(error as Error).message}`));

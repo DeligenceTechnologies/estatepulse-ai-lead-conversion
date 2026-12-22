@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Ban, Bot, Search, UserRound } from 'lucide-react';
+import { AlertTriangle, Ban, Bot, Loader2, Search, UserRound } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { friendly, messageFor } from '../../lib/api';
 import { useLiveEvents } from '../../lib/liveEvents';
 import { useLiveQuery } from '../../lib/useLiveQuery';
-import { confirmToast } from '../../lib/toast';
-import { handBackChat, takeOverChat } from '../../utils/chatTakeoverApi';
+import { handBackChat, takeOverChat, takeOverPreview } from '../../utils/chatTakeoverApi';
 import {
   listMessages,
   pageConversations,
@@ -22,6 +21,7 @@ import { MessageThread } from '../conversations/MessageThread';
 import { PageLoader } from '../common/PageLoader';
 import { ChatComposer } from '../conversations/ChatComposer';
 import { Button } from '../common/Button';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 /** Threads per page of the list. */
 const PAGE_SIZE = 50;
@@ -111,26 +111,37 @@ export const ConversationsView: React.FC = () => {
   const mine = Boolean(current?.takenOver && current.takenOver.byId === user?.id);
 
   const [switching, setSwitching] = useState(false);
+  /** The lead whose takeover waits in the Confirm / Cancel popup. */
+  const [askingTakeover, setAskingTakeover] = useState<string | null>(null);
+
+  /** Hands back at once; taking over is asked first, because it texts the lead and stops all outreach. */
   const toggleTakeover = async () => {
     if (!current || switching) return;
-    if (
-      !mine &&
-      !(await confirmToast(
-        'Take over this chat? The AI stops answering this lead and every automated call and text to them stops. If you hand it back later, the AI answers their texts again, but automated outreach stays off.',
-        'Take over',
-      ))
-    ) {
+    if (!mine) {
+      setAskingTakeover(current.leadId);
       return;
     }
     setSwitching(true);
     try {
-      await (mine ? handBackChat(current.leadId) : takeOverChat(current.leadId));
-      toast.success(mine ? 'The AI is answering this lead again.' : 'You are now texting this lead. The AI and automated outreach are off.');
+      await handBackChat(current.leadId);
+      toast.success('The AI is answering this lead again.');
+      threadsQuery.refresh();
+    } catch (e) {
+      toast.error(messageFor(e));
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  /** Runs from the popup, which shows a failure itself. */
+  const takeOver = async (leadId: string) => {
+    setSwitching(true);
+    try {
+      await takeOverChat(leadId);
+      toast.success('You are now texting this lead. The AI and automated outreach are off.');
       threadsQuery.refresh();
       // Taking over may have texted the lead the office's greeting.
       messagesQuery.refresh();
-    } catch (e) {
-      toast.error(messageFor(e));
     } finally {
       setSwitching(false);
     }
@@ -347,6 +358,62 @@ export const ConversationsView: React.FC = () => {
           </div>
         )}
       </div>
+      {askingTakeover && (
+        <TakeoverConfirm
+          leadId={askingTakeover}
+          onConfirm={() => takeOver(askingTakeover)}
+          onClose={() => setAskingTakeover(null)}
+        />
+      )}
     </div>
+  );
+};
+
+/**
+ * "Take over this chat?" with what really happens: the text the lead gets right away (the
+ * office's greeting, asked of the server so it is the exact words), and that outreach stays off.
+ */
+const TakeoverConfirm: React.FC<{ leadId: string; onConfirm: () => Promise<unknown>; onClose: () => void }> = ({ leadId, onConfirm, onClose }) => {
+  /** loading, then the greeting (null: nothing is sent), or unknown when the preview failed. */
+  const [preview, setPreview] = useState<{ state: 'loading' } | { state: 'known'; greeting: string | null } | { state: 'unknown' }>({ state: 'loading' });
+  useEffect(() => {
+    let live = true;
+    takeOverPreview(leadId)
+      .then((r) => live && setPreview({ state: 'known', greeting: r.greeting }))
+      // Not knowing the words must not block the takeover: it only says a text may go out.
+      .catch(() => live && setPreview({ state: 'unknown' }));
+    return () => {
+      live = false;
+    };
+  }, [leadId]);
+
+  return (
+    <ConfirmDialog
+      title="Take over this chat?"
+      icon={<UserRound className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+      confirmLabel="Take over"
+      onConfirm={onConfirm}
+      onCancel={onClose}
+      onDone={onClose}
+    >
+      <p>The AI stops answering this lead, and all automated calls and texts to them stop.</p>
+      {preview.state === 'loading' ? (
+        <p className="flex items-center gap-1.5 text-slate-400">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking what the lead will be told…
+        </p>
+      ) : preview.state === 'unknown' ? (
+        <p className="text-slate-400">Your office may text the lead a short greeting from you when you take over.</p>
+      ) : preview.greeting ? (
+        <div>
+          <p className="font-semibold text-slate-200">This text goes to the lead right away, from you:</p>
+          <p className="mt-1 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-slate-200 whitespace-pre-wrap">{preview.greeting}</p>
+        </div>
+      ) : (
+        <p className="text-slate-400">No text is sent to the lead when you take over.</p>
+      )}
+      <p className="text-slate-400">
+        If you hand the chat back later, the AI answers their texts again, but automated calls, texts and follow-ups stay off.
+      </p>
+    </ConfirmDialog>
   );
 };

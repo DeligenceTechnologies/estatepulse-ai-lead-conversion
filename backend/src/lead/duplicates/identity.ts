@@ -6,11 +6,37 @@ import parsePhoneNumberFromString from 'libphonenumber-js';
  * ("+1 (555) 010-2000" and "+15550102000") is one key, and an inbound text (E.164 from Telnyx) finds them.
  */
 
+/**
+ * "1-214-555-0146", "1 (214) 555-0146", "1.214.555.0146": a North American number written with its
+ * country code 1 but no "+". The 1 is the country code, so this reads it rather than guessing one.
+ * Separators are required: eleven bare digits starting with 1 are also a Chinese mobile number.
+ */
+const NANP_WITH_1 = /^1(?:[\s.-]+\(?\d{3}\)?|\s*\(\d{3}\))[\s.-]*\d{3}[\s.-]*\d{4}$/;
+
 /** E.164 when libphonenumber reads the number end to end; null when nobody could dial it. No country is assumed. */
 export function normalizePhone(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  const parsed = parsePhoneNumberFromString(raw.trim());
-  return parsed?.isValid() ? parsed.number : null;
+  const text = raw.trim();
+  const parsed = parsePhoneNumberFromString(text);
+  if (parsed?.isValid()) return parsed.number;
+  if (NANP_WITH_1.test(text)) {
+    const withPlus = parsePhoneNumberFromString(`+${text.replace(/\D/g, '')}`);
+    if (withPlus?.isValid()) return withPlus.number;
+  }
+  return null;
+}
+
+/**
+ * The digits a number written without a country code could be, to compare with national numbers:
+ * as typed, and without a leading trunk 0 ("020 7946 0123" is 20 7946 0123 in the UK).
+ */
+export function bareDigits(raw: string | null | undefined): string[] {
+  const digits = (raw ?? '').replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15) return [];
+  const out = new Set([digits]);
+  const noTrunk = digits.replace(/^0+/, '');
+  if (noTrunk.length >= 7) out.add(noTrunk);
+  return [...out];
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

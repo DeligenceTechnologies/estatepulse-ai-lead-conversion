@@ -370,7 +370,7 @@ export interface ContactRulesView {
   limits: ContactLimits;
 }
 
-/** The office's contact rules (AI Call Agent → Outreach), read-only, for the builder. */
+/** The office's contact rules (Call Assistant → Outreach), read-only, for the builder. */
 export function contactRulesOf(g: Guardrails | null | undefined): ContactRulesView {
   const { from, to } = contactWindowOf(g ?? {});
   return {

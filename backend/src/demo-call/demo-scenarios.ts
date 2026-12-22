@@ -222,7 +222,7 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
     slug: 'rental-qualification',
     label: 'Rental Qualification',
     summary: 'Pre-qualifies a renter and books a viewing',
-    description: 'The AI calls a rental enquiry, checks move-in date, budget, income, occupants and pets, and books a viewing.',
+    description: 'The AI calls a rental inquiry, checks move-in date, budget, income, occupants and pets, and books a viewing.',
     example: '“I need a 2-bedroom from next month, my budget is about $2,000, and I have a small dog.”',
     icon: 'key',
     // Not offered on the homepage for now: turn it on in the table to offer it.
@@ -346,10 +346,10 @@ export const DEFAULT_SCENARIOS: DemoScenarioRecord[] = [
   {
     slug: 'live-actions',
     label: 'Real-Time Actions During Calls',
-    summary: 'Sends texts and honours opt-outs live',
+    summary: 'Sends texts and honors opt-outs live',
     description:
-      'Watch RealtyVA work in the background while you talk:  texts you what you ask for, and honours a do-not-contact request on the spot.',
-    example: '“ Then try: “Please stop calling me.”',
+      'Watch RealtyVA work in the background while you talk: it texts you what you ask for, and honors a do-not-contact request on the spot.',
+    example: '“Text me a summary of what I’m looking for.” Then try: “Please stop calling me.”',
     icon: 'zap',
     enabled: true,
     sortOrder: 70,

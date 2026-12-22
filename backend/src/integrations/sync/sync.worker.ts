@@ -15,6 +15,7 @@ import { NangoError, NangoService } from '../nango/nango.service';
 import { PrimarySyncService } from '../primary/primary-sync.service';
 import type { PrimaryJobData } from '../primary/primary.types';
 import { ProvidersService } from '../providers/providers.service';
+import { DuplicateScannerService } from '@/lead/duplicates/duplicate-scanner.service';
 import { LeadImporterService } from './lead-importer.service';
 
 /** Stats are written back every this many pages, so a long run shows progress. */
@@ -49,6 +50,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     private readonly events: EventsBus,
     private readonly config: ConfigService<NangoEnv, true>,
     private readonly primary: PrimarySyncService,
+    private readonly scanner: DuplicateScannerService,
   ) {
     super();
   }
@@ -211,6 +213,8 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
     }
     if (stats.created || stats.attached) {
       this.events.publish({ organizationId: connection.orgId, type: 'lead.created', leadSourceId: connection.leadSourceId });
+      // New leads close to existing ones (same inbox, other country code) show on Duplicates now, not tonight.
+      if (stats.created) this.scanner.scanOrgSoon(connection.orgId);
     }
     return stats;
   }

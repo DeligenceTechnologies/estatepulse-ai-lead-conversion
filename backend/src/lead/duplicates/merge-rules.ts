@@ -164,7 +164,7 @@ export const MERGE_LEAD_SELECT = {
 
 export type MergeLead = Prisma.LeadGetPayload<{ select: typeof MERGE_LEAD_SELECT }>;
 
-/** Reasons a merge settles, so they are not carried onto the survivor. */
+/** The start of every "possible duplicate" review reason; answered by duplicate-note.ts once no open pair is left. */
 export const DUPLICATE_REASON_PREFIX = 'Possible duplicate';
 
 /**
@@ -177,9 +177,10 @@ export function resolveMerge(survivor: MergeLead, merged: MergeLead): Prisma.Lea
   const firstCameFrom = merged.createdAt < survivor.createdAt ? merged : survivor;
   const consentFrom = CONSENT_RANK[merged.consentStatus] > CONSENT_RANK[survivor.consentStatus] ? merged : survivor;
   const dnc = survivor.dncStatus || merged.dncStatus;
-  const reviewReasons = [...new Set([...survivor.reviewReasons, ...merged.reviewReasons])].filter(
-    (r) => !r.startsWith(DUPLICATE_REASON_PREFIX),
-  );
+  // Both leads' reasons, the "possible duplicate" ones too: the merge settles this pair, but the
+  // survivor may still have another open one. The merge answers them after the pairs are settled
+  // (answerDuplicateNote), which also keeps a held survivor in review.
+  const reviewReasons = [...new Set([...survivor.reviewReasons, ...merged.reviewReasons])];
   const contact = filled.phone ? { normalizedPhone: merged.normalizedPhone, phoneValid: merged.phoneValid } : {};
   const mail = filled.email ? { normalizedEmail: merged.normalizedEmail, emailValid: merged.emailValid } : {};
   return {

@@ -128,7 +128,11 @@ export const GoogleSheetsSetup: React.FC<{
     setError(null);
     try {
       const updated = await integrationsApi.updateSettings(connection.id, { spreadsheetId: id, sheetId: Number(sheetId), fieldMap });
-      toast.success(updated.latestRun ? 'Saved. Importing rows from Google Sheets now.' : 'Saved.');
+      toast.success(
+        updated.latestRun
+          ? 'Saved. Importing your sheet now. New leads wait for your approval under All Leads → Needs review.'
+          : 'Saved.',
+      );
       onSaved(updated);
     } catch (e) {
       setError(messageFor(e));

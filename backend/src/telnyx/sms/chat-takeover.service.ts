@@ -112,6 +112,22 @@ export class ChatTakeoverService {
     return { leadId, takenOverById: userId, takenOverAt: result.at.toISOString() };
   }
 
+  /**
+   * What taking over would text this lead right now, filled in for this agent, so the confirm can
+   * show it; null when nothing would be sent (greeting off, lead opted out, no phone). Read-only.
+   */
+  async preview(auth: AuthContext, leadId: string): Promise<{ greeting: string | null }> {
+    const { organizationId: orgId, userId } = auth;
+    const lead = await this.prisma.lead.findFirst({
+      where: { id: leadId, orgId, assignedToId: userId },
+      select: { phone: true, dncStatus: true, assignedTo: { select: { firstName: true, lastName: true, email: true } } },
+    });
+    if (!lead) throw new AppError('NOT_FOUND', 'No such lead assigned to you');
+    const { enabled, message } = await this.greeting(orgId);
+    if (!enabled || lead.dncStatus || !lead.phone || !lead.assignedTo) return { greeting: null };
+    return { greeting: await this.fill(orgId, leadId, lead.assignedTo, message) };
+  }
+
   async greeting(orgId: string): Promise<TakeoverGreeting & { defaultMessage: string }> {
     const row = await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { chatTakeover: true } });
     return { ...takeoverGreeting(row?.chatTakeover), defaultMessage: DEFAULT_TAKEOVER_GREETING };
@@ -193,12 +209,17 @@ export class ChatTakeoverService {
     try {
       const { enabled, message } = await this.greeting(orgId);
       if (!enabled || lead.dnc_status || !lead.phone) return;
-      const vars = await this.activity.leadVariables(orgId, leadId);
-      const text = fillTemplate(message, { ...vars, agentName: agentName(agent), agentFirstName: agent.firstName?.trim() || agentName(agent) });
+      const text = await this.fill(orgId, leadId, agent, message);
       await this.deliver(orgId, leadId, userId, agent, lead.phone, randomUUID(), text);
     } catch (error) {
       this.logger.warn(`lead ${leadId}: takeover greeting not sent: ${(error as Error).message}`);
     }
+  }
+
+  /** The greeting with the lead's and the agent's details filled in: the same text for the preview and the send. */
+  private async fill(orgId: string, leadId: string, agent: Agent, message: string): Promise<string> {
+    const vars = await this.activity.leadVariables(orgId, leadId);
+    return fillTemplate(message, { ...vars, agentName: agentName(agent), agentFirstName: agent.firstName?.trim() || agentName(agent) });
   }
 
   /** Stores the agent's text, sends it, and gives the AI a marked copy. The id is the idempotency key. */

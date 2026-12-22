@@ -18,7 +18,7 @@ export const sampleText = (template: string, brokerage: string): string => previ
 export function voicemailSentence(choice: StepVoicemail | undefined, vm: VoicemailStatus | null): string | null {
   if (vm && !vm.detect) return null;
   const leaves = choice === 'leave' ? true : choice === 'skip' ? false : vm ? vm.enabled : null;
-  if (leaves === null) return 'Voicemail as in your AI Call Agent settings.';
+  if (leaves === null) return 'Voicemail as in your Call Assistant settings.';
   return leaves ? 'Leaves a voicemail if no one answers.' : 'Leaves no voicemail.';
 }
 
@@ -175,7 +175,7 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
                     <option value="leave">Leave a voicemail</option>
                     <option value="skip">Leave no voicemail</option>
                   </Select>
-                  {detectionOff && <span className="text-2xs text-slate-500">Voicemail detection is off in AI Call Agent → Voice &amp; calls.</span>}
+                  {detectionOff && <span className="text-2xs text-slate-500">Voicemail detection is off in Call Assistant → Voice &amp; calls.</span>}
                 </label>
                 {p.canAddMissed && (
                   <button

@@ -81,11 +81,22 @@ export interface FilePreview {
     possibleDuplicates: number;
     /** Rows whose phone or email is already a lead's: added to that lead's history, not imported as new leads. */
     alreadyLeads?: number;
+    /** Rows with the same phone or email as an earlier row: added to the lead that row makes. */
+    repeats?: number;
     optedOut: number;
   };
   errorSample: { row: number; code: RowIssue }[];
-  /** The first rows (up to 200), each with its verdict. */
-  rows: { rowNumber: number; issue: RowIssue | null; lead: PreviewLead | null; reviewReasons: string[] }[];
+  /** Every row, each with its verdict. */
+  rows: {
+    rowNumber: number;
+    issue: RowIssue | null;
+    lead: PreviewLead | null;
+    reviewReasons: string[];
+    /** Its phone or email is already a lead's: importing adds to that lead instead of making a new one. */
+    alreadyLead?: boolean;
+    /** The earlier row with the same phone or email: this row is added to the lead that row makes. */
+    sameAsRow?: number | null;
+  }[];
 }
 
 export interface ImportBatch {
@@ -107,6 +118,8 @@ export interface ImportBatch {
     possibleDuplicates?: number;
     /** Rows added to a lead that already had their phone or email, instead of becoming new leads. */
     attached?: number;
+    /** Of those, rows that repeated an earlier row of the same file (added to the lead that row made). */
+    repeated?: number;
     dncInherited?: number;
     /** "Only clean" imports: flagged rows that were not imported at all. */
     flaggedLeftOut?: number;
@@ -166,7 +179,7 @@ export const importFile = (
   sheet: string | null,
   /** Row numbers to approve as they are imported (the ticked ones); the rest wait in Import Review. */
   approveRows: number[] | null,
-  /** Import only the rows without any flag, approved at once; flagged rows are left out entirely. */
+  /** Import only the rows without any flag; flagged rows are left out entirely. The ticked ones among them are approved. */
   onlyClean: boolean,
   onProgress?: Progress,
   /** How the rows approved on import launch (outreach scheduling on); without it they launch now. */
@@ -178,7 +191,7 @@ export const importFile = (
       mapping: JSON.stringify(columns),
       clientToken,
       sheet: sheet ?? undefined,
-      approveRows: !onlyClean && approveRows ? JSON.stringify(approveRows) : undefined,
+      approveRows: approveRows ? JSON.stringify(approveRows) : undefined,
       onlyClean: onlyClean ? '1' : undefined,
       outreach: outreach ? JSON.stringify(outreach) : undefined,
     }),

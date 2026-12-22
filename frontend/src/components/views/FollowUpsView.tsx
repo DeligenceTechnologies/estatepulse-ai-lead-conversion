@@ -60,7 +60,7 @@ import { PageLoader } from '../common/PageLoader';
  * this screen says and what the runner will do cannot drift apart.
  *
  * Nothing here is manual: a lead joins a sequence by itself when it reaches a
- * situation the sequence has ticked (never reached, warm, cold…), the runner
+ * situation the sequence has ticked (no response, warm, cold…), the runner
  * fires the steps, and a lead leaves because of something that happened to
  * them — a reply, a booking, an opt-out, a takeover, or running out of steps.
  * An owner can still take a lead out of a sequence from the table.
@@ -107,9 +107,9 @@ const StatusPill: React.FC<{ status: string; label?: string }> = ({ status, labe
 
 /** The three things to know before building a sequence, in the order they happen. */
 const HOW_IT_WORKS = [
-  { title: 'A lead joins', text: 'When a lead matches a situation you ticked (never reached, warm, cold…), they join that sequence by themselves.' },
+  { title: 'A lead joins', text: 'When a lead matches a situation you ticked (no response, warm, cold…), they join that sequence by themselves.' },
   { title: 'Steps go out', text: 'Texts and AI calls go out one by one, on the days you set.' },
-  { title: 'It stops when they respond', text: 'Answering the AI call, booking a meeting or saying STOP ends it. If they text back, the AI replies.' },
+  { title: 'It stops when they talk, book or say STOP', text: 'Talking on an AI call, booking a meeting or replying STOP ends it. If they text back, the AI answers and the next step waits.' },
 ];
 
 const HowItWorks: React.FC = () => (

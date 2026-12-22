@@ -369,7 +369,46 @@ describe('EngineService strategy', () => {
     expect(s.activity.markInvalid).toHaveBeenCalledWith(LEAD, expect.stringContaining('premium-rate'));
   });
 
-  it("stops for a country the office does not contact without marking the lead, and goes as usual once it is added", async () => {
+  it('never starts a lead whose number is in a country the office does not contact: it stays new, held for review with the reason', async () => {
+    const s = setup();
+    s.prisma.lead.findFirst.mockResolvedValue({ ...s.lead, phone: '+919876543210' });
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(15 * MIN);
+    expect(s.texts()).toEqual([]);
+    expect(s.queue.enqueue).not.toHaveBeenCalled();
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+    // Not claimed and never moved to "contacting".
+    const updates = (s.prisma.lead.updateMany.mock.calls as any[]).map((c) => c[0]);
+    expect(updates.some((u) => u.data.firstContactAt)).toBe(false);
+    expect(s.lead.status).toBe('new');
+    // Paused and flagged for review, only while still new and unclaimed, with a reason that says what to do.
+    const hold = updates.find((u) => u.data.needsReview);
+    expect(hold.where).toMatchObject({ id: LEAD, orgId: ORG, firstContactAt: null, status: 'new' });
+    expect(hold.data).toMatchObject({ automationPaused: true, needsReview: true });
+    expect(hold.data.reviewReasons.push).toMatch(/^Not contacted yet\. This number is in India, .*Then approve this lead to start outreach\.$/);
+    const events = (s.prisma.leadEvent.create.mock.calls as any[]).map((c) => c[0].data);
+    expect(events.map((e) => e.type)).toEqual(['contact_held']);
+    expect(events[0].reason).toContain('India');
+
+    // Already held with that reason (approved before the country was added): the reason is not added twice.
+    const again = setup();
+    again.prisma.lead.findFirst.mockResolvedValue({ ...again.lead, phone: '+919876543210', reviewReasons: [hold.data.reviewReasons.push] });
+    await again.engine.enroll(ORG, LEAD);
+    const repeat = (again.prisma.lead.updateMany.mock.calls as any[]).map((c) => c[0]).find((u) => u.data.needsReview);
+    expect(repeat.data.reviewReasons).toBeUndefined();
+
+    // Once the office adds India, the same lead starts as usual.
+    const added = setup();
+    added.prisma.lead.findFirst.mockResolvedValue({ ...added.lead, phone: '+919876543210' });
+    added.prisma.lead.findUnique.mockResolvedValue({ ...added.lead, phone: '+919876543210' });
+    added.prisma.organizationSetting.findUnique.mockResolvedValue({ contactCountries: ['US', 'CA', 'IN'] });
+    await added.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(added.texts()).toEqual(['text s1']);
+    expect(added.lead.status).toBe('contacting');
+  });
+
+  it("stops at a step whose number moved to a country the office does not contact, without marking the lead, and goes as usual once it is added", async () => {
     const abroad = setup();
     abroad.prisma.lead.findUnique.mockResolvedValue({ ...abroad.lead, phone: '+919876543210' });
     await abroad.engine.enroll(ORG, LEAD);

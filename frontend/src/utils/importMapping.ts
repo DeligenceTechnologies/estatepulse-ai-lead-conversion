@@ -81,12 +81,34 @@ export const FIELD_LABEL: Record<string, string> = {
   custom_fields: 'Extra fields',
 };
 
+/** Why one row is skipped, as a short label for that row. */
 export const ISSUE_TEXT: Record<string, string> = {
   NO_NAME: 'No name',
-  NO_CONTACT: 'No usable phone or email',
-  PHONE_NO_COUNTRY_CODE: 'Phone has no country code — add it (e.g. +1) and import again',
-  DUPLICATE_IN_FILE: 'Same name, phone and email as an earlier row',
+  NO_CONTACT: 'No phone or email we can use',
+  PHONE_NO_COUNTRY_CODE: 'Phone has no country code, and no email',
+  DUPLICATE_IN_FILE: 'Same as an earlier row in this file',
 };
+
+/** Why rows are skipped, as a count: "2 have no name". */
+const SKIP_TEXT: Record<string, [one: string, many: string]> = {
+  NO_NAME: ['has no name', 'have no name'],
+  NO_CONTACT: ['has no phone or email we can use', 'have no phone or email we can use'],
+  PHONE_NO_COUNTRY_CODE: [
+    'has a phone with no country code and no email (add the code, like +1, and upload again)',
+    'have a phone with no country code and no email (add the code, like +1, and upload again)',
+  ],
+  DUPLICATE_IN_FILE: ['is the same as an earlier row in this file', 'are the same as an earlier row in this file'],
+};
+
+/** A run's skipped-row counts, one line each: ["2 have no name", "1 has no phone or email we can use"]. */
+export function skipLines(skipped: Partial<Record<string, number>> | undefined): string[] {
+  return Object.entries(skipped ?? {})
+    .filter((e): e is [string, number] => (e[1] ?? 0) > 0)
+    .map(([code, n]) => {
+      const text = SKIP_TEXT[code];
+      return text ? `${n} ${n === 1 ? text[0] : text[1]}` : `${n}: ${(ISSUE_TEXT[code] ?? code).toLowerCase()}`;
+    });
+}
 
 const HOLD_TEXT: Record<string, string> = {
   DO_NOT_CONTACT: 'do-not-contact',
@@ -127,6 +149,5 @@ export function rejectMessage(r: RejectResult): string {
 
 /** A run's skipped-row counts as one line. */
 export function skippedLine(skipped: Record<string, number> | undefined): string {
-  const entries = Object.entries(skipped ?? {}).filter(([, n]) => n > 0);
-  return entries.length ? entries.map(([code, n]) => `${n} ${(ISSUE_TEXT[code] ?? code).toLowerCase()}`).join(', ') : '';
+  return skipLines(skipped).join('; ');
 }

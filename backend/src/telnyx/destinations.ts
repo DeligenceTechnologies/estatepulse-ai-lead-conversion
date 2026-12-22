@@ -109,7 +109,7 @@ export function destinationRefusal(phone: string, allowed: readonly string[] | n
   if (allowed && !allowed.includes(country)) {
     return {
       kind: 'country',
-      reason: `This number is in ${countryName(country)}, which is not one of the countries your office contacts. An admin can add it on the AI Call Agent page (Outreach tab, Countries the AI Contacts).`,
+      reason: `This number is in ${countryName(country)}, which is not one of the countries your office contacts. An admin can add it on the Call Assistant page (Outreach tab, Countries the AI Contacts).`,
     };
   }
   return null;
@@ -135,6 +135,23 @@ export async function orgContactCountries(prisma: PrismaService, orgId: string):
   const row = await prisma.organizationSetting.findUnique({ where: { orgId }, select: { contactCountries: true } });
   return contactCountries(row?.contactCountries);
 }
+
+/** The refusal when this number is in none of these countries (as stored: the default when unset); null otherwise, whatever else is wrong with it. */
+export function countryRefusal(phone: string, stored: readonly string[] | null | undefined): Refusal | null {
+  const refused = destinationRefusal(phone, contactCountries(stored));
+  return refused?.kind === 'country' ? refused : null;
+}
+
+/** The refusal when this number is in a country the organization does not contact; null otherwise. */
+export async function orgCountryRefusal(prisma: PrismaService, orgId: string, phone: string): Promise<Refusal | null> {
+  return countryRefusal(phone, await orgContactCountries(prisma, orgId));
+}
+
+/**
+ * Why a new lead is held for review instead of contacted: its number is in a country the office does not
+ * contact. Nothing went out; approving the lead once the country is added starts outreach.
+ */
+export const countryHeldReview = (refusal: Refusal): string => `Not contacted yet. ${refusal.reason} Then approve this lead to start outreach.`;
 
 /** Why this organization's AI may not call or text this number on this channel, or null when it may. */
 export async function orgDestinationRefusal(prisma: PrismaService, orgId: string, phone: string, channel: 'sms' | 'voice'): Promise<Refusal | null> {
