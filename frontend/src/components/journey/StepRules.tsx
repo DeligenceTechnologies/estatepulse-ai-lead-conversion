@@ -77,11 +77,11 @@ export const StepVoicemailSelect: React.FC<{ voicemail?: StepVoicemail; onChange
           aria-label="If voicemail picks up"
           className={select}
         >
-          <option value="default">{vm ? `As in AI Call Agent settings (${vm.enabled ? 'leave a voicemail' : 'hang up'})` : 'As in AI Call Agent settings'}</option>
+          <option value="default">{vm ? `As in Call Assistant settings (${vm.enabled ? 'leave a voicemail' : 'hang up'})` : 'As in Call Assistant settings'}</option>
           <option value="leave">Leave a voicemail</option>
           <option value="skip">Hang up, leave nothing</option>
         </Select>
-        {detectionOff && <span className="text-2xs text-slate-500">Voicemail detection is off in AI Call Agent → Voice &amp; calls, so calls can’t tell.</span>}
+        {detectionOff && <span className="text-2xs text-slate-500">Voicemail detection is off in Call Assistant → Voice &amp; calls, so calls can’t tell.</span>}
       </div>
       {leaves && (
         <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
@@ -91,7 +91,7 @@ export const StepVoicemailSelect: React.FC<{ voicemail?: StepVoicemail; onChange
           </div>
           <p className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">{vm.message}</p>
           <p className="text-2xs text-slate-500 mt-1.5">
-            {'{{firstName}}'} and {'{{brokerage}}'} are filled in for each lead. To change it, go to AI Call Agent → Voice &amp; calls.
+            {'{{firstName}}'} and {'{{brokerage}}'} are filled in for each lead. To change it, go to Call Assistant → Voice &amp; calls.
           </p>
         </div>
       )}

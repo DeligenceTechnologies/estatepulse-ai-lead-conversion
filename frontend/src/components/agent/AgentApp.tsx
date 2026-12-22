@@ -21,7 +21,7 @@ const NAV_ITEMS: Array<NavItem & { id: AgentView }> = [
   { id: 'leads', label: 'My Leads', icon: Users, hint: 'Leads assigned to you, with status and next step' },
   { id: 'conversations', label: 'Conversations', icon: MessageSquare, hint: 'SMS and email threads with your leads' },
   { id: 'appointments', label: 'Appointments', icon: CalendarCheck, hint: 'Meetings booked with your leads' },
-  { id: 'availability', label: 'My Availability', icon: Clock, hint: 'The hours leads can book you' },
+  { id: 'availability', label: 'My Availability', icon: Clock, hint: 'Your working hours for live call transfers' },
 ];
 
 /** The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard. */

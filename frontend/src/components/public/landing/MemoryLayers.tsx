@@ -279,7 +279,7 @@ const LAYERS: Layer[] = [
     who: 'Whole office',
     line: 'Areas, fees, lenders and policies.',
     points: [
-      'One list of facts, kept in your AI Agent settings.',
+      'One list of facts, kept in your Call Assistant settings.',
       'The AI that calls and texts your leads answers from the same list.',
       'Agents can suggest a fact in chat. An owner approves it before it’s added.',
       'An answer that used a fact names it, like “Office knowledge: Areas served.”',

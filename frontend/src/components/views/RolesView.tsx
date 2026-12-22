@@ -125,6 +125,11 @@ export const RolesView: React.FC = () => {
   const selected = selectedId && selectedId !== NEW ? roles.find((r) => r.id === selectedId) ?? null : null;
   const isNew = selectedId === NEW;
   const isOwnerRole = selected?.isSystem ?? false;
+  /**
+   * The server finds agents by this role's name (lead assignment, live call transfers, chat
+   * takeover), so its name is fixed and it cannot be deleted; the server refuses both too.
+   */
+  const isAgentRole = !!selected && !selected.isSystem && selected.name.toLowerCase() === 'agent';
   const readOnly = isOwnerRole || (isNew ? !canCreate : !canUpdate);
 
   const allKeys = useMemo(() => groups.flatMap((g) => g.permissions.map((p) => p.key)), [groups]);
@@ -374,9 +379,15 @@ export const RolesView: React.FC = () => {
                       onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
                       placeholder="e.g. Team Lead"
                       maxLength={100}
-                      disabled={readOnly || busy}
+                      disabled={readOnly || busy || isAgentRole}
                       autoFocus={isNew}
                     />
+                    {isAgentRole && (
+                      <p className="mt-1 text-2xs text-slate-500 flex items-start gap-1">
+                        <Lock className="w-3 h-3 mt-px shrink-0" />
+                        This name is fixed: new leads, live call transfers and chat takeover go to members with the Agent role.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="role-description" className="block text-xs font-semibold text-slate-300 mb-1">
@@ -455,7 +466,7 @@ export const RolesView: React.FC = () => {
               {/* Actions */}
               {!isOwnerRole && (
                 <div className="shrink-0 px-5 py-3 border-t border-slate-800 bg-slate-950/60 flex items-center gap-2">
-                  {selected && canDelete && (
+                  {selected && canDelete && !isAgentRole && (
                     <Button
                       variant="danger-soft"
                       onClick={() => void handleDelete()}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, KeyRound, RefreshCw, Settings2, Unlink } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
 import { integrationsApi, isSyncActive, type IntegrationConnection } from '../../../utils/integrationsApi';
@@ -204,6 +205,15 @@ export const ConnectionRow: React.FC<{
       )}
 
       {runLine && <p className={`text-2xs ${runLine.tone}`}>{runLine.text}</p>}
+      {/* Every new lead from a connected app is held for approval (lead-importer): say so, and where. */}
+      {run && run.status === 'succeeded' && run.stats.created > 0 && (
+        <p className="text-2xs text-amber-300">
+          New leads are not called or texted until you approve them.{' '}
+          <Link to="/leads?tab=review" className="underline underline-offset-2 hover:text-amber-200">
+            Review them in All Leads → Needs review
+          </Link>
+        </p>
+      )}
 
       {c.status === 'connected' && messaging && <SlackChannelAssistantPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}
       {/* The workspace is the office's (this card); the people in it each link their own Slack account. */}

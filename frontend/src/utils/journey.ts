@@ -304,7 +304,7 @@ function plan(steps: PlanStep[]): StepDraft[] {
 export const SEQUENCE_PRESETS: SequencePreset[] = [
   {
     key: 'no-answer',
-    name: 'No answer yet',
+    name: 'No response',
     description: 'Leads who never picked up or replied. Call again, text if missed, then one last friendly text.',
     triggers: ['follow_up_no_answer'],
     steps: () =>
@@ -342,7 +342,7 @@ export const SEQUENCE_PRESETS: SequencePreset[] = [
   },
   {
     key: 'callback',
-    name: 'Call me back later',
+    name: 'Asked for a callback',
     description: 'Asked for a call later without a time. Call the next day, text if missed, one more try.',
     triggers: ['follow_up_callback_requested'],
     steps: () =>
@@ -354,13 +354,13 @@ export const SEQUENCE_PRESETS: SequencePreset[] = [
   },
   {
     key: 'canceled',
-    name: 'Cancelled meeting',
-    description: 'Cancelled the meeting they booked. Text the next day, then call to rebook.',
+    name: 'Canceled meeting',
+    description: 'Canceled the meeting they booked. Text the next day, then call to rebook.',
     triggers: ['follow_up_appointment_canceled'],
     steps: () =>
       plan([
         { day: 1, type: 'sms', text: 'Hi {{firstName}}, sorry we missed you! Would you like to pick a new time to meet with {{brokerage}}?' },
-        { day: 3, type: 'voice', note: 'They cancelled their meeting with us. Ask if they would like to rebook, and offer times.', voicemail: 'leave' },
+        { day: 3, type: 'voice', note: 'They canceled their meeting with us. Ask if they would like to rebook, and offer times.', voicemail: 'leave' },
       ]),
   },
 ];

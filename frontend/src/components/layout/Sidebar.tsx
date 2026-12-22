@@ -129,7 +129,7 @@ export function useOwnerNav(): NavGroup[] {
         { id: 'leads', label: 'All Leads', icon: Users, hint: 'Every lead from every source, with status and next step', badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
         { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
         ...(importsOn
-          ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Imported leads, and leads added by hand, to approve before the AI contacts them' }]
+          ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Leads from uploaded files, and leads added by hand, to approve before the AI contacts them' }]
           : consentOn
             ? [{ id: 'consent_review' as const, label: 'Consent Review', icon: ClipboardCheck, hint: 'Leads added by hand that need consent before the AI contacts them' }]
             : []),
@@ -156,7 +156,7 @@ export function useOwnerNav(): NavGroup[] {
         // Only for an owner who takes leads: an agent profile is what the screen
         // reads and writes, and an owner without one has no hours to set.
         ...(isOwner && agentProfileId
-          ? [{ id: 'my_availability' as const, label: 'My Availability', icon: Clock, hint: 'The hours leads can book you' }]
+          ? [{ id: 'my_availability' as const, label: 'My Availability', icon: Clock, hint: 'Your working hours for live call transfers' }]
           : []),
       ],
     },

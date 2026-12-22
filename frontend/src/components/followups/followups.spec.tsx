@@ -20,7 +20,7 @@ const text = (html: string) =>
 
 describe('start page', () => {
   it('offers start from scratch first, then a playbook for each of the five lead categories', () => {
-    expect(OFFERED_SITUATIONS.map((t) => t.label)).toEqual(['No response', 'Warm lead', 'Cold lead', 'Requested a callback', 'Cancelled meeting']);
+    expect(OFFERED_SITUATIONS.map((t) => t.label)).toEqual(['No response', 'Warm lead', 'Cold lead', 'Asked for a callback', 'Canceled meeting']);
     for (const t of OFFERED_SITUATIONS) expect(presetFor(t.value), t.label).toBeDefined();
     const out = text(renderToString(<StartScreen onStart={noop} />));
     expect(out).toContain('How do you want to follow up?');
@@ -91,7 +91,7 @@ describe('step card', () => {
   it('says what a call does on voicemail, from the step or the office setting', () => {
     expect(voicemailSentence('leave', { detect: true, enabled: false } as StepCardProps['voicemail'])).toBe('Leaves a voicemail if no one answers.');
     expect(voicemailSentence('default', { detect: true, enabled: false } as StepCardProps['voicemail'])).toBe('Leaves no voicemail.');
-    expect(voicemailSentence('default', null)).toBe('Voicemail as in your AI Call Agent settings.');
+    expect(voicemailSentence('default', null)).toBe('Voicemail as in your Call Assistant settings.');
     expect(voicemailSentence('leave', { detect: false, enabled: true } as StepCardProps['voicemail'])).toBeNull();
     expect(stepSummary({ ...call, voicePrompt: 'Ask about the open house.' }, 'X', null)).toBe('Ask about the open house.');
   });

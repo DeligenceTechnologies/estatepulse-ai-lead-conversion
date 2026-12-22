@@ -8,6 +8,7 @@ import {
 } from '../lib/api';
 import type { FollowUpReason } from '../types';
 import type { Paginated } from '../utils/usersApi';
+import type { ReviewApprovals } from '../utils/leadReview';
 
 /**
  * Typed client for the RealtyVA ingestion API.
@@ -196,12 +197,10 @@ export interface LiveLead {
   reviewReasons: string[];
   submissionCount: number;
   /**
-   * Leads in this organization sharing this one's phone (or email, when there is
-   * no phone), itself included. >1 means the same contact details reached the
-   * pipeline more than once — kept as separate leads on purpose, flagged so
-   * nobody calls the same number twice without knowing.
+   * Open pairs on the Duplicates screen this lead is in (0 when none). A pair
+   * answered "Not the same person" no longer counts, so the warning goes with it.
    */
-  contactLeadCount: number;
+  openDuplicates: number;
   /**
    * `name` is the form's label ('Buyer Inquiry'). `type` is the transport and is
    * always 'webhook'; the badge reads `provider`/`connectionMethod` instead, so
@@ -248,6 +247,8 @@ export interface LeadStats {
   byStatus: Record<string, number>;
   byTemperature: Record<string, number>;
   total: number;
+  /** Leads waiting for a person to approve them (All Leads → Needs review; the Dashboard's "Flagged for review"). */
+  needsReview: number;
   /** Sources and agents that hold at least one lead: the Leads screen's filter options. */
   /** `code` is unique per organization; `name` is not, so it is what tells two alike apart. */
   sources: { id: string; name: string; code: string }[];
@@ -269,6 +270,8 @@ export interface ListLeadsParams {
   agentId?: string;
   /** Only leads nobody holds. */
   unassigned?: boolean;
+  /** Only leads waiting for a person to approve them. */
+  needsReview?: boolean;
 }
 
 // --- Providers & connections ----------------------------------------------
@@ -352,6 +355,9 @@ export const leadsApi = {
       method: 'PUT',
       body: JSON.stringify({ agentId }),
     }),
+  /** All Leads → Needs review: approves many held leads at once, each as on its own page. Needs lead.update. */
+  approveReviews: (leadIds: string[]) =>
+    request<ReviewApprovals>('/v1/leads/review/approve', { method: 'POST', body: JSON.stringify({ leadIds }) }),
   /** Approves a lead held for review: its reasons clear and outreach starts, unless `held` says why it cannot. Needs lead.update. */
   approveReview: (leadId: string) =>
     request<{ released: boolean; held: 'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'NOT_RELEASABLE' | null }>(

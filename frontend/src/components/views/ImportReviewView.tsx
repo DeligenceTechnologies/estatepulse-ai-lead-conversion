@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Ban, Eye, FileUp, History, Inbox, PhoneOff } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, Eye, FileUp, History, Inbox, PhoneOff, XCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
 import { useLiveEvents } from '../../lib/liveEvents';
@@ -22,6 +23,7 @@ import { OutreachBatches } from '../imports/OutreachBatches';
 import { ImportHistoryModal, SourceBadge } from '../imports/ImportHistoryModal';
 import { KIND_NAME, ReviewLeadDrawer } from '../imports/ReviewLeadDrawer';
 import { errorText } from '../common/SheetModal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Button, IconButton, type ButtonVariant } from '../common/Button';
 import { Select } from '../common/Select';
 import { formatDate } from '../../lib/datetime';
@@ -42,6 +44,7 @@ const clean = (i: ReviewItem): boolean =>
 
 type Tab = 'pending' | 'rejected' | 'outreach' | 'consent';
 
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const card = 'bg-slate-900/90 border border-slate-800 rounded-2xl shadow-lg';
 
 function budget(min: number | null, max: number | null): string {
@@ -166,7 +169,8 @@ export const ImportReviewView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | 'more' | 'approve' | 'reject'>(null);
-  const [armed, setArmed] = useState<null | 'approve' | 'reject'>(null);
+  /** The decision waiting in the Confirm / Cancel popup. */
+  const [confirming, setConfirming] = useState<null | 'approve' | 'reject'>(null);
   const [upload, setUpload] = useState(false);
   // The row whose details are open in the side panel, or null. Read-only: an imported lead is
   // owned by the file it came from, and corrected there.
@@ -237,7 +241,6 @@ export const ImportReviewView: React.FC = () => {
     setItems([]);
     setCursor(null);
     setSelected(new Set());
-    setArmed(null);
   };
 
   const more = async () => {
@@ -283,20 +286,21 @@ export const ImportReviewView: React.FC = () => {
   };
 
   /**
-   * Two clicks for every decision: the first arms, the second acts. With
-   * outreach scheduling on, approving opens the launch dialog instead.
+   * Every decision is asked first: approving starts real calls and texts, rejecting closes the
+   * leads. With outreach scheduling on, approving opens the launch dialog; otherwise a
+   * Confirm / Cancel popup says what will happen.
    */
-  const decide = async (what: 'approve' | 'reject', choice?: OutreachChoice) => {
-    if (what === 'approve' && outreach && !choice) {
+  const ask = (what: 'approve' | 'reject') => {
+    if (what === 'approve' && outreach) {
       setLaunchError(null);
       setLaunching(true);
       return;
     }
-    if (!choice && armed !== what) {
-      setArmed(what);
-      return;
-    }
-    setArmed(null);
+    setConfirming(what);
+  };
+
+  /** Decides the selected rows. Throws on failure, so the popup that asked can show why. */
+  const decide = async (what: 'approve' | 'reject', choice?: OutreachChoice) => {
     setBusy(what);
     const ids = [...selected];
     try {
@@ -328,10 +332,6 @@ export const ImportReviewView: React.FC = () => {
       // Approved leads join the Leads list: tell the shell, so its count follows.
       if (what === 'approve') window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
       await load();
-    } catch (e) {
-      // In the launch dialog a refused schedule (a time already past) is shown where it was picked.
-      if (choice) setLaunchError(errorText(e));
-      else toast.error(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -340,13 +340,12 @@ export const ImportReviewView: React.FC = () => {
   const decisionButton = (what: 'approve' | 'reject', label: string, variant: ButtonVariant) => (
     <Button
       size="sm"
-      variant={armed === what && what === 'reject' ? 'danger' : variant}
+      variant={variant}
       disabled={selected.size === 0 || (busy !== null && busy !== what)}
       loading={busy === what}
-      onClick={() => void decide(what)}
-      onBlur={() => armed === what && setArmed(null)}
+      onClick={() => ask(what)}
     >
-      {armed === what ? `Click again to ${label.toLowerCase()} ${selected.size}` : `${label} (${selected.size})`}
+      {`${label} (${selected.size})`}
     </Button>
   );
 
@@ -356,7 +355,14 @@ export const ImportReviewView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-white tracking-tight">Import Review</h2>
           <p className="text-xs text-slate-400">
-            Check imported leads before anyone is contacted. Clean rows are already selected.
+            Check leads from uploaded files before anyone is contacted. Clean rows are already selected.
+          </p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Leads from Google Sheets and other connected apps wait in{' '}
+            <Link to="/leads?tab=review" className="text-slate-300 underline underline-offset-2 hover:text-white">
+              All Leads → Needs review
+            </Link>
+            .
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -690,8 +696,35 @@ export const ImportReviewView: React.FC = () => {
           busy={busy === 'approve'}
           error={launchError}
           onClose={() => setLaunching(false)}
-          onConfirm={(choice) => void decide('approve', choice)}
+          // A refused schedule (a time already past) is shown in the dialog, where it was picked.
+          onConfirm={(choice) => void decide('approve', choice).catch((e) => setLaunchError(errorText(e)))}
         />
+      )}
+      {confirming === 'approve' && (
+        <ConfirmDialog
+          title={`Approve ${plural(selected.size, 'lead')}?`}
+          icon={<CheckCircle2 className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+          confirmLabel={`Approve ${plural(selected.size, 'lead')}`}
+          onConfirm={() => decide('approve')}
+          onCancel={() => setConfirming(null)}
+          onDone={() => setConfirming(null)}
+        >
+          <p>Your new-lead outreach starts for them: the AI calls and texts them within your contact hours.</p>
+          <p className="text-slate-400">A lead without a phone number that can be called stays paused.</p>
+        </ConfirmDialog>
+      )}
+      {confirming === 'reject' && (
+        <ConfirmDialog
+          title={`Reject ${plural(selected.size, 'lead')}?`}
+          icon={<XCircle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />}
+          confirmLabel={`Reject ${plural(selected.size, 'lead')}`}
+          tone="danger"
+          onConfirm={() => decide('reject')}
+          onCancel={() => setConfirming(null)}
+          onDone={() => setConfirming(null)}
+        >
+          <p>They are closed and never called or texted. You can still see them on the Rejected tab.</p>
+        </ConfirmDialog>
       )}
       {viewing && (
         <ReviewLeadDrawer

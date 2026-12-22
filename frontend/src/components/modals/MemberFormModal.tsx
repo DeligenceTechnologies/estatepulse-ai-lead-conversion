@@ -533,7 +533,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 </div>
               ) : (
                 <p className="bg-slate-950/60 border border-slate-800 rounded-lg p-3 text-slate-400 leading-relaxed">
-                  A secure password is generated automatically and emailed to them together with their sign-in email.
+                  They get an email with a link to choose their own password.
                 </p>
               )}
             </Section>

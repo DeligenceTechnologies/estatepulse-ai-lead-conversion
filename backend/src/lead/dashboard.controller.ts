@@ -5,6 +5,7 @@ import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
+import { CONSENT_REVIEW_REASON } from './consent';
 import { INACTIVE_STATUSES } from './lead-status';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -86,7 +87,8 @@ export class DashboardController {
         count(*) FILTER (WHERE created_at >= ${since14} AND created_at < ${since7})::int AS prev7,
         count(*) FILTER (WHERE temperature = 'hot' AND status <> ALL(${closed}::lead_status[]) AND assigned_to_id IS NULL)::int AS hot_unassigned,
         count(*) FILTER (WHERE status = 'new' AND first_contact_at IS NULL AND NOT dnc_status)::int AS never_contacted,
-        count(*) FILTER (WHERE needs_review)::int AS needs_review,
+        -- Counted as All Leads → Needs review lists them: a manual lead awaiting consent is in Import Review instead.
+        count(*) FILTER (WHERE needs_review AND NOT (${CONSENT_REVIEW_REASON} = ANY(review_reasons)))::int AS needs_review,
         -- Rows the owner has not approved or rejected yet: they are excluded from l above,
         -- so without this the dashboard would never mention them at all.
         (SELECT count(*)::int FROM import_rows

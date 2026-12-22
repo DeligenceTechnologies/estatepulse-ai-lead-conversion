@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck,
-  CalendarX,
   ExternalLink,
+  PhoneForwarded,
   } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
@@ -335,12 +335,13 @@ export const AgentAvailability: React.FC = () => {
           )}
         </div>
 
-        {/* An honest note: nothing consumes these yet. Better than implying the
-            hours already change how leads are routed. */}
+        {/* What reads these hours: the live-transfer router rings an agent only inside them
+            (transfer/agent-router.service.ts). Bookings follow the connected calendar instead. */}
         <p className="text-xs text-slate-500 flex items-start gap-1.5">
-          <CalendarX className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-600" />
+          <PhoneForwarded className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-600" />
           <span>
-            Your office can see these hours. They are not yet used to route leads automatically.
+            Live calls are only transferred to you inside these hours. When leads can book you is set by
+            your calendar, not here.
           </span>
         </p>
       </section>

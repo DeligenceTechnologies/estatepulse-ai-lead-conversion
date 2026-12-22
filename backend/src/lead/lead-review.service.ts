@@ -5,6 +5,15 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { RELEASABLE_LEAD } from './lead-scope';
 import { LeadStateService } from './lead-state.service';
 
+/** What approving many leads at once did, counted; `held` by reason. */
+export interface ReviewApprovals {
+  approved: number;
+  released: number;
+  held: Partial<Record<NonNullable<ReviewApproval['held']>, number>>;
+  /** Not waiting for review any more (approved meanwhile, merged, gone), or not this person's to approve. */
+  skipped: number;
+}
+
 export interface ReviewApproval {
   /** Unpaused: the lead watcher enrolls it on its next tick. */
   released: boolean;
@@ -24,6 +33,27 @@ export class LeadReviewService {
     private readonly audit: AuditService,
     private readonly state: LeadStateService,
   ) {}
+
+  /**
+   * All Leads → Needs review: approves each lead exactly as its own page does, one at a time, so
+   * every lead gets its own audit entry and its own release. A lead no longer waiting is skipped,
+   * not an error, because someone may have approved it a moment ago.
+   */
+  async approveMany(orgId: string, userId: string, leadIds: readonly string[]): Promise<ReviewApprovals> {
+    const out: ReviewApprovals = { approved: 0, released: 0, held: {}, skipped: 0 };
+    for (const leadId of leadIds) {
+      try {
+        const r = await this.approve(orgId, userId, leadId);
+        out.approved += 1;
+        if (r.released) out.released += 1;
+        if (r.held) out.held[r.held] = (out.held[r.held] ?? 0) + 1;
+      } catch (error) {
+        if (error instanceof AppError && (error.code === 'CONFLICT' || error.code === 'NOT_FOUND')) out.skipped += 1;
+        else throw error;
+      }
+    }
+    return out;
+  }
 
   async approve(orgId: string, userId: string, leadId: string): Promise<ReviewApproval> {
     const result = await this.prisma.$transaction(async (tx) => {

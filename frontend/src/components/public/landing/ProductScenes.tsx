@@ -387,6 +387,6 @@ export const ScoreScene: React.FC = () => {
 /** Shown under the call demo in its chapter. */
 export const VoiceNote: React.FC = () => (
   <p className="lp-scene-note">
-    <UserRound /> Pick the AI’s voice and edit its questions in AI Settings.
+    <UserRound /> Pick the AI’s voice and edit its questions in Call Assistant.
   </p>
 );

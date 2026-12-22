@@ -109,7 +109,7 @@ export function destinationRefusal(phone: string, allowed: readonly string[] | n
   if (allowed && !allowed.includes(country)) {
     return {
       kind: 'country',
-      reason: `This number is in ${countryName(country)}, which is not one of the countries your office contacts. An admin can add it on the AI Call Agent page (Outreach tab, Countries the AI Contacts).`,
+      reason: `This number is in ${countryName(country)}, which is not one of the countries your office contacts. An admin can add it on the Call Assistant page (Outreach tab, Countries the AI Contacts).`,
     };
   }
   return null;

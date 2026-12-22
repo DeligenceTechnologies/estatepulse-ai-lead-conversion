@@ -464,17 +464,18 @@ export const DashboardContent: React.FC<ReturnType<typeof useDashboardData>> = (
         {
           label: 'Flagged for review',
           sentence: (n: number) => `${n} lead${n === 1 ? '' : 's'} flagged for review`,
-          hint: 'The AI wants a person to check these.',
+          hint: 'Not called or texted until a person approves them.',
           action: 'Review',
           count: data.attention.needsReview,
-          to: '/leads',
+          // The same flag the Needs review tab lists, so the number there matches this one.
+          to: '/leads?tab=review',
           tone: 'amber' as const,
           icon: <Flag />,
         },
         {
           label: 'Waiting for approval',
-          sentence: (n: number) => `${n} imported lead${n === 1 ? '' : 's'} waiting for approval`,
-          hint: 'Imported leads. Approve them so the AI can start.',
+          sentence: (n: number) => `${n} lead${n === 1 ? '' : 's'} from uploaded files waiting for approval`,
+          hint: 'From files you uploaded. Approve them so the AI can start.',
           action: 'Open Import Review',
           count: data.attention.awaitingImportReview ?? 0,
           to: '/import-review',
