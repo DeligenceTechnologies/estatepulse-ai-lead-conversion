@@ -46,7 +46,7 @@ export const Hero: React.FC = () => {
           </p>
           <div className="lp-cta-row lp-load d4">
             <Link className="lp-btn lp-btn-primary" to="/signup">
-              Create your organization <ArrowRight />
+              Start for free <ArrowRight />
             </Link>
             <BookDemoButton className="lp-btn lp-btn-ghost" />
           </div>

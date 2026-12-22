@@ -66,15 +66,18 @@ describe('legal pages', () => {
   });
 
   it('the header offers sign-in to a visitor and the dashboard to someone signed in', () => {
+    // Only the header: the footer links "Start for free" for everyone.
+    const header = (html: string) => html.slice(0, html.indexOf('</header>'));
+
     auth.current = { status: 'anon' };
-    const anon = render(<TermsPage />);
-    expect(anon).toContain('Get started');
+    const anon = header(render(<TermsPage />));
+    expect(anon).toContain('Start for free');
     expect(anon).not.toContain('Go to dashboard');
 
     auth.current = { status: 'authed' };
-    const authed = render(<TermsPage />);
+    const authed = header(render(<TermsPage />));
     expect(authed).toContain('Go to dashboard');
-    expect(authed).not.toContain('Get started');
+    expect(authed).not.toContain('Start for free');
 
     auth.current = { status: 'anon' };
   });

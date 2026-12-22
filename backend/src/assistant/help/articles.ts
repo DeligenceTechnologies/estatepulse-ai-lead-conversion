@@ -291,10 +291,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   {
     id: 'plans-billing',
     title: 'How do I change my plan or manage billing?',
-    keywords: ['plan', 'billing', 'subscription', 'upgrade', 'downgrade', 'cancel', 'invoice', 'payment method', 'pricing'],
-    who: 'Owners; billing.view to view, billing.manage to change the plan or payment.',
-    where: 'Setup > Plans & Billing; Settings > Billing',
-    body: 'Click Plans & Billing in the sidebar (the page is titled Plans & Pricing). Choose Monthly or Yearly and use Subscribe, Upgrade or Downgrade on a plan. Billing settings opens Settings > Billing: Subscription, Usage & limits and Payment history, with Change plan (Choose a plan), Manage payment method, Cancel subscription and Keep my subscription.',
+    keywords: ['plan', 'billing', 'subscription', 'upgrade', 'downgrade', 'cancel', 'invoice', 'payment method', 'pricing', 'free', 'early access', 'trial'],
+    who: 'Owners (billing.view).',
+    where: 'System > Plans & Billing',
+    body: 'RealtyVA is free during early access, so there is no plan to buy, upgrade or cancel yet, and no invoices or payment method. Click Plans & Billing in the sidebar to see your plan (Free early access). For a larger team, setup help or pricing after early access, click Contact us there: it opens the Contact us page in a new tab, where you can book a demo or send the team a message. Calls and texts go through your own Telnyx account, and Telnyx bills those to you directly.',
   },
   {
     id: 'ask-realtyva-settings',
