@@ -152,15 +152,19 @@ describe('the bulk job', () => {
     expect(db.items.every((i) => i.status === 'not_attempted' && i.reason?.includes('switched off'))).toBe(true);
   });
 
-  it('stops when the approver may no longer use the assistant, even with every other permission', async () => {
-    const db = store({ total: 12, roles: [{ isSystem: false, permissions: ['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'assistant.bulk'] }] });
+  // Every member may use the assistant (EVERYONE_PERMISSIONS); approving big jobs is the Owner's alone.
+  it('stops when the approver is not an Owner, even with a role that still stores assistant.bulk', async () => {
+    const db = store({ total: 12, roles: [{ isSystem: false, permissions: ['duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge'] }] });
     const { w, tool } = worker(db, async () => undefined);
     await w.runAction(ORG, 'act-1');
     expect(tool.bulk.runOne).not.toHaveBeenCalled();
     expect(db.action.bulkStatus).toBe('stopped');
-    const allowed = store({ total: 12, roles: [{ isSystem: false, permissions: ['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'assistant.bulk', 'assistant.use'] }] });
-    await worker(allowed, async () => undefined).w.runAction(ORG, 'act-1');
-    expect(allowed.action.bulkStatus).toBe('done');
+    const stored = store({ total: 12, roles: [{ isSystem: false, permissions: ['duplicate.view', 'assistant.bulk'] }] });
+    await worker(stored, async () => undefined).w.runAction(ORG, 'act-1');
+    expect(stored.action.bulkStatus).toBe('stopped');
+    const owner = store({ total: 12, roles: [{ isSystem: true, permissions: [] }] });
+    await worker(owner, async () => undefined).w.runAction(ORG, 'act-1');
+    expect(owner.action.bulkStatus).toBe('done');
   });
 
   it('does nothing for a job already finished, or one another server is running', async () => {

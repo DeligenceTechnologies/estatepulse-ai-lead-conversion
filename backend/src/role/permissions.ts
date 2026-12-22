@@ -1,11 +1,22 @@
 /**
  * Every permission in RealtyVA, one module per page of the sidebar and in the sidebar's order, so the
- * Roles screen reads like the app. A module's first permission (view, or use for Ask RealtyVA) opens
- * its page; the others are the actions on that page, and each brings it along (withBasePermissions).
+ * Roles screen reads like the app.
  *
- * One page for everyone: Leads, Chat History, Call History, Appointments and the Dashboard show the
- * leads assigned to the person with `view`, and the whole office with `view_all` (visibleLeads).
- * Who gets leads is a permission too (lead.receive), not a role's name.
+ * Three kinds:
+ *  - EVERYONE_PERMISSIONS: what every member has whatever their roles, and the Roles screen does not
+ *    show: Ask RealtyVA, the Dashboard, Leads, Call and Chat History, AI Usage, Appointments and
+ *    Availability, each showing ONLY their own leads and their own data.
+ *  - OWNER_ONLY_PERMISSIONS: the whole office on those pages (`view_all`), and working leads (add,
+ *    edit, assign, outreach) and Ask RealtyVA's bigger powers. Only the Owner has them; no role can
+ *    give them, and a role that still stores one from before gets nothing from it.
+ *  - The rest (PERMISSION_GROUPS), given by roles: the other pages (Follow-ups, Integrations,
+ *    Settings...). A module's `view`, where it has one, opens its page; its other permissions bring it
+ *    along (withBasePermissions).
+ *
+ * The app's most important rule: only the Owner sees the whole office. Everyone else sees only the
+ * leads assigned to them, and the calls, texts, meetings and usage that belong to those leads or to
+ * themselves (visibleLeads, leadsSeenOn). Every member other than the Owner gets leads
+ * (LEAD_TAKER_ROLE_WHERE); the Owner assigns any lead left over by hand.
  *
  * The server checks these on every route (@RequirePermissions) and in Ask RealtyVA's tools. The app
  * shows a page, or a button, only to whoever holds the permission behind it.
@@ -41,7 +52,7 @@ export const PERMISSIONS = {
   LEAD_EDIT: 'lead.edit',
   LEAD_ASSIGN: 'lead.assign',
   LEAD_OUTREACH: 'lead.outreach',
-  /** Leads, live transfers and chats can be handed to them (LEAD_TAKER_ROLE_WHERE). */
+  /** Retired: every member but the Owner now gets leads (LEAD_TAKER_ROLE_WHERE). Kept so old roles and clients still validate. */
   LEAD_RECEIVE: 'lead.receive',
 
   FOLLOWUP_VIEW: 'followup.view',
@@ -106,31 +117,34 @@ export interface PermissionGroup {
   label: string;
   /** The sidebar section the page sits in. */
   section: string;
+  /**
+   * What every member always has on this page, whatever their roles (EVERYONE_PERMISSIONS). Absent
+   * when the page is only for roles that give it.
+   */
+  everyone?: string;
+  /** What a role can add. Empty for a page every member has: the Roles screen does not show it. */
   permissions: { key: Permission; label: string }[];
 }
 
 const P = PERMISSIONS;
+
+/** RealtyVA staff's only permission (admin/platform-admin.ts); kept out of the catalog on purpose. */
+const PLATFORM_ADMIN_PERMISSION = 'platform.admin';
 
 export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   {
     module: 'assistant',
     label: 'Ask RealtyVA',
     section: 'Home',
-    permissions: [
-      { key: P.ASSISTANT_USE, label: 'Use Ask RealtyVA' },
-      { key: P.ASSISTANT_BULK, label: 'Approve an action on more than 10 leads at once' },
-      { key: P.ASSISTANT_CRM_WRITE, label: 'Edit CRM contacts and add CRM notes from the chat' },
-      { key: P.ASSISTANT_MANAGE, label: 'Manage Ask RealtyVA: on or off, monthly limit, microphone, AI key' },
-    ],
+    everyone: 'Use Ask RealtyVA, about their own leads',
+    permissions: [],
   },
   {
     module: 'dashboard',
     label: 'Dashboard',
     section: 'Home',
-    permissions: [
-      { key: P.DASHBOARD_VIEW, label: 'View the dashboard for their own leads' },
-      { key: P.DASHBOARD_VIEW_ALL, label: 'See the whole office on the dashboard' },
-    ],
+    everyone: 'The dashboard for their own leads',
+    permissions: [],
   },
   {
     module: 'call_assistant',
@@ -156,15 +170,8 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     module: 'lead',
     label: 'Leads',
     section: 'Leads',
-    permissions: [
-      { key: P.LEAD_VIEW, label: 'View the leads assigned to them' },
-      { key: P.LEAD_VIEW_ALL, label: 'View every lead in the office' },
-      { key: P.LEAD_CREATE, label: 'Add a lead by hand' },
-      { key: P.LEAD_EDIT, label: 'Edit leads: status, details, notes, time zone, meetings' },
-      { key: P.LEAD_ASSIGN, label: 'Assign leads to team members' },
-      { key: P.LEAD_OUTREACH, label: 'Start, pause and resume outreach' },
-      { key: P.LEAD_RECEIVE, label: 'Get leads assigned, and live transfers' },
-    ],
+    everyone: 'The leads assigned to them',
+    permissions: [],
   },
   {
     module: 'followup',
@@ -200,47 +207,36 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     module: 'call',
     label: 'Call History',
     section: 'Data',
-    permissions: [
-      { key: P.CALL_VIEW, label: 'View calls with their own leads, with recordings and transcripts' },
-      { key: P.CALL_VIEW_ALL, label: 'View every call in the office' },
-    ],
+    everyone: 'Calls with their own leads, with recordings and transcripts',
+    permissions: [],
   },
   {
     module: 'conversation',
     label: 'Chat History',
     section: 'Data',
-    permissions: [
-      { key: P.CONVERSATION_VIEW, label: 'View texts with their own leads' },
-      { key: P.CONVERSATION_VIEW_ALL, label: 'View every text thread in the office' },
-      { key: P.CONVERSATION_TAKEOVER, label: 'Take over a chat from the AI and text their own lead' },
-    ],
+    everyone: 'Texts with their own leads, and taking a chat over from the AI',
+    permissions: [],
   },
   {
     module: 'ai_usage',
     label: 'AI Usage',
     section: 'Data',
-    permissions: [
-      { key: P.AI_USAGE_VIEW, label: 'View their own AI usage' },
-      { key: P.AI_USAGE_VIEW_ALL, label: "View the whole office's AI usage" },
-    ],
+    everyone: 'Their own AI usage',
+    permissions: [],
   },
   {
     module: 'appointment',
     label: 'Appointments',
     section: 'Scheduling',
-    permissions: [
-      { key: P.APPOINTMENT_VIEW, label: 'View their own meetings' },
-      { key: P.APPOINTMENT_VIEW_ALL, label: "View the whole office's meetings" },
-    ],
+    everyone: 'Their own meetings',
+    permissions: [],
   },
   {
     module: 'availability',
     label: 'Availability',
     section: 'Scheduling',
-    permissions: [
-      { key: P.AVAILABILITY_VIEW, label: 'View their own working hours and calendar link' },
-      { key: P.AVAILABILITY_EDIT, label: 'Change their own working hours' },
-    ],
+    everyone: 'Their own working hours and calendar link, to look at',
+    permissions: [],
   },
   {
     module: 'billing',
@@ -286,8 +282,51 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   },
 ];
 
-/** Every permission, in the Roles screen's (and the sidebar's) order. */
-export const ALL_PERMISSIONS: readonly Permission[] = PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => p.key));
+/**
+ * What every member has, whatever their roles: their own pages, each showing only their own leads and
+ * data. Not on the Roles screen and never stored on a role (withBasePermissions drops them).
+ */
+export const EVERYONE_PERMISSIONS: readonly Permission[] = [
+  P.ASSISTANT_USE,
+  P.DASHBOARD_VIEW,
+  P.AI_USAGE_VIEW,
+  P.LEAD_VIEW,
+  P.CALL_VIEW,
+  P.CONVERSATION_VIEW,
+  P.CONVERSATION_TAKEOVER,
+  P.APPOINTMENT_VIEW,
+  P.AVAILABILITY_VIEW,
+];
+
+/**
+ * Only the Owner's: the whole office on the pages every member has, working leads, and Ask RealtyVA's
+ * bigger powers. No role gives them (effectivePermissions ignores them on a role).
+ */
+export const OWNER_ONLY_PERMISSIONS: readonly Permission[] = [
+  P.ASSISTANT_BULK,
+  P.ASSISTANT_CRM_WRITE,
+  P.ASSISTANT_MANAGE,
+  P.DASHBOARD_VIEW_ALL,
+  P.LEAD_VIEW_ALL,
+  P.LEAD_CREATE,
+  P.LEAD_EDIT,
+  P.LEAD_ASSIGN,
+  P.LEAD_OUTREACH,
+  P.CALL_VIEW_ALL,
+  P.CONVERSATION_VIEW_ALL,
+  P.AI_USAGE_VIEW_ALL,
+  P.APPOINTMENT_VIEW_ALL,
+  P.AVAILABILITY_EDIT,
+];
+
+/** Kept only so old roles and clients still validate; they do nothing (LEAD_RECEIVE). */
+const RETIRED_PERMISSIONS: readonly Permission[] = [P.LEAD_RECEIVE];
+
+/** The permissions a role can give, in the Roles screen's (and the sidebar's) order. */
+export const GRANTABLE_PERMISSIONS: readonly Permission[] = PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => p.key));
+
+/** Every permission: what everyone has, what roles give, and the Owner's own. The Owner holds them all. */
+export const ALL_PERMISSIONS: readonly Permission[] = [...EVERYONE_PERMISSIONS, ...GRANTABLE_PERMISSIONS, ...OWNER_ONLY_PERMISSIONS, ...RETIRED_PERMISSIONS];
 
 export const DEFAULT_ROLES = {
   OWNER: {
@@ -297,38 +336,30 @@ export const DEFAULT_ROLES = {
     permissions: [] as Permission[],
   },
   /**
-   * Made with every organization: someone who works the leads assigned to them. The same pages as the
-   * owner's, showing only their own leads; anything more is added on the Roles screen.
+   * Made with every organization: someone who works the leads assigned to them. Their pages are the
+   * ones every member has (EVERYONE_PERMISSIONS), showing only their own leads, and like every member
+   * but the Owner they get leads. Other pages are added on the Roles screen.
    */
   AGENT: {
     name: 'Agent',
-    description: 'Works the leads assigned to them.',
+    description: 'Gets leads and works only the leads assigned to them.',
     isSystem: false,
-    permissions: [
-      P.ASSISTANT_USE,
-      P.DASHBOARD_VIEW,
-      P.AI_USAGE_VIEW,
-      P.LEAD_VIEW,
-      P.LEAD_RECEIVE,
-      P.CALL_VIEW,
-      P.CONVERSATION_VIEW,
-      P.CONVERSATION_TAKEOVER,
-      P.APPOINTMENT_VIEW,
-      P.AVAILABILITY_VIEW,
-      P.AVAILABILITY_EDIT,
-    ] as Permission[],
+    permissions: [] as Permission[],
   },
 } as const;
 
-/** A module's base permission, which its others need: its view, or use for Ask RealtyVA. */
+/**
+ * A module's base permission, which its others need: its `view`, when a role gives it. A module whose
+ * page every member has (Leads, Call History...) has none: its permissions stand on their own.
+ */
 export function basePermissionOf(group: PermissionGroup): Permission | undefined {
-  return group.permissions[0]?.key;
+  return group.permissions.find((p) => p.key === `${group.module}.view`)?.key;
 }
 
 /**
  * A role's permissions as they are stored: any permission of a module bringing that module's base with
- * it (editing leads you cannot see makes no sense), unknown keys and duplicates dropped, in catalog
- * order. The Roles screen does the same while editing; this keeps a role whole whatever client sends it.
+ * it (editing follow-ups you cannot see makes no sense), what every member has anyway, unknown keys and
+ * duplicates dropped, in catalog order. The Roles screen does the same while editing; this keeps a role whole whatever client sends it.
  */
 export function withBasePermissions(permissions: readonly string[]): Permission[] {
   const wanted = new Set(permissions);
@@ -336,11 +367,22 @@ export function withBasePermissions(permissions: readonly string[]): Permission[
     const base = basePermissionOf(group);
     if (base && group.permissions.some((p) => wanted.has(p.key))) wanted.add(base);
   }
-  return ALL_PERMISSIONS.filter((p) => wanted.has(p));
+  return GRANTABLE_PERMISSIONS.filter((p) => wanted.has(p));
 }
 
-/** A user holding several roles gets every permission of each; the system role grants all. */
-export function effectivePermissions(roles: readonly { isSystem: boolean; permissions: readonly string[] }[]): string[] {
+/**
+ * What a member may do: what every member has, what their roles give, and what was given to them alone
+ * (`extra`, Team › Edit › Access); the system (Owner) role grants all, the Owner-only permissions
+ * included. RealtyVA staff (platform.admin) get nothing of the customer app.
+ */
+export function effectivePermissions(
+  roles: readonly { isSystem: boolean; permissions: readonly string[] }[],
+  extra: readonly string[] = [],
+): string[] {
   if (roles.some((role) => role.isSystem)) return [...ALL_PERMISSIONS];
-  return [...new Set(roles.flatMap((role) => role.permissions))];
+  const fromRoles = roles.flatMap((role) => role.permissions);
+  if (fromRoles.includes(PLATFORM_ADMIN_PERMISSION)) return [...new Set(fromRoles)];
+  const held = [...fromRoles, ...extra];
+  // Only what a role can give counts: an Owner-only permission a role still stores from before gives nothing.
+  return [...new Set([...EVERYONE_PERMISSIONS, ...held.filter((p) => (GRANTABLE_PERMISSIONS as readonly string[]).includes(p))])];
 }

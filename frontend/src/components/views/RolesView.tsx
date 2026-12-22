@@ -10,7 +10,7 @@ import { deleteRole, listPermissionGroups, listRoles, updateRole, type Permissio
 import { Button } from '../common/Button';
 import { PageLoader } from '../common/PageLoader';
 import { CreateRoleModal } from '../roles/CreateRoleModal';
-import { PermissionMatrix, fieldClass, toggleGroup, togglePermission } from '../roles/permissionUi';
+import { PermissionMatrix, actionsHeld, fieldClass, hasAll, rolePages, setAll } from '../roles/permissionUi';
 import { pathForView } from '../../context/appViews';
 
 /** What the editor holds for the chosen role. */
@@ -29,9 +29,9 @@ const draftFor = (role: Role | null): Draft => ({
 const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && a.every((p) => b.includes(p));
 
 /**
- * Roles & permissions: a few figures on top, the roles on the left (with a search), and the chosen
- * one on the right: who has it and a matrix of what it allows, area by area (View / Create / Edit /
- * Delete, plus the actions that fit no column). A new role is made in its own dialog (CreateRoleModal). The Owner role is the system role,
+ * Roles & permissions: the roles on the left (with a search), and the chosen one on the right: who
+ * has it, and a dropdown per page (All, View, Create, Edit, Delete). The pages every member has, with
+ * their own data, are not on it; only the Owner sees the whole office, and every member gets leads. A new role is made in its own dialog (CreateRoleModal). The Owner role is the system role,
  * every permission and never editable, shown locked.
  *
  * Controls follow role.create / role.update / role.delete; the server checks each of them regardless.
@@ -193,8 +193,10 @@ export const RolesView: React.FC = () => {
   };
 
   const busy = saving || deleting;
-  const total = allKeys.length;
-  const granted = shownPermissions.filter((p) => allKeys.includes(p)).length;
+  /** The pages on the list, and how many this role opens beyond what everyone has. */
+  const pages = useMemo(() => rolePages(groups), [groups]);
+  const opened = pages.filter((g) => actionsHeld(shownPermissions, g).length > 0).length;
+  const allOnEvery = pages.every((g) => hasAll(shownPermissions, g));
 
   if (forbidden) {
     return (
@@ -390,21 +392,34 @@ export const RolesView: React.FC = () => {
 
               {/* Permission matrix */}
               <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-1">
                   <div>
-                    <h4 className="text-sm font-semibold text-white">Permissions</h4>
-                    <p className="text-2xs text-slate-500 tabular-nums">
-                      {granted} of {total} allowed
+                    <h4 className="text-sm font-semibold text-white">What they can do</h4>
+                    <p className="text-2xs text-slate-500">
+                      <span className="tabular-nums">
+                        {opened} of {pages.length} pages
+                      </span>
+                      {' · Pick View, Create, Edit, Delete or All for each page.'}
                       {dirty && <span className="ml-2 text-amber-300">· Unsaved changes</span>}
                     </p>
                   </div>
                   {!readOnly && (
                     <div className="flex items-center gap-1.5">
-                      <Button variant="ghost" size="sm" onClick={() => setPermissions([...allKeys])} disabled={busy || granted === total}>
-                        Select all
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setPermissions(pages.reduce((acc, g) => setAll(acc, g, true), draft.permissions))}
+                        disabled={busy || allOnEvery}
+                      >
+                        All on every page
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setPermissions([])} disabled={busy || granted === 0}>
-                        Clear
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setPermissions(pages.reduce((acc, g) => setAll(acc, g, false), draft.permissions))}
+                        disabled={busy || opened === 0}
+                      >
+                        Reset
                       </Button>
                     </div>
                   )}
@@ -423,8 +438,7 @@ export const RolesView: React.FC = () => {
                     groups={groups}
                     granted={shownPermissions}
                     disabled={readOnly || busy}
-                    onToggle={(group, key) => setPermissions(togglePermission(draft.permissions, group, key))}
-                    onToggleAll={(group) => setPermissions(toggleGroup(draft.permissions, group))}
+                    onChange={setPermissions}
                   />
                 </div>
               </div>

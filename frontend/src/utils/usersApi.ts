@@ -59,6 +59,8 @@ export interface TeamMember {
   updatedAt: string;
   /** Every role the member holds, in the order they were given. */
   roles: RoleSummary[];
+  /** Permissions given to this member alone, on top of their roles (Team › Edit › Access). */
+  extraPermissions?: string[];
 }
 
 export interface Role extends RoleSummary {
@@ -167,7 +169,11 @@ export const createMember = (input: NewMemberInput): Promise<CreatedMember> =>
   apiFetch<CreatedMember>('/user', { method: 'POST', body: input, auth: true });
 
 /** Only the keys sent are changed. `password` sets a new one (an admin reset). */
-export type MemberUpdate = Partial<Omit<NewMemberInput, 'orgId'>> & { password?: string };
+export type MemberUpdate = Partial<Omit<NewMemberInput, 'orgId'>> & {
+  password?: string;
+  /** Replaces what they were given alone; [] takes it all away. */
+  extraPermissions?: string[];
+};
 
 export const updateMember = (id: string, input: MemberUpdate): Promise<TeamMember> =>
   apiFetch<TeamMember>(`/user/${id}`, { method: 'PATCH', body: input, auth: true });
@@ -185,6 +191,7 @@ export interface PermissionGroup {
   label: string;
   /** The sidebar section its page sits in (Home, Build, Leads, Data, Scheduling, System). */
   section?: string;
+  /** What a role can add here; empty for a page every member has and no role changes (Availability). */
   permissions: { key: string; label: string }[];
 }
 

@@ -5,6 +5,7 @@ import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { Public } from '@/auth/decorators/public.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
+import { canReadAllLeads } from '@/lead/lead-scope';
 import { AssistantToolAuth, toolRequest } from '@/telnyx/tools/assistant-tool-auth.service';
 import { CallToolsService } from '@/telnyx/tools/call-tools.service';
 import { CallTransferService } from './call-transfer.service';
@@ -61,10 +62,10 @@ export class LiveTransferController {
     return this.settings.update(auth.organizationId, body);
   }
 
-  /** The latest transfers, newest first, with every agent rung; `leadId` narrows to one lead. */
+  /** The latest transfers, newest first, with every agent rung; `leadId` narrows to one lead. The caller's own without lead.view_all. */
   @Get('transfers')
   @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   recent(@CurrentAuth() auth: AuthContext, @Query('leadId', new ParseUUIDPipe({ optional: true })) leadId?: string) {
-    return this.transfers.recent(auth.organizationId, leadId);
+    return this.transfers.recent(auth.organizationId, leadId, undefined, canReadAllLeads(auth) ? undefined : auth.userId);
   }
 }

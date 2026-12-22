@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { describe, expect, it } from 'vitest';
 import type { AuthContext } from '@/auth/auth.types';
 import { PermissionsGuard } from '@/role/guards/permissions.guard';
-import { DEFAULT_ROLES, PERMISSION_GROUPS, PERMISSIONS } from '@/role/permissions';
+import { DEFAULT_ROLES, EVERYONE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, PERMISSION_GROUPS, PERMISSIONS } from '@/role/permissions';
 import { AssistantController } from './assistant.controller';
 
 /** Who gets through to each assistant route, through the real guard and the controller's decorators. */
@@ -47,10 +47,12 @@ describe('assistant.use', () => {
     expect(call('log', user(['assistant.use']))).toBe(false);
   });
 
-  it('new offices give it to the Agent role, and it sits with assistant.bulk in its own Roles group', () => {
-    expect(DEFAULT_ROLES.AGENT.permissions).toContain(PERMISSIONS.ASSISTANT_USE);
+  it('every member has it; its bigger powers (bulk, CRM edits, settings) are the Owner\'s alone', () => {
+    expect(EVERYONE_PERMISSIONS).toContain(PERMISSIONS.ASSISTANT_USE);
     const group = PERMISSION_GROUPS.find((g) => g.module === 'assistant');
-    expect(group?.permissions.map((p) => p.key)).toEqual([PERMISSIONS.ASSISTANT_USE, PERMISSIONS.ASSISTANT_BULK, PERMISSIONS.ASSISTANT_CRM_WRITE, PERMISSIONS.ASSISTANT_MANAGE]);
+    expect(group?.everyone).toBeTruthy();
+    expect(group?.permissions).toEqual([]);
+    expect(OWNER_ONLY_PERMISSIONS).toEqual(expect.arrayContaining([PERMISSIONS.ASSISTANT_BULK, PERMISSIONS.ASSISTANT_CRM_WRITE, PERMISSIONS.ASSISTANT_MANAGE]));
     // CRM edits from chat are the owner's to grant: never in the Agent role by default.
     expect(DEFAULT_ROLES.AGENT.permissions).not.toContain(PERMISSIONS.ASSISTANT_CRM_WRITE);
     // Not under Call Assistant, where ticking it would also tick call_assistant.view.

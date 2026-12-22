@@ -181,11 +181,17 @@ export class AssistantBulkRunner implements OnApplicationBootstrap, OnModuleDest
   private async approver(orgId: string, userId: string): Promise<AuthContext | null> {
     const user = await this.db.user.findFirst({
       where: { id: userId, status: 'active' },
-      select: { roles: { select: { role: { select: { id: true, isSystem: true, permissions: true } } } } },
+      select: { extraPermissions: true, roles: { select: { role: { select: { id: true, isSystem: true, permissions: true } } } } },
     });
     if (!user) return null;
     const roles = user.roles.map(({ role }) => role);
-    return { userId, organizationId: orgId, sessionId: 'bulk', roleIds: roles.map((r) => r.id), permissions: effectivePermissions(roles) };
+    return {
+      userId,
+      organizationId: orgId,
+      sessionId: 'bulk',
+      roleIds: roles.map((r) => r.id),
+      permissions: effectivePermissions(roles, user.extraPermissions),
+    };
   }
 
   private async closeRest(actionId: string, reason: string): Promise<void> {

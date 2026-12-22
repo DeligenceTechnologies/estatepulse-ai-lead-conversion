@@ -205,11 +205,17 @@ export class SlackTurnWorker extends WorkerHost implements OnApplicationBootstra
   private async authFor(orgId: string, userId: string): Promise<AuthContext | null> {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, orgId, status: 'active', organization: { status: 'active' } },
-      select: { roles: { select: { role: { select: { id: true, isSystem: true, permissions: true } } } } },
+      select: { extraPermissions: true, roles: { select: { role: { select: { id: true, isSystem: true, permissions: true } } } } },
     });
     if (!user) return null;
     const roles = user.roles.map(({ role }) => role);
-    return { userId, organizationId: orgId, sessionId: 'slack', roleIds: roles.map((r) => r.id), permissions: effectivePermissions(roles) };
+    return {
+      userId,
+      organizationId: orgId,
+      sessionId: 'slack',
+      roleIds: roles.map((r) => r.id),
+      permissions: effectivePermissions(roles, user.extraPermissions),
+    };
   }
 
   /** Replaces the card's buttons with what happened to it. */

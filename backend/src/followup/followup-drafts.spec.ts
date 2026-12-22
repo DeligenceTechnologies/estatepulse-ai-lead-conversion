@@ -184,7 +184,8 @@ describe('leads that match now', () => {
     vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
     const result = await svc.enrollLeads('org-1', 'seq-1', { matching: true }, 'user-1');
     expect(result.enrolled).toBe(1);
-    const where = (prisma.lead.findMany.mock.calls[0] as unknown as [{ where: { AND: object[] } }])[0].where;
+    // { AND: [what was picked, the caller's scope] }; the pick is matchingWhere's { AND: [...] }.
+    const where = (prisma.lead.findMany.mock.calls[0] as unknown as [{ where: { AND: [{ AND: object[] }, object] } }])[0].where.AND[0];
     expect(where.AND[1]).toEqual({ OR: [{ followUpReason: 'not_ready', temperature: 'warm' }] });
     expect(created[0]).toMatchObject({ leadId: 'l1', enrolledBy: 'bulk', currentStep: 1 });
     expect((prisma.leadEvent.createMany.mock.calls[0] as any)[0].data[0]).toMatchObject({

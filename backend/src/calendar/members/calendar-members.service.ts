@@ -106,7 +106,7 @@ export class CalendarMembersService {
       this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { timezone: true, workingHours: true } }),
     ]);
     if (!agentRole) {
-      throw new ConflictException('No role gets leads yet. Give a role "Get leads assigned" under Roles, then try again.');
+      throw new ConflictException('There is no team role yet. Add a role under Roles & Permissions, then try again.');
     }
 
     const orgHours = (settings?.workingHours as unknown as WorkingDay[] | null | undefined) ?? null;

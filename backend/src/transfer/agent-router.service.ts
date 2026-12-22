@@ -35,7 +35,7 @@ const CONNECTED_STALE_MS = 2 * 60 * 60_000;
  * an agent who went off shift, into a meeting, onto another call or up to their lead cap
  * since the transfer began is passed over.
  *
- * Eligible agents are active users holding a role with lead.receive, opted in to live transfers, with a
+ * Eligible agents are active users holding a role other than Owner (LEAD_TAKER_ROLE_WHERE), opted in to live transfers, with a
  * phone number, covering the lead's area, inside their working hours, not in a meeting on their
  * synced calendar, not ringing or talking on another transfer, and under their lead cap.
  *

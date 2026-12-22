@@ -243,11 +243,15 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
       startOutreach: consent && startOutreach,
     };
     const { id, matchedBy } = await leadsApi.create(body);
-    if (matchedBy) {
+    if (matchedBy || id === null) {
       // Already a lead: the entry filled that lead's blanks and is in its sources; no second lead was made.
-      toast.info(`This ${matchedBy} already belongs to a lead — the details were added to that lead instead of creating a duplicate.`);
+      toast.info(
+        id
+          ? `This ${matchedBy} already belongs to a lead — the details were added to that lead instead of creating a duplicate.`
+          : `This ${matchedBy} already belongs to a lead another team member works — the details were added to it instead of creating a duplicate.`,
+      );
       window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
-      if (!editing) props.onCreated(id);
+      if (!editing && id) props.onCreated(id);
       return;
     }
     // Not "outreach is starting": the server keeps a lead that once opted out paused, and says only { id }.

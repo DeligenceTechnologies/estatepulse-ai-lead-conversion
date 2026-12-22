@@ -293,11 +293,12 @@ export class PortalLeadsController {
     if (!lead) throw new AppError('NOT_FOUND', 'Lead not found');
   }
 
+  /** The caller's own leads, or every lead with lead.view_all: the same as the Leads page. */
   @Get()
   @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async list(@CurrentAuth() auth: AuthContext) {
     const rows = await this.prisma.lead.findMany({
-      where: { orgId: auth.organizationId, mergedIntoId: null, ...OUTSIDE_CONSENT_REVIEW },
+      where: { ...visibleLeads(auth), ...OUTSIDE_CONSENT_REVIEW },
       orderBy: { createdAt: 'desc' },
       take: 500,
       select: PORTAL_LEAD_FIELDS,

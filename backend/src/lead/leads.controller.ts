@@ -21,7 +21,7 @@ import { LeadAssignmentService } from './lead-assignment.service';
 import { LeadEditService } from './lead-edit.service';
 import { LeadReviewService } from './lead-review.service';
 import { LeadTimezoneService } from './lead-timezone.service';
-import { OUTSIDE_CONSENT_REVIEW, fullName, visibleLeads } from './lead-scope';
+import { OUTSIDE_CONSENT_REVIEW, canReadAllLeads, fullName, visibleLeads } from './lead-scope';
 import { IN_STRATEGY_STATUSES } from './lead-status';
 import { ManualLeadService } from './manual-lead.service';
 import { liveReviewReasons } from './review-reasons';
@@ -162,8 +162,14 @@ export class LeadsController {
   /** One lead added by hand. Same pipeline as a form submission, without a lead source. */
   @Post()
   @RequirePermissions(PERMISSIONS.LEAD_CREATE)
-  create(@CurrentAuth() auth: AuthContext, @Body() body: CreateLeadDto) {
-    return this.manualLeads.create(auth.organizationId, auth.userId, body);
+  async create(@CurrentAuth() auth: AuthContext, @Body() body: CreateLeadDto): Promise<{ id: string | null; matchedBy: 'phone' | 'email' | null }> {
+    const result = await this.manualLeads.create(auth.organizationId, auth.userId, body);
+    // Already another agent's lead: the details went onto it, but the caller learns no more than that.
+    if (result.matchedBy && !canReadAllLeads(auth)) {
+      const theirs = await this.prisma.lead.count({ where: { id: result.id, ...visibleLeads(auth) } });
+      if (!theirs) return { id: null, matchedBy: result.matchedBy };
+    }
+    return result;
   }
 
   @Get()
@@ -177,9 +183,9 @@ export class LeadsController {
     }
     const page = await paginate(rest, {
       where: {
-        orgId,
-        // A merged lead lives on in the lead it was merged into; listing it too showed the person twice.
-        mergedIntoId: null,
+        // Only the caller's own leads without lead.view_all; a merged lead lives on in the lead it was
+        // merged into (visibleLeads leaves it out), listing it too showed the person twice.
+        ...visibleLeads(auth),
         ...OUTSIDE_CONSENT_REVIEW,
         ...(unassigned === 'true' ? { assignedToId: null } : {}),
       } as Prisma.LeadWhereInput,
@@ -196,7 +202,7 @@ export class LeadsController {
       count: (args) => this.prisma.lead.count(args),
     });
     const [contactCounts, outreach] = await Promise.all([
-      this.contactLeadCounts(orgId, page.data),
+      this.contactLeadCounts(auth, page.data),
       this.outreachEntries(orgId, page.data.map((l) => l.id)),
     ]);
 
@@ -220,7 +226,9 @@ export class LeadsController {
   @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async stats(@CurrentAuth() auth: AuthContext) {
     const orgId = auth.organizationId;
-    const where = { orgId, mergedIntoId: null, ...OUTSIDE_CONSENT_REVIEW } satisfies Prisma.LeadWhereInput;
+    // The same leads as the list: the caller's own without lead.view_all, so the counts and the
+    // source and agent options never show another agent's leads.
+    const where = { ...visibleLeads(auth), ...OUTSIDE_CONSENT_REVIEW } satisfies Prisma.LeadWhereInput;
     const [byStatusRows, byTemperatureRows, sources, agents] = await Promise.all([
       this.prisma.lead.groupBy({ by: ['status'], where, _count: { _all: true } }),
       this.prisma.lead.groupBy({ by: ['temperature'], where, _count: { _all: true } }),
@@ -280,7 +288,7 @@ export class LeadsController {
     if (!lead) {
       // Merged into another lead: say where the person lives now, so an open screen can follow them.
       const merged = await this.prisma.lead.findFirst({
-        where: { id: leadId, orgId: auth.organizationId, mergedIntoId: { not: null } },
+        where: { id: leadId, orgId: auth.organizationId, mergedIntoId: { not: null }, ...(canReadAllLeads(auth) ? {} : { assignedToId: auth.userId }) },
         select: { mergedIntoId: true },
       });
       if (merged?.mergedIntoId) {
@@ -289,7 +297,7 @@ export class LeadsController {
       throw new AppError('NOT_FOUND', 'No such lead');
     }
     const [counts, outreach] = await Promise.all([
-      this.contactLeadCounts(auth.organizationId, [lead]),
+      this.contactLeadCounts(auth, [lead]),
       this.outreachEntries(auth.organizationId, [lead.id]),
     ]);
     return toLeadRow(lead, counts.get(lead.id) ?? 1, outreach.get(lead.id));
@@ -408,19 +416,22 @@ export class LeadsController {
     return { timezone: await this.timezones.set(auth, leadId, body.timezone) };
   }
 
-  /** How many leads in the organization share each lead's phone (or email, when it has no phone). */
+  /**
+   * How many leads the caller can see share each lead's phone (or email, when it has no phone): the
+   * caller's own without lead.view_all, so it never tells an agent another agent works the same person.
+   */
   private async contactLeadCounts(
-    orgId: string,
+    auth: AuthContext,
     rows: { id: string; normalizedPhone: string | null; normalizedEmail: string | null }[],
   ): Promise<Map<string, number>> {
     const phones = [...new Set(rows.map((r) => r.normalizedPhone).filter((p): p is string => !!p))];
     const emails = [...new Set(rows.filter((r) => !r.normalizedPhone).map((r) => r.normalizedEmail).filter((e): e is string => !!e))];
     const [byPhone, byEmail] = await Promise.all([
       phones.length
-        ? this.prisma.lead.groupBy({ by: ['normalizedPhone'], where: { orgId, mergedIntoId: null, normalizedPhone: { in: phones } }, _count: { _all: true } })
+        ? this.prisma.lead.groupBy({ by: ['normalizedPhone'], where: { ...visibleLeads(auth), normalizedPhone: { in: phones } }, _count: { _all: true } })
         : [],
       emails.length
-        ? this.prisma.lead.groupBy({ by: ['normalizedEmail'], where: { orgId, mergedIntoId: null, normalizedEmail: { in: emails } }, _count: { _all: true } })
+        ? this.prisma.lead.groupBy({ by: ['normalizedEmail'], where: { ...visibleLeads(auth), normalizedEmail: { in: emails } }, _count: { _all: true } })
         : [],
     ]);
     const phoneCount = new Map(byPhone.map((g) => [g.normalizedPhone, g._count._all]));

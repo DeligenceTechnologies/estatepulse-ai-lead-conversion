@@ -22,7 +22,8 @@ import { toWorkingHoursJson } from '@/common/utils/working-hours';
 import { cleanServiceAreas } from '@/transfer/live-transfer';
 import { assertMemberAreas, assertMemberPhone, storedPhone } from './member-contact';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
-import { assertCanGrant, assertCanManageMember, type Actor } from '@/role/privilege';
+import { assertCanGrant, assertCanManageMember, type Actor, type RoleGrant } from '@/role/privilege';
+import { withBasePermissions } from '@/role/permissions';
 import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
 
 
@@ -204,7 +205,12 @@ export class UserService {
    * was a typo, whoever owns it could otherwise set a password and sign in as
    * the member. A member who never signed in gets a fresh invite at the new one.
    */
-  async update(id: string, orgId: string, { password, roleIds, workingHours, serviceAreas, ...input }: UpdateUserDto, actor: AuthContext) {
+  async update(
+    id: string,
+    orgId: string,
+    { password, roleIds, workingHours, serviceAreas, extraPermissions, ...input }: UpdateUserDto,
+    actor: AuthContext,
+  ) {
     // A new phone is stored in E.164, as on create, so the same number typed differently still counts as taken.
     const dto = input.phone !== undefined ? { ...input, phone: storedPhone(input.phone) ?? input.phone } : input;
     const current = await this.prisma.user.findFirst({
@@ -217,6 +223,7 @@ export class UserService {
         passwordChangedAt: true,
         phone: true,
         acceptsLiveTransfers: true,
+        extraPermissions: true,
         roles: { select: { role: { select: { isSystem: true, permissions: true } } } },
         organization: { select: { name: true } },
       },
@@ -225,7 +232,7 @@ export class UserService {
     // Their email, password, roles or status: an Owner's only by an Owner, anyone's only by someone
     // holding all of their access, and new roles never beyond the editor's own.
     const by = await this.actor(actor);
-    assertCanManageMember(by, current.roles.map(({ role }) => role));
+    assertCanManageMember(by, accessOf(current));
     // Phone and areas are required: an edit may leave them as they are, never clear them.
     if (dto.phone !== undefined) assertMemberPhone(dto.phone);
     if (dto.email !== undefined) await assertEmailDomainAcceptsMail(dto.email);
@@ -236,6 +243,9 @@ export class UserService {
 
     const newRoles = roleIds ? await this.findRolesInOrg(roleIds, current.orgId) : undefined;
     if (newRoles) assertCanGrant(by, newRoles);
+    // What they get alone: only what a role could give, never more than the editor holds.
+    const extras = extraPermissions !== undefined ? withBasePermissions(extraPermissions) : undefined;
+    if (extras) assertCanGrant(by, [{ isSystem: false, permissions: extras }]);
     const isOwner = current.roles.some(({ role }) => role.isSystem);
     const losesOwner = newRoles ? !newRoles.some((role) => role.isSystem) : false;
     if (isOwner && current.status === 'active' && losesOwner) {
@@ -259,6 +269,7 @@ export class UserService {
             ...(workingHours ? { workingHours: toWorkingHoursJson(workingHours) } : {}),
             ...(serviceAreas ? { serviceAreas: cleanServiceAreas(serviceAreas) } : {}),
             ...(passwordHash ? { password: passwordHash, passwordChangedAt } : {}),
+            ...(extras ? { extraPermissions: extras } : {}),
             // The given list replaces the user's roles entirely.
             ...(roleIds ? { roles: { deleteMany: {}, create: roleIds.map((roleId) => ({ roleId })) } } : {}),
           },
@@ -337,10 +348,15 @@ export class UserService {
   async remove(id: string, orgId: string, actor: AuthContext) {
     const current = await this.prisma.user.findFirst({
       where: { id, orgId },
-      select: { orgId: true, status: true, roles: { select: { role: { select: { isSystem: true, permissions: true } } } } },
+      select: {
+        orgId: true,
+        status: true,
+        extraPermissions: true,
+        roles: { select: { role: { select: { isSystem: true, permissions: true } } } },
+      },
     });
     if (!current) throw new NotFoundException('User not found');
-    assertCanManageMember(await this.actor(actor), current.roles.map(({ role }) => role));
+    assertCanManageMember(await this.actor(actor), accessOf(current));
     if (current.roles.some(({ role }) => role.isSystem) && current.status === 'active') {
       await this.assertAnotherOwner(id, current.orgId);
     }
@@ -390,6 +406,13 @@ export class UserService {
 }
 
 const PHONE_TAKEN = 'This phone number is already used by another member.';
+
+/** A member's access for the privilege checks: their roles, and what was given to them alone. */
+function accessOf(member: { roles: { role: RoleGrant }[]; extraPermissions?: string[] | null }): RoleGrant[] {
+  const roles = member.roles.map(({ role }) => role);
+  const extra = member.extraPermissions ?? [];
+  return extra.length ? [...roles, { isSystem: false, permissions: extra }] : roles;
+}
 
 /**
  * A duplicate caught by the database rather than the checks above (two saves at the same moment):

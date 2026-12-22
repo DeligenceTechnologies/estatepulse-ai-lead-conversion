@@ -20,11 +20,11 @@ function setup(stored: unknown = null, actions: object[] = []) {
 }
 
 describe('assistant settings', () => {
-  it('lists the roles that may use it: the system role, and roles holding assistant.use', async () => {
+  it('lists the roles that may use it: every role of the office, since every member has it', async () => {
     const s = setup();
     expect(await s.service.rolesWithAccess(ORG)).toEqual(['Owner', 'Agent']);
     expect(s.prisma.role.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { orgId: ORG, OR: [{ isSystem: true }, { permissions: { has: 'assistant.use' } }] } }),
+      expect.objectContaining({ where: { orgId: ORG, NOT: { permissions: { has: 'platform.admin' } } } }),
     );
   });
 

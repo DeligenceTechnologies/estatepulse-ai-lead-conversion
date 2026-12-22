@@ -5,6 +5,7 @@ import type { GuardedPrisma } from '@/common/prisma/prisma.service';
 import type { FollowupService } from '@/followup/followup.service';
 import { INACTIVE_STATUSES, IN_STRATEGY_STATUSES } from '@/lead/lead-status';
 import { PERMISSIONS } from '@/role/permissions';
+import { ownLeadRows, ownLeadsOnly } from '@/lead/lead-scope';
 import type { EngineService } from '@/telnyx/engine.service';
 import type { OutreachControlService } from '@/telnyx/outreach-control.service';
 import type { StrategyStoreService } from '@/telnyx/strategy-store.service';
@@ -235,7 +236,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       permissions: [PERMISSIONS.FOLLOWUP_VIEW],
       input: z.object({}).strict(),
       async run({ auth, refs }) {
-        const sequences = await deps.followup.listSequences(auth.organizationId);
+        const sequences = await deps.followup.listSequences(auth.organizationId, ownLeadRows(auth));
         const sequenceRefs = await refs.issue('sequence', sequences.map((s) => s.id));
         return sequences.map((s) => ({
           ref: sequenceRefs.get(s.id)!,
@@ -270,7 +271,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
           select: { sequence: { select: { name: true } } },
         });
         if (current) throw new AppError('CONFLICT', `${leadName(lead)} is already in "${current.sequence.name}". One sequence at a time.`);
-        const check = await deps.followup.enrollLeads(orgId, sequenceId, { leadIds: [lead.id], dryRun: true }, auth.userId);
+        const check = await deps.followup.enrollLeads(orgId, sequenceId, { leadIds: [lead.id], dryRun: true }, auth.userId, ownLeadsOnly(auth));
         const skip = check.skipped[0];
         if (skip?.reason === 'dnc') throw new AppError('CONFLICT', 'This lead asked not to be contacted.');
         if (skip?.reason === 'consent_revoked') throw new AppError('CONFLICT', 'This lead withdrew consent to be contacted.');
@@ -290,7 +291,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       },
       async run({ auth, refs }, input) {
         const [leadId, sequenceId] = await Promise.all([refs.resolve('lead', input.lead), refs.resolve('sequence', input.sequence)]);
-        const result = await deps.followup.enrollLeads(auth.organizationId, sequenceId, { leadIds: [leadId] }, auth.userId);
+        const result = await deps.followup.enrollLeads(auth.organizationId, sequenceId, { leadIds: [leadId] }, auth.userId, ownLeadsOnly(auth));
         if (result.enrolled !== 1) {
           throw new AppError('CONFLICT', `The lead was not added (${result.skipped[0]?.reason ?? 'unknown reason'}).`);
         }

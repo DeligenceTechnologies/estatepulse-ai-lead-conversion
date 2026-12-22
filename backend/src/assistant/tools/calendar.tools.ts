@@ -9,7 +9,7 @@ import type { ToolContext as BookingContext } from '@/calendar/booking/tool-auth
 import { AppError } from '@/common/errors/app-error';
 import type { GuardedPrisma, PrismaService } from '@/common/prisma/prisma.service';
 import { contactZone, leadZone } from '@/common/utils/lead-timezone';
-import { visibleLeads } from '@/lead/lead-scope';
+import { seesWholeOffice, visibleLeads } from '@/lead/lead-scope';
 import { nextMeeting } from '@/lead/upcoming-meeting';
 import { PERMISSIONS } from '@/role/permissions';
 import { findVisibleLead, leadName, officeTimezone } from './lead-access';
@@ -111,9 +111,13 @@ export function calendarTools(deps: CalendarToolDeps): AssistantTool[] {
           input.agent ? refs.resolve('user', input.agent) : undefined,
         ]);
         const now = Date.now();
+        // The same meetings as the Appointments page: the whole office with appointment.view_all (or
+        // lead.view_all), else only the user's own, read as such so a busy office cannot crowd them out.
+        const wholeOffice = seesWholeOffice(auth, PERMISSIONS.APPOINTMENT_VIEW_ALL);
         const rows = await deps.appointments.listInRange(orgId, {
           leadId,
           agentId,
+          ...(wholeOffice ? {} : { mineOf: auth.userId }),
           from: input.from ? new Date(input.from) : leadId ? undefined : new Date(now),
           to: input.to ? new Date(input.to) : leadId ? undefined : new Date(now + UPCOMING_DAYS * DAY_MS),
         });
@@ -122,7 +126,7 @@ export function calendarTools(deps: CalendarToolDeps): AssistantTool[] {
         const seen = new Set(
           (await prisma.lead.findMany({ where: { id: { in: leadIds }, ...visibleLeads(auth) }, select: { id: true } })).map((l) => l.id),
         );
-        const shown = rows.filter((r) => (seen.has(r.leadId) || r.agentId === auth.userId) && (input.includeCanceled || r.status !== 'cancelled'));
+        const shown = rows.filter((r) => (wholeOffice || seen.has(r.leadId) || r.agentId === auth.userId) && (input.includeCanceled || r.status !== 'cancelled'));
         const page = shown.slice(0, input.limit);
         const [timezone, meetingRefs, leadRefs, agentRefs] = await Promise.all([
           officeTimezone(prisma, orgId),

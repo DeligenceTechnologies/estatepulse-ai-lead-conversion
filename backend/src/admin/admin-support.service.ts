@@ -486,6 +486,7 @@ export class AdminSupportService {
         lastName: true,
         email: true,
         status: true,
+        extraPermissions: true,
         roles: {
           select: { role: { select: { isSystem: true, permissions: true } } },
         },
@@ -498,7 +499,7 @@ export class AdminSupportService {
       name: fullName(u),
       email: u.email,
       status: u.status,
-      admin: effectivePermissions(u.roles.map((r) => r.role)).includes(PERMISSIONS.ORGANIZATION_EDIT),
+      admin: effectivePermissions(u.roles.map((r) => r.role), u.extraPermissions).includes(PERMISSIONS.ORGANIZATION_EDIT),
     }));
   }
 

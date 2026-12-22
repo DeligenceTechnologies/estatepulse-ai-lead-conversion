@@ -14,6 +14,9 @@ model User {
 
   /// Live call transfers: the agent takes hot leads put through to their phone mid-call.
   acceptsLiveTransfers  Boolean   @default(false) @map("accepts_live_transfers")
+  /// Permissions given to this member alone, on top of their roles (Team › Edit › Access). Only what a
+  /// role could give (GRANTABLE_PERMISSIONS); anything else on it gives nothing (effectivePermissions).
+  extraPermissions      String[]  @default([]) @map("extra_permissions")
   /// Where they work: ZIP codes or city names, lowercased. Empty = everywhere.
   serviceAreas          String[]  @default([]) @map("service_areas")
   /// Last time a live transfer rang them: the round robin gives the next one to whoever waited longest.

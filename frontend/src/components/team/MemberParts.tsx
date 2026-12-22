@@ -92,6 +92,15 @@ export const RoleBadges: React.FC<{ member: TeamMember }> = ({ member }) => (
           {role.name}
         </span>
       ))}
+    {/* Permissions given to them alone (Team › Edit › Access); nothing to add for an Owner. */}
+    {(member.extraPermissions?.length ?? 0) > 0 && !member.roles.some((r) => r.isSystem) && (
+      <span
+        title="This member has extra permissions on top of their roles"
+        className="inline-flex items-center text-2xs font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap bg-sky-500/10 text-sky-300 border-sky-500/30"
+      >
+        + Extra access
+      </span>
+    )}
   </div>
 );
 

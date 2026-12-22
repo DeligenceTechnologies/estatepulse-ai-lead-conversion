@@ -7,7 +7,7 @@ const owner: Actor = { isOwner: true, permissions: [] };
 /** A typical custom "Manager": runs the team, not billing or roles. */
 const manager: Actor = { isOwner: false, permissions: [P.USER_VIEW, P.USER_EDIT, P.USER_CREATE, P.LEAD_VIEW, P.ROLE_VIEW, P.ROLE_EDIT] };
 const ownerRole = { isSystem: true, permissions: [] };
-const agentRole = { isSystem: false, permissions: [P.ASSISTANT_USE] };
+const agentRole = { isSystem: false, permissions: [P.LEAD_RECEIVE] };
 const leadRole = { isSystem: false, permissions: [P.LEAD_VIEW] };
 const billingRole = { isSystem: false, permissions: [P.BILLING_MANAGE] };
 
@@ -47,5 +47,13 @@ describe('who may hand out access', () => {
     expect(() => assertCanEditRole(manager, billingRole)).toThrow(/role that has access you don't have/);
     expect(() => assertCanEditRole(manager, leadRole)).not.toThrow();
     expect(() => assertCanEditRole({ isOwner: false, permissions: [] }, agentRole)).toThrow(ForbiddenException);
+  });
+
+  it('counts what every member has as held: giving it gives nothing', () => {
+    const plain: Actor = { isOwner: false, permissions: [P.ROLE_EDIT] };
+    expect(() => assertCanGrant(plain, [{ isSystem: false, permissions: [P.ASSISTANT_USE, P.CALL_VIEW, P.AVAILABILITY_VIEW] }])).not.toThrow();
+    // Owner-only permissions give nothing on a role, so putting one there hands out nothing either.
+    expect(() => assertCanGrant(plain, [{ isSystem: false, permissions: [P.AVAILABILITY_EDIT, P.CALL_VIEW_ALL] }])).not.toThrow();
+    expect(() => assertCanGrant(plain, [{ isSystem: false, permissions: [P.FOLLOWUP_VIEW] }])).toThrow(ForbiddenException);
   });
 });

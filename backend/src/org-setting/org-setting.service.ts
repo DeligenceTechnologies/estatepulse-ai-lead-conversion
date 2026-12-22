@@ -68,8 +68,8 @@ export class OrgSettingService {
   }
 
   /**
-   * An owner takes leads by also holding a role with lead.receive: the Agent role when there is one,
-   * else the first such role. Turning it off takes every such role from them.
+   * An owner takes leads by also holding a role other than Owner (LEAD_TAKER_ROLE_WHERE): the Agent
+   * role when there is one, else the first such role. Turning it off takes every such role from them.
    */
   async setLeadAssignment(orgId: string, userId: string, assignToMe: boolean) {
     const [owner, takerRoles] = await Promise.all([
@@ -86,7 +86,7 @@ export class OrgSettingService {
     if (assignToMe) {
       const role = takerRoles.find((r) => r.name.trim().toLowerCase() === 'agent') ?? takerRoles[0];
       if (!role) {
-        throw new ConflictException('No role gets leads yet. Give a role "Get leads assigned" under Roles, then try again.');
+        throw new ConflictException('There is no team role yet. Add a role under Roles & Permissions, then try again.');
       }
       await this.prisma.userRole.createMany({ data: [{ userId, roleId: role.id }], skipDuplicates: true });
     } else {

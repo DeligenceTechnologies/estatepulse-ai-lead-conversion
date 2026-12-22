@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { effectivePermissions, PERMISSION_GROUPS } from './permissions';
+import { EVERYONE_PERMISSIONS, effectivePermissions, PERMISSION_GROUPS } from './permissions';
 
 /**
  * Who may hand out access. Holding user.update or role.update is not enough on its own: without these
@@ -24,9 +24,9 @@ export interface Actor {
 
 const LABELS = new Map<string, string>(PERMISSION_GROUPS.flatMap((group) => group.permissions.map((p) => [p.key, p.label] as const)));
 
-/** The permissions in `wanted` the caller does not hold. */
+/** The permissions in `wanted` the caller does not hold. What every member has counts as held: giving it gives nothing. */
 export function missingPermissions(actor: Actor, wanted: readonly string[]): string[] {
-  const held = new Set(actor.permissions);
+  const held = new Set([...EVERYONE_PERMISSIONS, ...actor.permissions]);
   return [...new Set(wanted)].filter((permission) => !held.has(permission));
 }
 

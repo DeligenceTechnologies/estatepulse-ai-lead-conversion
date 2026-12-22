@@ -17,6 +17,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "seed:demo": "node scripts/seed-demo.mjs",
+    "demo": "node scripts/seed-team-demo.mjs",
     "admin:create": "node scripts/create-admin.mjs"
   },
   "dependencies": {

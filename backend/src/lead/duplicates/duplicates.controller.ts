@@ -8,7 +8,7 @@ import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
-import { fullName, visibleLeads } from '../lead-scope';
+import { canReadAllLeads, fullName, visibleLeads } from '../lead-scope';
 import { DuplicateScannerService } from './duplicate-scanner.service';
 import { LeadMergeService } from './lead-merge.service';
 import { pickSurvivor } from './merge-rules';
@@ -94,11 +94,19 @@ const toSummary = (l: Summary) => ({
   activity: { calls: l._count.calls, messages: l._count.messages, meetings: l._count.meetings },
 });
 
+/**
+ * Without lead.view_all, only pairs whose two leads are both the caller's own: a pair shows both
+ * people side by side, so one lead of another agent's would show that agent's lead.
+ */
+const ownPairs = (auth: AuthContext): Prisma.DuplicateCandidateWhereInput =>
+  canReadAllLeads(auth) ? {} : { AND: [{ leadA: { assignedToId: auth.userId } }, { leadB: { assignedToId: auth.userId } }] };
+
 const norm = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v).trim().toLowerCase());
 
 /**
- * The duplicates review queue and merge/undo: an office-wide tool, so its pairs are every lead's, not
- * only the caller's. Seeing them needs duplicate.view; merging, dismissing and undoing duplicate.merge.
+ * The duplicates review queue and merge/undo. Seeing pairs needs duplicate.view; merging, dismissing
+ * and undoing duplicate.merge. Like every page, it is the whole office only with lead.view_all;
+ * anyone else sees and acts on pairs of their own leads only (ownPairs).
  */
 @Controller('v1')
 export class DuplicatesController {
@@ -117,6 +125,7 @@ export class DuplicatesController {
       orgId: auth.organizationId,
       status,
       ...(status === 'open' ? { leadA: { mergedIntoId: null }, leadB: { mergedIntoId: null } } : {}),
+      ...ownPairs(auth),
     };
     const [total, rows] = await Promise.all([
       this.prisma.duplicateCandidate.count({ where }),
@@ -158,7 +167,7 @@ export class DuplicatesController {
   @RequirePermissions(PERMISSIONS.DUPLICATE_VIEW)
   async count(@CurrentAuth() auth: AuthContext) {
     const open = await this.prisma.duplicateCandidate.count({
-      where: { orgId: auth.organizationId, status: 'open', leadA: { mergedIntoId: null }, leadB: { mergedIntoId: null } },
+      where: { orgId: auth.organizationId, status: 'open', leadA: { mergedIntoId: null }, leadB: { mergedIntoId: null }, ...ownPairs(auth) },
     });
     return { open };
   }
@@ -177,7 +186,7 @@ export class DuplicatesController {
   @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
   async dismiss(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     const r = await this.prisma.duplicateCandidate.updateMany({
-      where: { id, orgId: auth.organizationId, status: 'open' },
+      where: { id, orgId: auth.organizationId, status: 'open', ...ownPairs(auth) },
       data: { status: 'dismissed', resolvedById: auth.userId, resolvedAt: new Date() },
     });
     if (r.count === 0) throw new AppError('NOT_FOUND', 'No such open duplicate suggestion.');
@@ -189,7 +198,7 @@ export class DuplicatesController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
   async mergePair(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: MergePairDto) {
-    const pair = await this.prisma.duplicateCandidate.findFirst({ where: { id, orgId: auth.organizationId, status: 'open' } });
+    const pair = await this.prisma.duplicateCandidate.findFirst({ where: { id, orgId: auth.organizationId, status: 'open', ...ownPairs(auth) } });
     if (!pair) throw new AppError('NOT_FOUND', 'No such open duplicate suggestion.');
     if (body.survivorId !== pair.leadAId && body.survivorId !== pair.leadBId) {
       throw new AppError('VALIDATION_ERROR', 'The lead to keep must be one of the pair.');
@@ -198,10 +207,14 @@ export class DuplicatesController {
     return this.merges.merge(auth.organizationId, body.survivorId, mergedId, { type: 'user', id: auth.userId }, pair.reasons);
   }
 
-  /** Open suggestions involving one lead, for the banner on its detail screen. */
+  /**
+   * Open suggestions involving one lead, for the banner on its detail screen: only a lead the caller
+   * can see, and only pairs whose other lead they can see too.
+   */
   @Get('leads/:leadId/duplicates')
   @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async forLead(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string) {
+    await this.visible(auth, leadId);
     const rows = await this.prisma.duplicateCandidate.findMany({
       where: {
         orgId: auth.organizationId,
@@ -209,6 +222,7 @@ export class DuplicatesController {
         OR: [{ leadAId: leadId }, { leadBId: leadId }],
         leadA: { mergedIntoId: null },
         leadB: { mergedIntoId: null },
+        ...ownPairs(auth),
       },
       orderBy: { score: 'desc' },
       include: { leadA: { select: SUMMARY }, leadB: { select: SUMMARY } },
@@ -276,14 +290,19 @@ export class DuplicatesController {
   @Post('leads/:leadId/merge')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
-  merge(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string, @Body() body: MergeLeadDto) {
+  async merge(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string, @Body() body: MergeLeadDto) {
+    await this.visible(auth, leadId);
+    await this.visible(auth, body.mergeLeadId);
     return this.merges.merge(auth.organizationId, leadId, body.mergeLeadId, { type: 'user', id: auth.userId }, ['Merged by hand']);
   }
 
   @Post('merges/:mergeId/undo')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
-  undo(@CurrentAuth() auth: AuthContext, @Param('mergeId', ParseUUIDPipe) mergeId: string) {
+  async undo(@CurrentAuth() auth: AuthContext, @Param('mergeId', ParseUUIDPipe) mergeId: string) {
+    const record = await this.prisma.leadMerge.findFirst({ where: { id: mergeId, orgId: auth.organizationId }, select: { survivorId: true } });
+    if (!record) throw new AppError('NOT_FOUND', 'No such merge.');
+    await this.visible(auth, record.survivorId);
     return this.merges.unmerge(auth.organizationId, mergeId, { type: 'user', id: auth.userId });
   }
 
