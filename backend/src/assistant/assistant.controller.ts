@@ -20,6 +20,7 @@ import { AssistantThreadService } from './assistant-thread.service';
 import { AssistantService } from './assistant.service';
 import { SendMessageDto } from './dto/send-message.dto';
 import { EventStream } from './event-stream';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /**
  * Ask RealtyVA, the in-app assistant, for users whose role has assistant.use. Each tool also checks
@@ -96,6 +97,7 @@ export class AssistantController {
   }
 
   @Delete('threads/:id')
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.threads.remove(auth, id);
@@ -103,6 +105,7 @@ export class AssistantController {
 
   /** Stops the answer being written in this chat. The browser closing does not stop it; this does. */
   @Post('threads/:id/stop')
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.NO_CONTENT)
   async stop(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.assistant.stop(auth, id);
@@ -132,6 +135,7 @@ export class AssistantController {
   }
 
   @Post('actions/:id/stop')
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.OK)
   stopBulk(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.actions.stopBulk(auth, id);

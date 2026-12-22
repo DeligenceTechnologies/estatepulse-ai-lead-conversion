@@ -64,7 +64,7 @@ const Textarea = ({value, onChange, placeholder, rows = 4, max, invalid}: {value
   />
 );
 
-const Check = ({checked, onChange, children}: {checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode}) => (
+export const Check = ({checked, onChange, children}: {checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode}) => (
   <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-fg-body">
     <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 accent-brand-600" />
     <span>{children}</span>

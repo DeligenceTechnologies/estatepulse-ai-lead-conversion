@@ -7,6 +7,7 @@ import { DashboardSidebar, type NavGroup } from './DashboardSidebar';
 import { ThemeToggle } from './ThemeToggle';
 import { IconButton } from '../common/Button';
 import { AssistantDock, DOCK_SPACE } from '../assistant/AssistantDock';
+import { AccessNotice } from '../access/AccessNotice';
 import { useAssistant } from '../assistant/AssistantProvider';
 
 const COLLAPSED_KEY = 'ep_sidebar_collapsed';
@@ -118,6 +119,7 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
             <ProfileMenu onOpenSettings={hasSettings ? () => onNavigate('settings') : undefined} />
           </div>
         </header>
+        <AccessNotice />
 
         {/* Every view renders its own heading and actions below the navbar. With the assistant's
             corner button showing, the bottom of the page keeps room for it, so nothing ends up under it. */}

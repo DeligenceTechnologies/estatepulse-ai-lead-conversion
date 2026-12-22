@@ -9,6 +9,7 @@ import { PasswordResetService } from './password-reset.service';
 import { LoginThrottleService } from './login-throttle.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PermissionsGuard } from '@/role/guards/permissions.guard';
+import { AccessGuard } from '@/trial/access.guard';
 
 @Module({
   imports: [JwtModule.register({})],
@@ -21,6 +22,8 @@ import { PermissionsGuard } from '@/role/guards/permissions.guard';
     LoginThrottleService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
+    // Last: refuses changes once the organization's free trial ended.
+    { provide: APP_GUARD, useClass: AccessGuard },
   ],
   exports: [PasswordResetService],
 })

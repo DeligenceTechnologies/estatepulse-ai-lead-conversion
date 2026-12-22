@@ -71,6 +71,8 @@ export type ErrorCode =
   | 'SUBSCRIPTION_EXISTS'
   | 'SUBSCRIPTION_PENDING'
   | 'ASSISTANT_UNAVAILABLE'
+  // The free trial ended: every change is refused until RealtyVA gives more time.
+  | 'ACCESS_ENDED'
   // Integrations (Nango). 5xx ones carry words written for people ("Calendly has not been set up yet").
   | 'INTEGRATION_NOT_CONFIGURED'
   | 'INTEGRATION_UNAVAILABLE'
@@ -232,6 +234,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   PAYMENT_FAILED: 'The payment did not go through.',
   SUBSCRIPTION_EXISTS: 'Your organization already has a subscription.',
   SUBSCRIPTION_PENDING: 'Your payment is still being confirmed.',
+  ACCESS_ENDED: 'Your free trial has ended. Book a demo to keep using RealtyVA.',
   ASSISTANT_UNAVAILABLE: 'The assistant is briefly unavailable. Try again in a minute.',
   INTEGRATION_NOT_CONFIGURED: 'This integration is not set up on the server yet. Ask your administrator.',
   INTEGRATION_UNAVAILABLE: 'The app did not respond. Please try again in a moment.',
@@ -247,6 +250,7 @@ const SERVER_WORDED: ErrorCode[] = [
   'BAD_REQUEST',
   'CONFLICT',
   'FORBIDDEN',
+  'ACCESS_ENDED',
   'PLAN_LIMIT_REACHED',
   'PLAN_UPGRADE_REQUIRED',
   'BILLING_NOT_CONFIGURED',
@@ -507,6 +511,9 @@ const SESSION_ENDING_CODES: string[] = [
 const reasonFor = (code?: string): SessionEndReason =>
   code === 'REFRESH_TOKEN_REUSED' ? 'security' : 'expired';
 
+/** Fired when the server refuses a change because the free trial ended; AccessNotice shows the lock screen. */
+export const ACCESS_ENDED_EVENT = 'ep:access-ended';
+
 /**
  * The one place a dead session is recognised, for every fetch wrapper in the
  * app: apiFetch here, api/client.ts and lib/liveEvents.ts.
@@ -520,6 +527,11 @@ export function endSessionIfUnauthenticated(status: number, code?: string): bool
   if (status === 403 && code === 'ACCOUNT_INACTIVE') {
     clearToken('suspended');
     return true;
+  }
+  // Every fetch wrapper passes its failures through here, so this is also where a refused change is noticed.
+  if (status === 403 && code === 'ACCESS_ENDED') {
+    window.dispatchEvent(new Event(ACCESS_ENDED_EVENT));
+    return false;
   }
   if (status !== 401) return false;
   // A 401 whose body we could not read (a proxy's HTML error page) is still a

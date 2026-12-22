@@ -7,6 +7,7 @@ import { ChoosePrimarySyncDto } from '../dto/integrations.dto';
 import { INTEGRATIONS_ROUTE } from '../integrations.constants';
 import { PrimarySyncService } from './primary-sync.service';
 import type { PrimaryOption, PrimarySyncView } from './primary.types';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /**
  * Primary sync: the one connected app that holds a copy of the organization's
@@ -40,6 +41,7 @@ export class PrimarySyncController {
 
   /** No primary app: nothing is written anywhere. Copies already made stay in the app. */
   @Delete()
+  @AllowWithoutAccess()
   @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   disable(@CurrentAuth() auth: AuthContext): Promise<PrimarySyncView> {
     return this.primary.disable(auth);

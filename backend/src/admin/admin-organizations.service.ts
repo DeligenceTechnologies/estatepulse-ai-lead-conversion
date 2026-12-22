@@ -1,12 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { AdminAccessService } from './admin-access.service';
 import { AdminDashboardService } from './admin-dashboard.service';
 
 export const ORG_STATUSES = ['all', 'active', 'inactive'] as const;
 export type OrgStatusFilter = (typeof ORG_STATUSES)[number];
 export const ORG_SORTS = ['newest', 'oldest', 'name', 'members', 'active'] as const;
 export type OrgSort = (typeof ORG_SORTS)[number];
+/** By how long they may use RealtyVA: on the free trial, ending within 7 days, ended, or on time staff gave. */
+export const ORG_ACCESS = ['all', 'trial', 'ending', 'ended', 'given'] as const;
+export type OrgAccessFilter = (typeof ORG_ACCESS)[number];
 export const ORG_PAGE_SIZES = [10, 25, 50, 100] as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,11 +28,26 @@ export interface OrgListQuery {
   pageSize: number;
   status: OrgStatusFilter;
   sort: OrgSort;
+  access: OrgAccessFilter;
   /** Organization name, a member's name or email, or an organization id. */
   q: string;
 }
 
+/** A subscription that pays for access whatever the trial says (common/utils/org-access.ts). */
+const PAID = Prisma.sql`EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.organization_id = o.id AND sb.plan <> 'FREE' AND sb.status IN ('active', 'trialing', 'past_due'))`;
+const ACCESS_WHERE: Record<OrgAccessFilter, Prisma.Sql> = {
+  all: Prisma.empty,
+  trial: Prisma.sql`AND NOT ${PAID} AND EXISTS (SELECT 1 FROM organization_trials t WHERE t.organization_id = o.id AND t.ends_at > now() AND t.granted_at IS NULL)`,
+  given: Prisma.sql`AND NOT ${PAID} AND EXISTS (SELECT 1 FROM organization_trials t WHERE t.organization_id = o.id AND t.ends_at > now() AND t.granted_at IS NOT NULL)`,
+  ending: Prisma.sql`AND NOT ${PAID} AND EXISTS (SELECT 1 FROM organization_trials t WHERE t.organization_id = o.id AND t.ends_at > now() AND t.ends_at <= now() + interval '7 days')`,
+  ended: Prisma.sql`AND NOT ${PAID} AND EXISTS (SELECT 1 FROM organization_trials t WHERE t.organization_id = o.id AND t.ends_at <= now())`,
+};
+
 interface ListRow {
+  paid: boolean;
+  trial_ends_at: Date | null;
+  trial_granted_at: Date | null;
+  demo_clicked_at: Date | null;
   id: string;
   name: string;
   status: string;
@@ -57,6 +76,7 @@ export class AdminOrganizationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly dashboard: AdminDashboardService,
+    private readonly access: AdminAccessService,
   ) {}
 
   async list(query: OrgListQuery) {
@@ -71,6 +91,7 @@ export class AdminOrganizationsService {
              OR EXISTS (SELECT 1 FROM users u WHERE u.organization_id = o.id
                          AND (u.email ILIKE ${pattern} OR (u.first_name || ' ' || u.last_name) ILIKE ${pattern})))`;
     const statusWhere = query.status === 'all' ? Prisma.empty : Prisma.sql`AND o.status = ${query.status}::base_status`;
+    const accessWhere = ACCESS_WHERE[query.access];
     const offset = (query.page - 1) * query.pageSize;
 
     const [rows, [counts]] = await Promise.all([
@@ -78,10 +99,10 @@ export class AdminOrganizationsService {
         WITH o AS (
           SELECT o.id, o.name, o.status::text AS status, o.created_at
             FROM organizations o
-           WHERE o.id <> ALL(${staff}::uuid[]) ${statusWhere} ${search}
+           WHERE o.id <> ALL(${staff}::uuid[]) ${statusWhere} ${accessWhere} ${search}
         ),
         s AS (
-          SELECT o.*,
+          SELECT o.*, ${PAID} AS paid,
                  (SELECT count(*) FROM users u WHERE u.organization_id = o.id AND u.status = 'active')::int AS members,
                  (SELECT count(*) FROM integration_connections c WHERE c.organization_id = o.id AND c.status = 'connected')::int AS connections,
                  (SELECT count(*) FROM calls c WHERE c.organization_id = o.id AND c.created_at >= now() - interval '30 days')::int AS calls_30d,
@@ -92,7 +113,8 @@ export class AdminOrganizationsService {
                   ) t) AS last_active_at
             FROM o
         )
-        SELECT s.*, ow.id AS owner_id, ow.name AS owner_name, ow.email AS owner_email, st.timezone
+        SELECT s.*, ow.id AS owner_id, ow.name AS owner_name, ow.email AS owner_email, st.timezone,
+               tr.ends_at AS trial_ends_at, tr.granted_at AS trial_granted_at, tr.demo_clicked_at
           FROM s
           LEFT JOIN LATERAL (
             SELECT u.id, trim(u.first_name || ' ' || u.last_name) AS name, u.email
@@ -104,6 +126,7 @@ export class AdminOrganizationsService {
              LIMIT 1
           ) ow ON true
           LEFT JOIN org_settings st ON st.organization_id = s.id
+          LEFT JOIN organization_trials tr ON tr.organization_id = s.id
          ORDER BY ${ORDER[query.sort]}
          LIMIT ${query.pageSize} OFFSET ${offset}`),
 
@@ -112,7 +135,7 @@ export class AdminOrganizationsService {
                count(*) FILTER (WHERE o.status = 'active')::int AS active,
                count(*) FILTER (WHERE o.status <> 'active')::int AS inactive
           FROM organizations o
-         WHERE o.id <> ALL(${staff}::uuid[]) ${search}`),
+         WHERE o.id <> ALL(${staff}::uuid[]) ${accessWhere} ${search}`),
     ]);
 
     const total = counts[query.status];
@@ -128,6 +151,7 @@ export class AdminOrganizationsService {
         calls30d: r.calls_30d,
         lastActiveAt: r.last_active_at?.toISOString() ?? null,
         timezone: r.timezone,
+        access: r.trial_ends_at || r.paid ? { paid: r.paid, endsAt: r.trial_ends_at?.toISOString() ?? null, given: r.trial_granted_at !== null, demoClickedAt: r.demo_clicked_at?.toISOString() ?? null } : null,
       })),
       page: query.page,
       pageSize: query.pageSize,
@@ -307,6 +331,8 @@ export class AdminOrganizationsService {
       id: org.id,
       name: org.name,
       status: org.status,
+      /** The free trial, or the time staff gave it. */
+      access: await this.access.read(org.id),
       /** The open suspension of the whole organization, when it is suspended. */
       suspension: openOrg ? suspensionOut(openOrg) : null,
       suspensionHistory: suspensions.map(suspensionOut),

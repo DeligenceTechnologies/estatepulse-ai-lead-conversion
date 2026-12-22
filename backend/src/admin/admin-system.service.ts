@@ -82,6 +82,7 @@ const JOBS: JobMeta[] = [
   { key: 'primary-sync', label: 'CRM sync', purpose: 'Copies new and changed leads to each office’s primary CRM.', everyMs: 30_000, enabled: (c) => on(c, 'INTEGRATION_WORKER_ENABLED', true) && set(c, 'NANGO_SECRET_KEY') },
   { key: 'calendar-sync', label: 'Calendar availability', purpose: 'Refreshes agents’ free and busy times from Calendly and Cal.com.', everyMs: 5 * MIN, enabled: () => true },
   { key: 'billing-reconcile', label: 'Stripe reconcile', purpose: 'Retries failed Stripe webhooks and re-reads stale subscriptions.', everyMs: 10 * MIN, enabled: (c) => on(c, 'BILLING_RECONCILE_ENABLED', true) && set(c, 'STRIPE_SECRET_KEY') },
+  { key: 'trials', label: 'Free trials', purpose: 'Starts missing free trials and emails owners before one ends.', everyMs: HOUR, enabled: (c) => c.get('TRIAL_MODE') !== 'off' },
   { key: 'assistant-bulk', label: 'Assistant bulk actions', purpose: 'Finishes or times out the assistant’s bulk changes.', everyMs: MIN, enabled: () => true },
   { key: 'assistant-retention', label: 'Assistant chat clean-up', purpose: 'Deletes assistant chats past their keep period.', everyMs: 6 * HOUR, enabled: () => true },
   { key: 'support-auto-close', label: 'Support auto-close', purpose: 'Closes solved support requests after 7 quiet days.', everyMs: HOUR, enabled: () => true },

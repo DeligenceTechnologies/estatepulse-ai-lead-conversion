@@ -1,0 +1,38 @@
+/// How long an organization may use RealtyVA: its free month, then whatever staff give it from the
+/// admin console. One row per organization, so a trial can never start twice. "Ended" is not stored:
+/// it is `ends_at` compared with the clock each time (common/utils/org-access.ts), so it cannot go stale.
+///
+/// The row outlives the organization (organization_id becomes null) so that deleting an account and
+/// signing up again continues the same trial instead of starting a new one. For that it keeps only
+/// keyed hashes of the owner's email and phone, never the values.
+model OrganizationTrial {
+  id    String  @id @default(uuid(7)) @db.Uuid
+  orgId String? @unique @map("organization_id") @db.Uuid
+
+  startedAt DateTime  @map("started_at") @db.Timestamptz(6)
+  /// Access ends here. The only thing the lock looks at, besides a paid subscription.
+  endsAt    DateTime  @map("ends_at") @db.Timestamptz(6)
+  /// When staff last set `ends_at` by hand; null while it is still the free trial.
+  grantedAt DateTime? @map("granted_at") @db.Timestamptz(6)
+
+  /// Emails already sent for the current `ends_at`; cleared when staff change it.
+  reminder7dAt DateTime? @map("reminder_7d_at") @db.Timestamptz(6)
+  reminder1dAt DateTime? @map("reminder_1d_at") @db.Timestamptz(6)
+  endedEmailAt DateTime? @map("ended_email_at") @db.Timestamptz(6)
+
+  /// The last time someone in the office pressed "Book a demo" in the app.
+  demoClickedAt DateTime? @map("demo_clicked_at") @db.Timestamptz(6)
+
+  ownerEmailHash String? @map("owner_email_hash") @db.VarChar(64)
+  ownerPhoneHash String? @map("owner_phone_hash") @db.VarChar(64)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization? @relation(fields: [orgId], references: [id], onDelete: SetNull)
+
+  @@index([endsAt])
+  @@index([ownerEmailHash])
+  @@index([ownerPhoneHash])
+  @@map("organization_trials")
+}

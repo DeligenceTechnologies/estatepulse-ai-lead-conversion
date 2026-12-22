@@ -49,6 +49,7 @@ model Organization {
   leadNotes               LeadNote[]
   knowledgeSuggestions    KnowledgeSuggestion[]
   accountSuspensions      AccountSuspension[]
+  trial                   OrganizationTrial?
   supportTickets          SupportTicket[]
   webhookEvents           WebhookEvent[]
   consentRecords          ConsentRecord[]

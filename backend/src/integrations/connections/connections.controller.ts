@@ -8,6 +8,7 @@ import { ConfirmConnectionDto, ListConnectionsQueryDto, ListResourcesQueryDto, P
 import { INTEGRATIONS_ROUTE } from '../integrations.constants';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
 import { ConnectionsService } from './connections.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /**
  * Connected accounts. Reading needs integration.read; connecting, changing
@@ -56,6 +57,7 @@ export class ConnectionsController {
   }
 
   @Post('connections/:id/disconnect')
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   disconnect(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<ConnectionView> {

@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, OnModuleDestroy, forwardRef } from '@nestjs
 import { CallDisposition, CallStatus, ConsentStatus, FollowUpReason, LeadStatus, type LeadTemperature, type Prisma, type SequenceTrigger } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { isOrgSuspended } from '@/common/utils/org-suspension';
+import { HOLD_REASON, orgHold } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
 import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService } from '@/followup/followup.service';
@@ -26,8 +26,6 @@ import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { fillTemplate } from './template';
 import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 
-/** Why a step waits while RealtyVA staff have the organization suspended. */
-const SUSPENDED_HOLD = 'Waiting: the account is suspended';
 
 const FINALIZE_AFTER_MS = 90_000;
 /** A step held behind an open call looks again this often, and goes ahead anyway after the longest hold. */
@@ -186,11 +184,12 @@ export class EngineService implements OnModuleDestroy {
    * rather than holding every lead.
    */
   async canReachLeads(orgId: string): Promise<boolean> {
-    // Suspended by RealtyVA staff: outreach waits, unspent, and carries on when the organization is reactivated.
-    if (await isOrgSuspended(this.prisma, orgId)) {
+    // Suspended by RealtyVA staff, or its trial ended: outreach waits, unspent, and carries on when that changes.
+    const onHold = await orgHold(this.prisma, orgId);
+    if (onHold) {
       if (!this.waitingForSender.has(orgId)) {
         this.waitingForSender.add(orgId);
-        this.logger.warn(`org ${orgId} is suspended: outreach waits until it is reactivated`);
+        this.logger.warn(`org ${orgId}: outreach waits, ${HOLD_REASON[onHold]}`);
       }
       return false;
     }
@@ -627,7 +626,8 @@ export class EngineService implements OnModuleDestroy {
     // The number was disconnected (or never there, for a lead resumed from before
     // this check): the step waits, unspent, and goes out once there is one.
     if (!(await this.canReachLeads(e.orgId))) {
-      hold((await isOrgSuspended(this.prisma, e.orgId)) ? SUSPENDED_HOLD : NO_SENDER_HOLD);
+      const onHold = await orgHold(this.prisma, e.orgId);
+      hold(onHold ? `Waiting: ${HOLD_REASON[onHold]}` : NO_SENDER_HOLD);
       this.later(e, () => this.fireStep(e, step, office, guardrails, heldSince), SENDER_RECHECK_MS);
       return;
     }

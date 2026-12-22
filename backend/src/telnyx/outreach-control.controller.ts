@@ -5,6 +5,7 @@ import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import { OutreachControlService } from './outreach-control.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 export class PauseOutreachDto {
   @IsOptional()
@@ -42,6 +43,7 @@ export class OutreachControlController {
   }
 
   @Post(':id/outreach/pause')
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.LEAD_OUTREACH)
   pause(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: PauseOutreachDto) {

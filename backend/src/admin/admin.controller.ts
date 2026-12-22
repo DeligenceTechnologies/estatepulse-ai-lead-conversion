@@ -12,7 +12,7 @@ import { CheckAiModelDto, CreateAiPriceDto, SetOrgAiBudgetDto, UpdateAiPriceDto,
 import { AdminActivityService, SECURITY_KINDS, SECURITY_PAGE_SIZES } from './admin-activity.service';
 import { AdminDemoCallsService, DEMO_PAGE_SIZES, DEMO_STATUSES, type DemoStatus } from './admin-demo-calls.service';
 import { DemoTranscriptService } from '@/demo-call/demo-transcript.service';
-import { AdminOrganizationsService, ORG_PAGE_SIZES, ORG_SORTS, ORG_STATUSES, type OrgSort, type OrgStatusFilter } from './admin-organizations.service';
+import { AdminOrganizationsService, ORG_ACCESS, ORG_PAGE_SIZES, ORG_SORTS, ORG_STATUSES, type OrgAccessFilter, type OrgSort, type OrgStatusFilter } from './admin-organizations.service';
 import { AdminSearchService, SEARCH_MAX } from './admin-search.service';
 import {
   AdminMessagingService,
@@ -26,6 +26,8 @@ import {
   type MessagingOrgFilter,
   type MessagingOrgSort,
 } from './admin-messaging.service';
+import { AdminAccessService } from './admin-access.service';
+import { SetAccessDto } from './dto/access.dto';
 import { AdminSuspensionService } from './admin-suspension.service';
 import { AdminUsersService } from './admin-users.service';
 import { ReactivateAccountDto, SuspendAccountDto } from './dto/suspension.dto';
@@ -47,6 +49,7 @@ export class AdminController {
     private readonly activity: AdminActivityService,
     private readonly organizations: AdminOrganizationsService,
     private readonly suspensions: AdminSuspensionService,
+    private readonly access: AdminAccessService,
     private readonly users: AdminUsersService,
     private readonly messaging: AdminMessagingService,
     private readonly ai: AdminAiService,
@@ -177,7 +180,8 @@ export class AdminController {
   /**
    * Customer organizations a page at a time. `status`: all (default) | active | inactive. `sort`:
    * newest (default) | oldest | name | members | active. `q`: organization name,
-   * a member's name or email, or an organization id.
+   * a member's name or email, or an organization id. `access`: all (default) | trial (running) |
+   * ending (within 7 days) | ended | given (time set by staff).
    */
   @Get('organizations')
   listOrganizations(
@@ -186,7 +190,10 @@ export class AdminController {
     @Query('status') status?: string,
     @Query('sort') sort?: string,
     @Query('q') q?: string,
+    @Query('access') access?: string,
   ) {
+    const ac = access === undefined || access === '' ? 'all' : access;
+    if (!(ORG_ACCESS as readonly string[]).includes(ac)) throw new BadRequestException(`access must be one of ${ORG_ACCESS.join(', ')}.`);
     const st = status === undefined || status === '' ? 'all' : status;
     if (!(ORG_STATUSES as readonly string[]).includes(st)) throw new BadRequestException(`status must be one of ${ORG_STATUSES.join(', ')}.`);
     const so = sort === undefined || sort === '' ? 'newest' : sort;
@@ -197,6 +204,7 @@ export class AdminController {
       pageSize: parsePageSize(pageSize, ORG_PAGE_SIZES),
       status: st as OrgStatusFilter,
       sort: so as OrgSort,
+      access: ac as OrgAccessFilter,
       q: typeof q === 'string' ? q : '',
     });
   }
@@ -205,6 +213,13 @@ export class AdminController {
   @Get('organizations/:id')
   organization(@Param('id') id: string) {
     return this.organizations.detail(id);
+  }
+
+  /** How long the organization may use RealtyVA: its free trial, or the time staff gave it. */
+  @Post('organizations/:id/access')
+  @HttpCode(HttpStatus.OK)
+  setOrganizationAccess(@Param('id') id: string, @Body() dto: SetAccessDto, @CurrentAuth() auth: AuthContext) {
+    return this.access.set(id, dto, auth);
   }
 
   /** Suspends a customer organization: nobody can sign in and nothing goes out to its leads. Emails its members unless `notify` is false. */

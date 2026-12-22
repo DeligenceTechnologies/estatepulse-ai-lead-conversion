@@ -29,6 +29,8 @@ export class BillingConfig {
   readonly mode: StripeMode;
   readonly currency: string;
   readonly trialDays: number;
+  /** Off until subscriptions launch: checkout is refused, whatever Stripe keys are set. */
+  readonly checkoutEnabled: boolean;
   readonly pastDueGraceDays: number;
   readonly enforcementEnabled: boolean;
   readonly allowImmediateCancel: boolean;
@@ -50,6 +52,7 @@ export class BillingConfig {
     this.currency = (str(get, 'BILLING_CURRENCY') ?? 'inr').toLowerCase();
     this.trialDays = num(get, 'BILLING_TRIAL_DAYS', 0);
     this.pastDueGraceDays = num(get, 'BILLING_PAST_DUE_GRACE_DAYS', 7);
+    this.checkoutEnabled = bool(get, 'BILLING_CHECKOUT_ENABLED', false);
     this.enforcementEnabled = bool(get, 'BILLING_ENFORCEMENT_ENABLED', false);
     this.allowImmediateCancel = bool(get, 'BILLING_ALLOW_IMMEDIATE_CANCEL', false);
     this.reconcileEnabled = bool(get, 'BILLING_RECONCILE_ENABLED', true);

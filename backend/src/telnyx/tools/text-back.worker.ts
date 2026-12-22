@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { CallDisposition, CallStatus } from '@prisma/client';
 import { DelayedError, UnrecoverableError, type Job } from 'bullmq';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { isOrgSuspended } from '@/common/utils/org-suspension';
+import { HOLD_REASON, orgHold } from '@/common/utils/org-suspension';
 import type { QueueEnv } from '@/common/utils/interface';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_RECHECK_MS, gateLine, nextLeadContactAt } from '@/common/utils/quiet-hours';
@@ -83,7 +83,8 @@ export class TextBackWorker extends WorkerHost implements OnApplicationBootstrap
     };
     if (lead.dncStatus) return drop('The lead opted out');
     // A text for a time the lead chose is not kept for whenever the organization comes back.
-    if (await isOrgSuspended(this.prisma, orgId)) return drop('The organization is suspended');
+    const onHold = await orgHold(this.prisma, orgId);
+    if (onHold) return drop(onHold === 'suspended' ? 'The organization is suspended' : `Not sent: ${HOLD_REASON[onHold]}`);
     // Paused automation is not a reason: the lead asked for this text (the AI promised it), and paused only stops
     // outreach. A chat an agent takes over clears textBackAt, so the agent is never talked over.
     if (TEXT_BACK_BLOCKED.includes(lead.status)) return drop(`The lead is ${lead.status}`);

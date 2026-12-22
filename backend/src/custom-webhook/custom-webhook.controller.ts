@@ -8,6 +8,7 @@ import { PERMISSIONS } from '@/role/permissions';
 import { CUSTOM_WEBHOOK_ROUTE } from './constants';
 import { CustomWebhookService, type Identity } from './custom-webhook.service';
 import { createSchema, saveMappingSchema, testSchema, updateSchema } from './schemas';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /**
  * Custom webhooks: /api/v1/custom-webhooks. Reading needs integration.read;
@@ -44,6 +45,7 @@ export class CustomWebhookController {
   }
 
   @Delete(':id')
+  @AllowWithoutAccess()
   @HttpCode(204)
   @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   async remove(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
@@ -84,6 +86,7 @@ export class CustomWebhookController {
   }
 
   @Post(':id/pause')
+  @AllowWithoutAccess()
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   pause(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {

@@ -4,7 +4,7 @@ import { CallDisposition, CallStatus, DeliveryStatus, EnrollmentStatus, LeadStat
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
-import { isOrgSuspended } from '@/common/utils/org-suspension';
+import { orgHold } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt } from '@/common/utils/quiet-hours';
 import { LeadStateService } from '@/lead/lead-state.service';
@@ -216,8 +216,8 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
   private async execute(row: ClaimedEnrollment): Promise<void> {
     try {
       if (!(await this.stillMine(row))) return;
-      // Suspended by RealtyVA staff: the step waits, unspent, and is looked at again every half hour.
-      if (await isOrgSuspended(this.prisma, row.organization_id)) {
+      // Suspended by RealtyVA staff, or its trial ended: the step waits, unspent, and is looked at again every half hour.
+      if (await orgHold(this.prisma, row.organization_id)) {
         return void (await this.deferTo(row, new Date(Date.now() + SUSPENDED_RECHECK_MS)));
       }
       const lead = await this.liveLead(row);

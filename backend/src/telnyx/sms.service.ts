@@ -3,7 +3,7 @@ import { DeliveryStatus } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { sha256Hex } from '@/common/utils/crypto';
-import { assertOrgNotSuspended } from '@/common/utils/org-suspension';
+import { assertOrgMaySend } from '@/common/utils/org-suspension';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { NumberNotAllowedError, orgDestinationRefusal } from './destinations';
 import { normalizePhone } from './phone';
@@ -78,8 +78,8 @@ export class SmsService {
    * lengthened.
    */
   async sendSms(orgId: string, to: string, text: string, opts: SmsSendOptions = {}): Promise<{ id?: string; text: string }> {
-    // A suspended organization sends nothing; only the confirmations the rules require after STOP or HELP still go.
-    if (!opts.evenIfOptedOut) await assertOrgNotSuspended(this.prisma, orgId);
+    // An organization on hold (suspended, or its trial ended) sends nothing; only the confirmations the rules require after STOP or HELP still go.
+    if (!opts.evenIfOptedOut) await assertOrgMaySend(this.prisma, orgId);
     const phone = normalizePhone(to);
     if (!opts.evenIfOptedOut && (await isSuppressed(this.prisma, orgId, phone))) {
       throw new OptedOutError('This number asked not to be contacted');

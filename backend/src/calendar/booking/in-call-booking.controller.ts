@@ -10,6 +10,7 @@ import { EnableInCallBookingDto } from './dto/in-call-booking.dto';
 import { InCallBookingSettingsService } from './in-call-booking-settings.service';
 import { InCallBookingService } from './in-call-booking.service';
 import { ToolAuthService } from './tool-auth.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 const str = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : undefined);
 
@@ -54,6 +55,7 @@ export class InCallBookingSettingsController {
   }
 
   @Post('disable')
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   disable(@CurrentAuth() auth: AuthContext) {

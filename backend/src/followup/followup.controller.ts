@@ -6,6 +6,7 @@ import { RequirePermissions } from '@/role/decorators/require-permissions.decora
 import { PERMISSIONS } from '@/role/permissions';
 import { CreateSequenceDto, EnrollLeadsDto, LeadFilterDto, MatchingLeadsQueryDto, ReplaceStepsDto, UpdateSequenceDto } from './dto/sequence.dto';
 import { FollowupService } from './followup.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 @Controller('v1/sequences')
 export class FollowupController {
@@ -55,6 +56,7 @@ export class FollowupController {
   }
 
   @Delete(':id')
+  @AllowWithoutAccess()
   @RequirePermissions(PERMISSIONS.FOLLOWUP_DELETE)
   archive(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.followup.archiveSequence(auth.organizationId, id);
@@ -75,6 +77,7 @@ export class FollowupController {
   }
 
   @Post('enrollments/:id/stop')
+  @AllowWithoutAccess()
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.FOLLOWUP_EDIT)
   stop(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
