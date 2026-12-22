@@ -10,11 +10,20 @@ export type OutreachMode = 'now' | 'scheduled';
  * first chunk that queues a lead creates the batch and the rest join it, so
  * the request carries the batch id and running counts between them.
  */
+/** Where a bulk launch came from, so the Outreach page can name it. */
+export type BatchSourceKind = 'file' | 'import_review' | 'app' | 'needs_review' | 'saved';
+export interface BatchSource {
+  kind: BatchSourceKind;
+  /** The file's or the connected app's name; null where the kind says it all. */
+  name: string | null;
+}
+
 export interface OutreachRequest {
   mode: OutreachMode;
   startAt: Date;
   timeZone: string;
   by: { userId: string };
+  source?: BatchSource;
   batchId?: string;
   queued?: number;
   held?: number;

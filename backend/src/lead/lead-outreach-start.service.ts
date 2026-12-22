@@ -9,7 +9,7 @@ import type { IntegrationEnv } from '@/common/utils/interface';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { consentPolicyOf, consentRequired, type ConsentPolicy } from '@/compliance/outbound-gate';
 import { leadOrigin } from '@/compliance/consent-standing';
-import { enqueueOutreach, outreachRequest, type OutreachChoice } from '@/outreach/batches';
+import { enqueueOutreach, fromSource, outreachRequest, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf, type OutreachSummary } from '@/outreach/schedule';
 import { EngineService } from '@/telnyx/engine.service';
 import { countryHeldReview, countryRefusal } from '@/telnyx/destinations';
@@ -122,7 +122,7 @@ export class LeadOutreachStartService {
     }
     const { leads, gone } = await this.resolve(auth, selection);
     if (leads.length === 0) throw httpError(409, 'NOTHING_TO_START', 'None of these leads is waiting to be called any more. Refresh the page.');
-    const outreach = await outreachRequest(this.prisma, enabled, orgId, { userId: auth.userId }, choice);
+    const outreach = fromSource(await outreachRequest(this.prisma, enabled, orgId, { userId: auth.userId }, choice), { kind: 'saved', name: null });
     const countries = await this.contactCountries(orgId);
     const result: StartResult = { started: 0, skipped: { noPhone: 0, agentTexting: 0, gone }, heldForCountry: 0 };
     const ownOnly = canReadAllLeads(auth) ? null : auth.userId;

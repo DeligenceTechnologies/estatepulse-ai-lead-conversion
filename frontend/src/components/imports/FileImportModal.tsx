@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, CheckCircle2, Clock, Download, FileUp, Info, ListChecks, Loader2, RefreshCw, Upload, UserRound, XCircle } from 'lucide-react';
+import { Archive, CheckCircle2, Clock, Download, FileUp, Info, ListChecks, Loader2, RefreshCw, Rocket, Upload, UserRound, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../../utils/fileImportApi';
 import type { ColumnMapping } from '../../utils/fileImportApi';
 import { getOutreachConfig, type OutreachConfig } from '../../utils/outreachApi';
+import { useAuth } from '../../context/AuthContext';
 import { CHOICES, approveMessage, choicesFromColumns, columnsFromChoices, skipLines, type ColumnChoice } from '../../utils/importMapping';
 import { SheetError, SheetModal, errorDetails, errorText } from '../common/SheetModal';
 import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem, type Launch } from './OutreachPicker';
@@ -87,6 +88,7 @@ const ProgressBar: React.FC<{ progress: Progress }> = ({ progress }) => {
  */
 export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch: ImportBatch) => void }> = ({ onClose, onImported }) => {
   const navigate = useNavigate();
+  const canSeeOutreach = useAuth().can('import.view');
   const [limits, setLimits] = useState<FileImportLimits | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
@@ -357,6 +359,19 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
               >
                 <ListChecks className="w-3.5 h-3.5" />
                 See them in Saved only
+              </button>
+            )}
+            {(done.approval?.outreach?.queued ?? 0) > 0 && canSeeOutreach && (
+              <button
+                type="button"
+                className={secondary}
+                onClick={() => {
+                  onClose();
+                  navigate('/outreach');
+                }}
+              >
+                <Rocket className="w-3.5 h-3.5" />
+                See progress in Outreach
               </button>
             )}
             <button type="button" className={primary} onClick={onClose}>

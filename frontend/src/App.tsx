@@ -25,6 +25,7 @@ import { AppointmentsView } from './components/views/AppointmentsView';
 import { CallsView } from './components/views/CallsView';
 import { ConversationsView } from './components/views/ConversationsView';
 import { FollowUpsView } from './components/views/FollowUpsView';
+import { OutreachView } from './components/views/OutreachView';
 import { RolesView } from './components/views/RolesView';
 import { SettingsView } from './components/views/SettingsView';
 import { AiUsageView } from './components/views/AiUsageView';
@@ -55,6 +56,7 @@ const AppContent: React.FC = () => {
         {activeView === 'conversations' && <ConversationsView />}
         {activeView === 'calls' && <CallsView />}
         {activeView === 'appointments' && <AppointmentsView />}
+        {activeView === 'outreach' && <OutreachView />}
         {activeView === 'followups' && <FollowUpsView />}
         {activeView === 'agents' && <AgentsView />}
         {activeView === 'roles' && <RolesView />}

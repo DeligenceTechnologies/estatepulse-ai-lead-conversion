@@ -183,7 +183,7 @@ export const OutreachPicker: React.FC<{
           {value.mode === 'scheduled' &&
             line(
               <CalendarClock className="text-slate-500" />,
-              'Until then you can move or cancel the start in Import Review → Outreach. Cancelled, they go back to Leads → Saved only.',
+              'Until then you can move or cancel the start on the Outreach page. Canceled, they go back to Leads → Saved only.',
             )}
         </ul>
         <p className="text-2xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-slate-800 pt-2">

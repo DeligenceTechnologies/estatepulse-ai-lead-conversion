@@ -157,7 +157,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             <strong>Build:</strong> Call Assistant and Integrations.
           </li>
           <li>
-            <strong>Leads:</strong> Leads, Follow-ups, Import Review and Duplicates.
+            <strong>Leads:</strong> Leads, Outreach, Follow-ups, Import Review and Duplicates.
           </li>
           <li>
             <strong>Data:</strong> Call History, Chat History and AI Usage.
@@ -765,6 +765,16 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           <strong>Start outreach</strong> and choose Start now or Schedule. A single lead can be started from its own
           page. If a saved lead fills in one of your connected forms again, they are called right away, because they
           just asked to be contacted. A cancelled schedule puts its leads back in Saved only.
+        </p>
+        <h3>Following a batch on the Outreach page</h3>
+        <p>
+          Every batch you start or schedule (a file, an approval in Import Review or Needs review, a connected app,
+          or leads started from Saved only) shows up on <strong>Outreach</strong>, named after where it came from.
+          Each one counts who <strong>talked</strong> with the AI, who went to <strong>voicemail</strong>, who
+          didn't pick up, which calls <strong>failed</strong>, who is still <strong>waiting</strong>, and how many
+          booked an appointment. Click a count, or <strong>View leads</strong>, to see those leads and open any of
+          them. A scheduled batch can be moved or cancelled there until it starts. Leads from forms and webhooks
+          are called one by one as they arrive, so they are not batches: their calls are in Call History.
         </p>
       </>
     ),

@@ -27,7 +27,8 @@ import { importReviewReason } from './sync/lead-importer.service';
 const prisma = new PrismaService({ get: () => undefined } as unknown as ConfigService);
 const audit = new AuditService(prisma);
 const scheduling = { get: (key: string) => key === 'OUTREACH_SCHEDULING_ENABLED' } as never;
-const connections = { get: async (_org: string, id: string) => ({ id }) } as never;
+// The launch is named after the app and the list it reads (the Outreach page).
+const connections = { get: async (_org: string, id: string) => ({ id, providerName: 'HubSpot', leadSource: { name: 'Spring buyers list' } }) } as never;
 const plans = new CallPlanService(prisma, { get: () => ({ import: {} }) } as never, audit, new LeadStateService(prisma), scheduling, connections);
 
 let orgId: string;
@@ -100,6 +101,7 @@ describe('calling the leads a connected app brought in', () => {
 
     const batch = await prisma.outreachBatch.findUniqueOrThrow({ where: { id: launched!.outreach!.batchId }, include: { leads: true } });
     expect(batch).toMatchObject({ orgId, mode: 'scheduled', status: 'pending', total: 2, heldAtApproval: 1, startAt: new Date('2030-06-03T15:00:00.000Z') });
+    expect(batch).toMatchObject({ sourceKind: 'app', sourceName: 'HubSpot · Spring buyers list' });
     expect(batch.leads.map((l) => l.leadId).sort()).toEqual([...ready].sort());
     expect(batch.leads.every((l) => l.state === 'queued')).toBe(true);
   });

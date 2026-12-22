@@ -6,7 +6,7 @@ import { AppError, httpError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { FileImportEnv } from '@/common/utils/interface';
 import { EventsBus } from '@/events/events.bus';
-import { outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
+import { fromSource, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf } from '@/outreach/schedule';
 import type { ApprovalResult } from './approval';
 import { ImportEngineService, RunStats, contactFlags, type Approval } from './import-engine.service';
@@ -173,8 +173,10 @@ export class FileImportService {
     const approving = approveAll || toImport.some((b) => ticked.has(b.rowNumber));
     // Save without calling: the approved rows go to Leads and nobody is called, so there is no launch to check.
     const saveOnly = savesOnly(choice);
-    const outreach =
-      approving && !saveOnly ? await outreachRequest(this.prisma, this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true }), orgId, by, choice) : undefined;
+    const outreach = fromSource(
+      approving && !saveOnly ? await outreachRequest(this.prisma, this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true }), orgId, by, choice) : undefined,
+      { kind: 'file', name: a.sheets.length > 1 ? `${file!.originalname} › ${a.sheet}` : file!.originalname },
+    );
     const approvalRule: Approval = { by, rule: approveAll ? () => true : (b) => ticked.has(b.rowNumber), outreach, saveOnly };
 
     const code = `upload-${clientToken}`.slice(0, 50);

@@ -6,7 +6,7 @@ import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
 import { liveReviewReasons } from '@/lead/review-reasons';
-import { outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
+import { fromSource, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { IMPORT_REASONS_SPENT_ON_DECISION, approveImportRows, notDecided } from './approval';
 import type { ReviewQueryDto } from './dto/review.dto';
 
@@ -118,7 +118,15 @@ export class ImportReviewService {
     // Save without calling: approved into Leads, nobody called (Leads → Saved only).
     if (savesOnly(choice)) return this.prisma.$transaction((tx) => approveImportRows(tx, this.audit, who.organizationId, rowIds, by, undefined, true));
     const enabled = this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true });
-    const outreach = await outreachRequest(this.prisma, enabled, who.organizationId, by, choice);
+    // Named after the file the rows came from; rows of several files at once say so.
+    const files = await this.prisma.importRow.findMany({
+      where: { id: { in: rowIds }, orgId: who.organizationId },
+      select: { leadSource: { select: { name: true } } },
+      distinct: ['leadSourceId'],
+      take: 2,
+    });
+    const name = files.length === 1 ? (files[0].leadSource?.name ?? null) : null;
+    const outreach = fromSource(await outreachRequest(this.prisma, enabled, who.organizationId, by, choice), { kind: 'import_review', name });
     return this.prisma.$transaction((tx) => approveImportRows(tx, this.audit, who.organizationId, rowIds, by, outreach));
   }
 

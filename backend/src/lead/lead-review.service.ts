@@ -4,7 +4,7 @@ import { AuditService } from '@/audit/audit.service';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
-import { enqueueOutreach, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
+import { enqueueOutreach, fromSource, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf, type OutreachRequest, type OutreachSummary } from '@/outreach/schedule';
 import { countryRefusal } from '@/telnyx/destinations';
 import { RELEASABLE_LEAD } from './lead-scope';
@@ -63,7 +63,7 @@ export class LeadReviewService {
     if (!enabled && choice?.mode === 'scheduled') throw new AppError('VALIDATION_ERROR', 'Scheduling calls is not switched on for this server. Choose Start now.');
     // No choice sent (an older screen, or the settings had not loaded): start now, still paced, never all at once.
     const picked: OutreachChoice | undefined = choice ?? (enabled ? { mode: 'now' } : undefined);
-    const outreach = picked ? await outreachRequest(this.prisma, enabled, orgId, { userId }, picked) : undefined;
+    const outreach = picked ? fromSource(await outreachRequest(this.prisma, enabled, orgId, { userId }, picked), { kind: 'needs_review', name: null }) : undefined;
     const out: ReviewApprovals = { approved: 0, released: 0, held: {}, skipped: 0 };
     for (const leadId of leadIds) {
       try {

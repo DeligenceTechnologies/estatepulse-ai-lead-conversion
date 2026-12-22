@@ -7,8 +7,8 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
 import { RELEASABLE_LEAD } from '@/lead/lead-scope';
 import { LeadStateService } from '@/lead/lead-state.service';
-import { enqueueOutreach, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
-import { summaryOf, type OutreachSummary } from '@/outreach/schedule';
+import { enqueueOutreach, fromSource, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
+import { summaryOf, type BatchSource, type OutreachSummary } from '@/outreach/schedule';
 import { countryHeldReview, countryRefusal } from '@/telnyx/destinations';
 import { AdapterRegistry } from './adapters/adapter.registry';
 import { CALL_PLAN_KEY, readyToCall, sourceKind, type CallPlan, type LaterLeads } from './call-plan';
@@ -83,6 +83,14 @@ export class CallPlanService {
     return { connection: await this.connections.get(orgId, connection.id), launched };
   }
 
+  /** "Google Sheets · Open house sign-ins": the app, and the sheet, form or list it reads when that says more. */
+  private async sourceOf(orgId: string, connectionId: string): Promise<BatchSource> {
+    const view = await this.connections.get(orgId, connectionId).catch(() => null);
+    if (!view) return { kind: 'app', name: null };
+    const list = view.leadSource?.name;
+    return { kind: 'app', name: list && list !== view.providerName ? `${view.providerName} · ${list}` : view.providerName };
+  }
+
   /**
    * Approves this connection's ready leads (call-plan.ts readyToCall) and queues them to be called,
    * or with a save-only choice keeps them in Leads without calling (Leads → Saved only).
@@ -93,7 +101,7 @@ export class CallPlanService {
     const enabled = this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true });
     // Without scheduling there are no batches: a scheduled choice would silently become "now".
     if (!enabled && choice.mode === 'scheduled') throw new AppError('VALIDATION_ERROR', 'Scheduling calls is not switched on for this server. Choose Start now.');
-    const outreach = saveOnly ? undefined : await outreachRequest(this.prisma, enabled, orgId, { userId: auth.userId }, choice);
+    const outreach = saveOnly ? undefined : fromSource(await outreachRequest(this.prisma, enabled, orgId, { userId: auth.userId }, choice), await this.sourceOf(orgId, connectionId));
 
     // In the order they came in, so the batch calls the oldest first.
     const ids = (

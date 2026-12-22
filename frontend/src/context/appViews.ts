@@ -13,6 +13,8 @@ const APP_VIEWS = [
   'conversations',
   'calls',
   'appointments',
+  // Live API: every bulk launch (Start now / Schedule) and what came of its leads (/outreach/batches).
+  'outreach',
   'followups',
   'agents',
   'integrations',

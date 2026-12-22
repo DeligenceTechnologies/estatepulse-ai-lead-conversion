@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Archive, Loader2, PhoneCall, PhoneForwarded } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
 import { LEADS_CHANGED_EVENT } from '../../../api/client';
@@ -10,6 +10,7 @@ import { getOutreachConfig, startLabel, type OutreachConfig } from '../../../uti
 import { paceOf } from '../../../utils/callPlanCopy';
 import { Button } from '../../common/Button';
 import { Select } from '../../common/Select';
+import { withProgressLink } from '../../outreach/progressLink';
 import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem, type Launch } from '../../imports/OutreachPicker';
 
 const field = 'bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-2xs text-slate-100 focus:outline-none focus:border-emerald-600';
@@ -42,7 +43,9 @@ function launchedMessage(r: LaunchResult, config: OutreachConfig | null): string
  */
 export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncing: boolean; onChanged: () => void }> = ({ connection: c, syncing, onChanged }) => {
   const calling = c.calling!;
-  const canApprove = useAuth().can('import.approve');
+  const { can } = useAuth();
+  const canApprove = can('import.approve');
+  const navigate = useNavigate();
   const app = c.providerName;
   const { ready, check } = calling.waiting;
   const [config, setConfig] = useState<OutreachConfig | null | undefined>(undefined);
@@ -105,7 +108,8 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
     try {
       const choice = launch ? launchChoice(launch) : ({ mode: 'now' } as const);
       const { launched } = await integrationsApi.updateCalling(c.id, { launch: choice, ...(calling.kind === 'list' ? { later } : {}) });
-      if (launched) toast.success(launchedMessage(launched, config ?? null));
+      if (launched)
+        toast.success(withProgressLink(launchedMessage(launched, config ?? null), launched.outreach && launched.queued > 0 && can('import.view') ? () => navigate('/outreach') : null));
       window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
       onChanged();
     } catch (e) {

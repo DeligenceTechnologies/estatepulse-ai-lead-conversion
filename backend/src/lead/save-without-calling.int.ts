@@ -181,6 +181,8 @@ describe('starting leads that were saved', () => {
 
   it('a cancelled schedule puts its leads back in Saved only', async () => {
     const batch = await prisma.outreachBatch.findFirstOrThrow({ where: { orgId } });
+    // Named for the Outreach page: started from Leads → Saved only.
+    expect(batch).toMatchObject({ sourceKind: 'saved', sourceName: null });
     await prisma.outreachBatchLead.updateMany({ where: { batchId: batch.id, state: 'queued' }, data: { state: 'cancelled' } });
     await prisma.outreachBatch.update({ where: { id: batch.id }, data: { status: 'cancelled', cancelledAt: new Date() } });
     expect(await notCalled()).toEqual(['Left', 'Nophone', 'Saved', 'Saved', 'Texting']);

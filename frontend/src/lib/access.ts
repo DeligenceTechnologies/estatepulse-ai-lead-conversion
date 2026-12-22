@@ -26,6 +26,7 @@ export const VIEW_PERMISSION: Partial<Record<AppView, string>> = {
   integrations: 'integration.view', // /integrations/connections, /telnyx/status
   // Leads
   leads: 'lead.view', // GET /v1/leads
+  outreach: 'import.view', // GET /outreach/batches
   followups: 'followup.view', // GET /v1/sequences
   import_review: 'import.view', // /integrations/file-import/review
   consent_review: 'import.view', // /v1/leads/consent-review
@@ -56,6 +57,7 @@ const LANDING_ORDER: readonly AppView[] = [
   'leads',
   'conversations',
   'calls',
+  'outreach',
   'followups',
   'appointments',
   'my_availability',

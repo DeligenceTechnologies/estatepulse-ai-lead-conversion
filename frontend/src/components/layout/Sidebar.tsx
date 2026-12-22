@@ -15,6 +15,7 @@ import {
   Settings,
   ClipboardCheck,
   Copy,
+  Rocket,
   // CreditCard, (used by Plans & Billing, hidden for now)
   Sparkles,
   LifeBuoy,
@@ -29,6 +30,7 @@ import { consentReviewCount } from '../../utils/consentReviewApi';
 import { duplicateCount } from '../../utils/duplicatesApi';
 import { useSupportUnread } from '../../utils/useSupportUnread';
 import { importReviewEnabled } from '../../utils/fileImportApi';
+import { outreachSchedulingEnabled } from '../../utils/outreachApi';
 import type { NavGroup, NavItem } from './DashboardSidebar';
 
 /** A view in the app, or (with href) a page outside it such as the product guide. */
@@ -69,6 +71,15 @@ export function useAppNav(): NavGroup[] {
     check();
     window.addEventListener(LEADS_CHANGED_EVENT, check);
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, check);
+  }, [canImport]);
+
+  // Outreach lists bulk launches, which exist only while the server has Start now / Schedule on.
+  const [outreachOn, setOutreachOn] = useState(false);
+  useEffect(() => {
+    if (!canImport) return;
+    void outreachSchedulingEnabled()
+      .then(setOutreachOn)
+      .catch(() => undefined);
   }, [canImport]);
 
   // The Leads badge counts only leads still at New, across every lead they see (not just the page loaded),
@@ -132,6 +143,9 @@ export function useAppNav(): NavGroup[] {
       label: 'Leads',
       items: [
         { id: 'leads', label: 'Leads', icon: Users, hint: 'Your leads (or every lead, with Whole office), with status and next step', badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
+        ...(outreachOn
+          ? [{ id: 'outreach' as const, label: 'Outreach', icon: Rocket, hint: 'Every batch you started or scheduled: who talked, who did not pick up, which calls failed, who is waiting' }]
+          : []),
         { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
         ...(importsOn
           ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Leads from uploaded files, and leads added by hand, to approve before the AI contacts them' }]

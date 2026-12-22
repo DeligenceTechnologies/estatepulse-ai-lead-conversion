@@ -10,6 +10,11 @@ model OutreachBatch {
   total          Int                 @default(0)
   /// Approved in the same decision but never queued: do-not-contact, no dialable phone, or no longer new.
   heldAtApproval Int                 @default(0) @map("held_at_approval")
+  /// Where the launch came from, for the Outreach page: file, import_review, app, needs_review or saved.
+  /// Null on batches from before 2026-12-22 (shown as "Bulk outreach").
+  sourceKind     String?             @map("source_kind") @db.VarChar(30)
+  /// The file's or the connected app's name, when there is one.
+  sourceName     String?             @map("source_name") @db.VarChar(200)
   createdBy      String?             @map("created_by") @db.Uuid
   startedAt      DateTime?           @map("started_at") @db.Timestamptz(6)
   completedAt    DateTime?           @map("completed_at") @db.Timestamptz(6)

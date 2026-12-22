@@ -2,7 +2,7 @@ import { OutreachItemState, type OutreachBatchStatus, type Prisma } from '@prism
 import type { AuditService } from '@/audit/audit.service';
 import { httpError } from '@/common/errors/app-error';
 import type { PrismaService } from '@/common/prisma/prisma.service';
-import { scheduledStart, type OutreachMode, type OutreachRequest } from './schedule';
+import { scheduledStart, type BatchSource, type OutreachMode, type OutreachRequest } from './schedule';
 
 /**
  * How leads approved in bulk go on: called now, called from a time, or `save`: kept in Leads with
@@ -17,6 +17,12 @@ export interface OutreachChoice {
 
 /** "Save without calling": approve, but neither release nor queue. */
 export const savesOnly = (choice: OutreachChoice | undefined): boolean => choice?.mode === 'save';
+
+/** Names the launch for the Outreach page (where it came from); passes an absent request through. */
+export function fromSource<T extends OutreachRequest | undefined>(req: T, source: BatchSource): T {
+  if (req) req.source = { kind: source.kind, name: source.name ? source.name.slice(0, 200) : null };
+  return req;
+}
 
 /**
  * With scheduling on, every import approval launches through a batch: "call
@@ -68,6 +74,8 @@ export async function enqueueOutreach(
         total: leadIds.length,
         heldAtApproval: req.held,
         createdBy: req.by.userId,
+        sourceKind: req.source?.kind ?? null,
+        sourceName: req.source?.name ?? null,
       },
       select: { id: true },
     });

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Ban, CheckCircle2, Eye, FileUp, History, Inbox, PhoneOff, XCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
 import { useLiveEvents } from '../../lib/liveEvents';
@@ -18,9 +18,9 @@ import { approveMessage, rejectMessage } from '../../utils/importMapping';
 import { consentReviewCount } from '../../utils/consentReviewApi';
 import { useAuth } from '../../context/AuthContext';
 import { ApproveOutreachModal } from '../imports/ApproveOutreachModal';
+import { withProgressLink } from '../outreach/progressLink';
 import { ConsentReviewPanel } from '../leads/ConsentReviewPanel';
 import { FileImportModal } from '../imports/FileImportModal';
-import { OutreachBatches } from '../imports/OutreachBatches';
 import { ImportHistoryModal, SourceBadge } from '../imports/ImportHistoryModal';
 import { KIND_NAME, ReviewLeadDrawer } from '../imports/ReviewLeadDrawer';
 import { errorText } from '../common/SheetModal';
@@ -43,7 +43,7 @@ const DECISION_BATCH = 500;
 const clean = (i: ReviewItem): boolean =>
   !i.missing && !i.lead?.dncStatus && !!i.lead?.phone && (i.lead?.reviewReasons ?? []).every((r) => IMPORT_REASONS.includes(r));
 
-type Tab = 'pending' | 'rejected' | 'outreach' | 'consent';
+type Tab = 'pending' | 'rejected' | 'consent';
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const card = 'bg-slate-900/90 border border-slate-800 rounded-2xl shadow-lg';
@@ -156,6 +156,7 @@ const unlessOff = (e: unknown): null => {
 export const ImportReviewView: React.FC = () => {
   // Uploading a file and deciding on leads are separate Import Review permissions.
   const { can } = useAuth();
+  const navigate = useNavigate();
   const canUpload = can('import.upload');
   const canApprove = can('import.approve');
   const [tab, setTab] = useState<Tab>('pending');
@@ -185,7 +186,6 @@ export const ImportReviewView: React.FC = () => {
   const [outreach, setOutreach] = useState<OutreachConfig | null>(null);
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
-  const [outreachKey, setOutreachKey] = useState(0);
 
   const sourceId = filter || undefined;
 
@@ -317,9 +317,8 @@ export const ImportReviewView: React.FC = () => {
           held: [...a.held, ...r.held],
           skipped: [...a.skipped, ...r.skipped],
         }));
-        toast.success(approveMessage(merged));
+        toast.success(withProgressLink(approveMessage(merged), merged.outreach && merged.outreach.queued > 0 && can('import.view') ? () => navigate('/outreach') : null));
         setLaunching(false);
-        setOutreachKey((k) => k + 1);
       } else {
         const rs = await inBatches(ids, rejectRows);
         toast.success(
@@ -411,7 +410,6 @@ export const ImportReviewView: React.FC = () => {
                 ...(filesOn ? ([['pending', 'Waiting for review', totals.pending]] as const) : []),
                 ...(filesOn ? ([['rejected', 'Rejected', totals.rejected]] as const) : []),
                 ['consent', 'Consent needed', consentTotal],
-                ...(outreach ? ([['outreach', 'Outreach', undefined]] as const) : []),
               ] as const
             ).map(([id, label, count]) => {
               const on = tab === id;
@@ -475,10 +473,9 @@ export const ImportReviewView: React.FC = () => {
           </div>
         )}
 
-        {tab === 'outreach' && <OutreachBatches refreshKey={outreachKey} />}
         {tab === 'consent' && <ConsentReviewPanel onTotal={setConsentTotal} />}
 
-        {loading && tab !== 'outreach' && tab !== 'consent' && items.length === 0 && (
+        {loading && tab !== 'consent' && items.length === 0 && (
           <PageLoader size="sm" label={tab === 'rejected' ? 'Loading rejected leads' : 'Loading leads to review'} />
         )}
 

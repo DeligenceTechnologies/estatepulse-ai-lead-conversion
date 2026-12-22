@@ -35,6 +35,8 @@ import { fileImportEnabled } from '../../utils/fileImportApi';
 import { getOutreachConfig, startLabel, type OutreachChoice, type OutreachConfig } from '../../utils/outreachApi';
 import { ApproveOutreachModal } from '../imports/ApproveOutreachModal';
 import { StartOutreachModal, startedMessage } from '../leads/StartOutreachModal';
+import { withProgressLink } from '../outreach/progressLink';
+import { useNavigate } from 'react-router-dom';
 import { errorText } from '../common/SheetModal';
 import { FileImportModal } from '../imports/FileImportModal';
 import { NewLeadModal } from '../modals/NewLeadModal';
@@ -313,6 +315,9 @@ export const LeadsView: React.FC = () => {
   const wholeOffice = can('lead.view_all');
   const canAdd = can('lead.create');
   const canUpload = can('import.upload');
+  const navigate = useNavigate();
+  // A bulk start or approval with a time picked is a launch: its toast links to the Outreach page.
+  const toOutreach = can('import.view') ? () => navigate('/outreach') : null;
   // "Add Leads": one lead typed in by hand, or a file import where the server has it switched on.
   const [canImport, setCanImport] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
@@ -505,7 +510,7 @@ export const LeadsView: React.FC = () => {
     : { leadIds: [...picked] };
   const approvePicked = async (choice?: OutreachChoice) => {
     const result = await leadsApi.approveReviews([...picked], choice);
-    toast.success(reviewApprovalsMessage(result));
+    toast.success(withProgressLink(reviewApprovalsMessage(result), result.outreach && result.released > 0 ? toOutreach : null));
     setPicked(new Set());
     window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
   };
@@ -1037,7 +1042,7 @@ export const LeadsView: React.FC = () => {
           count={pickedCount}
           onClose={() => setStarting(false)}
           onStarted={(result, config) => {
-            (result.started > 0 ? toast.success : toast.info)(startedMessage(result, config));
+            (result.started > 0 ? toast.success : toast.info)(withProgressLink(startedMessage(result, config), result.outreach && result.started > 0 ? toOutreach : null));
             setStarting(false);
             setPicked(new Set());
             setAllMatching(false);
