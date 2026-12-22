@@ -16,7 +16,7 @@ import { INACTIVE_STATUSES, IN_STRATEGY_STATUSES, OUTCOME_STATUSES, callbackPend
 import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
 import { ActivityService } from './activity.service';
 import { OptOutService } from './opt-out.service';
-import { isJunkRefusal, orgDestinationRefusal } from './destinations';
+import { countryHeldReview, isJunkRefusal, orgCountryRefusal, orgDestinationRefusal, type Refusal } from './destinations';
 import { OptedOutError, SMS_RETRY_DELAYS_MS, SmsService, isTransientSmsError } from './sms.service';
 import { StrategyStoreService, offsetMs, stepOffsets, type StrategyStep } from './strategy-store.service';
 import { CallQueue } from './calls/call.queue';
@@ -218,6 +218,10 @@ export class EngineService implements OnModuleDestroy {
     // watcher offers the lead again on every poll, so it starts by itself once a
     // number is connected.
     if (!(await this.canReachLeads(orgId))) return;
+    // A number in a country the office does not contact is held for review before anything is claimed, so
+    // the lead never shows as being contacted when nothing will go out. Junk numbers (premium-rate, no
+    // country) still go the first step's way, which marks them invalid.
+    if (await this.heldForCountry(orgId, lead)) return;
     const claimedAt = new Date();
     this.starting.add(leadId);
     try {
@@ -254,6 +258,33 @@ export class EngineService implements OnModuleDestroy {
     } finally {
       this.starting.delete(leadId);
     }
+  }
+
+  /** Why the AI would not start on this number: it is in a country the office does not contact. Null when it would. */
+  countryRefusal(orgId: string, phone: string): Promise<Refusal | null> {
+    return orgCountryRefusal(this.prisma, orgId, phone);
+  }
+
+  /**
+   * True when the lead's number is in a country the office does not contact. The lead stays "new" and
+   * unclaimed, paused and flagged for review with the reason, which the watcher leaves alone. Approving it
+   * once the country is added lets the watcher start it; approved before, it stays paused until resumed.
+   */
+  private async heldForCountry(orgId: string, lead: { id: string; phone: string | null; reviewReasons: string[] }): Promise<boolean> {
+    if (!lead.phone) return false;
+    const refused = await orgCountryRefusal(this.prisma, orgId, lead.phone);
+    if (!refused) return false;
+    const review = countryHeldReview(refused);
+    // Only while nobody has claimed it: a lead claimed meanwhile belongs to the strategy, which checks again at each step.
+    const held = await this.prisma.lead.updateMany({
+      where: { id: lead.id, orgId, firstContactAt: null, status: LeadStatus.new },
+      data: { automationPaused: true, needsReview: true, ...(lead.reviewReasons.includes(review) ? {} : { reviewReasons: { push: review } }) },
+    });
+    if (held.count > 0) {
+      this.state.quietly({ orgId, leadId: lead.id, type: 'contact_held', source: 'strategy', reason: refused.reason });
+      this.logger.log(`lead ${lead.id} not started: its number is in a country the office does not contact; held for review`);
+    }
+    return true;
   }
 
   /**

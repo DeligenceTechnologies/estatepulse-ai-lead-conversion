@@ -2,13 +2,14 @@
 export interface ReviewApprovals {
   approved: number;
   released: number;
-  held: Partial<Record<'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'NOT_RELEASABLE', number>>;
+  held: Partial<Record<'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'COUNTRY_NOT_CONTACTED' | 'NOT_RELEASABLE', number>>;
   skipped: number;
 }
 
 const HELD_TEXT: Record<keyof ReviewApprovals['held'], string> = {
   DO_NOT_CONTACT: 'asked not to be contacted',
   NO_DIALABLE_PHONE: 'no phone number that can be called',
+  COUNTRY_NOT_CONTACTED: 'in a country your office does not contact',
   NOT_RELEASABLE: 'already contacted, closed, or texting with an agent',
 };
 

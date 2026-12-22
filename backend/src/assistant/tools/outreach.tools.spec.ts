@@ -42,7 +42,7 @@ const sequence = {
   ],
 };
 
-function setup(opts: { lead?: Partial<typeof baseLead>; enrollments?: object[]; running?: boolean; canReach?: boolean; skipped?: object[]; firstContactAfterEnroll?: boolean } = {}) {
+function setup(opts: { lead?: Partial<typeof baseLead>; enrollments?: object[]; running?: boolean; canReach?: boolean; abroad?: string; skipped?: object[]; firstContactAfterEnroll?: boolean } = {}) {
   const lead = { ...baseLead, ...opts.lead };
   const tx = {
     lead: { update: vi.fn(async () => ({})) },
@@ -89,6 +89,7 @@ function setup(opts: { lead?: Partial<typeof baseLead>; enrollments?: object[]; 
       setStatus: vi.fn(async () => true),
       enroll: vi.fn(async () => undefined),
       canReachLeads: vi.fn(async () => opts.canReach ?? true),
+      countryRefusal: vi.fn(async () => (opts.abroad ? { kind: 'country' as const, reason: opts.abroad } : null)),
       isRunning: vi.fn(() => opts.running ?? false),
       stopStrategy: vi.fn(),
     },
@@ -196,6 +197,12 @@ describe('outreach_start', () => {
     await expect(paused.tools.outreach_start.preview(paused.ctx, { lead: 'L1' })).rejects.toThrow(/paused for this lead/);
     const noNumber = await withLead(setup({ canReach: false }));
     await expect(noNumber.tools.outreach_start.preview(noNumber.ctx, { lead: 'L1' })).rejects.toThrow(/Connect a phone number/);
+  });
+
+  it('refuses a number in a country the office does not contact, and says how to add it', async () => {
+    const s = await withLead(setup({ abroad: 'This number is in India, which is not one of the countries your office contacts.' }));
+    await expect(s.tools.outreach_start.preview(s.ctx, { lead: 'L1' })).rejects.toThrow(/India, which is not one of the countries/);
+    expect(s.deps.engine.countryRefusal).toHaveBeenCalledWith(ORG, '(512) 555-0101');
   });
 
   it('says so when the engine did not start it', async () => {

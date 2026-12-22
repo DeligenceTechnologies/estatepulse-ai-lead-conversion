@@ -48,6 +48,7 @@ import { useAssistantOpenLead } from '../assistant/AssistantProvider';
 const HELD_TEXT = {
   DO_NOT_CONTACT: 'the lead is on the do-not-contact list',
   NO_DIALABLE_PHONE: 'there is no phone number to dial; fix it first',
+  COUNTRY_NOT_CONTACTED: 'the number is in a country your office does not contact. Add it on the Call Assistant page (Outreach tab, Countries the AI Contacts), then resume outreach',
   NOT_RELEASABLE: 'the lead is no longer new, or an agent is handling it',
 } as const;
 

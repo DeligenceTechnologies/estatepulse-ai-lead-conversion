@@ -360,7 +360,7 @@ export const leadsApi = {
     request<ReviewApprovals>('/v1/leads/review/approve', { method: 'POST', body: JSON.stringify({ leadIds }) }),
   /** Approves a lead held for review: its reasons clear and outreach starts, unless `held` says why it cannot. Needs lead.update. */
   approveReview: (leadId: string) =>
-    request<{ released: boolean; held: 'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'NOT_RELEASABLE' | null }>(
+    request<{ released: boolean; held: 'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'COUNTRY_NOT_CONTACTED' | 'NOT_RELEASABLE' | null }>(
       `/v1/leads/${leadId}/review/approve`,
       { method: 'POST' },
     ),

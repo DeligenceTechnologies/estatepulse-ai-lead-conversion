@@ -151,6 +151,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
           consentStatus: true,
           automationPaused: true,
           firstContactAt: true,
+          phone: true,
           updatedAt: true,
         });
         if (lead.dncStatus) throw new AppError('CONFLICT', 'This lead asked not to be contacted.');
@@ -162,6 +163,8 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
           throw new AppError('CONFLICT', 'Outreach is paused for this lead (it may have replied, be waiting for consent, or an agent took over its chat), so it cannot start from here.');
         }
         if (!(await deps.engine.canReachLeads(orgId))) throw new AppError('CONFLICT', 'Connect a phone number in Call Assistant before starting outreach.');
+        const abroad = lead.phone ? await deps.engine.countryRefusal(orgId, lead.phone) : null;
+        if (abroad) throw new AppError('CONFLICT', abroad.reason);
         const strategy = await deps.strategies.getStrategy(orgId);
         return {
           title: `Start AI outreach for ${leadName(lead)}`,
