@@ -6,7 +6,7 @@ import { AppError, httpError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { FileImportEnv } from '@/common/utils/interface';
 import { EventsBus } from '@/events/events.bus';
-import { outreachRequest, type OutreachChoice } from '@/outreach/batches';
+import { outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf } from '@/outreach/schedule';
 import type { ApprovalResult } from './approval';
 import { ImportEngineService, RunStats, contactFlags, type Approval } from './import-engine.service';
@@ -171,8 +171,11 @@ export class FileImportService {
     const approveAll = onlyClean && approveRows === null;
     // Only rows approved on import launch; with none, there is no schedule to check.
     const approving = approveAll || toImport.some((b) => ticked.has(b.rowNumber));
-    const outreach = approving ? await outreachRequest(this.prisma, this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true }), orgId, by, choice) : undefined;
-    const approvalRule: Approval = { by, rule: approveAll ? () => true : (b) => ticked.has(b.rowNumber), outreach };
+    // Save without calling: the approved rows go to Leads and nobody is called, so there is no launch to check.
+    const saveOnly = savesOnly(choice);
+    const outreach =
+      approving && !saveOnly ? await outreachRequest(this.prisma, this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true }), orgId, by, choice) : undefined;
+    const approvalRule: Approval = { by, rule: approveAll ? () => true : (b) => ticked.has(b.rowNumber), outreach, saveOnly };
 
     const code = `upload-${clientToken}`.slice(0, 50);
     const select = { id: true } as const;
@@ -206,6 +209,7 @@ export class FileImportService {
       approval = {
         approved: stats.autoApproved,
         released: stats.autoReleased,
+        ...(saveOnly ? { saved: stats.autoSaved } : {}),
         held: stats.autoHeld as ApprovalResult['held'],
         skipped: [],
         ...(outreach?.batchId ? { outreach: summaryOf(outreach) } : {}),

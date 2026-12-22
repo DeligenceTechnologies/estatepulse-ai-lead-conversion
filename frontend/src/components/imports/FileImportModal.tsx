@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Clock, Download, FileUp, Info, Loader2, RefreshCw, Upload, UserRound, XCircle } from 'lucide-react';
+import { Archive, CheckCircle2, Clock, Download, FileUp, Info, ListChecks, Loader2, RefreshCw, Upload, UserRound, XCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   downloadTemplate,
@@ -16,7 +17,7 @@ import type { ColumnMapping } from '../../utils/fileImportApi';
 import { getOutreachConfig, type OutreachConfig } from '../../utils/outreachApi';
 import { CHOICES, approveMessage, choicesFromColumns, columnsFromChoices, skipLines, type ColumnChoice } from '../../utils/importMapping';
 import { SheetError, SheetModal, errorDetails, errorText } from '../common/SheetModal';
-import { OutreachPicker, initialLaunch, launchChoice, launchProblem, type Launch } from './OutreachPicker';
+import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem, type Launch } from './OutreachPicker';
 import { PreviewRowsTable, isNewLead, rowKind, type RowKind } from './PreviewRowsTable';
 import { TimezoneNotice } from '../common/TimezoneNotice';
 import { Button, buttonClass } from '../common/Button';
@@ -85,6 +86,7 @@ const ProgressBar: React.FC<{ progress: Progress }> = ({ progress }) => {
  * the preview and again for the import, and stores nothing in between.
  */
 export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch: ImportBatch) => void }> = ({ onClose, onImported }) => {
+  const navigate = useNavigate();
   const [limits, setLimits] = useState<FileImportLimits | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
@@ -344,6 +346,19 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
             <button type="button" className={secondary} onClick={reset}>
               Import another file
             </button>
+            {(done.approval?.saved ?? 0) > 0 && (
+              <button
+                type="button"
+                className={secondary}
+                onClick={() => {
+                  onClose();
+                  navigate('/leads?tab=saved');
+                }}
+              >
+                <ListChecks className="w-3.5 h-3.5" />
+                See them in Saved only
+              </button>
+            )}
             <button type="button" className={primary} onClick={onClose}>
               Done
             </button>
@@ -589,7 +604,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
               {/* Only when someone new could be called: a file of people already here has nothing to schedule. */}
               {outreach && launch && newCount > 0 && (
                 <div className="rounded-xl border border-slate-800 p-3 space-y-2">
-                  <OutreachPicker config={outreach} value={launch} onChange={setLaunch} />
+                  <OutreachPicker config={outreach} value={launch} onChange={setLaunch} allowSave />
                   <p className="text-2xs text-slate-500">
                     {ticked > 0
                       ? `Applies to the ${count(ticked, 'ticked new lead', 'ticked new leads')}.`
@@ -602,9 +617,21 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                 <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
                   <div className="text-xs font-bold text-slate-200 mb-1.5">When you import</div>
                   <ul className="text-2xs text-slate-300 space-y-1 list-none">
-                    {ticked > 0 && (
+                    {ticked > 0 && launch?.mode === 'save' && (
+                      <Outcome icon={<Archive className="text-slate-300" />}>
+                        {count(ticked, 'new lead goes', 'new leads go')} to Leads → Saved only. Nobody is called or texted until you start{' '}
+                        {ticked === 1 ? 'it' : 'them'} there.
+                      </Outcome>
+                    )}
+                    {ticked > 0 && outreach && launch?.mode === null && (
+                      <Outcome icon={<Info className="text-amber-400" />}>
+                        {count(ticked, 'new lead is', 'new leads are')} approved. Choose above whether {ticked === 1 ? 'it is' : 'they are'} called now,
+                        scheduled, or saved only.
+                      </Outcome>
+                    )}
+                    {ticked > 0 && (launch?.mode === 'now' || launch?.mode === 'scheduled' || !outreach) && (
                       <Outcome icon={<CheckCircle2 className="text-emerald-400" />}>
-                        {outreach && launch
+                        {outreach && launch && (launch.mode === 'now' || launch.mode === 'scheduled')
                           ? calledLine(count(ticked, 'new lead is', 'new leads are'), launch.mode, paceOf(outreach), wallLabel(launch.date, launch.time, launch.timeZone))
                           : `${count(ticked, 'new lead is', 'new leads are')} approved right away. Your outreach can then contact ${
                               ticked === 1 ? 'it' : 'them'
@@ -619,7 +646,8 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                     {tally.existing > 0 && (
                       <Outcome icon={<UserRound className="text-sky-400" />}>
                         {count(tally.existing, 'row is', 'rows are')} added to leads you already have. We only fill in details they are
-                        missing. No new leads, and nobody is contacted.
+                        missing. No new leads, and nobody is contacted by this import. A saved-only lead is started from
+                        Leads → Saved only.
                       </Outcome>
                     )}
                     {tally.repeat > 0 && (
@@ -647,12 +675,15 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
               Cancel
             </button>
             <div className="flex-1" />
+            {preview && ticked > 0 && launch?.mode === null && outreach && (
+              <span className="self-center text-2xs text-amber-300/90">{PICK_FIRST}</span>
+            )}
             {preview && tally.check > 0 && tally.ready > 0 && (
               <button
                 type="button"
                 className={secondary}
                 onClick={() => void run('clean')}
-                disabled={!canImport || stale || launchBlock !== null}
+                disabled={!canImport || stale || (ticked > 0 && launchBlock !== null)}
                 title={`Imports the ${tally.ready.toLocaleString('en-US')} ready new leads (the ticked ones are approved, the others wait in Import Review). The ${tally.check.toLocaleString('en-US')} to check are left out of this import.`}
               >
                 {busy === 'import' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -669,7 +700,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
               {!preview
                 ? 'Import'
                 : newCount > 0
-                  ? `Import ${count(newCount, 'new lead', 'new leads')}`
+                  ? `Import ${count(newCount, 'new lead', 'new leads')}${ticked > 0 && launch?.mode === 'save' ? ' (save only)' : ''}`
                   : `Add to ${count(tally.existing, 'existing lead', 'existing leads')}`}
             </button>
           </div>

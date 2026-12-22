@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   Ban,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
+  Clock,
   ClipboardList,
   Contact,
   FileSpreadsheet,
@@ -13,6 +15,7 @@ import {
   Mail,
   Pause,
   PenLine,
+  PhoneCall,
   Radio,
   Rocket,
   Search,
@@ -25,12 +28,13 @@ import {
 import { useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useApp } from '../../context/AppContext';
-import { LEADS_CHANGED_EVENT, leadsApi, type LeadStats, type ListLeadsParams, type LiveLead } from '../../api/client';
+import { LEADS_CHANGED_EVENT, leadsApi, type LeadStats, type ListLeadsParams, type LiveLead, type StartSelection } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useLiveEvents } from '../../lib/liveEvents';
 import { fileImportEnabled } from '../../utils/fileImportApi';
 import { getOutreachConfig, startLabel, type OutreachChoice, type OutreachConfig } from '../../utils/outreachApi';
 import { ApproveOutreachModal } from '../imports/ApproveOutreachModal';
+import { StartOutreachModal, startedMessage } from '../leads/StartOutreachModal';
 import { errorText } from '../common/SheetModal';
 import { FileImportModal } from '../imports/FileImportModal';
 import { NewLeadModal } from '../modals/NewLeadModal';
@@ -235,11 +239,32 @@ function outreachLine(o: LiveLead['outreach']): { Icon: LucideIcon; text: string
       return { Icon: Ban, text: `Skipped · ${SKIP_TEXT[o.reason ?? ''] ?? 'not contacted'}`, title: 'Approved in a batch but not contacted', tone: 'text-slate-400' };
     case 'paused':
       return { Icon: Pause, text: 'Outreach paused', title: 'Nothing automated contacts this lead until it is released', tone: 'text-slate-400' };
+    case 'not_called':
+      return {
+        Icon: Archive,
+        text: 'Saved only',
+        title: 'No outreach: nobody calls or texts this lead until someone starts it (Leads → Saved only)',
+        tone: 'text-slate-300',
+      };
+    case 'up_next':
+      return {
+        Icon: Clock,
+        text: 'Waiting for first contact',
+        title: 'Outreach is on: the AI contacts this lead inside their calling hours, when a line is free',
+        tone: 'text-emerald-300',
+      };
   }
 }
 
-type Tab = 'all' | 'review' | LeadTemperature | 'new' | 'booked';
-const TABS: readonly Tab[] = ['all', 'review', 'hot', 'warm', 'cold', 'new', 'booked'];
+// Kept short on purpose: appointments have their own page in the sidebar, and a new lead is either being
+// contacted (All Leads shows it) or saved (Saved only).
+type Tab = 'all' | 'review' | 'saved' | LeadTemperature;
+const TABS: readonly Tab[] = ['all', 'review', 'saved', 'hot', 'warm', 'cold'];
+/** ?tab=… from a link; an unknown one (an old bookmark) opens All Leads. */
+const tabFrom = (search: string): Tab | null => {
+  const t = new URLSearchParams(search).get('tab');
+  return t && (TABS as readonly string[]).includes(t) ? (t as Tab) : null;
+};
 
 /** Poll cadence while the live stream is connected. Module-level, so it is one stable object. */
 const STREAM_UP_CADENCE = { baseIntervalMs: 60_000, maxIntervalMs: 60_000 } as const;
@@ -268,15 +293,15 @@ function readPageSize(): number {
 }
 
 /** What a tab asks the server for. */
-const TAB_FILTER: Record<Tab, Pick<ListLeadsParams, 'status' | 'temperature' | 'needsReview'>> = {
+const TAB_FILTER: Record<Tab, Pick<ListLeadsParams, 'temperature' | 'needsReview' | 'notCalled'>> = {
   all: {},
   // Waiting for a person: imported from a connected app (Google Sheets, HubSpot…), or flagged on arrival.
   review: { needsReview: true },
+  // Saved only (or a cancelled schedule): in Leads, never contacted, waiting for someone to start them.
+  saved: { notCalled: 'true' },
   hot: { temperature: 'hot' },
   warm: { temperature: 'warm' },
   cold: { temperature: 'cold' },
-  new: { status: 'new' },
-  booked: { status: 'appointment_booked' },
 };
 
 export const LeadsView: React.FC = () => {
@@ -305,10 +330,12 @@ export const LeadsView: React.FC = () => {
   const debouncedSearch = useDebounced(searchQuery, SEARCH_DEBOUNCE_MS);
   // ?tab=hot etc. lets other screens (the dashboard) open Leads pre-filtered.
   const { search } = useLocation();
-  const [selectedTab, setSelectedTab] = useState<Tab>(() => {
-    const t = new URLSearchParams(search).get('tab') as Tab | null;
-    return t && TABS.includes(t) ? t : 'all';
-  });
+  const [selectedTab, setSelectedTab] = useState<Tab>(() => tabFrom(search) ?? 'all');
+  // A link to another tab while already here (an import's "See them in Saved only") moves the tab too.
+  useEffect(() => {
+    const t = tabFrom(search);
+    if (t) setSelectedTab(t);
+  }, [search]);
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [agentFilter, setAgentFilter] = useState<string>('all');
   // Search, filters and paging all happen server-side; any change of filter starts over at the first page.
@@ -321,6 +348,9 @@ export const LeadsView: React.FC = () => {
   const [pageFilterKey, setPageFilterKey] = useState(filterKey);
   /** Needs review: the leads ticked for "Approve", and whether the confirm popup is open. */
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  /** Saved only: every lead in the list is selected, past this page ("Select all N"), sent as the list's filters. */
+  const [allMatching, setAllMatching] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [confirmApprove, setConfirmApprove] = useState(false);
   /** When to call the approved leads (outreach scheduling): null when the server has it off, undefined until read. */
   const [outreachConfig, setOutreachConfig] = useState<OutreachConfig | null | undefined>(undefined);
@@ -330,6 +360,7 @@ export const LeadsView: React.FC = () => {
     setPageFilterKey(filterKey);
     setPage(1);
     setPicked(new Set());
+    setAllMatching(false);
   }
 
   const params = useMemo<ListLeadsParams>(
@@ -441,14 +472,37 @@ export const LeadsView: React.FC = () => {
   // Needs review: ticking and approving many at once. Approving is what the lead's own page does.
   const reviewing = selectedTab === 'review';
   const canApprove = reviewing && can('import.approve');
-  const togglePicked = (id: string) =>
+  // Saved only: ticking and starting many at once (now or scheduled), the same right as a lead's own Start.
+  const savedTab = selectedTab === 'saved';
+  const canStart = savedTab && can('lead.outreach');
+  const selecting = canApprove || canStart;
+  const togglePicked = (id: string) => {
+    // Unticking one row out of "all N" turns it into the rows on screen, less that one.
+    if (allMatching) {
+      setAllMatching(false);
+      setPicked(new Set(rows.map((l) => l.id).filter((x) => x !== id)));
+      return;
+    }
     setPicked((p) => {
       const next = new Set(p);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  const allPicked = rows.length > 0 && rows.every((l) => picked.has(l.id));
+  };
+  const allPicked = rows.length > 0 && (allMatching || rows.every((l) => picked.has(l.id)));
+  const matching = meta?.total ?? 0;
+  const pickedCount = allMatching ? matching : picked.size;
+  const startSelection: StartSelection = allMatching
+    ? {
+        filter: {
+          search: debouncedSearch.trim() || undefined,
+          sourceId: sourceFilter === 'all' ? undefined : sourceFilter,
+          agentId: agentFilter === 'all' || agentFilter === 'unassigned' ? undefined : agentFilter,
+          unassigned: agentFilter === 'unassigned' || undefined,
+        },
+      }
+    : { leadIds: [...picked] };
   const approvePicked = async (choice?: OutreachChoice) => {
     const result = await leadsApi.approveReviews([...picked], choice);
     toast.success(reviewApprovalsMessage(result));
@@ -474,7 +528,7 @@ export const LeadsView: React.FC = () => {
       setApproving(false);
     }
   };
-  const cols = canApprove ? 8 : 7;
+  const cols = selecting ? 8 : 7;
 
   const openLead = (lead: LiveLead) => setSelectedLeadId(lead.id);
 
@@ -607,11 +661,15 @@ export const LeadsView: React.FC = () => {
               icon: <ShieldAlert className={`w-3.5 h-3.5 ${(stats?.needsReview ?? 0) > 0 ? 'text-amber-400' : 'text-slate-500'}`} />,
               label: `Needs review${tabCount(stats?.needsReview)}`,
             },
+            // Always there, even at 0: imports, approvals and connected apps point to it.
+            {
+              id: 'saved',
+              icon: <Archive className={`w-3.5 h-3.5 ${(stats?.notCalled ?? 0) > 0 ? 'text-slate-300' : 'text-slate-500'}`} />,
+              label: `Saved only${tabCount(stats?.notCalled)}`,
+            },
             { id: 'hot', icon: null, label: `Hot${tabCount(stats?.byTemperature.hot)}` },
             { id: 'warm', icon: null, label: `Warm${tabCount(stats?.byTemperature.warm)}` },
             { id: 'cold', icon: null, label: `Cold${tabCount(stats?.byTemperature.cold)}` },
-            { id: 'new', icon: null, label: `New Inbound${tabCount(stats?.byStatus.new)}` },
-            { id: 'booked', icon: null, label: `Appointments${tabCount(stats?.byStatus.appointment_booked)}` },
           ].map(tab => (
             <button
               key={tab.id}
@@ -710,6 +768,45 @@ export const LeadsView: React.FC = () => {
             )}
           </div>
         )}
+        {savedTab && (
+          <div className="px-4 py-3 border-b border-slate-800 bg-slate-500/5 flex flex-col sm:flex-row sm:items-center gap-3">
+            <p className="text-xs text-slate-300 flex-1 leading-relaxed">
+              Leads you saved without outreach, or whose scheduled start was cancelled. Nobody here is called or texted until you start
+              them. Tick the ones to start, then choose Start now or Schedule.
+            </p>
+            {canStart && (
+              <Button size="sm" icon={<PhoneCall />} disabled={pickedCount === 0} onClick={() => setStarting(true)}>
+                {`Start outreach (${pickedCount.toLocaleString('en-US')})`}
+              </Button>
+            )}
+          </div>
+        )}
+        {/* Every row on this page is ticked and the list is longer: offer the whole list, Gmail style. */}
+        {canStart && allPicked && matching > rows.length && (
+          <div className="px-4 py-2 border-b border-slate-800 bg-slate-950/40 text-2xs text-slate-300 text-center">
+            {allMatching ? (
+              <>
+                All {matching.toLocaleString('en-US')} leads in this list are selected.{' '}
+                <Button
+                  variant="link"
+                  onClick={() => {
+                    setAllMatching(false);
+                    setPicked(new Set());
+                  }}
+                >
+                  Clear selection
+                </Button>
+              </>
+            ) : (
+              <>
+                All {rows.length} leads on this page are selected.{' '}
+                <Button variant="link" onClick={() => setAllMatching(true)}>
+                  Select all {matching.toLocaleString('en-US')} in this list
+                </Button>
+              </>
+            )}
+          </div>
+        )}
         {/* `relative` makes this scroller the containing block of the sr-only
             "Actions" label (position: absolute); without it the label sat
             against the page and widened it sideways on phones and tablets. */}
@@ -717,14 +814,17 @@ export const LeadsView: React.FC = () => {
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-slate-950/60 text-slate-500 uppercase font-semibold text-2xs tracking-wider border-b border-slate-800">
               <tr>
-                {canApprove && (
+                {selecting && (
                   <th className="pl-4 pr-0 py-2.5 w-8">
                     <input
                       type="checkbox"
                       aria-label="Select every lead on this page"
                       className="accent-emerald-500 cursor-pointer"
                       checked={allPicked}
-                      onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((l) => l.id)))}
+                      onChange={() => {
+                        setAllMatching(false);
+                        setPicked(allPicked ? new Set() : new Set(rows.map((l) => l.id)));
+                      }}
                     />
                   </th>
                 )}
@@ -780,13 +880,13 @@ export const LeadsView: React.FC = () => {
                         if (e.key === 'Enter' || e.key === ' ') openLead(lead);
                       }}
                     >
-                      {canApprove && (
+                      {selecting && (
                         <td className="pl-4 pr-0 py-3.5 w-8" onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
                             aria-label={`Select ${fullName(lead)}`}
                             className="accent-emerald-500 cursor-pointer"
-                            checked={picked.has(lead.id)}
+                            checked={allMatching || picked.has(lead.id)}
                             onChange={() => togglePicked(lead.id)}
                           />
                         </td>
@@ -918,8 +1018,10 @@ export const LeadsView: React.FC = () => {
               ) : (
                 <tr>
                   <td colSpan={cols} className="px-4 py-12 text-center text-slate-500">
-                    {reviewing && !debouncedSearch && sourceFilter === 'all' && agentFilter === 'all'
-                      ? 'Nothing is waiting for review.'
+                    {(reviewing || savedTab) && !debouncedSearch && sourceFilter === 'all' && agentFilter === 'all'
+                      ? reviewing
+                        ? 'Nothing is waiting for review.'
+                        : 'No saved leads. Leads you import or approve with Save only show up here.'
                       : 'No leads match the selected criteria.'}
                   </td>
                 </tr>
@@ -929,6 +1031,20 @@ export const LeadsView: React.FC = () => {
         </div>
       </div>
 
+      {starting && (
+        <StartOutreachModal
+          selection={startSelection}
+          count={pickedCount}
+          onClose={() => setStarting(false)}
+          onStarted={(result, config) => {
+            (result.started > 0 ? toast.success : toast.info)(startedMessage(result, config));
+            setStarting(false);
+            setPicked(new Set());
+            setAllMatching(false);
+            window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
+          }}
+        />
+      )}
       {confirmApprove && outreachConfig && (
         <ApproveOutreachModal
           count={picked.size}

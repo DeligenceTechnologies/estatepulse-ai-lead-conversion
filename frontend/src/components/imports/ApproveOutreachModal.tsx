@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import type { OutreachChoice, OutreachConfig } from '../../utils/outreachApi';
 import { SheetError, SheetModal } from '../common/SheetModal';
-import { OutreachPicker, initialLaunch, launchChoice, launchProblem } from './OutreachPicker';
+import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem } from './OutreachPicker';
 import { Button } from '../common/Button';
 
 /**
- * Approve, and choose how the approved leads launch: now, or at a time in a
- * chosen zone. Either way the server paces calls by the organization's limits
- * and holds everything inside its contact window.
+ * Approve, and choose what happens next: call now, call from a time in a chosen
+ * zone, or save them into Leads without calling (Leads → Saved only).
+ * Nothing is picked to begin with. Calls are paced by the organization's limits
+ * and kept inside each lead's contact window.
  */
 export const ApproveOutreachModal: React.FC<{
   count: number;
@@ -22,8 +23,8 @@ export const ApproveOutreachModal: React.FC<{
   const [launch, setLaunch] = useState(() => initialLaunch(config));
 
   return (
-    <SheetModal title={`Approve ${count} lead${count === 1 ? '' : 's'}`} subtitle="Choose when the AI agent starts reaching out." onClose={busy ? () => undefined : onClose}>
-      <OutreachPicker config={config} value={launch} onChange={setLaunch} />
+    <SheetModal title={`Approve ${count} lead${count === 1 ? '' : 's'}`} subtitle="Choose what happens once they are approved." onClose={busy ? () => undefined : onClose}>
+      <OutreachPicker config={config} value={launch} onChange={setLaunch} title="After approving" allowSave />
 
       <div className="text-2xs text-slate-400 space-y-0.5">
         <div>
@@ -36,17 +37,26 @@ export const ApproveOutreachModal: React.FC<{
             </>
           )}
         </div>
-        <div>Leads that opted out, have no dialable phone or are already being worked are approved but not contacted.</div>
+        {launch.mode !== 'save' && (
+          <div>Leads that opted out, have no dialable phone or are already being worked are approved but not contacted.</div>
+        )}
       </div>
 
       {error && <SheetError message={error} />}
 
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {launch.mode === null && <span className="text-2xs text-slate-400 mr-auto">{PICK_FIRST}</span>}
         <Button variant="secondary" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
         <Button disabled={launchProblem(launch) !== null} loading={busy} onClick={() => onConfirm(launchChoice(launch))}>
-          {launch.mode === 'now' ? 'Approve and call now' : 'Approve and schedule'}
+          {launch.mode === 'now'
+            ? 'Approve and call now'
+            : launch.mode === 'scheduled'
+              ? 'Approve and schedule'
+              : launch.mode === 'save'
+                ? `Approve ${count} (save only)`
+                : 'Approve'}
         </Button>
       </div>
     </SheetModal>

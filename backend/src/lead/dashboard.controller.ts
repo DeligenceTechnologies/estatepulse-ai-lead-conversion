@@ -7,7 +7,7 @@ import { RequirePermissions } from '@/role/decorators/require-permissions.decora
 import { PERMISSIONS } from '@/role/permissions';
 import { CONSENT_REVIEW_REASON } from './consent';
 import { INACTIVE_STATUSES } from './lead-status';
-import { seesWholeOffice } from './lead-scope';
+import { UP_NEXT_SQL, seesWholeOffice } from './lead-scope';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CLOSED_STATUSES = [LeadStatus.appointment_booked, ...INACTIVE_STATUSES];
@@ -93,7 +93,8 @@ export class DashboardController {
         -- The week before last7, so the tile can say which way the week went.
         count(*) FILTER (WHERE created_at >= ${since14} AND created_at < ${since7})::int AS prev7,
         count(*) FILTER (WHERE temperature = 'hot' AND status <> ALL(${closed}::lead_status[]) AND assigned_to_id IS NULL)::int AS hot_unassigned,
-        count(*) FILTER (WHERE status = 'new' AND first_contact_at IS NULL AND NOT dnc_status)::int AS never_contacted,
+        -- Leads → Up next: what the AI reaches next by itself. Saved-only and Needs review leads have their own places.
+        count(*) FILTER (WHERE ${UP_NEXT_SQL})::int AS never_contacted,
         -- Counted as All Leads → Needs review lists them: a manual lead awaiting consent is in Import Review instead.
         count(*) FILTER (WHERE needs_review AND NOT (${CONSENT_REVIEW_REASON} = ANY(review_reasons)))::int AS needs_review,
         -- Rows the owner has not approved or rejected yet: they are excluded from l above,

@@ -12,7 +12,8 @@ import { RELEASABLE_LEAD } from '@/lead/lead-scope';
  *   once, with no approval: speed matters most here.
  * - list apps (HubSpot, Follow Up Boss, Airtable, Google Sheets, Gmail): the
  *   office's own list. The owner says whether contacts added later are called
- *   as they arrive or wait for approval (`callPlan.later`).
+ *   as they arrive, wait for approval, or are saved into Leads without calling
+ *   (`callPlan.later`): an office that keeps its database here.
  *
  * Either way, the records already in the app when it is connected (the first
  * import) are bulk data: they are held, and the owner chooses when to call
@@ -29,8 +30,8 @@ export const FORM_PROVIDERS: ReadonlySet<string> = new Set(['tally', 'typeform',
 export type SourceKind = 'form' | 'list';
 export const sourceKind = (provider: string): SourceKind => (FORM_PROVIDERS.has(provider) ? 'form' : 'list');
 
-/** Contacts a list app adds after the first import: called as they arrive, or held for approval. */
-export type LaterLeads = 'call' | 'review';
+/** Contacts a list app adds after the first import: called as they arrive, held for approval, or saved without calling. */
+export type LaterLeads = 'call' | 'review' | 'save';
 
 /** Connection settings keys this module owns. Kept when the owner saves the app's own setup. */
 export const CALL_PLAN_KEY = 'callPlan';
@@ -70,7 +71,7 @@ export interface FirstImport {
 
 export function readCallPlan(settings: Record<string, unknown>): CallPlan | null {
   const raw = settings[CALL_PLAN_KEY] as Partial<CallPlan> | undefined;
-  if (!raw || typeof raw !== 'object' || (raw.later !== 'call' && raw.later !== 'review')) return null;
+  if (!raw || typeof raw !== 'object' || (raw.later !== 'call' && raw.later !== 'review' && raw.later !== 'save')) return null;
   return { later: raw.later, chosenAt: String(raw.chosenAt ?? ''), chosenBy: typeof raw.chosenBy === 'string' ? raw.chosenBy : null };
 }
 
@@ -119,15 +120,20 @@ export function importCapped(settings: Record<string, unknown>): number | null {
   return raw && typeof raw === 'object' && typeof raw.max === 'number' ? raw.max : null;
 }
 
+/** What happens to a lead a sync creates (arrivalPolicy). */
+export type ArrivalPolicy = 'hold' | 'call' | 'save';
+
 /**
  * What happens to a lead a sync creates: `hold` waits for the owner (Needs
- * review, or the choice on the connection); `call` joins outreach at once
- * unless something must be checked first.
+ * review, or the choice on the connection); `call` joins outreach at once;
+ * `save` goes to Leads without outreach (Leads → Saved only). A lead with
+ * something to check first waits in Needs review whatever the policy.
  */
-export function arrivalPolicy(provider: string, settings: Record<string, unknown>): 'hold' | 'call' {
+export function arrivalPolicy(provider: string, settings: Record<string, unknown>): ArrivalPolicy {
   if (!firstImportDone(settings)) return 'hold';
   if (sourceKind(provider) === 'form') return 'call';
-  return readCallPlan(settings)?.later === 'call' ? 'call' : 'hold';
+  const later = readCallPlan(settings)?.later;
+  return later === 'call' || later === 'save' ? later : 'hold';
 }
 
 type RawDb = Pick<Prisma.TransactionClient, '$executeRaw'>;

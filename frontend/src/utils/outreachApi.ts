@@ -9,8 +9,12 @@ import { ApiError, apiFetch } from '../lib/api';
 
 export type OutreachMode = 'now' | 'scheduled';
 
+/**
+ * How leads approved in bulk go on: called now, called from a time, or `save`: kept in Leads with no
+ * outreach ("Save without calling") until someone starts them from Leads → Saved only.
+ */
 export interface OutreachChoice {
-  mode: OutreachMode;
+  mode: OutreachMode | 'save';
   /** Scheduled only: a wall-clock date (YYYY-MM-DD), time (HH:mm) and IANA zone. */
   date?: string;
   time?: string;

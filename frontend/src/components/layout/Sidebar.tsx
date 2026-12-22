@@ -24,7 +24,7 @@ import { useAssistant } from '../assistant/AssistantProvider';
 import type { AppView } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { canOpenView } from '../../lib/access';
-import { LEADS_CHANGED_EVENT, leadsApi } from '../../api/client';
+import { LEADS_CHANGED_EVENT, leadsApi, upNextCount } from '../../api/client';
 import { consentReviewCount } from '../../utils/consentReviewApi';
 import { duplicateCount } from '../../utils/duplicatesApi';
 import { useSupportUnread } from '../../utils/useSupportUnread';
@@ -72,7 +72,8 @@ export function useAppNav(): NavGroup[] {
   }, [canImport]);
 
   // The Leads badge counts only leads still at New, across every lead they see (not just the page loaded),
-  // from the same stats the Leads tabs use. Kept current on every lead change and once a minute.
+  // from the same stats the Leads tabs use: new leads the AI contacts next, so saved-only leads (often a whole file) and
+  // leads in Needs review (they have their own count) do not light it up. Kept current on every lead change and once a minute.
   const canReadLeads = can('lead.view');
   const [newLeads, setNewLeads] = useState(0);
   useEffect(() => {
@@ -80,7 +81,7 @@ export function useAppNav(): NavGroup[] {
     const load = () =>
       void leadsApi
         .stats()
-        .then((s) => setNewLeads(s.byStatus.new ?? 0))
+        .then((s) => setNewLeads(upNextCount(s)))
         .catch(() => undefined);
     load();
     const id = window.setInterval(() => {

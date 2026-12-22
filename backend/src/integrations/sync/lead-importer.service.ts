@@ -9,7 +9,7 @@ import { resolveBareNumbers } from '@/lead/duplicates/bare-numbers';
 import { LeadIntakeService, type SubmissionChannel } from '@/lead/duplicates/lead-intake.service';
 import { NO_PHONE_REASON, PHONE_UNPARSED_REASON } from '@/lead/review-reasons';
 import type { ImportedRecord } from '../adapters/adapter.interface';
-import { heldRecordKey } from '../call-plan';
+import { heldRecordKey, type ArrivalPolicy } from '../call-plan';
 import type { SyncField, SyncValues } from './two-way';
 
 const DNC_REASON = 'This phone or email is on the do-not-contact list from an earlier lead';
@@ -76,9 +76,10 @@ export interface ImportTarget {
   channel: SubmissionChannel;
   /**
    * What happens to a new lead (call-plan.ts arrivalPolicy): `hold` waits for the owner; `call` joins
-   * outreach at once. Either way a lead with something to check first waits in Needs review.
+   * outreach at once; `save` goes to Leads without outreach. Either way a lead with something to
+   * check first waits in Needs review.
    */
-  policy: 'hold' | 'call';
+  policy: ArrivalPolicy;
   /** Old records the first import could not read (call-plan.ts heldRecords): held even when the policy is `call`. */
   held?: ReadonlySet<string>;
 }
@@ -164,7 +165,7 @@ export class LeadImporterService {
       })) > 0;
 
     // A record the first import could not read is old, whatever the policy says now.
-    const policy = target.policy === 'call' && !target.held?.has(heldRecordKey(record.objectType, record.externalId)) ? 'call' : 'hold';
+    const policy: ArrivalPolicy = target.held?.has(heldRecordKey(record.objectType, record.externalId)) ? 'hold' : target.policy;
     const now = new Date();
     const values = {
       firstName: cap(record.firstName, 100),
@@ -222,7 +223,8 @@ export class LeadImporterService {
             consentStatus: ConsentStatus.pending,
             dncStatus: dnc,
             // Released (policy `call`, nothing to check): the lead watcher starts its outreach on its next tick.
-            automationPaused: reasons.length > 0,
+            // Saved (policy `save`): paused on purpose, in Leads → Saved only until someone starts it.
+            automationPaused: reasons.length > 0 || policy === 'save',
             needsReview: reasons.length > 0,
             reviewReasons: reasons,
             lastSubmissionAt: now,

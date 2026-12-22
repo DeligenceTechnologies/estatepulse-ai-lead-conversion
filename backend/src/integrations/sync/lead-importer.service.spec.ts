@@ -98,6 +98,27 @@ describe('a lead from a connected app', () => {
   });
 });
 
+describe('a list app set to save new contacts without calling', () => {
+  test('nothing to check: in Leads (not Needs review), paused on purpose, never released', async () => {
+    const s = setup();
+    await s.run({ phone: '+15125550141' }, 'save');
+    expect(s.created()).toMatchObject({ automationPaused: true, needsReview: false, reviewReasons: [] });
+    expect(s.submission().releaseHeld).toBe(false);
+  });
+
+  test('something to check still waits in Needs review, without the import hold', async () => {
+    const s = setup();
+    await s.run({ email: 'ava@example.com' }, 'save');
+    expect(s.created()).toMatchObject({ automationPaused: true, needsReview: true, reviewReasons: [NO_PHONE_REASON] });
+  });
+
+  test('a record the first import could not read waits for the owner, as before', async () => {
+    const s = setup();
+    await s.run({ phone: '+15125550141' }, 'save', { held: new Set([heldRecordKey('tally:form', 'sub-1')]) });
+    expect(s.created()).toMatchObject({ needsReview: true, reviewReasons: [importReviewReason('Tally')] });
+  });
+});
+
 describe('a held lead the same person matches', () => {
   test('a new record under policy call may release it', async () => {
     const s = setup();

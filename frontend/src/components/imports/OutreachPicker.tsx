@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalendarClock, Clock, Gauge, PhoneCall, Settings2 } from 'lucide-react';
+import { Archive, CalendarClock, Clock, Gauge, ListChecks, PhoneCall, Settings2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { pathForView } from '../../context/AppContext';
 import { earliestStart, upcoming, wallClockNow, type OutreachChoice, type OutreachConfig, type OutreachMode } from '../../utils/outreachApi';
@@ -9,39 +9,61 @@ import { hoursLine, paceLine, paceOf, startLine, wallLabel } from '../../utils/c
 
 const field = 'bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-600';
 
+/** What the person picked: call now, call from a time, save without calling, or nothing yet (null). */
+export type LaunchMode = OutreachMode | 'save';
+
 export interface Launch {
-  mode: OutreachMode;
+  mode: LaunchMode | null;
   date: string;
   time: string;
   timeZone: string;
 }
 
-export const initialLaunch = (config: OutreachConfig): Launch => ({ mode: 'now', timeZone: config.timeZone, ...earliestStart(config.timeZone) });
+/**
+ * Nothing is picked to begin with: calling many real people is a choice someone makes on purpose,
+ * never a default they forgot to change. The date and time start at the earliest start, ready if
+ * they pick Schedule.
+ */
+export const initialLaunch = (config: OutreachConfig): Launch => ({ mode: null, timeZone: config.timeZone, ...earliestStart(config.timeZone) });
 
-export const launchChoice = (l: Launch): OutreachChoice =>
-  l.mode === 'now' ? { mode: 'now' } : { mode: 'scheduled', date: l.date, time: l.time, timeZone: l.timeZone };
+/** The choice to send. Only once something is picked (launchProblem says so first). */
+export const launchChoice = (l: Launch): OutreachChoice => {
+  if (l.mode === 'scheduled') return { mode: 'scheduled', date: l.date, time: l.time, timeZone: l.timeZone };
+  if (l.mode === null) throw new Error('launchChoice: nothing picked yet');
+  return { mode: l.mode };
+};
+
+/** Shown where the button is while nothing is picked. */
+export const PICK_FIRST = 'Choose what happens to these leads first.';
 
 /** Why this launch cannot be sent as it is, or null. The server checks the time again. */
 export function launchProblem(l: Launch): string | null {
-  if (l.mode === 'now') return null;
+  if (l.mode === null) return PICK_FIRST;
+  if (l.mode === 'now' || l.mode === 'save') return null;
   if (!l.date || !l.time) return 'Pick a date and a time.';
   if (`${l.date} ${l.time}` <= wallClockNow(l.timeZone)) return `That time has already passed in ${l.timeZone}. Pick a later one.`;
   return null;
 }
 
 /**
- * "When to call these leads" for many leads at once: start now, or at a date
- * and time in a chosen zone. Below it, "What happens" says it in the office's
- * own numbers: how many calls go out at a time and why (the call limit less the
- * lines kept free for new leads), when each lead may be called, and where each
- * of those is changed (the Call Assistant cards).
+ * "When to call these leads" for many leads at once: start now, at a date and
+ * time in a chosen zone, or (with `allowSave`) save them without calling, to be
+ * started later from Leads → Saved only. Nothing is picked to begin with.
+ * Below it, "What happens" says it in the office's own numbers: how many calls
+ * go out at a time and why (the call limit less the lines kept free for new
+ * leads), when each lead may be called, and where each of those is changed
+ * (the Call Assistant cards).
  */
-export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; onChange: (l: Launch) => void; title?: string }> = ({
-  config,
-  value,
-  onChange,
-  title = 'When to call these leads',
-}) => {
+export const OutreachPicker: React.FC<{
+  config: OutreachConfig;
+  value: Launch;
+  onChange: (l: Launch) => void;
+  title?: string;
+  /** Offer "Save without calling" (imports and approvals; not when starting leads that are already saved). */
+  allowSave?: boolean;
+}> = ({ config, value, onChange, title, allowSave = false }) => {
+  // With the third card the question is no longer only "when".
+  const heading = title ?? (allowSave ? 'What happens to these leads' : 'When to call these leads');
   const navigate = useNavigate();
   /** A link to one Call Assistant card: the page scrolls to it and points it out. */
   const card = (id: 'contact-window' | 'call-capacity' | 'call-pacing', label: string) => (
@@ -57,12 +79,12 @@ export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; o
   const problem = launchProblem(value);
   const pace = paceOf(config);
 
-  const option = (mode: OutreachMode, icon: React.ReactNode, label: string, hint: string) => (
+  const option = (mode: LaunchMode, icon: React.ReactNode, label: string, hint: string) => (
     <button
       type="button"
       onClick={() => move({ mode })}
       aria-pressed={value.mode === mode}
-      className={`flex-1 text-left rounded-xl border p-3 transition-colors cursor-pointer ${
+      className={`text-left rounded-xl border p-3 transition-colors cursor-pointer ${
         value.mode === mode ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-slate-800 hover:border-slate-700'
       }`}
     >
@@ -84,10 +106,12 @@ export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; o
 
   return (
     <div className="space-y-3">
-      <div className="text-xs font-bold text-slate-200">{title}</div>
-      <div className="flex gap-2">
+      <div className="text-xs font-bold text-slate-200">{heading}</div>
+      <div className={`grid gap-2 ${allowSave ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
         {option('now', <PhoneCall className="w-3.5 h-3.5 text-emerald-400" />, 'Start now', 'Calls begin as soon as you confirm.')}
         {option('scheduled', <CalendarClock className="w-3.5 h-3.5 text-sky-400" />, 'Schedule', 'Pick the day and time calls begin.')}
+        {allowSave &&
+          option('save', <Archive className="w-3.5 h-3.5 text-slate-300" />, 'Save only', 'Added to Leads. No calls or texts until you start outreach.')}
       </div>
 
       {value.mode === 'scheduled' && (
@@ -131,7 +155,22 @@ export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; o
         </div>
       )}
 
+      {value.mode === null && <p className="text-2xs text-slate-500">Pick one to see exactly what happens.</p>}
+
+      {/* Saved: nothing is sent, and where they wait is said plainly. */}
+      {value.mode === 'save' && (
+        <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 space-y-2">
+          <div className="text-2xs font-bold uppercase tracking-wide text-slate-400">What happens</div>
+          <ul className="text-2xs text-slate-300 space-y-1.5 list-none">
+            {line(<Archive className="text-slate-300" />, 'Nobody is called or texted. They are added to your leads.')}
+            {line(<ListChecks className="text-emerald-400" />, 'They wait in Leads → Saved only. Select them there any time and choose Start now or Schedule.')}
+            {line(<PhoneCall className="text-sky-400" />, 'If one of them fills in one of your forms again, they are called right away: they just asked to be contacted.')}
+          </ul>
+        </div>
+      )}
+
       {/* What happens, in the office's own numbers: read right before real people are called. */}
+      {(value.mode === 'now' || value.mode === 'scheduled') && (
       <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 space-y-2">
         <div className="text-2xs font-bold uppercase tracking-wide text-slate-400">What happens</div>
         <ul className="text-2xs text-slate-300 space-y-1.5 list-none">
@@ -141,7 +180,11 @@ export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; o
           )}
           {line(<Gauge className="text-emerald-400" />, paceLine(pace))}
           {line(<Clock className="text-amber-400" />, hoursLine(config))}
-          {value.mode === 'scheduled' && line(<CalendarClock className="text-slate-500" />, 'Until then you can move or cancel the start in Import Review → Outreach.')}
+          {value.mode === 'scheduled' &&
+            line(
+              <CalendarClock className="text-slate-500" />,
+              'Until then you can move or cancel the start in Import Review → Outreach. Cancelled, they go back to Leads → Saved only.',
+            )}
         </ul>
         <p className="text-2xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-slate-800 pt-2">
           <Settings2 className="w-3 h-3" />
@@ -153,6 +196,7 @@ export const OutreachPicker: React.FC<{ config: OutreachConfig; value: Launch; o
           {card('call-pacing', 'Lines kept free')}
         </p>
       </div>
+      )}
     </div>
   );
 };

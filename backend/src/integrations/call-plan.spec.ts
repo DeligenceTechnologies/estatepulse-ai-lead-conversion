@@ -11,7 +11,7 @@ import {
   sourceKind,
 } from './call-plan';
 
-const later = (value: 'call' | 'review') => ({ callPlan: { later: value, chosenAt: '2026-12-22T10:00:00.000Z', chosenBy: 'u1' } });
+const later = (value: 'call' | 'review' | 'save') => ({ callPlan: { later: value, chosenAt: '2026-12-22T10:00:00.000Z', chosenBy: 'u1' } });
 /** An app's own setup, as its saveSettings returns it. */
 const openHouse = { formId: 'f-open', formName: 'Open house', fieldMap: { phone: 'q1', email: 'q2' } };
 /** The setup with its first import marked done, as the sync worker stamps it. */
@@ -68,6 +68,11 @@ describe('what happens to a lead a sync creates', () => {
     expect(arrivalPolicy('hubspot', done(contacts))).toBe('hold');
     expect(arrivalPolicy('hubspot', { ...done(contacts), ...later('review') })).toBe('hold');
     expect(arrivalPolicy('hubspot', { ...done(contacts), ...later('call') })).toBe('call');
+  });
+
+  test('a list app set to save keeps later contacts in Leads without calling; its first import still waits for the owner', () => {
+    expect(arrivalPolicy('hubspot', { ...done({}), ...later('save') })).toBe('save');
+    expect(arrivalPolicy('hubspot', later('save'))).toBe('hold');
   });
 });
 

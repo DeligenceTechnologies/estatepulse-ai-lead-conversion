@@ -29,6 +29,8 @@ export interface Approval {
   by: { userId: string | null };
   /** Scheduling on: approved leads join this outreach batch instead of being released at once. */
   outreach?: OutreachRequest;
+  /** Save without calling: approved leads stay paused, nobody released or queued. */
+  saveOnly?: boolean;
 }
 
 export class RunStats {
@@ -43,6 +45,7 @@ export class RunStats {
   repeated = 0;
   autoApproved = 0;
   autoReleased = 0;
+  autoSaved = 0;
   autoHeld: { rowId: string; leadId: string; reason: string }[] = [];
   relinked = 0;
   skipped: Partial<Record<RowIssue, number>> = {};
@@ -406,9 +409,10 @@ export class ImportEngineService {
     }
 
     if (toApprove.length > 0 && approve) {
-      const result = await this.prisma.$transaction((tx) => approveImportRows(tx, this.audit, orgId, toApprove, approve.by, approve.outreach));
+      const result = await this.prisma.$transaction((tx) => approveImportRows(tx, this.audit, orgId, toApprove, approve.by, approve.outreach, approve.saveOnly));
       stats.autoApproved += result.approved;
       stats.autoReleased += result.released;
+      stats.autoSaved += result.saved ?? 0;
       stats.autoHeld.push(...result.held);
     }
   }

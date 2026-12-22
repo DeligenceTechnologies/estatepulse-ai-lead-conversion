@@ -113,8 +113,8 @@ export interface ConnectionView {
     firstImportDone: boolean;
     /** The source holds more records than one sync reads (this many), so the first import cannot finish and new arrivals wait. */
     capped: number | null;
-    /** List apps: contacts added later are called as they arrive, or wait for approval. Null: never chosen (they wait). */
-    later: 'call' | 'review' | null;
+    /** List apps: contacts added later are called as they arrive, wait for approval, or are saved without calling. Null: never chosen (they wait). */
+    later: 'call' | 'review' | 'save' | null;
     /** Leads from this account waiting in Needs review: `ready` only for the owner's go-ahead, `check` for something else. */
     waiting: { ready: number; check: number };
   } | null;

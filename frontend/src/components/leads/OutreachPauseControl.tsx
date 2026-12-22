@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Pause, Play } from 'lucide-react';
+import { AlertTriangle, Loader2, Pause, PhoneCall, Play } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
 import { messageFor } from '../../lib/api';
@@ -11,6 +11,7 @@ import {
   type OutreachPlan,
 } from '../../utils/assistantApi';
 import { Button } from '../common/Button';
+import { StartOutreachModal, startedMessage } from './StartOutreachModal';
 
 interface Props {
   leadId: string;
@@ -33,6 +34,7 @@ export const OutreachPauseControl: React.FC<Props> = ({ leadId, state, onChanged
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  const [starting, setStarting] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const action = state?.paused ? 'resume' : 'pause';
 
@@ -71,6 +73,31 @@ export const OutreachPauseControl: React.FC<Props> = ({ leadId, state, onChanged
   }, [open]);
 
   if (!state?.canControl) return null;
+  // Saved without calling (or its schedule was cancelled): it was never started, so there is nothing
+  // to "resume". Starting it is the same choice as on Leads → Saved only: now or on a schedule,
+  // paced, in calling hours. Resume would skip all of that.
+  if (state.paused && state.notCalledYet) {
+    return (
+      <>
+        <Button variant="secondary" size="sm" onClick={() => setStarting(true)} icon={<PhoneCall className="text-emerald-400" />}>
+          Start outreach
+        </Button>
+        {starting && (
+          <StartOutreachModal
+            selection={{ leadIds: [leadId] }}
+            count={1}
+            onClose={() => setStarting(false)}
+            onStarted={(result, config) => {
+              (result.started > 0 ? toast.success : toast.info)(startedMessage(result, config));
+              setStarting(false);
+              window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
+              onChanged();
+            }}
+          />
+        )}
+      </>
+    );
+  }
   // Only a button that would do something: nothing to pause (booked, closed, strategy over) or nothing to restart shows why instead.
   const offered = state.paused ? state.canResume !== false : state.canPause !== false;
   if (!offered) return <OutreachIdleNote note={state.note ?? null} />;

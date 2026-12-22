@@ -117,12 +117,12 @@ export class ChoosePrimarySyncDto {
 
 /** The owner's calling choices for one connected app (call-plan.ts). Either or both. */
 export class UpdateCallPlanDto {
-  /** List apps only: contacts added after the first import are called as they arrive, or wait for approval. */
+  /** List apps only: contacts added after the first import are called as they arrive, wait for approval, or are saved without calling. */
   @IsOptional()
-  @IsIn(['call', 'review'])
-  later?: 'call' | 'review';
+  @IsIn(['call', 'review', 'save'])
+  later?: 'call' | 'review' | 'save';
 
-  /** Call the leads from this app that wait only for the owner's go-ahead: now, or at a time. */
+  /** The leads from this app that wait only for the owner's go-ahead: call them now, at a time, or save them without calling. */
   @IsOptional()
   @ValidateNested()
   @Type(() => OutreachChoiceDto)

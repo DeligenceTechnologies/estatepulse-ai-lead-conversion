@@ -471,6 +471,8 @@ export interface LeadOutreachState {
   canResume?: boolean;
   /** Why neither applies, for the lead's page. */
   note?: string | null;
+  /** Leads → Saved only: the page offers Start outreach (now or scheduled) instead of Resume. Missing from an older server. */
+  notCalledYet?: boolean;
 }
 /** What a pause or resume would change (lines) and what to know (notes), shown before it happens. */
 export interface OutreachPlan {

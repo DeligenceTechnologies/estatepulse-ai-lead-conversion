@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { LeadStatus, Prisma } from '@prisma/client';
+import { ConsentStatus, LeadStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { FILE_IMPORT_REVIEW_REASON } from '@/file-import/import-rows';
 import { isSuppressed } from '@/lead/contact-suppression';
+import { NOT_CALLED_YET } from '@/lead/lead-scope';
 import { NO_PHONE_REASON } from '@/lead/review-reasons';
 import { type Actor, LeadStateService } from '@/lead/lead-state.service';
 import { FILLABLE_FIELDS, type FillableValues, fillBlanks, mergeObjects } from './merge-rules';
@@ -29,7 +30,8 @@ export interface Submission {
   /**
    * The arrival starts outreach by itself: a form response or webhook lead, or a new contact from
    * an app set to call new contacts right away. Attached to a lead held only for the owner's
-   * go-ahead on an app's import, or only for a phone it now brings, it releases that lead.
+   * go-ahead on an app's import, or only for a phone it now brings, it releases that lead. So it
+   * does a lead saved without calling (Leads → Saved only): they raised their hand again.
    */
   releaseHeld?: boolean;
 }
@@ -163,6 +165,8 @@ export class LeadIntakeService {
         automationPaused: true,
         normalizedPhone: true,
         takenOverById: true,
+        firstContactAt: true,
+        consentStatus: true,
       },
     });
     const filled = fillBlanks(lead, s.values);
@@ -204,6 +208,25 @@ export class LeadIntakeService {
         released = true;
       }
     }
+    // Saved without calling, now asking again: outreach starts. Not one a person paused by hand, nor one already scheduled.
+    if (
+      s.releaseHeld &&
+      !released &&
+      phoneNow &&
+      lead.status === LeadStatus.new &&
+      !lead.firstContactAt &&
+      lead.automationPaused &&
+      !lead.needsReview &&
+      data.needsReview !== true &&
+      !lead.dncStatus &&
+      data.dncStatus !== true &&
+      lead.consentStatus !== ConsentStatus.revoked &&
+      !lead.takenOverById &&
+      (await this.savedWithoutCalling(tx, leadId))
+    ) {
+      data.automationPaused = false;
+      released = true;
+    }
     data.submissionCount = { increment: 1 };
     if (!lead.lastSubmissionAt || s.submittedAt > lead.lastSubmissionAt) data.lastSubmissionAt = s.submittedAt;
     await tx.lead.update({ where: { id: leadId }, data });
@@ -221,6 +244,18 @@ export class LeadIntakeService {
       },
       tx,
     );
+  }
+
+  /** In Leads → Saved only, and not because a person paused it by hand (their pause is theirs to lift). */
+  private async savedWithoutCalling(tx: Tx, leadId: string): Promise<boolean> {
+    const waiting = await tx.lead.count({ where: { id: leadId, ...NOT_CALLED_YET } });
+    if (!waiting) return false;
+    const control = await tx.leadEvent.findFirst({
+      where: { leadId, type: { in: ['outreach_paused', 'outreach_resumed'] } },
+      orderBy: { createdAt: 'desc' },
+      select: { type: true },
+    });
+    return control?.type !== 'outreach_paused';
   }
 
   async recordOriginal(tx: Tx, leadId: string, s: Submission): Promise<void> {

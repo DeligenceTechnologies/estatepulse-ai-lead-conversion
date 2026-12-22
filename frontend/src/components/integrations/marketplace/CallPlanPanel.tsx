@@ -1,24 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, PhoneCall, PhoneForwarded } from 'lucide-react';
+import { Archive, Loader2, PhoneCall, PhoneForwarded } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
 import { LEADS_CHANGED_EVENT } from '../../../api/client';
 import { useAuth } from '../../../context/AuthContext';
-import { integrationsApi, type IntegrationConnection, type LaunchResult } from '../../../utils/integrationsApi';
+import { integrationsApi, type IntegrationConnection, type LaterLeads, type LaunchResult } from '../../../utils/integrationsApi';
 import { getOutreachConfig, startLabel, type OutreachConfig } from '../../../utils/outreachApi';
 import { paceOf } from '../../../utils/callPlanCopy';
 import { Button } from '../../common/Button';
 import { Select } from '../../common/Select';
-import { OutreachPicker, initialLaunch, launchChoice, launchProblem, type Launch } from '../../imports/OutreachPicker';
+import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem, type Launch } from '../../imports/OutreachPicker';
 
 const field = 'bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-2xs text-slate-100 focus:outline-none focus:border-emerald-600';
 const leads = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'lead' : 'leads'}`;
 const REVIEW_LINK = '/leads?tab=review';
+const SAVED_LINK = '/leads?tab=saved';
 
 /** The toast after calling an app's waiting leads, in plain words. */
 function launchedMessage(r: LaunchResult, config: OutreachConfig | null): string {
   const parts: string[] = [];
+  if (r.saved !== undefined) return `${leads(r.saved)} saved to Leads → Saved only. Nobody is called or texted until you start them there.`;
   if (r.outreach?.mode === 'scheduled') parts.push(`${leads(r.queued)} scheduled. Calls start ${startLabel(r.outreach.startAt, r.outreach.timeZone)}.`);
   else if (config) parts.push(`${leads(r.queued)} queued. Calls start now, up to ${paceOf(config).perBatch} at a time.`);
   else parts.push(`${leads(r.queued)} approved. Calls start now.`);
@@ -45,9 +47,11 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
   const { ready, check } = calling.waiting;
   const [config, setConfig] = useState<OutreachConfig | null | undefined>(undefined);
   const [launch, setLaunch] = useState<Launch | null>(null);
-  // In the decision box the recommended answer starts chosen; elsewhere the picker shows what happens now (never chosen = they wait).
-  const [later, setLater] = useState<'call' | 'review'>(calling.later ?? 'call');
-  const [saved, setSaved] = useState<'call' | 'review'>(calling.later ?? 'review');
+  // In the decision box the answer follows what is picked for the waiting leads (saved: save; called: call) until
+  // someone changes it; elsewhere the picker shows what happens now (never chosen = they wait).
+  const [later, setLater] = useState<LaterLeads>(calling.later ?? 'call');
+  const [laterTouched, setLaterTouched] = useState(false);
+  const [saved, setSaved] = useState<LaterLeads>(calling.later ?? 'review');
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState<null | 'launch' | 'later'>(null);
 
@@ -68,13 +72,25 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
       .catch(() => setConfig(null));
   }, [deciding, config]);
 
-  const saveLater = async (value: 'call' | 'review') => {
+  // Picking what happens to the waiting leads suggests the same for later ones, until the owner sets it.
+  const pick = (l: Launch) => {
+    setLaunch(l);
+    if (!laterTouched && calling.later === null && l.mode) setLater(l.mode === 'save' ? 'save' : 'call');
+  };
+
+  const saveLater = async (value: LaterLeads) => {
     const before = saved;
     setSaved(value);
     setBusy('later');
     try {
       await integrationsApi.updateCalling(c.id, { later: value });
-      toast.success(value === 'call' ? `New ${app} contacts will be called as they arrive.` : `New ${app} contacts will wait for your approval.`);
+      toast.success(
+        value === 'call'
+          ? `New ${app} contacts will be called as they arrive.`
+          : value === 'save'
+            ? `New ${app} contacts will be saved only, with no outreach.`
+            : `New ${app} contacts will wait for your approval.`,
+      );
       onChanged();
     } catch (e) {
       setSaved(before);
@@ -108,14 +124,17 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
         value={inBox ? later : saved}
         disabled={!canApprove || busy !== null}
         onChange={(e) => {
-          const value = e.target.value as 'call' | 'review';
-          if (inBox) setLater(value);
-          else void saveLater(value);
+          const value = e.target.value as LaterLeads;
+          if (inBox) {
+            setLater(value);
+            setLaterTouched(true);
+          } else void saveLater(value);
         }}
         aria-label={`What happens to new contacts added to ${app} later`}
       >
         <option value="call">Are called right away</option>
         <option value="review">Wait for my approval</option>
+        <option value="save">Are saved only (no outreach)</option>
       </Select>
       {busy === 'later' && <Loader2 className="w-3 h-3 animate-spin" />}
     </label>
@@ -157,7 +176,7 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
   }
 
   if (ready > 0) {
-    const scheduled = launch?.mode === 'scheduled';
+    const mode = launch ? launch.mode : 'now';
     return (
       <div className="rounded-xl border border-brand-500/30 bg-brand-500/5 p-3 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -176,7 +195,7 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
           </div>
           {!open && canApprove && (
             <Button size="sm" onClick={() => setOpen(true)}>
-              Choose when to call
+              Choose what happens
             </Button>
           )}
         </div>
@@ -190,23 +209,30 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading your call settings…
               </div>
             )}
-            {config && launch && <OutreachPicker config={config} value={launch} onChange={setLaunch} />}
+            {config && launch && <OutreachPicker config={config} value={launch} onChange={pick} title="What happens to them" allowSave />}
             {config === null && <p className="text-2xs text-slate-300">They are called right away, a few at a time, only inside each lead's calling hours.</p>}
             {calling.kind === 'list' && laterPicker(true)}
             {calling.kind === 'form' && !calling.capped && <p className="text-2xs text-slate-400">New responses to the form are called right away, with no approval.</p>}
             {checkLine}
             <div className="flex flex-wrap items-center justify-end gap-2">
+              {mode === null && <span className="text-2xs text-slate-400 mr-auto">{PICK_FIRST}</span>}
               <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setOpen(false)} title="They stay in All Leads → Needs review until you choose">
                 Not now
               </Button>
               <Button
                 size="sm"
-                icon={<PhoneCall />}
+                icon={mode === 'save' ? <Archive /> : <PhoneCall />}
                 loading={busy === 'launch'}
                 disabled={busy !== null || config === undefined || (launch !== null && launchProblem(launch) !== null)}
                 onClick={() => void callThem()}
               >
-                {scheduled ? `Schedule ${leads(ready)}` : `Call ${leads(ready)} now`}
+                {mode === 'scheduled'
+                  ? `Schedule ${leads(ready)}`
+                  : mode === 'save'
+                    ? `Save ${leads(ready)} only`
+                    : mode === 'now'
+                      ? `Call ${leads(ready)} now`
+                      : 'Choose above'}
               </Button>
             </div>
           </>
@@ -239,9 +265,19 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
         <>
           {laterPicker(false)}
           <p className="text-2xs text-slate-500">
-            {saved === 'call'
-              ? `Each new contact is called right away, inside their calling hours. One without a phone that can be dialed waits in Needs review.`
-              : `Each new contact waits here for you to choose when to call it.`}
+            {saved === 'call' ? (
+              `Each new contact is called right away, inside their calling hours. One without a phone that can be dialed waits in Needs review.`
+            ) : saved === 'save' ? (
+              <>
+                Each new contact is saved to{' '}
+                <Link to={SAVED_LINK} className="underline underline-offset-2 hover:text-slate-300">
+                  Leads → Saved only
+                </Link>
+                . Nobody is called or texted until you start them there.
+              </>
+            ) : (
+              `Each new contact waits here for you to choose when to call it.`
+            )}
           </p>
         </>
       )}

@@ -4,7 +4,7 @@ import { AuditService } from '@/audit/audit.service';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
-import { enqueueOutreach, outreachRequest, type OutreachChoice } from '@/outreach/batches';
+import { enqueueOutreach, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf, type OutreachRequest, type OutreachSummary } from '@/outreach/schedule';
 import { countryRefusal } from '@/telnyx/destinations';
 import { RELEASABLE_LEAD } from './lead-scope';
@@ -15,6 +15,8 @@ export interface ReviewApprovals {
   approved: number;
   /** Unpaused at once (no scheduling), or queued on `outreach`'s batch (scheduling on). */
   released: number;
+  /** Save without calling: approved and kept paused on purpose, now in Leads → Saved only. */
+  saved?: number;
   held: Partial<Record<NonNullable<ReviewApproval['held']>, number>>;
   /** Not waiting for review any more (approved meanwhile, merged, gone), or not this person's to approve. */
   skipped: number;
@@ -25,6 +27,8 @@ export interface ReviewApprovals {
 export interface ReviewApproval {
   /** Unpaused: the lead watcher enrolls it on its next tick. */
   released: boolean;
+  /** Save without calling: approved, still paused on purpose (Leads → Saved only). */
+  saved?: boolean;
   /**
    * Approved but still paused, because outreach could not reach it anyway. COUNTRY_NOT_CONTACTED: its
    * number is in a country the office does not contact; once the country is added, resuming starts it.
@@ -52,6 +56,7 @@ export class LeadReviewService {
    * not an error, because someone may have approved it a moment ago.
    */
   async approveMany(orgId: string, userId: string, leadIds: readonly string[], choice?: OutreachChoice): Promise<ReviewApprovals> {
+    if (savesOnly(choice)) return this.saveMany(orgId, userId, leadIds);
     // With scheduling on, the leads that can be contacted go out through one outreach batch, like an
     // approved import: paced by the call limits, now or at the chosen time. Off, each is released at once.
     const enabled = this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true });
@@ -75,8 +80,27 @@ export class LeadReviewService {
     return summary ? { ...out, outreach: summary } : out;
   }
 
-  /** `outreach`: queue the lead on that batch instead of releasing it (approveMany with scheduling on). */
-  async approve(orgId: string, userId: string, leadId: string, outreach?: OutreachRequest): Promise<ReviewApproval> {
+  /** Save without calling for many: each is approved as its own page does, and none is released. */
+  private async saveMany(orgId: string, userId: string, leadIds: readonly string[]): Promise<ReviewApprovals> {
+    const out: ReviewApprovals = { approved: 0, released: 0, saved: 0, held: {}, skipped: 0 };
+    for (const leadId of leadIds) {
+      try {
+        const r = await this.approve(orgId, userId, leadId, undefined, true);
+        out.approved += 1;
+        if (r.saved) out.saved = (out.saved ?? 0) + 1;
+      } catch (error) {
+        if (error instanceof AppError && (error.code === 'CONFLICT' || error.code === 'NOT_FOUND')) out.skipped += 1;
+        else throw error;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * `outreach`: queue the lead on that batch instead of releasing it (approveMany with scheduling on).
+   * `saveOnly`: approve and keep it paused (Save without calling); it waits in Leads → Saved only.
+   */
+  async approve(orgId: string, userId: string, leadId: string, outreach?: OutreachRequest, saveOnly = false): Promise<ReviewApproval> {
     const result = await this.prisma.$transaction(async (tx) => {
       const lead = await tx.lead.findFirst({
         where: { id: leadId, orgId },
@@ -86,13 +110,13 @@ export class LeadReviewService {
       if (!lead.needsReview) throw new AppError('CONFLICT', 'This lead is not waiting for review.');
       // Released now, it would only be held again at once: the AI does not contact that country.
       let abroad = false;
-      if (lead.automationPaused && lead.phone) {
+      if (lead.automationPaused && lead.phone && !saveOnly) {
         const settings = await tx.organizationSetting.findUnique({ where: { orgId }, select: { contactCountries: true } });
         abroad = countryRefusal(lead.phone, settings?.contactCountries) !== null;
       }
 
       await tx.lead.update({ where: { id: leadId }, data: { needsReview: false, reviewReasons: [] } });
-      const released = abroad
+      const released = abroad || saveOnly
         ? []
         : outreach
           ? await tx.$queryRaw<{ id: string }[]>`
@@ -112,15 +136,29 @@ export class LeadReviewService {
           action: 'lead.review_approved',
           entityType: 'lead',
           entityId: leadId,
-          payload: { reasons: lead.reviewReasons, released: released.length > 0, outreachBatchId: released.length ? (outreach?.batchId ?? null) : null },
+          payload: {
+            reasons: lead.reviewReasons,
+            released: released.length > 0,
+            outreachBatchId: released.length ? (outreach?.batchId ?? null) : null,
+            ...(saveOnly ? { savedWithoutCalling: true } : {}),
+          },
         },
         tx,
       );
       return { lead, abroad, released: released.length > 0 };
     });
 
-    this.state.quietly({ orgId, leadId, type: 'review_approved', source: 'user', actor: { type: 'user', id: userId }, reason: 'Approved at review' });
+    this.state.quietly({
+      orgId,
+      leadId,
+      type: 'review_approved',
+      source: 'user',
+      actor: { type: 'user', id: userId },
+      reason: saveOnly ? 'Approved at review, saved only: no outreach until someone starts it' : 'Approved at review',
+    });
     const { lead, abroad, released } = result;
+    // Saved on purpose: it waits in Leads → Saved only. One flagged mid-outreach was never paused, so nothing changes for it.
+    if (saveOnly) return { released: false, saved: lead.automationPaused && !lead.dncStatus, held: null };
     // Not paused to begin with (flagged mid-outreach): there was nothing to hold back.
     if (released || !lead.automationPaused) return { released, held: null };
     return {

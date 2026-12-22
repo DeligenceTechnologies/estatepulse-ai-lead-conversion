@@ -108,6 +108,23 @@ describe('calling the leads a connected app brought in', () => {
     await expect(plans.update(auth(), hubspot, { launch: { mode: 'now' } })).rejects.toMatchObject({ status: 409, response: { error: { code: 'NOTHING_TO_CALL' } } });
   });
 
+  it('saves the ready ones into Leads without calling: approved, still paused, no batch, the country left for later', async () => {
+    const saved = [await lead(other, 'Mia', '+15125550164', [HUBSPOT_WAITING]), await lead(other, 'Arun', '+919812345670', [HUBSPOT_WAITING])];
+    const needsFix = await lead(other, 'Zoe', '512 555 0165', [HUBSPOT_WAITING, PHONE_UNPARSED_REASON], false);
+    const batches = await prisma.outreachBatch.count({ where: { orgId } });
+
+    const { launched } = await plans.update(auth(), other, { launch: { mode: 'save' }, later: 'save' });
+    // Noah, left waiting by the first test, is one of this connection's ready leads too.
+    expect(launched).toMatchObject({ approved: 3, queued: 0, heldForCountry: 0, saved: 3 });
+    expect(launched!.outreach).toBeUndefined();
+    expect(await prisma.outreachBatch.count({ where: { orgId } })).toBe(batches);
+    const after = new Map((await prisma.lead.findMany({ where: { orgId } })).map((l) => [l.id, l]));
+    for (const id of saved) expect(after.get(id)).toMatchObject({ needsReview: false, reviewReasons: [], automationPaused: true, status: 'new' });
+    expect(after.get(needsFix)).toMatchObject({ needsReview: true });
+    const { settings } = await prisma.integrationConnection.findUniqueOrThrow({ where: { id: other } });
+    expect(settings).toMatchObject({ callPlan: { later: 'save' } });
+  });
+
   it("keeps a list app's later-contacts choice next to the app's own settings", async () => {
     await plans.update(auth(), hubspot, { later: 'call' });
     const { settings } = await prisma.integrationConnection.findUniqueOrThrow({ where: { id: hubspot } });

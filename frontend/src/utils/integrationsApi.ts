@@ -113,15 +113,20 @@ export interface ConnectionCalling {
   firstImportDone: boolean;
   /** The app holds more records than one sync reads (this many): new arrivals keep waiting for approval. */
   capped?: number | null;
-  /** Null: never chosen, so later contacts wait for approval. */
-  later: 'call' | 'review' | null;
+  /** Null: never chosen, so later contacts wait for approval. 'save': they go to Leads without calling. */
+  later: LaterLeads | null;
   /** In Needs review from this account: `ready` waits only for the go-ahead, `check` for something else first. */
   waiting: { ready: number; check: number };
 }
 
+/** What happens to contacts a list app adds after its first import. */
+export type LaterLeads = 'call' | 'review' | 'save';
+
 export interface LaunchResult {
   approved: number;
   queued: number;
+  /** Save without calling: approved into Leads, nobody called (Leads → Saved only). */
+  saved?: number;
   heldForCountry: number;
   outreach?: OutreachSummary;
 }
@@ -243,7 +248,7 @@ export const integrationsApi = {
   updateSettings: (connectionId: string, settings: Record<string, unknown>) =>
     apiFetch<IntegrationConnection>(`${BASE}/connections/${id(connectionId)}/settings`, { method: 'PATCH', body: { settings }, auth: true }),
   /** A list app's later contacts, and/or calling the leads that wait only for the go-ahead (now or scheduled). */
-  updateCalling: (connectionId: string, body: { later?: 'call' | 'review'; launch?: OutreachChoice }) =>
+  updateCalling: (connectionId: string, body: { later?: LaterLeads; launch?: OutreachChoice }) =>
     apiFetch<{ connection: IntegrationConnection; launched: LaunchResult | null }>(`${BASE}/connections/${id(connectionId)}/calling`, {
       method: 'PUT',
       body,

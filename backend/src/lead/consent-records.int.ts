@@ -16,7 +16,7 @@ import { LeadsController } from '@/lead/leads.controller';
 
 const prisma = new PrismaService({ get: () => undefined } as unknown as ConfigService);
 const fake = () => new Proxy({}, { get: () => vi.fn(async () => ({})) }) as any;
-const leads = new LeadsController(prisma, fake(), fake(), fake(), fake(), fake());
+const leads = new LeadsController(prisma, fake(), fake(), fake(), fake(), fake(), fake());
 
 const DAY = 86_400_000;
 const TORONTO = '+14165550188';

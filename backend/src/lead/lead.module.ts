@@ -12,12 +12,13 @@ import { LeadTimezoneService } from './lead-timezone.service';
 import { LeadsController } from './leads.controller';
 import { LeadNotesController } from './lead-notes.controller';
 import { LeadNotesService } from './lead-notes.service';
+import { LeadOutreachStartService } from './lead-outreach-start.service';
 import { ManualLeadService } from './manual-lead.service';
 
 @Module({
   imports: [TelnyxModule],
   controllers: [ConsentReviewController, LeadsController, LeadNotesController, DashboardController, DuplicatesController],
-  providers: [ConsentReviewService, LeadAssignmentService, LeadAssignmentNotifier, ManualLeadService, LeadTimezoneService, LeadReviewService, LeadEditService, LeadNotesService],
+  providers: [ConsentReviewService, LeadAssignmentService, LeadAssignmentNotifier, ManualLeadService, LeadTimezoneService, LeadReviewService, LeadEditService, LeadNotesService, LeadOutreachStartService],
   exports: [LeadAssignmentService, LeadEditService, ManualLeadService, LeadReviewService, LeadNotesService],
 })
 export class LeadModule {}

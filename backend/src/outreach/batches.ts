@@ -4,12 +4,19 @@ import { httpError } from '@/common/errors/app-error';
 import type { PrismaService } from '@/common/prisma/prisma.service';
 import { scheduledStart, type OutreachMode, type OutreachRequest } from './schedule';
 
+/**
+ * How leads approved in bulk go on: called now, called from a time, or `save`: kept in Leads with
+ * no outreach ("Save without calling"), until someone starts them (Leads → Saved only).
+ */
 export interface OutreachChoice {
-  mode: OutreachMode;
+  mode: OutreachMode | 'save';
   date?: string;
   time?: string;
   timeZone?: string;
 }
+
+/** "Save without calling": approve, but neither release nor queue. */
+export const savesOnly = (choice: OutreachChoice | undefined): boolean => choice?.mode === 'save';
 
 /**
  * With scheduling on, every import approval launches through a batch: "call
@@ -24,6 +31,8 @@ export async function outreachRequest(
   choice?: OutreachChoice,
   now = new Date(),
 ): Promise<OutreachRequest | undefined> {
+  // A save has no launch at all; asking for one is a bug in the caller (undefined would mean "release now").
+  if (choice?.mode === 'save') throw new Error('outreachRequest: a save-only choice launches nothing');
   if (!enabled) return undefined;
   if (choice?.mode === 'scheduled') {
     if (!choice.date || !choice.time || !choice.timeZone) throw httpError(400, 'INVALID_SCHEDULE', 'Pick a date, a time and a time zone.');

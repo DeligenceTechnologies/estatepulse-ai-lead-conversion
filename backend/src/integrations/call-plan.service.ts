@@ -7,7 +7,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
 import { RELEASABLE_LEAD } from '@/lead/lead-scope';
 import { LeadStateService } from '@/lead/lead-state.service';
-import { enqueueOutreach, outreachRequest, type OutreachChoice } from '@/outreach/batches';
+import { enqueueOutreach, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf, type OutreachSummary } from '@/outreach/schedule';
 import { countryHeldReview, countryRefusal } from '@/telnyx/destinations';
 import { AdapterRegistry } from './adapters/adapter.registry';
@@ -24,6 +24,8 @@ export interface LaunchResult {
   approved: number;
   /** Of those, queued on the outreach batch (scheduling on) or released at once (off). */
   queued: number;
+  /** Save without calling: approved into Leads and left paused on purpose (Leads → Saved only). */
+  saved?: number;
   /** Approved but kept in Needs review: their number is in a country the office does not contact. */
   heldForCountry: number;
   /** Scheduling on: the batch the leads were queued on. */
@@ -81,13 +83,17 @@ export class CallPlanService {
     return { connection: await this.connections.get(orgId, connection.id), launched };
   }
 
-  /** Approves this connection's ready leads (call-plan.ts readyToCall) and queues them to be called. */
+  /**
+   * Approves this connection's ready leads (call-plan.ts readyToCall) and queues them to be called,
+   * or with a save-only choice keeps them in Leads without calling (Leads → Saved only).
+   */
   private async launch(auth: AuthContext, connectionId: string, choice: OutreachChoice): Promise<LaunchResult> {
     const orgId = auth.organizationId;
+    const saveOnly = savesOnly(choice);
     const enabled = this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true });
     // Without scheduling there are no batches: a scheduled choice would silently become "now".
     if (!enabled && choice.mode === 'scheduled') throw new AppError('VALIDATION_ERROR', 'Scheduling calls is not switched on for this server. Choose Start now.');
-    const outreach = await outreachRequest(this.prisma, enabled, orgId, { userId: auth.userId }, choice);
+    const outreach = saveOnly ? undefined : await outreachRequest(this.prisma, enabled, orgId, { userId: auth.userId }, choice);
 
     // In the order they came in, so the batch calls the oldest first.
     const ids = (
@@ -97,7 +103,7 @@ export class CallPlanService {
          ORDER BY l.created_at, l.id`
     ).map((r) => r.id);
     if (ids.length === 0) throw httpError(409, 'NOTHING_TO_CALL', 'No leads from this app are waiting to be called. Refresh the page.');
-    const result: LaunchResult = { approved: 0, queued: 0, heldForCountry: 0 };
+    const result: LaunchResult = { approved: 0, queued: 0, heldForCountry: 0, ...(saveOnly ? { saved: 0 } : {}) };
 
     const settings = await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { contactCountries: true } });
     const approvedIds: string[] = [];
@@ -110,6 +116,8 @@ export class CallPlanService {
            WHERE l.organization_id = ${orgId}::uuid AND l.id = ANY(${chunk}::uuid[])
              AND EXISTS (SELECT 1 FROM integration_records AS r WHERE r.lead_id = l.id AND ${readyToCall(orgId, connectionId)})
           RETURNING l.id, l.phone`;
+        // Saved: approved and still paused. The country is checked when someone starts them.
+        if (saveOnly) return { approved: approved.length, releasable: [] as string[], abroad: 0, saved: approved.map((l) => l.id) };
         const releasable: string[] = [];
         let abroad = 0;
         for (const lead of approved) {
@@ -129,12 +137,13 @@ export class CallPlanService {
             UPDATE leads AS l SET automation_paused = false, updated_at = now()
              WHERE l.organization_id = ${orgId}::uuid AND l.id = ANY(${releasable}::uuid[]) AND ${RELEASABLE_LEAD}`;
         }
-        return { approved: approved.length, releasable, abroad };
+        return { approved: approved.length, releasable, abroad, saved: [] as string[] };
       }, TX);
       result.approved += done.approved;
       result.queued += done.releasable.length;
       result.heldForCountry += done.abroad;
-      approvedIds.push(...done.releasable);
+      if (saveOnly) result.saved = (result.saved ?? 0) + done.saved.length;
+      approvedIds.push(...done.releasable, ...done.saved);
     }
 
     await this.audit.record({
@@ -144,10 +153,24 @@ export class CallPlanService {
       action: 'integration.leads_launched',
       entityType: 'integration_connection',
       entityId: connectionId,
-      payload: { mode: choice.mode, approved: result.approved, queued: result.queued, heldForCountry: result.heldForCountry, outreachBatchId: outreach?.batchId ?? null },
+      payload: {
+        mode: choice.mode,
+        approved: result.approved,
+        queued: result.queued,
+        heldForCountry: result.heldForCountry,
+        ...(saveOnly ? { saved: result.saved } : {}),
+        outreachBatchId: outreach?.batchId ?? null,
+      },
     });
     for (const leadId of approvedIds) {
-      this.leadState.quietly({ orgId, leadId, type: 'review_approved', source: 'user', actor: { type: 'user', id: auth.userId }, reason: 'Approved on the connected app' });
+      this.leadState.quietly({
+        orgId,
+        leadId,
+        type: 'review_approved',
+        source: 'user',
+        actor: { type: 'user', id: auth.userId },
+        reason: saveOnly ? 'Saved only on the connected app: no outreach until someone starts it' : 'Approved on the connected app',
+      });
     }
     const summary = summaryOf(outreach);
     return summary ? { ...result, outreach: summary } : result;

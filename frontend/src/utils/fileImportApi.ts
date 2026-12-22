@@ -295,6 +295,8 @@ export interface ReviewPage {
 export interface ApproveResult {
   approved: number;
   released: number;
+  /** Save without calling: approved into Leads, nobody called (Leads → Saved only). */
+  saved?: number;
   held: { rowId: string; leadId: string; reason: string }[];
   skipped: string[];
   /** Outreach scheduling on: the releasable leads joined this batch instead of being released at once. */

@@ -48,10 +48,11 @@ const submission = (over: Partial<Submission> = {}): Submission => ({
   ...over,
 });
 
-async function attach(existing: Record<string, unknown>, s: Submission) {
+async function attach(existing: Record<string, unknown>, s: Submission, db: { notCalledYet?: boolean; lastControl?: string } = {}) {
   const update = vi.fn().mockResolvedValue({});
   const tx = {
-    lead: { findUniqueOrThrow: vi.fn().mockResolvedValue(existing), update },
+    lead: { findUniqueOrThrow: vi.fn().mockResolvedValue(existing), update, count: vi.fn().mockResolvedValue(db.notCalledYet ? 1 : 0) },
+    leadEvent: { findFirst: vi.fn().mockResolvedValue(db.lastControl ? { type: db.lastControl } : null) },
     contactSuppression: { findMany: vi.fn().mockResolvedValue([]) },
     leadSubmission: { create: vi.fn().mockResolvedValue({}) },
   };
@@ -101,5 +102,46 @@ describe('a held lead submits again', () => {
     const { data } = await attach(lead(), submission({ releaseHeld: false }));
     expect(data.automationPaused).toBeUndefined();
     expect(data.needsReview).toBeUndefined();
+  });
+});
+
+/** Saved without calling (Leads → Saved only), then a fresh form or webhook submission: they asked again, so outreach starts. */
+describe('a lead saved without calling submits again', () => {
+  const saved = (over: Record<string, unknown> = {}) => lead({ needsReview: false, reviewReasons: [], firstContactAt: null, consentStatus: 'pending', ...over });
+
+  it('released to outreach, and its history says so', async () => {
+    const { data, reason } = await attach(saved(), submission(), { notCalledYet: true });
+    expect(data.automationPaused).toBe(false);
+    expect(reason).toContain('outreach starts');
+  });
+
+  it("paused by hand before its first call: the pause is the person's to lift", async () => {
+    const { data } = await attach(saved(), submission(), { notCalledYet: true, lastControl: 'outreach_paused' });
+    expect(data.automationPaused).toBeUndefined();
+  });
+
+  it('resumed and paused again by the system is still saved: released', async () => {
+    const { data } = await attach(saved(), submission(), { notCalledYet: true, lastControl: 'outreach_resumed' });
+    expect(data.automationPaused).toBe(false);
+  });
+
+  it('already scheduled (on a live batch, so not in Saved only): left to its schedule', async () => {
+    const { data } = await attach(saved(), submission(), { notCalledYet: false });
+    expect(data.automationPaused).toBeUndefined();
+  });
+
+  it('an arrival that does not start outreach by itself (a list app set to save, a manual entry): stays saved', async () => {
+    const { data } = await attach(saved(), submission({ releaseHeld: false }), { notCalledYet: true });
+    expect(data.automationPaused).toBeUndefined();
+  });
+
+  it('already contacted, withdrawn consent, or no phone: never released here', async () => {
+    for (const over of [{ firstContactAt: new Date() }, { consentStatus: 'revoked' }]) {
+      const { data } = await attach(saved(over), submission(), { notCalledYet: true });
+      expect(data.automationPaused).toBeUndefined();
+    }
+    const noPhone = saved({ phone: null, normalizedPhone: null });
+    const { data } = await attach(noPhone, submission({ normalizedPhone: null, values: { email: 'ava@example.com' } as Submission['values'] }), { notCalledYet: true });
+    expect(data.automationPaused).toBeUndefined();
   });
 });

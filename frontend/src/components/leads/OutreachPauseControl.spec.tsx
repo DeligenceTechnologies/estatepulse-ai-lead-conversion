@@ -34,6 +34,14 @@ describe('OutreachPauseControl', () => {
     expect(render(state({ paused: true, canResume: true }))).toContain('Resume outreach');
   });
 
+  it('offers Start outreach, not Resume, for a lead saved only', () => {
+    const html = render(state({ paused: true, canResume: true, notCalledYet: true }));
+    expect(html).toContain('Start outreach');
+    expect(html).not.toContain('Resume outreach');
+    // Started then paused by hand is a real resume.
+    expect(render(state({ paused: true, canResume: true, notCalledYet: false }))).toContain('Resume outreach');
+  });
+
   it('shows nothing to a user who may not change the lead, or before the state has loaded', () => {
     expect(render(state({ canControl: false }))).toBe('');
     expect(render(null)).toBe('');

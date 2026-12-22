@@ -122,6 +122,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function approveMessage(r: ApproveResult): string {
   if (r.approved === 0) return 'Nothing approved — those rows were already decided.';
   const parts = [`Approved ${plural(r.approved, 'lead')}.`];
+  if (r.saved !== undefined) {
+    if (r.saved > 0) parts.push(`${plural(r.saved, 'lead is', 'leads are')} in Leads → Saved only. Nobody is called or texted until you start them.`);
+    if (r.skipped.length > 0) parts.push(`${plural(r.skipped.length, 'row was', 'rows were')} already decided.`);
+    return parts.join(' ');
+  }
   if (r.released > 0) parts.push(`${plural(r.released, 'lead is', 'leads are')} now eligible for your outreach strategy.`);
   if (r.outreach && r.outreach.queued > 0) {
     parts.push(

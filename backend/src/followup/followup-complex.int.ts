@@ -161,7 +161,7 @@ const scoring = { getSettings: async () => ({ thresholds: DEFAULT_THRESHOLDS, po
 const chats = new ChatOutcomeService(prisma, { onChatRead: () => undefined } as never, scoring as never, engine, followup, outcomes);
 const callWorker = new CallWorker(prisma, config as never, followup, voice as never, activity, slots, state);
 const fake = () => new Proxy({}, { get: () => vi.fn(async () => ({})) }) as any;
-const leads = new LeadsController(prisma, fake(), fake(), fake(), fake(), fake());
+const leads = new LeadsController(prisma, fake(), fake(), fake(), fake(), fake(), fake());
 
 let orgId: string;
 let orgName: string;

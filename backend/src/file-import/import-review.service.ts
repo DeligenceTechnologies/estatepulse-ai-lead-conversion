@@ -6,7 +6,7 @@ import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
 import { liveReviewReasons } from '@/lead/review-reasons';
-import { outreachRequest, type OutreachChoice } from '@/outreach/batches';
+import { outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { IMPORT_REASONS_SPENT_ON_DECISION, approveImportRows, notDecided } from './approval';
 import type { ReviewQueryDto } from './dto/review.dto';
 
@@ -115,6 +115,8 @@ export class ImportReviewService {
   /** With scheduling on, the approved leads launch through an outreach batch: now, or at the owner's chosen time. */
   async approve(who: ReviewIdentity, rowIds: string[], choice?: OutreachChoice) {
     const by = { userId: who.userId };
+    // Save without calling: approved into Leads, nobody called (Leads → Saved only).
+    if (savesOnly(choice)) return this.prisma.$transaction((tx) => approveImportRows(tx, this.audit, who.organizationId, rowIds, by, undefined, true));
     const enabled = this.config.get('OUTREACH_SCHEDULING_ENABLED', { infer: true });
     const outreach = await outreachRequest(this.prisma, enabled, who.organizationId, by, choice);
     return this.prisma.$transaction((tx) => approveImportRows(tx, this.audit, who.organizationId, rowIds, by, outreach));

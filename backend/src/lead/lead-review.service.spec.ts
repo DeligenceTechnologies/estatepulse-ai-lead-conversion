@@ -24,7 +24,7 @@ const setup = (lead: Partial<typeof LEAD> | null = {}, releases = true, contactC
   const audit = { record: vi.fn() };
   const state = { quietly: vi.fn() };
   const service = new LeadReviewService(prisma as never, audit as never, state as never, OFF as never);
-  return { service, findFirst, update, audit, queryRaw, approve: () => service.approve('org-1', 'user-1', 'lead-1') };
+  return { service, findFirst, update, audit, queryRaw, state, approve: () => service.approve('org-1', 'user-1', 'lead-1') };
 };
 
 describe('approving a lead held for review', () => {
@@ -69,6 +69,33 @@ describe('approving a lead held for review', () => {
 
   test('a lead flagged mid-outreach was never held, so nothing is reported held', async () => {
     await expect(setup({ automationPaused: false }, false).approve()).resolves.toEqual({ released: false, held: null });
+  });
+});
+
+describe('approving and saving without calling', () => {
+  test('clears the review, releases nothing, and says it was saved (Leads → Saved only)', async () => {
+    const s = setup();
+    await expect(s.service.approve('org-1', 'user-1', 'lead-1', undefined, true)).resolves.toEqual({ released: false, saved: true, held: null });
+    expect(s.update).toHaveBeenCalledWith({ where: { id: 'lead-1' }, data: { needsReview: false, reviewReasons: [] } });
+    expect(s.queryRaw).not.toHaveBeenCalled();
+    expect(s.audit.record.mock.calls[0][0].payload).toMatchObject({ released: false, savedWithoutCalling: true });
+    expect(s.state.quietly.mock.calls[0][0].reason).toContain('saved only');
+  });
+
+  test('a lead in a country the office does not contact is saved too: the country is checked when someone starts it', async () => {
+    const s = setup({ phone: '+919876543210', normalizedPhone: '+919876543210' });
+    await expect(s.service.approve('org-1', 'user-1', 'lead-1', undefined, true)).resolves.toEqual({ released: false, saved: true, held: null });
+  });
+
+  test('a lead flagged mid-outreach keeps going: approving only clears the flag, nothing is saved', async () => {
+    const s = setup({ automationPaused: false });
+    await expect(s.service.approve('org-1', 'user-1', 'lead-1', undefined, true)).resolves.toEqual({ released: false, saved: false, held: null });
+  });
+
+  test('many at once, with scheduling off: a save is allowed and counted', async () => {
+    const s = setup();
+    await expect(s.service.approveMany('org-1', 'user-1', ['lead-1'], { mode: 'save' })).resolves.toEqual({ approved: 1, released: 0, saved: 1, held: {}, skipped: 0 });
+    expect(s.queryRaw).not.toHaveBeenCalled();
   });
 });
 
