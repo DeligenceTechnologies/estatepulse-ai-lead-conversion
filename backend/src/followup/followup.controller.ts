@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
+import { ownLeadRows, ownLeadsOnly } from '@/lead/lead-scope';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import { CreateSequenceDto, EnrollLeadsDto, LeadFilterDto, MatchingLeadsQueryDto, ReplaceStepsDto, UpdateSequenceDto } from './dto/sequence.dto';
@@ -13,26 +14,26 @@ export class FollowupController {
   @Get()
   @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   list(@CurrentAuth() auth: AuthContext) {
-    return this.followup.listSequences(auth.organizationId);
+    return this.followup.listSequences(auth.organizationId, ownLeadRows(auth));
   }
 
   @Get('enrollments')
   @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   enrollments(@CurrentAuth() auth: AuthContext, @Query('limit', new ParseIntPipe({ optional: true })) limit?: number) {
-    return this.followup.listEnrollments(auth.organizationId, limit ?? 100);
+    return this.followup.listEnrollments(auth.organizationId, limit ?? 100, ownLeadRows(auth));
   }
 
   /** Leads in each category now, and in the ones asked for together (the builder's "N leads match now"). */
   @Get('matching')
   @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   matching(@CurrentAuth() auth: AuthContext, @Query() query: MatchingLeadsQueryDto) {
-    return this.followup.matchingLeads(auth.organizationId, query);
+    return this.followup.matchingLeads(auth.organizationId, query, ownLeadsOnly(auth));
   }
 
   @Get(':id')
   @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   get(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.followup.getSequence(auth.organizationId, id);
+    return this.followup.getSequence(auth.organizationId, id, ownLeadRows(auth));
   }
 
   @Post()
@@ -63,20 +64,20 @@ export class FollowupController {
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
   preview(@CurrentAuth() auth: AuthContext, @Body() body: LeadFilterDto) {
-    return this.followup.previewFilter(auth.organizationId, body);
+    return this.followup.previewFilter(auth.organizationId, body, ownLeadsOnly(auth));
   }
 
   @Post(':id/enroll')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.FOLLOWUP_EDIT)
   enroll(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: EnrollLeadsDto) {
-    return this.followup.enrollLeads(auth.organizationId, id, body, auth.userId);
+    return this.followup.enrollLeads(auth.organizationId, id, body, auth.userId, ownLeadsOnly(auth));
   }
 
   @Post('enrollments/:id/stop')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.FOLLOWUP_EDIT)
   stop(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.followup.stopEnrollment(auth.organizationId, id, auth.userId ?? null);
+    return this.followup.stopEnrollment(auth.organizationId, id, auth.userId ?? null, ownLeadRows(auth));
   }
 }

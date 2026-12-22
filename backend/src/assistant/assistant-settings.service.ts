@@ -57,12 +57,12 @@ export class AssistantSettingsService {
   ) {}
 
   /**
-   * The office's roles that may use the assistant (assistant.use), Owner first. Who may use it is
-   * set on the Roles screen; the Ask RealtyVA tab only shows it.
+   * The office's roles that may use the assistant, Owner first: every role, since every member has
+   * it (EVERYONE_PERMISSIONS). RealtyVA staff's role is not the office's.
    */
   async rolesWithAccess(orgId: string): Promise<string[]> {
     const roles = await this.prisma.role.findMany({
-      where: { orgId, OR: [{ isSystem: true }, { permissions: { has: PERMISSIONS.ASSISTANT_USE } }] },
+      where: { orgId, NOT: { permissions: { has: 'platform.admin' } } },
       orderBy: [{ isSystem: 'desc' }, { name: 'asc' }],
       select: { name: true },
     });

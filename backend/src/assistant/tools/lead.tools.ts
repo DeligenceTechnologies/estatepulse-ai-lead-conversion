@@ -6,7 +6,7 @@ import type { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import type { LeadEditService } from '@/lead/lead-edit.service';
 import type { LeadReviewService } from '@/lead/lead-review.service';
 import { INACTIVE_STATUSES } from '@/lead/lead-status';
-import { LEAD_TAKER_ROLE_WHERE, fullName } from '@/lead/lead-scope';
+import { LEAD_TAKER_ROLE_WHERE, canReadAllLeads, fullName } from '@/lead/lead-scope';
 import { liveReviewReasons } from '@/lead/review-reasons';
 import type { ManualLeadService } from '@/lead/manual-lead.service';
 import { PERMISSIONS } from '@/role/permissions';
@@ -305,13 +305,18 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
     readTool({
       name: 'team_list',
       label: 'Looking up the team',
-      description: 'Agents who can be given leads, with how many active leads each holds and their cap.',
+      description:
+        'Agents who can be given leads, with how many active leads each holds and their cap. Someone who cannot see the whole office gets only themselves, or, if they can assign leads, the names without anyone else’s lead counts.',
       permissions: [PERMISSIONS.LEAD_VIEW],
       input: z.object({}).strict(),
       async run({ auth, refs }) {
         const orgId = auth.organizationId;
+        // How many leads another agent works is whole-office data: only with lead.view_all. Someone who
+        // assigns leads still needs the names to pick from; anyone else sees only themselves.
+        const wholeOffice = canReadAllLeads(auth);
+        const assigns = auth.permissions.includes(PERMISSIONS.LEAD_ASSIGN);
         const agents = await prisma.user.findMany({
-          where: { orgId, status: 'active', roles: { some: { role: LEAD_TAKER_ROLE_WHERE } } },
+          where: { orgId, status: 'active', roles: { some: { role: LEAD_TAKER_ROLE_WHERE } }, ...(wholeOffice || assigns ? {} : { id: auth.userId }) },
           select: { id: true, firstName: true, lastName: true, email: true, maxActiveLeads: true },
           orderBy: { firstName: 'asc' },
         });
@@ -322,12 +327,12 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
         });
         const counts = new Map(active.map((g) => [g.assignedToId, g._count._all]));
         const userRefs = await refs.issue('user', agents.map((a) => a.id));
+        const own = (id: string) => wholeOffice || id === auth.userId;
         return agents.map((a) => ({
           ref: userRefs.get(a.id)!,
           name: fullName(a.firstName, a.lastName, a.email),
           email: a.email,
-          activeLeads: counts.get(a.id) ?? 0,
-          maxActiveLeads: a.maxActiveLeads,
+          ...(own(a.id) ? { activeLeads: counts.get(a.id) ?? 0, maxActiveLeads: a.maxActiveLeads } : {}),
         }));
       },
     }),

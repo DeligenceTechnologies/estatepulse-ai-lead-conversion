@@ -5,7 +5,7 @@ import type { GuardedPrisma } from '@/common/prisma/prisma.service';
 import type { FollowupService } from '@/followup/followup.service';
 import type { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import { INACTIVE_STATUSES, IN_STRATEGY_STATUSES } from '@/lead/lead-status';
-import { fullName } from '@/lead/lead-scope';
+import { canReadAllLeads, fullName, ownLeadsOnly } from '@/lead/lead-scope';
 import { liveReviewReasons } from '@/lead/review-reasons';
 import { PERMISSIONS } from '@/role/permissions';
 import type { EngineService } from '@/telnyx/engine.service';
@@ -54,7 +54,12 @@ export function bulkTools({ prisma, assignments, engine, followup, control }: Bu
         if (agent.maxActiveLeads !== null) {
           const holds = await prisma.lead.count({ where: { orgId, assignedToId: agentId, mergedIntoId: null, status: { notIn: INACTIVE_STATUSES } } });
           const room = Math.max(0, agent.maxActiveLeads - holds);
-          if (leads.length > room) note = `${name} has room for ${room} more (cap ${agent.maxActiveLeads}); leads beyond that are refused.`;
+          // Another agent's numbers are whole-office data: only with lead.view_all.
+          if (leads.length > room) {
+            note = canReadAllLeads(auth) || agentId === auth.userId
+              ? `${name} has room for ${room} more (cap ${agent.maxActiveLeads}); leads beyond that are refused.`
+              : `${name} is near their lead cap; leads beyond it are refused.`;
+          }
         }
         return bulkCard({ title: (n) => `Assign ${n} lead${n === 1 ? '' : 's'} to ${name}`, leads, skipped, changes: [{ field: 'Agent', from: null, to: name }], note });
       },
@@ -146,7 +151,7 @@ export function bulkTools({ prisma, assignments, engine, followup, control }: Bu
       bulk: {
         async runOne({ auth, refs }, input, leadId) {
           const sequenceId = await refs.resolve('sequence', input.sequence);
-          const result = await followup.enrollLeads(auth.organizationId, sequenceId, { leadIds: [leadId] }, auth.userId);
+          const result = await followup.enrollLeads(auth.organizationId, sequenceId, { leadIds: [leadId] }, auth.userId, ownLeadsOnly(auth));
           return result.enrolled === 1 ? undefined : { skipped: (result.skipped[0]?.reason ?? 'not added').replace(/_/g, ' ') };
         },
       },

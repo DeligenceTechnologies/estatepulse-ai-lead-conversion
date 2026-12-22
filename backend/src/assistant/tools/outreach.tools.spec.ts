@@ -256,7 +256,8 @@ describe('sequences', () => {
     const card = await s.tools.sequence_enroll.preview(s.ctx, { lead: 'L1', sequence: 'S1' });
     expect(card.summary).toMatch(/first text goes right away/);
     expect(await s.tools.sequence_enroll.run(s.ctx, { lead: 'L1', sequence: 'S1' })).toEqual({ enrolled: true });
-    expect(s.deps.followup.enrollLeads).toHaveBeenLastCalledWith(ORG, SEQ, { leadIds: [LEAD] }, 'owner-1');
+    // Not lead.view_all: only a lead of their own can be added.
+    expect(s.deps.followup.enrollLeads).toHaveBeenLastCalledWith(ORG, SEQ, { leadIds: [LEAD] }, 'owner-1', { assignedToId: 'owner-1' });
   });
 
   it('refuses a lead already in a sequence, or still in the strategy', async () => {

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
-import { fullName, visibleLeads } from '@/lead/lead-scope';
+import { fullName, leadsSeenOn, visibleLeads } from '@/lead/lead-scope';
 import { MAILBOX_PROVIDERS } from '@/integrations/mailbox/mailbox.types';
 import { PERMISSIONS } from '@/role/permissions';
 import { memoryRefsIn } from './my-memory';
@@ -181,12 +181,17 @@ class ThreadRefs implements RefTable {
       case 'lead':
         return (await this.db.lead.count({ where: { id, ...visibleLeads(this.auth) } })) > 0;
       case 'call':
-        return (await this.db.call.count({ where: { id, orgId, lead: visibleLeads(this.auth) } })) > 0;
+        // As on Call History: the whole office with call.view_all, else calls with their own leads.
+        return (await this.db.call.count({ where: { id, orgId, lead: leadsSeenOn(this.auth, PERMISSIONS.CALL_VIEW_ALL) } })) > 0;
       case 'user':
         return (await this.db.user.count({ where: { id, orgId } })) > 0;
       case 'meeting':
-        // A meeting with a lead they can see, or one they host.
-        return (await this.db.calendarMeeting.count({ where: { id, orgId, OR: [{ lead: visibleLeads(this.auth) }, { hostUserId: this.auth.userId }] } })) > 0;
+        // As on Appointments: a meeting with a lead they can see there, or one they host.
+        return (
+          (await this.db.calendarMeeting.count({
+            where: { id, orgId, OR: [{ lead: leadsSeenOn(this.auth, PERMISSIONS.APPOINTMENT_VIEW_ALL) }, { hostUserId: this.auth.userId }] },
+          })) > 0
+        );
       case 'sequence':
         return (await this.db.sequence.count({ where: { id, orgId } })) > 0;
       case 'slot':

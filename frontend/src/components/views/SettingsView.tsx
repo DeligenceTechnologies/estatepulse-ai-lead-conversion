@@ -138,8 +138,8 @@ const Switch: React.FC<{ on: boolean; label: string; busy: boolean; disabled?: b
 const LeadAssignmentCard: React.FC = () => {
   const { roles, refreshSession } = useAuth();
   const [busy, setBusy] = useState(false);
-  // The same test as the server's lead assignment: a role of theirs, other than Owner, with lead.receive.
-  const enabled = roles.some((role) => !role.isSystem && role.permissions.includes('lead.receive'));
+  // The same test as the server's lead assignment: a role of theirs other than Owner.
+  const enabled = roles.some((role) => !role.isSystem && !role.permissions.includes('platform.admin'));
 
   const toggle = async (): Promise<void> => {
     if (busy) return;

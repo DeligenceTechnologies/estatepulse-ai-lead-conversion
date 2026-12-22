@@ -77,10 +77,15 @@ describe('bulk tools', () => {
   it('leads_assign leaves out leads the agent holds and warns about the cap', async () => {
     const s = setup([lead(1, { assignedToId: 'agent-9' }), lead(2, { assignedToId: null }), lead(3, { assignedToId: null })], { agentCap: 30, holds: 29 });
     await s.refs.issue('user', ['agent-9']);
-    const card = await s.tools.leads_assign.preview({ auth: owner, refs: s.refs }, { filter: { location: 'Austin' }, agent: 'U1' });
+    const wholeOffice = { ...owner, permissions: [...owner.permissions, 'lead.view_all'] };
+    const card = await s.tools.leads_assign.preview({ auth: wholeOffice, refs: s.refs }, { filter: { location: 'Austin' }, agent: 'U1' });
     expect(card.bulk.leadIds).toEqual(['lead-2', 'lead-3']);
     expect(card.summary).toContain('Left out: 1 already with Priya Shah.');
     expect(card.summary).toContain('Priya Shah has room for 1 more (cap 30)');
+    // Without lead.view_all, another agent's lead numbers stay hidden.
+    const plain = await s.tools.leads_assign.preview({ auth: owner, refs: s.refs }, { filter: { location: 'Austin' }, agent: 'U1' });
+    expect(plain.summary).toContain('Priya Shah is near their lead cap');
+    expect(plain.summary).not.toMatch(/cap 30|room for/);
     await s.tools.leads_assign.bulk.runOne({ auth: owner, refs: s.refs }, { filter: {}, agent: 'U1' }, 'lead-2');
     expect(s.deps.assignments.assign).toHaveBeenCalledWith(ORG, 'lead-2', 'agent-9', expect.objectContaining({ actorType: 'ai', actorId: 'owner-1' }));
   });

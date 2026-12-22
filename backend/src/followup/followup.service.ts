@@ -611,8 +611,9 @@ export class FollowupService {
     return { archived: true, stoppedEnrollments: stopped };
   }
 
-  async previewFilter(orgId: string, filter: LeadFilterDto) {
-    const where = this.leadWhere(orgId, filter);
+  /** `scope` narrows to the leads the caller may see (ownLeadsOnly); empty for the whole office. */
+  async previewFilter(orgId: string, filter: LeadFilterDto, scope: Prisma.LeadWhereInput = {}) {
+    const where: Prisma.LeadWhereInput = { AND: [this.leadWhere(orgId, filter), scope] };
     const [total, rows] = await Promise.all([
       this.prisma.lead.count({ where }),
       this.prisma.lead.findMany({
@@ -640,24 +641,24 @@ export class FollowupService {
    * and how many are in any of `query.triggers`, each lead once. Shown on the category chips and in
    * the launch dialog ("Also start the N leads that match today").
    */
-  async matchingLeads(orgId: string, query: MatchingLeadsQueryDto) {
+  async matchingLeads(orgId: string, query: MatchingLeadsQueryDto, scope: Prisma.LeadWhereInput = {}) {
     const now = new Date();
     const all = Object.values(SequenceTrigger);
     const counts = await Promise.all(
       all.map(async (t) => {
         const where = matchingWhere(orgId, [t], query.sequenceId, now);
-        return [t, where ? await this.prisma.lead.count({ where }) : 0] as const;
+        return [t, where ? await this.prisma.lead.count({ where: { AND: [where, scope] } }) : 0] as const;
       }),
     );
     const totalWhere = query.triggers?.length ? matchingWhere(orgId, query.triggers, query.sequenceId, now) : null;
     return {
       byTrigger: Object.fromEntries(counts) as Record<SequenceTrigger, number>,
-      total: totalWhere ? await this.prisma.lead.count({ where: totalWhere }) : 0,
+      total: totalWhere ? await this.prisma.lead.count({ where: { AND: [totalWhere, scope] } }) : 0,
       cap: MAX_ENROLL_PER_CALL,
     };
   }
 
-  async enrollLeads(orgId: string, sequenceId: string, input: EnrollLeadsDto, userId: string | null) {
+  async enrollLeads(orgId: string, sequenceId: string, input: EnrollLeadsDto, userId: string | null, scope: Prisma.LeadWhereInput = {}) {
     const sequence = await this.owned(orgId, sequenceId);
     if (sequence.status !== SequenceStatus.active) {
       throw new AppError('VALIDATION_ERROR', 'That sequence is not active, so nothing can be added to it.');
@@ -666,11 +667,13 @@ export class FollowupService {
     if (!first) throw new AppError('VALIDATION_ERROR', 'That sequence has no steps yet.');
 
     if (input.matching && !matchingWhere(orgId, sequence.triggers, sequence.id)) return { matched: 0, enrolled: 0, skipped: [], dryRun: !!input.dryRun };
-    const where: Prisma.LeadWhereInput = input.matching
+    const picked: Prisma.LeadWhereInput = input.matching
       ? matchingWhere(orgId, sequence.triggers, sequence.id)!
       : input.filter
         ? this.leadWhere(orgId, input.filter)
         : { orgId, id: { in: input.leadIds ?? [] } };
+    // A lead the caller may not see is "not found", never named.
+    const where: Prisma.LeadWhereInput = { AND: [picked, scope] };
     const [matchedRows, matched] = await Promise.all([
       this.prisma.lead.findMany({
         where,
@@ -740,24 +743,25 @@ export class FollowupService {
     return { matched, enrolled: insertedIds.size, skipped, dryRun: false };
   }
 
-  async stopEnrollment(orgId: string, enrollmentId: string, userId: string | null = null) {
-    const moved = await this.stopWhere(this.prisma, { orgId, id: enrollmentId }, 'removed_by_user', {
+  async stopEnrollment(orgId: string, enrollmentId: string, userId: string | null = null, scope: { lead?: Prisma.LeadWhereInput } = {}) {
+    const moved = await this.stopWhere(this.prisma, { orgId, id: enrollmentId, ...scope }, 'removed_by_user', {
       actor: userId ? { type: 'user', id: userId } : undefined,
     });
     if (moved.length === 0) throw new AppError('NOT_FOUND', 'No live enrolment with that id');
     return { stopped: true };
   }
 
-  async getSequence(orgId: string, id: string) {
-    const one = (await this.listSequences(orgId)).find((s) => s.id === id);
+  async getSequence(orgId: string, id: string, scope: { lead?: Prisma.LeadWhereInput } = {}) {
+    const one = (await this.listSequences(orgId, scope)).find((s) => s.id === id);
     if (!one) throw new AppError('NOT_FOUND', 'No such sequence');
     return one;
   }
 
-  async listSequences(orgId: string) {
+  /** Each sequence's counts are of the leads `scope` keeps (ownLeadRows): the caller's own without lead.view_all. */
+  async listSequences(orgId: string, scope: { lead?: Prisma.LeadWhereInput } = {}) {
     const [sequences, counts] = await Promise.all([
       this.prisma.sequence.findMany({ where: { orgId }, orderBy: { createdAt: 'asc' } }),
-      this.prisma.sequenceEnrollment.groupBy({ by: ['sequenceId', 'status'], where: { orgId }, _count: { _all: true } }),
+      this.prisma.sequenceEnrollment.groupBy({ by: ['sequenceId', 'status'], where: { orgId, ...scope }, _count: { _all: true } }),
     ]);
     const countOf = (sequenceId: string, status: EnrollmentStatus) =>
       counts.find((c) => c.sequenceId === sequenceId && c.status === status)?._count._all ?? 0;
@@ -779,10 +783,10 @@ export class FollowupService {
     }));
   }
 
-  async listEnrollments(orgId: string, limit = 100) {
+  async listEnrollments(orgId: string, limit = 100, scope: { lead?: Prisma.LeadWhereInput } = {}) {
     const [rows, { limits }] = await Promise.all([
       this.prisma.sequenceEnrollment.findMany({
-        where: { orgId },
+        where: { orgId, ...scope },
         orderBy: [{ status: 'asc' }, { nextActionAt: 'asc' }],
         take: Math.min(Math.max(limit, 1), 200),
         include: {

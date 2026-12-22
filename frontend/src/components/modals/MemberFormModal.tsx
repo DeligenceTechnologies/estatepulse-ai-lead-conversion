@@ -18,12 +18,15 @@ import { useNavigate } from 'react-router-dom';
 import { isPlanRestriction } from '../../utils/billingApi';
 import {
   createMember,
+  listPermissionGroups,
   updateMember,
   type CreatedMember,
   type MemberUpdate,
+  type PermissionGroup,
   type Role,
   type TeamMember,
 } from '../../utils/usersApi';
+import { PermissionMatrix, actionsHeld, rolePages } from '../roles/permissionUi';
 import { DEFAULT_WORKING_HOURS, normalizeWeek, type WorkingDay } from '../../utils/workingHours';
 import { TimezoneSelect } from '../common/TimezoneSelect';
 import { PhoneInput } from '../common/PhoneInput';
@@ -46,6 +49,8 @@ const parseAreas = (text: string): string[] => [
   ),
 ];
 const sameAreas = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
+const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 
 const sameWeek = (a: readonly WorkingDay[], b: readonly WorkingDay[]): boolean =>
   JSON.stringify(normalizeWeek(a)) === JSON.stringify(normalizeWeek(b));
@@ -131,6 +136,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [workingHours, setWorkingHours] = useState<WorkingDay[]>(normalizeWeek(member?.workingHours ?? defaults?.workingHours ?? DEFAULT_WORKING_HOURS));
   const [liveTransfers, setLiveTransfers] = useState(member?.acceptsLiveTransfers ?? false);
   const [areasText, setAreasText] = useState((member?.serviceAreas ?? []).join(', '));
+  /** What this member gets alone, on top of their roles. */
+  const [extras, setExtras] = useState<string[]>(member?.extraPermissions ?? []);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -151,7 +158,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const leadCapValid = maxLeads.trim() !== '' && Number.isInteger(leadCap) && leadCap >= 0 && leadCap <= MAX_LEADS_LIMIT;
 
   // What the form held when it opened; any difference makes closing ask first, so a stray Escape does not lose it.
-  const snapshot = JSON.stringify([firstName, lastName, email, phone, [...roleIds].sort(), timezone, maxLeads, workingHours, liveTransfers, areasText, password]);
+  const snapshot = JSON.stringify([firstName, lastName, email, phone, [...roleIds].sort(), timezone, maxLeads, workingHours, liveTransfers, areasText, password, [...extras].sort()]);
   const [initial] = useState(snapshot);
   const dirty = !created && snapshot !== initial;
   const confirmClose = useConfirmClose(dirty, onClose);
@@ -184,6 +191,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     const current = member.roles.map((r) => r.id);
     if (roleIds.length !== current.length || roleIds.some((id) => !current.includes(id))) out.roleIds = roleIds;
     if (password) out.password = password;
+    if (!sameSet(extras, member.extraPermissions ?? [])) out.extraPermissions = extras;
     return out;
   };
 
@@ -500,6 +508,16 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     : 'They get every permission of each role.'}
                 </p>
               </div>
+              {editing && (
+                <ExtraPermissions
+                  name={firstName.trim() || member.firstName}
+                  roles={roles.filter((r) => roleIds.includes(r.id))}
+                  extras={extras}
+                  onChange={setExtras}
+                  disabled={saving || isSelf}
+                  isSelf={isSelf}
+                />
+              )}
               {editing ? (
                 <div>
                   <label className={label} htmlFor="member-password">
@@ -564,6 +582,88 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           </form>
         )}
       </div>
+    </div>
+  );
+};
+
+/**
+ * Permissions for this member alone, on top of their roles: the Roles screen's page list, with what
+ * their roles already give ticked and marked "From their role". Folded away until opened, unless they
+ * already have some. An Owner has everything, so there is nothing to add.
+ */
+const ExtraPermissions: React.FC<{
+  name: string;
+  /** The roles picked in the form right now. */
+  roles: Role[];
+  extras: string[];
+  onChange: (next: string[]) => void;
+  disabled: boolean;
+  isSelf: boolean;
+}> = ({ name, roles, extras, onChange, disabled, isSelf }) => {
+  const [groups, setGroups] = useState<PermissionGroup[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(extras.length > 0);
+
+  useEffect(() => {
+    let live = true;
+    listPermissionGroups().then(
+      (g) => live && setGroups(g),
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const owner = roles.some((r) => r.isSystem);
+  const fromRoles = [...new Set(roles.flatMap((r) => r.permissions))];
+  // Pages where they get something alone (beyond what a role gives).
+  const added = groups ? rolePages(groups).filter((g) => actionsHeld(extras, g).some((a) => !actionsHeld(fromRoles, g).includes(a))).length : 0;
+
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950/40">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left cursor-pointer"
+      >
+        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden />
+        <span className="flex-1 min-w-0">
+          <span className="block text-slate-200 font-semibold">Extra permissions for {name}</span>
+          <span className="block text-slate-500">
+            {owner ? 'Owners have every permission.' : added ? `${added} ${added === 1 ? 'page' : 'pages'} added, only for them` : 'Only for them, on top of their roles'}
+          </span>
+        </span>
+        <ChevronDown className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+      {open && (
+        <div className="border-t border-slate-800">
+          {owner ? (
+            <p className="px-3 py-3 text-slate-400">An Owner can open every page and do everything, so nothing needs adding.</p>
+          ) : failed ? (
+            <p className="px-3 py-3 text-rose-300">The permission list could not load. Close and open this again.</p>
+          ) : !groups ? (
+            <p className="px-3 py-3 text-slate-500">Loading…</p>
+          ) : (
+            <>
+              <p className="px-3 pt-2.5 text-slate-500">
+                {isSelf
+                  ? 'You cannot change your own access.'
+                  : 'Pick what they can do on each page. What their roles already give is ticked and marked "From their role".'}
+              </p>
+              <PermissionMatrix groups={groups} granted={extras} fixed={fromRoles} disabled={disabled} onChange={onChange} />
+              {extras.length > 0 && !disabled && (
+                <div className="px-3 py-2 border-t border-slate-800 text-right">
+                  <button type="button" onClick={() => onChange([])} className="font-semibold text-slate-400 hover:text-rose-300 cursor-pointer">
+                    Remove all extra permissions
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 };

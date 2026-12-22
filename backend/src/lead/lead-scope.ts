@@ -4,14 +4,19 @@ import { PERMISSIONS, type Permission } from '@/role/permissions';
 import { AWAITING_CONSENT_REVIEW } from './consent';
 
 /**
- * A role that makes its holder someone leads, live transfers and chats are handed to: one with
- * lead.receive, whatever its name. The Owner role is left out on purpose (it holds every permission,
- * and owners are not handed leads); an owner who also works leads holds such a role as well.
+ * A role that makes its holder someone leads, live transfers and chats are handed to: any role but
+ * the Owner's, whatever its name, so every team member gets leads. The Owner role is left out on
+ * purpose (owners assign leftover leads by hand); an owner who also works leads holds another role as
+ * well. RealtyVA staff (platform.admin) never get leads.
  */
 export const LEAD_TAKER_ROLE_WHERE = {
   isSystem: false,
-  permissions: { has: PERMISSIONS.LEAD_RECEIVE },
+  NOT: { permissions: { has: 'platform.admin' } },
 } satisfies Prisma.RoleWhereInput;
+
+/** The same test on a role already loaded (the Team list's "takes leads"). */
+export const isLeadTakerRole = (role: { isSystem: boolean; permissions: readonly string[] }): boolean =>
+  !role.isSystem && !role.permissions.includes('platform.admin');
 
 export const canReadAllLeads = (auth: AuthContext) => auth.permissions.includes(PERMISSIONS.LEAD_VIEW_ALL);
 
@@ -23,6 +28,15 @@ export const visibleLeads = (auth: AuthContext) =>
     mergedIntoId: null,
     ...(canReadAllLeads(auth) ? {} : { assignedToId: auth.userId }),
   }) satisfies Prisma.LeadWhereInput;
+
+/**
+ * For pages that are about the office's leads but are not the Leads page (follow-ups, live transfers):
+ * nothing more with lead.view_all, else only leads assigned to the caller. Add it to a lead where.
+ */
+export const ownLeadsOnly = (auth: AuthContext): Prisma.LeadWhereInput => (canReadAllLeads(auth) ? {} : { assignedToId: auth.userId });
+
+/** `{ lead: ownLeadsOnly }` for a row that belongs to a lead, or nothing when the caller sees every lead. */
+export const ownLeadRows = (auth: AuthContext): { lead?: Prisma.LeadWhereInput } => (canReadAllLeads(auth) ? {} : { lead: { assignedToId: auth.userId } });
 
 /**
  * Whether a page with its own whole-office permission (Call History's call.view_all, Chat History's

@@ -234,7 +234,7 @@ export class AuthService {
     });
     if (!user) throw new NotFoundException('User not found');
     const roles = user.roles.map(({ role }) => role);
-    return { ...user, roles, permissions: effectivePermissions(roles) };
+    return { ...user, roles, permissions: effectivePermissions(roles, user.extraPermissions) };
   }
 
   async changePassword(dto: ChangePasswordDto, auth: AuthContext, meta: SessionMeta) {

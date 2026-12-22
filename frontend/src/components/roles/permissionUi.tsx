@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Bot,
   CalendarCheck,
   Check,
+  ChevronDown,
   ClipboardCheck,
   Clock,
   Copy,
@@ -11,7 +12,6 @@ import {
   KeyRound,
   LayoutDashboard,
   MessageSquare,
-  Minus,
   PhoneCall,
   Plug,
   Repeat,
@@ -25,32 +25,90 @@ import type { PermissionGroup } from '../../utils/usersApi';
 
 /** Shared by the Roles & Permissions page and the New role dialog. */
 
+/* ───────────────────────────── What a role can do on a page ───────────────────────────── */
+
 /**
- * A module's base permission, which its others need: its first, View (or Use for Ask RealtyVA), as on
- * the server (basePermissionOf). You cannot edit leads you cannot see: granting any other permission of
- * a module grants its base too, and revoking the base revokes the module.
+ * The only words the Roles screen uses: on each page a role can View, Create, Edit and Delete, or
+ * have All of them. Every permission of a page falls under one of the four (upload is Create, approve
+ * or merge is Edit, disconnect is Delete...), so nothing else is ever shown.
  */
-export const readKeyOf = (group: PermissionGroup): string | undefined => group.permissions[0]?.key;
+export type Action = 'view' | 'create' | 'edit' | 'delete';
+export const ACTIONS: readonly Action[] = ['view', 'create', 'edit', 'delete'];
 
-/** `permissions` with one permission turned on or off, keeping each module's base rule. */
-export function togglePermission(permissions: string[], group: PermissionGroup, key: string): string[] {
-  const readKey = readKeyOf(group);
-  const moduleKeys = group.permissions.map((p) => p.key);
-  if (permissions.includes(key)) {
-    return key === readKey ? permissions.filter((p) => !moduleKeys.includes(p)) : permissions.filter((p) => p !== key);
-  }
-  const add = readKey && key !== readKey && !permissions.includes(readKey) ? [key, readKey] : [key];
-  return [...permissions, ...add];
+export const ACTION_LABEL: Record<Action, string> = { view: 'View', create: 'Create', edit: 'Edit', delete: 'Delete' };
+
+const ACTION_OF: Record<string, Action> = {
+  view: 'view',
+  view_all: 'view',
+  create: 'create',
+  upload: 'create',
+  delete: 'delete',
+  disconnect: 'delete',
+};
+
+/** Which of the four a permission is: anything that changes things and is not Create or Delete is Edit. */
+export const actionOf = (key: string): Action => ACTION_OF[key.split('.').pop() ?? ''] ?? 'edit';
+
+/** A page's permissions under each of the four; an action the page has none of is not offered. */
+export const actionKeys = (group: PermissionGroup): Partial<Record<Action, string[]>> => {
+  const out: Partial<Record<Action, string[]>> = {};
+  for (const p of group.permissions) (out[actionOf(p.key)] ??= []).push(p.key);
+  return out;
+};
+
+/** The actions a page offers, in View, Create, Edit, Delete order. */
+export const actionsOf = (group: PermissionGroup): Action[] => {
+  const keys = actionKeys(group);
+  return ACTIONS.filter((a) => keys[a]?.length);
+};
+
+/** The actions `permissions` give on a page: one counts when all its permissions are held. */
+export function actionsHeld(permissions: string[], group: PermissionGroup): Action[] {
+  const keys = actionKeys(group);
+  return actionsOf(group).filter((a) => keys[a]!.every((k) => permissions.includes(k)));
 }
 
-/** `permissions` with a whole module turned on, or off when it was all on. */
-export function toggleGroup(permissions: string[], group: PermissionGroup): string[] {
-  const moduleKeys = group.permissions.map((p) => p.key);
-  const all = moduleKeys.every((k) => permissions.includes(k));
-  return all ? permissions.filter((p) => !moduleKeys.includes(p)) : [...new Set([...permissions, ...moduleKeys])];
+/** Whether `permissions` give everything on a page. */
+export const hasAll = (permissions: string[], group: PermissionGroup): boolean =>
+  group.permissions.length > 0 && group.permissions.every((p) => permissions.includes(p.key));
+
+/**
+ * `permissions` with one action of a page turned on or off. Nothing can be done on a page one cannot
+ * open, so turning on Create, Edit or Delete turns on View too, and turning View off turns the page off.
+ */
+export function toggleAction(permissions: string[], group: PermissionGroup, action: Action): string[] {
+  const keys = actionKeys(group);
+  const own = keys[action] ?? [];
+  const page = group.permissions.map((p) => p.key);
+  const on = own.every((k) => permissions.includes(k));
+  if (on) return action === 'view' ? permissions.filter((k) => !page.includes(k)) : permissions.filter((k) => !own.includes(k));
+  return [...new Set([...permissions, ...own, ...(keys.view ?? [])])];
 }
 
-/** Each module with its page's sidebar icon, so the table reads like the sidebar. */
+/** `permissions` with a whole page on (All) or off. */
+export function setAll(permissions: string[], group: PermissionGroup, on: boolean): string[] {
+  const page = group.permissions.map((p) => p.key);
+  const rest = permissions.filter((k) => !page.includes(k));
+  return on ? [...rest, ...page] : rest;
+}
+
+/**
+ * The pages a role opens. The pages every member has (Dashboard, Leads, Call History...) carry no
+ * permissions a role can give, so they are not on the list: everyone has them with their own data,
+ * and only the Owner sees the whole office there.
+ */
+export const rolePages = (groups: PermissionGroup[]): PermissionGroup[] => groups.filter((g) => g.permissions.length > 0);
+
+/** What the dropdown's button says: No access, All, or the actions held ("View, Edit"). */
+export function accessSummary(permissions: string[], group: PermissionGroup): string {
+  if (hasAll(permissions, group)) return 'All';
+  const held = actionsHeld(permissions, group);
+  return held.length ? held.map((a) => ACTION_LABEL[a]).join(', ') : 'No access';
+}
+
+/* ───────────────────────────── Look ───────────────────────────── */
+
+/** Each module with its page's sidebar icon, so the list reads like the sidebar. */
 const MODULE_ICON: Record<string, React.ElementType> = {
   assistant: Sparkles,
   dashboard: LayoutDashboard,
@@ -74,171 +132,197 @@ const MODULE_ICON: Record<string, React.ElementType> = {
 export const fieldClass =
   'w-full h-9 bg-slate-950 border border-slate-800 rounded-lg px-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-2 focus:ring-emerald-500/15 disabled:opacity-60 transition-colors';
 
-/* ───────────────────────────── Permission matrix ───────────────────────────── */
-
-type MatrixColumn = 'view' | 'all' | 'create' | 'edit' | 'delete';
-const COLUMNS: { id: MatrixColumn; label: string }[] = [
-  // View shows a person their own leads (or their own usage); Whole office, everyone's.
-  { id: 'view', label: 'View' },
-  { id: 'all', label: 'Whole office' },
-  { id: 'create', label: 'Create' },
-  { id: 'edit', label: 'Edit' },
-  { id: 'delete', label: 'Delete' },
-];
-
-/** Which column a permission sits in; any other action (assign, outreach, merge…) goes under More. */
-const columnOf = (key: string): MatrixColumn | null => {
-  const action = key.split('.').pop();
-  if (action === 'view' || key === 'assistant.use') return 'view';
-  if (action === 'view_all') return 'all';
-  if (action === 'create' || action === 'upload') return 'create';
-  if (action === 'edit' || action === 'manage') return 'edit';
-  if (action === 'delete') return 'delete';
-  return null;
-};
-
-/** A short name for a permission under More: the action in its key, e.g. lead.assign → Assign. */
-const extraName = (key: string): string => {
-  const action = key.split('.').pop() ?? key;
-  const names: Record<string, string> = {
-    crm_write: 'CRM edits',
-    bulk: 'Bulk actions',
-    takeover: 'Take over',
-    receive: 'Gets leads',
-    phone_numbers: 'Phone numbers',
-  };
-  return names[action] ?? action.charAt(0).toUpperCase() + action.slice(1);
-};
-
-const Tick: React.FC<{ on: boolean; label: string; disabled: boolean; onClick: () => void }> = ({ on, label, disabled, onClick }) => (
-  <button
-    type="button"
-    role="checkbox"
-    aria-checked={on}
-    aria-label={label}
-    title={label}
-    onClick={onClick}
-    disabled={disabled}
-    className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors mx-auto ${
-      on ? 'bg-emerald-600 border-emerald-500 text-on-accent' : 'border-slate-700 bg-slate-950/60'
-    } ${disabled ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer hover:border-emerald-500'}`}
+const CheckBox: React.FC<{ on: boolean }> = ({ on }) => (
+  <span
+    aria-hidden
+    className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+      on ? 'bg-emerald-600 border-emerald-500 text-on-accent' : 'border-slate-600 bg-slate-900'
+    }`}
   >
-    {on && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
-  </button>
+    {on && <Check className="w-3 h-3" strokeWidth={3} />}
+  </span>
 );
 
+/* ───────────────────────────── Page list ───────────────────────────── */
+
 /**
- * Areas down the side, View / Create / Edit / Delete across, and the actions that fit no column
- * (assign, import, bulk…) as chips under More. Each tick keeps the module's base rule (togglePermission).
+ * Each page a role opens, with a dropdown of All, View, Create, Edit and Delete. Pages follow the
+ * sidebar's sections; the pages every member has are not here.
+ *
+ * `fixed` is access that comes from elsewhere and cannot be taken away here: a member's roles, when
+ * the list gives that member permissions alone. It shows ticked, marked "From their role", and
+ * `onChange` gets only what is given here.
  */
 export const PermissionMatrix: React.FC<{
   groups: PermissionGroup[];
   granted: string[];
+  fixed?: string[];
   disabled: boolean;
-  onToggle: (group: PermissionGroup, key: string) => void;
-  onToggleAll: (group: PermissionGroup) => void;
-}> = ({ groups, granted, disabled, onToggle, onToggleAll }) => (
-  <div className="overflow-x-auto custom-scrollbar">
-    <table className="w-full min-w-[40rem] text-xs">
-      <thead>
-        <tr className="text-left text-2xs uppercase tracking-wider text-slate-500">
-          <th className="px-3 py-2 font-semibold">Area</th>
-          {COLUMNS.map((c) => (
-            <th key={c.id} className="w-16 px-1 py-2 font-semibold text-center">
-              {c.label}
-            </th>
-          ))}
-          <th className="px-3 py-2 font-semibold">More</th>
-          <th className="w-12 px-3 py-2 font-semibold text-center">All</th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-slate-800/70">
-        {groups.map((group, index) => {
-          const Icon = MODULE_ICON[group.module] ?? KeyRound;
-          const count = group.permissions.filter((p) => granted.includes(p.key)).length;
-          const all = count === group.permissions.length;
-          const some = count > 0 && !all;
-          const extras = group.permissions.filter((p) => columnOf(p.key) === null);
-          // A heading row where the sidebar starts a new section, so the table follows the sidebar.
-          const section = group.section && group.section !== groups[index - 1]?.section ? group.section : null;
-          return (
-            <React.Fragment key={group.module}>
-              {section && (
-                <tr className="bg-slate-950/50">
-                  <th colSpan={COLUMNS.length + 3} scope="colgroup" className="px-3 pt-3 pb-1.5 text-left text-2xs font-bold uppercase tracking-wider text-slate-500">
-                    {section}
-                  </th>
-                </tr>
-              )}
-              <tr className="hover:bg-slate-800/20 transition-colors">
-                <td className="px-3 py-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${count ? 'bg-emerald-500/10 text-emerald-300' : 'bg-slate-800/80 text-slate-500'}`}>
-                      <Icon className="w-3.5 h-3.5" aria-hidden />
-                    </span>
-                    <p className="font-semibold text-slate-100 truncate">{group.label}</p>
-                  </div>
-                </td>
-                {COLUMNS.map((c) => {
-                  const p = group.permissions.find((x) => columnOf(x.key) === c.id);
-                  return (
-                    <td key={c.id} className="px-1 py-2.5 text-center">
-                      {p ? (
-                        <Tick on={granted.includes(p.key)} label={p.label} disabled={disabled} onClick={() => onToggle(group, p.key)} />
-                      ) : (
-                        <span className="text-slate-700" aria-hidden>
-                          —
-                        </span>
-                      )}
-                    </td>
-                  );
-                })}
-                <td className="px-3 py-2.5">
-                  <div className="flex flex-wrap gap-1.5">
-                    {extras.map((p) => {
-                      const on = granted.includes(p.key);
-                      return (
-                        <button
-                          key={p.key}
-                          type="button"
-                          role="checkbox"
-                          aria-checked={on}
-                          aria-label={p.label}
-                          title={p.label}
-                          onClick={() => onToggle(group, p.key)}
-                          disabled={disabled}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium transition-colors ${
-                            on ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 text-slate-400'
-                          } ${disabled ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer hover:border-emerald-500/60'}`}
-                        >
-                          {on && <Check className="w-3 h-3" strokeWidth={3} aria-hidden />}
-                          {extraName(p.key)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </td>
-                <td className="px-3 py-2.5 text-center">
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={some ? 'mixed' : all}
-                    aria-label={`All ${group.label} permissions`}
-                    title={all ? 'Turn all off' : 'Turn all on'}
-                    onClick={() => onToggleAll(group)}
-                    disabled={disabled}
-                    className={`w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center mx-auto transition-colors ${
-                      all || some ? 'bg-emerald-600/80 border-emerald-500 text-on-accent' : 'border-slate-600 bg-slate-900'
-                    } ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-emerald-500'}`}
-                  >
-                    {all ? <Check className="w-3 h-3" strokeWidth={3} /> : some ? <Minus className="w-3 h-3" strokeWidth={3} /> : null}
-                  </button>
-                </td>
-              </tr>
-            </React.Fragment>
-          );
-        })}
-      </tbody>
-    </table>
-  </div>
-);
+  onChange: (next: string[]) => void;
+}> = ({ groups, granted: own, fixed = [], disabled, onChange }) => {
+  const shown = rolePages(groups);
+  const granted = fixed.length ? [...new Set([...own, ...fixed])] : own;
+  const change = (next: string[]): void => onChange(fixed.length ? next.filter((k) => !fixed.includes(k)) : next);
+  return (
+    <div className="divide-y divide-slate-800/70">
+      {shown.map((group, index) => {
+        const Icon = MODULE_ICON[group.module] ?? KeyRound;
+        const all = hasAll(granted, group);
+        const open = actionsHeld(granted, group).length > 0;
+        const section = group.section && group.section !== shown[index - 1]?.section ? group.section : null;
+        return (
+          <React.Fragment key={group.module}>
+            {section && <p className="px-3 pt-4 pb-1.5 text-2xs font-bold uppercase tracking-wider text-slate-500">{section}</p>}
+            <div className="flex items-center gap-3 px-3 py-2.5 hover:bg-slate-800/20 transition-colors">
+              <span
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                  all ? 'bg-emerald-500/15 text-emerald-300' : open ? 'bg-sky-500/10 text-sky-300' : 'bg-slate-800/80 text-slate-500'
+                }`}
+              >
+                <Icon className="w-4 h-4" aria-hidden />
+              </span>
+              <p className="flex-1 min-w-0 text-sm font-semibold text-slate-100 truncate">{group.label}</p>
+              <AccessDropdown group={group} granted={granted} fixed={fixed} disabled={disabled} onChange={change} />
+            </div>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};
+
+/**
+ * The dropdown: All on top, then View, Create, Edit and Delete with what each lets them do on this
+ * page. It floats over the page (fixed), so the list's scrolling never cuts it off.
+ */
+const AccessDropdown: React.FC<{
+  group: PermissionGroup;
+  granted: string[];
+  fixed: string[];
+  disabled: boolean;
+  onChange: (next: string[]) => void;
+}> = ({ group, granted, fixed, disabled, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  const keys = actionKeys(group);
+  const all = hasAll(granted, group);
+  const held = actionsHeld(granted, group);
+  const summary = accessSummary(granted, group);
+
+  // Below the button, or above it when there is no room below.
+  useLayoutEffect(() => {
+    if (!open || !button.current) return;
+    const r = button.current.getBoundingClientRect();
+    const right = window.innerWidth - r.right;
+    setPlace(window.innerHeight - r.bottom < 300 && r.top > 300 ? { bottom: window.innerHeight - r.top + 4, right } : { top: r.bottom + 4, right });
+  }, [open]);
+
+  // Closes on a click outside, Escape, scrolling or resizing.
+  useEffect(() => {
+    if (!open) return;
+    const close = (): void => setOpen(false);
+    const onDown = (e: MouseEvent): void => {
+      const t = e.target as Node;
+      if (!menu.current?.contains(t) && !button.current?.contains(t)) close();
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        close();
+        button.current?.focus();
+      }
+    };
+    const onScroll = (e: Event): void => {
+      if (!menu.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+
+  const tone = all
+    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+    : held.length
+      ? 'border-sky-500/40 bg-sky-500/10 text-sky-200'
+      : 'border-slate-700 bg-slate-950/60 text-slate-400';
+
+  /** Whether `keys` all come from elsewhere (their role): ticked, and not taken away here. */
+  const locked = (keys: string[]): boolean => fixed.length > 0 && keys.every((k) => fixed.includes(k));
+
+  const option = (key: string, on: boolean, title: string, text: string, fromRole: boolean, onClick: () => void) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={on}
+      aria-disabled={fromRole}
+      onClick={fromRole ? undefined : onClick}
+      className={`w-full flex items-start gap-2.5 px-3 py-2 text-left transition-colors ${fromRole ? 'opacity-70 cursor-default' : 'hover:bg-slate-800/70 cursor-pointer'}`}
+    >
+      <CheckBox on={on} />
+      <span className="min-w-0">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+          {title}
+          {fromRole && <span className="rounded bg-slate-800 px-1.5 py-px text-2xs font-medium text-slate-400">From their role</span>}
+        </span>
+        <span className="block text-2xs text-slate-400 leading-snug">{text}</span>
+      </span>
+    </button>
+  );
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${group.label}: ${summary}`}
+        onClick={() => setOpen((o) => !o)}
+        disabled={disabled}
+        className={`w-44 h-8 shrink-0 inline-flex items-center justify-between gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors ${tone} ${
+          disabled ? 'cursor-not-allowed opacity-80' : 'cursor-pointer hover:border-emerald-500/60'
+        }`}
+      >
+        <span className="truncate">{summary}</span>
+        {!disabled && <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />}
+      </button>
+      {open && place && (
+        <div
+          ref={menu}
+          role="menu"
+          aria-label={`${group.label} permissions`}
+          style={{ position: 'fixed', top: place.top, bottom: place.bottom, right: place.right }}
+          className="z-50 w-72 max-h-80 overflow-y-auto custom-scrollbar rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/40 py-1"
+        >
+          {option('all', all, 'All', `Everything on ${group.label}`, locked(group.permissions.map((p) => p.key)), () =>
+            onChange(setAll(granted, group, !all)),
+          )}
+          <div className="my-1 border-t border-slate-800" />
+          {actionsOf(group).map((a) =>
+            option(
+              a,
+              held.includes(a),
+              ACTION_LABEL[a],
+              group.permissions
+                .filter((p) => keys[a]!.includes(p.key))
+                .map((p) => p.label)
+                .join('; '),
+              locked(keys[a]!),
+              () => onChange(toggleAction(granted, group, a)),
+            ),
+          )}
+        </div>
+      )}
+    </>
+  );
+};

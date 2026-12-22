@@ -53,6 +53,7 @@ export class JwtAuthGuard implements CanActivate {
           select: {
             status: true,
             organization: { select: { status: true } },
+            extraPermissions: true,
             roles: { select: { role: { select: { id: true, isSystem: true, permissions: true } } } },
           },
         },
@@ -89,7 +90,10 @@ export class JwtAuthGuard implements CanActivate {
       organizationId: payload.orgId,
       sessionId: payload.sid,
       roleIds: session.user.roles.map(({ role }) => role.id),
-      permissions: effectivePermissions(session.user.roles.map(({ role }) => role)),
+      permissions: effectivePermissions(
+        session.user.roles.map(({ role }) => role),
+        session.user.extraPermissions,
+      ),
     };
     return true;
   }

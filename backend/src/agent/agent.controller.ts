@@ -9,6 +9,7 @@ import { DEFAULT_WORKING_HOURS, toWorkingHoursJson, type WorkingDay } from '@/co
 import { INACTIVE_STATUSES } from '@/lead/lead-status';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
+import { isLeadTakerRole } from '@/lead/lead-scope';
 import { ChatTakeoverService } from '@/telnyx/sms/chat-takeover.service';
 import { PutAvailabilityDto } from './dto/availability.dto';
 import { SendChatMessageDto } from './dto/chat-message.dto';
@@ -65,7 +66,7 @@ export class AgentController {
     return users.map((u) => {
       const owner = u.roles.some(({ role }) => role.isSystem);
       // The same test as lead assignment's (LEAD_TAKER_ROLE_WHERE).
-      const takesLeads = u.roles.some(({ role }) => !role.isSystem && role.permissions.includes(PERMISSIONS.LEAD_RECEIVE));
+      const takesLeads = u.roles.some(({ role }) => isLeadTakerRole(role));
       return {
         id: u.id,
         firstName: u.firstName,

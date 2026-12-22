@@ -415,9 +415,17 @@ export class CallTransferService implements OnModuleInit, TransferLegHandler {
 
   // ─── Reporting ───────────────────────────────────────────────────────────────────────────
 
-  async recent(orgId: string, leadId?: string, take = 50) {
+  /**
+   * `mineOf`: someone who cannot see every lead gets only transfers of their own leads, or ones they
+   * were rung for (live transfer rings agents round robin).
+   */
+  async recent(orgId: string, leadId?: string, take = 50, mineOf?: string) {
     const rows = await this.prisma.callTransfer.findMany({
-      where: { orgId, ...(leadId ? { leadId } : {}) },
+      where: {
+        orgId,
+        ...(leadId ? { leadId } : {}),
+        ...(mineOf ? { OR: [{ lead: { assignedToId: mineOf } }, { attempts: { some: { userId: mineOf } } }] } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(take, 1), 200),
       select: {
