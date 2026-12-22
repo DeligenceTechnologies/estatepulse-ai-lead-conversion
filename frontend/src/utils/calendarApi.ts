@@ -210,9 +210,6 @@ export const saveMyAvailability = (days: AvailabilityDay[]): Promise<Availabilit
     auth: true,
   });
 
-export const getMyAppointments = (): Promise<Appointment[]> =>
-  apiFetch<Appointment[]>('/agents/me/appointments', { auth: true });
-
 // --- the owner's view --------------------------------------------------------
 
 export const listAppointments = (params?: {

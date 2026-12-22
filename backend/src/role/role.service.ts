@@ -7,8 +7,7 @@ import type { ListQuery } from '@/common/pagination/pagination.types';
 import type { AuthContext } from '@/auth/auth.types';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
-import { PERMISSION_GROUPS } from './permissions';
-import { assertAgentRoleKeepsName, assertNotAgentRole } from './agent-role';
+import { PERMISSION_GROUPS, withBasePermissions } from './permissions';
 import { assertCanEditRole, assertCanGrant, type Actor } from './privilege';
 
 const WITH_USER_COUNT = { _count: { select: { users: true } } } as const;
@@ -45,10 +44,12 @@ export class RoleService {
   }
 
   async create(dto: CreateRoleDto, auth: AuthContext) {
-    assertCanGrant(await this.actor(auth), [{ isSystem: false, permissions: dto.permissions }]);
+    const permissions = withBasePermissions(dto.permissions);
+    assertCanGrant(await this.actor(auth), [{ isSystem: false, permissions }]);
+    await this.assertNameFree(dto.name);
     try {
       return await this.prisma.role.create({
-        data: { ...dto, orgId: auth.organizationId, isSystem: false },
+        data: { ...dto, permissions, orgId: auth.organizationId, isSystem: false },
         include: WITH_USER_COUNT,
       });
     } catch (error) {
@@ -60,10 +61,11 @@ export class RoleService {
     const role = await this.findEditable(id);
     const actor = await this.actor(auth);
     assertCanEditRole(actor, role);
-    assertAgentRoleKeepsName(role, dto.name);
-    if (dto.permissions) assertCanGrant(actor, [{ isSystem: false, permissions: dto.permissions }]);
+    const permissions = dto.permissions ? withBasePermissions(dto.permissions) : undefined;
+    if (permissions) assertCanGrant(actor, [{ isSystem: false, permissions }]);
+    if (dto.name !== undefined && dto.name !== role.name) await this.assertNameFree(dto.name, id);
     try {
-      return await this.prisma.role.update({ where: { id }, data: dto, include: WITH_USER_COUNT });
+      return await this.prisma.role.update({ where: { id }, data: { ...dto, ...(permissions ? { permissions } : {}) }, include: WITH_USER_COUNT });
     } catch (error) {
       rethrowRoleError(error);
     }
@@ -72,7 +74,6 @@ export class RoleService {
   async remove(id: string, auth: AuthContext) {
     const role = await this.findEditable(id);
     assertCanEditRole(await this.actor(auth), role);
-    assertNotAgentRole(role);
     if (role._count.users > 0) {
       throw new ConflictException(
         `This role is assigned to ${role._count.users} user(s). Remove it from them first.`,
@@ -83,6 +84,15 @@ export class RoleService {
     } catch (error) {
       rethrowRoleError(error);
     }
+  }
+
+  /** Role names are unique per organization whatever their case ("Agent" and "agent" would be two of a kind). */
+  private async assertNameFree(name: string, exceptId?: string) {
+    const taken = await this.prisma.role.findFirst({
+      where: { name: { equals: name.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { id: true },
+    });
+    if (taken) throw new ConflictException('A role with this name already exists');
   }
 
   /** The caller's permissions, and whether they hold the Owner role. */

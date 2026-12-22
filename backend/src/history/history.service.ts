@@ -4,7 +4,8 @@ import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
 import type { PaginationMeta } from '@/common/pagination/pagination.types';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { canReadAllLeads, fullName, visibleLeads } from '@/lead/lead-scope';
+import { fullName, leadsSeenOn, seesWholeOffice } from '@/lead/lead-scope';
+import { PERMISSIONS } from '@/role/permissions';
 import { ActivityService } from '@/telnyx/activity.service';
 import { HISTORY_PAGE_SIZE, type CallFiltersQuery, type ConversationsQuery } from './dto/history.query';
 
@@ -18,12 +19,6 @@ export type CallOutcome =
   | 'FAILED'
   | 'IN_PROGRESS';
 
-/**
- * Whose threads a list holds: every lead the user may read (lead.read sees
- * all of them), or only the leads assigned to the user right now, whatever
- * else they may read. A lead reassigned away leaves the second at once.
- */
-export type ThreadScope = 'visible' | 'mine';
 
 const CALL_LEAD = {
   select: {
@@ -151,6 +146,7 @@ type ConversationRawRow = {
   phone: string | null;
   temperature: string | null;
   dnc_status: boolean;
+  assigned_to_id: string | null;
   message_count: number;
   has_inbound: boolean;
   first_at: Date;
@@ -164,7 +160,7 @@ type ConversationRawRow = {
   taken_over_by_email: string | null;
 };
 
-/** Calls and text threads. Anyone without lead.read sees only those of the leads assigned to them. */
+/** Calls and text threads: the whole office with the page's view_all (or lead.view_all), else only the caller's own leads. */
 @Injectable()
 export class HistoryService {
   constructor(
@@ -190,7 +186,7 @@ export class HistoryService {
 
   async getCall(auth: AuthContext, id: string) {
     const call = await this.prisma.call.findFirst({
-      where: { id, orgId: auth.organizationId, lead: visibleLeads(auth) },
+      where: { id, orgId: auth.organizationId, lead: leadsSeenOn(auth, PERMISSIONS.CALL_VIEW_ALL) },
       include: { lead: CALL_LEAD },
     });
     if (!call) throw new AppError('NOT_FOUND', 'No such call');
@@ -219,11 +215,10 @@ export class HistoryService {
     auth: AuthContext,
     limit = 100,
     leadId?: string,
-    scope: ThreadScope = 'visible',
     { q, offset = 0 }: { q?: string; offset?: number } = {},
   ) {
     const rows = await this.prisma.$queryRaw<ConversationRawRow[]>`
-      SELECT m.lead_id, l.first_name, l.last_name, l.phone, l.temperature::text AS temperature, l.dnc_status,
+      SELECT m.lead_id, l.first_name, l.last_name, l.phone, l.temperature::text AS temperature, l.dnc_status, l.assigned_to_id,
              count(*)::int AS message_count,
              bool_or(m.direction = 'inbound') AS has_inbound,
              min(m.created_at) AS first_at,
@@ -235,7 +230,7 @@ export class HistoryService {
         FROM messages m
         JOIN leads l ON l.id = m.lead_id AND l.organization_id = m.organization_id
         LEFT JOIN users t ON t.id = l.taken_over_by_id
-       WHERE ${this.threadFilters(auth, scope, leadId, q)}
+       WHERE ${this.threadFilters(auth, leadId, q)}
        GROUP BY m.lead_id, l.id, t.id
        ORDER BY last_at DESC, m.lead_id DESC
        LIMIT ${Math.min(Math.max(limit, 1), 200)} OFFSET ${Math.max(offset, 0)}`;
@@ -253,6 +248,8 @@ export class HistoryService {
       lastMessageDirection: r.last_direction,
       hasInboundReply: r.has_inbound,
       dncStatus: r.dnc_status,
+      /** Who the lead is assigned to: only they may take its chat over. */
+      assignedToId: r.assigned_to_id,
       /** The agent texting the lead in place of the AI, if one took the chat over. */
       takenOver:
         r.taken_over_by_id && r.taken_over_at
@@ -267,24 +264,23 @@ export class HistoryService {
   }
 
   /** One page of listConversations, with how many threads match in all. */
-  async pageConversations(auth: AuthContext, query: ConversationsQuery, scope: ThreadScope = 'visible') {
+  async pageConversations(auth: AuthContext, query: ConversationsQuery) {
     const page = query.page ?? 1;
     const limit = query.limit ?? HISTORY_PAGE_SIZE;
     const q = query.q?.trim() || undefined;
     const [data, [count]] = await Promise.all([
-      this.listConversations(auth, limit, query.leadId, scope, { q, offset: (page - 1) * limit }),
+      this.listConversations(auth, limit, query.leadId, { q, offset: (page - 1) * limit }),
       this.prisma.$queryRaw<{ total: number }[]>`
         SELECT count(DISTINCT m.lead_id)::int AS total
           FROM messages m
           JOIN leads l ON l.id = m.lead_id AND l.organization_id = m.organization_id
-         WHERE ${this.threadFilters(auth, scope, query.leadId, q)}`,
+         WHERE ${this.threadFilters(auth, query.leadId, q)}`,
     ]);
     return { data, meta: pageMeta(page, limit, data.length, count?.total ?? 0) };
   }
 
-  async listMessages(auth: AuthContext, leadId: string, scope: ThreadScope = 'visible') {
-    const where = scope === 'mine' ? { orgId: auth.organizationId, assignedToId: auth.userId } : visibleLeads(auth);
-    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...where }, select: { id: true } });
+  async listMessages(auth: AuthContext, leadId: string) {
+    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...leadsSeenOn(auth, PERMISSIONS.CONVERSATION_VIEW_ALL) }, select: { id: true } });
     if (!lead) throw new AppError('NOT_FOUND', 'No such conversation');
     const rows = await this.prisma.message.findMany({
       where: { orgId: auth.organizationId, leadId, channel: 'sms' },
@@ -295,8 +291,8 @@ export class HistoryService {
   }
 
   /** The SMS messages (aliased `m`, their lead `l`) a thread list counts. */
-  private threadFilters(auth: AuthContext, scope: ThreadScope, leadId?: string, q?: string): Prisma.Sql {
-    const assignedOnly = scope === 'mine' || !canReadAllLeads(auth);
+  private threadFilters(auth: AuthContext, leadId?: string, q?: string): Prisma.Sql {
+    const assignedOnly = !seesWholeOffice(auth, PERMISSIONS.CONVERSATION_VIEW_ALL);
     return Prisma.join(
       [
         Prisma.sql`m.organization_id = ${auth.organizationId}::uuid AND m.channel = 'sms'`,
@@ -310,8 +306,8 @@ export class HistoryService {
 
   /**
    * Every call the user may see that the filters match (the outcome aside), one row each with what
-   * its outcome is read from. The same lead visibility as visibleLeads(): the org, no merged-away
-   * leads, and only the user's own leads without lead.read. is_latest is the lead's newest call of
+   * its outcome is read from. The same lead visibility as leadsSeenOn(): the org, no merged-away
+   * leads, and only the user's own leads without call.view_all (or lead.view_all). is_latest is the lead's newest call of
    * all, not just of those matched, so a call keeps one outcome whatever the filters.
    */
   private scopedCalls(auth: AuthContext, f: CallFiltersQuery): Prisma.Sql {
@@ -320,7 +316,7 @@ export class HistoryService {
       Prisma.sql`c.organization_id = ${auth.organizationId}::uuid`,
       Prisma.sql`l.organization_id = ${auth.organizationId}::uuid`,
       Prisma.sql`l.merged_into_id IS NULL`,
-      ...(canReadAllLeads(auth) ? [] : [Prisma.sql`l.assigned_to_id = ${auth.userId}::uuid`]),
+      ...(seesWholeOffice(auth, PERMISSIONS.CALL_VIEW_ALL) ? [] : [Prisma.sql`l.assigned_to_id = ${auth.userId}::uuid`]),
       ...(f.leadId ? [Prisma.sql`c.lead_id = ${f.leadId}::uuid`] : []),
       ...(f.agentId ? [Prisma.sql`l.assigned_to_id = ${f.agentId}::uuid`] : []),
       ...(f.temperature ? [Prisma.sql`l.temperature::text = ${f.temperature}`] : []),

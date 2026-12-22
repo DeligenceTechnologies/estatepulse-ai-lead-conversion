@@ -355,7 +355,7 @@ export const leadsApi = {
       method: 'PUT',
       body: JSON.stringify({ agentId }),
     }),
-  /** All Leads → Needs review: approves many held leads at once, each as on its own page. Needs lead.update. */
+  /** All Leads → Needs review: approves many held leads at once, each as on its own page. Needs import.approve. */
   approveReviews: (leadIds: string[]) =>
     request<ReviewApprovals>('/v1/leads/review/approve', { method: 'POST', body: JSON.stringify({ leadIds }) }),
   /** Approves a lead held for review: its reasons clear and outreach starts, unless `held` says why it cannot. Needs lead.update. */

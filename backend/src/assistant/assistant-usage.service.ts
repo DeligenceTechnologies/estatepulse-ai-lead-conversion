@@ -4,6 +4,7 @@ import { PLANS } from '@/billing/billing-plans';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
 import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
+import { AiConnectionService } from './byok/ai-connection.service';
 import { AiPlatformService } from './platform/ai-platform.service';
 import { BUILT_IN_PRICES, costMicrosIn, promptTokens } from './platform/pricing';
 import type { TokenUsage } from './providers/model-provider';
@@ -69,6 +70,7 @@ export class AssistantUsageService {
     private readonly entitlements: EntitlementService,
     private readonly settings: AssistantSettingsService,
     @Optional() private readonly platform?: AiPlatformService,
+    @Optional() private readonly connection?: AiConnectionService,
   ) {}
 
   async summary(orgId: string): Promise<UsageSummary> {
@@ -101,7 +103,12 @@ export class AssistantUsageService {
     };
   }
 
+  /**
+   * Stops a request once the office's month is spent. An office on its own API key is not held to it:
+   * its provider bills it, and its requests add nothing to the allowance's spend.
+   */
   async assertWithinBudget(orgId: string): Promise<void> {
+    if (this.connection && (await this.connection.usesOwnKey(orgId))) return;
     const { usedMicros, budgetMicros } = await this.summary(orgId);
     if (usedMicros >= budgetMicros) {
       throw new AppError('ASSISTANT_BUDGET_EXCEEDED', "The assistant has reached this month's limit. It resets on the 1st; an owner can change the limit in Settings > Ask RealtyVA.", undefined, 429);

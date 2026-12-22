@@ -22,13 +22,13 @@ export class TelnyxController {
   ) {}
 
   @Get('status')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
     return this.creds.publicStatus(auth.organizationId);
   }
 
   @Put('credentials')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async saveCredentials(@CurrentAuth() auth: AuthContext, @Body() body: TelnyxCredentialsDto) {
     const current = await this.creds.getCreds(auth.organizationId);
     await this.creds.saveCreds(auth.organizationId, await this.validated(body, current));
@@ -37,13 +37,13 @@ export class TelnyxController {
   }
 
   @Get('accounts')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   async listAccounts(@CurrentAuth() auth: AuthContext) {
     return { accounts: await this.creds.listAccounts(auth.organizationId) };
   }
 
   @Post('accounts')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async addAccount(@CurrentAuth() auth: AuthContext, @Body() body: TelnyxCredentialsDto) {
     if (!body.apiKey) throw new AppError('VALIDATION_ERROR', 'A Telnyx API key is required to add an account.');
     await this.creds.createAccount(auth.organizationId, await this.validated(body, null));
@@ -53,7 +53,7 @@ export class TelnyxController {
 
   @Post('accounts/:id/activate')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async activateAccount(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     await this.creds.activateAccount(auth.organizationId, id);
     void this.capacity.pushToTelnyx(auth.organizationId);
@@ -61,21 +61,21 @@ export class TelnyxController {
   }
 
   @Patch('accounts/:id')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async renameAccount(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: RenameAccountDto) {
     await this.creds.renameAccount(auth.organizationId, id, body.label);
     return { accounts: await this.creds.listAccounts(auth.organizationId) };
   }
 
   @Delete('accounts/:id')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   async deleteAccount(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     await this.creds.deleteAccount(auth.organizationId, id);
     return this.creds.publicStatus(auth.organizationId);
   }
 
   @Delete('credentials')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   async clearCredentials(@CurrentAuth() auth: AuthContext) {
     await this.creds.clearCreds(auth.organizationId);
     return this.creds.publicStatus(auth.organizationId);
@@ -83,7 +83,7 @@ export class TelnyxController {
 
   @Post('reconnect')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async reconnect(@CurrentAuth() auth: AuthContext, @Body() body: ReconnectDto) {
     await this.creds.reconnect(auth.organizationId, body.accountId);
     void this.capacity.pushToTelnyx(auth.organizationId);
@@ -91,40 +91,40 @@ export class TelnyxController {
   }
 
   @Get('call-capacity')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   callCapacity(@CurrentAuth() auth: AuthContext) {
     return this.capacity.status(auth.organizationId);
   }
 
   @Put('call-capacity')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   setCallCapacity(@CurrentAuth() auth: AuthContext, @Body() body: CallCapacityDto) {
     return this.capacity.setLimit(auth.organizationId, body.maxConcurrentCalls);
   }
 
   @Post('assistant/create')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async createAssistant(@CurrentAuth() auth: AuthContext, @Body() body: CreateAssistantDto) {
     const assistant = await this.assistant.createAssistant(auth.organizationId, body);
     return { assistant, status: await this.creds.publicStatus(auth.organizationId) };
   }
 
   @Get('assistants')
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   async listAssistants(@CurrentAuth() auth: AuthContext) {
     return { assistants: await this.assistant.listAssistants(auth.organizationId) };
   }
 
   @Post('assistant/attach')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async attachAssistant(@CurrentAuth() auth: AuthContext, @Body() body: AttachAssistantDto) {
     const assistant = await this.assistant.setAssistantId(auth.organizationId, body.assistantId);
     return { assistant, status: await this.creds.publicStatus(auth.organizationId) };
   }
 
   @Get('numbers/available')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   async available(
     @CurrentAuth() auth: AuthContext,
     @Query('country') country?: string,
@@ -144,7 +144,7 @@ export class TelnyxController {
   }
 
   @Get('numbers/owned')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   async owned(@CurrentAuth() auth: AuthContext) {
     return { numbers: await this.numbers.listOwned(auth.organizationId) };
   }
@@ -155,7 +155,7 @@ export class TelnyxController {
    */
   @Post('numbers/lookup')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_PHONE_NUMBERS)
   async lookup(@CurrentAuth() auth: AuthContext, @Body() body: NumbersLookupDto) {
     const apiKey = body.apiKey?.trim();
     if (!apiKey) return { numbers: await this.numbers.listOwned(auth.organizationId) };
@@ -163,14 +163,14 @@ export class TelnyxController {
   }
 
   @Post('numbers/buy')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_PHONE_NUMBERS)
   async buy(@CurrentAuth() auth: AuthContext, @Body() body: PhoneNumberDto) {
     return { order: await this.numbers.buyNumber(auth.organizationId, body.phone_number) };
   }
 
   @Post('numbers/assign')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_PHONE_NUMBERS)
   async assign(@CurrentAuth() auth: AuthContext, @Body() body: PhoneNumberDto) {
     const result = await this.numbers.assignNumber(auth.organizationId, body.phone_number);
     return { ...result, status: await this.creds.publicStatus(auth.organizationId) };
@@ -178,7 +178,7 @@ export class TelnyxController {
 
   @Post('numbers/unassign')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_PHONE_NUMBERS)
   async unassign(@CurrentAuth() auth: AuthContext, @Body() body: PhoneNumberDto) {
     const result = await this.numbers.unassignNumber(auth.organizationId, body.phone_number);
     return { ...result, status: await this.creds.publicStatus(auth.organizationId) };

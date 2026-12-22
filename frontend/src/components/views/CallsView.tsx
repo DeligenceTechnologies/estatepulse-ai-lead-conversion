@@ -26,6 +26,7 @@ import { ListPager } from '../common/ListPager';
 import { LoadError } from '../common/LoadError';
 import { Select } from '../common/Select';
 import { PageLoader } from '../common/PageLoader';
+import { useAuth } from '../../context/AuthContext';
 
 /** Calls per page of the list. */
 const PAGE_SIZE = 50;
@@ -191,13 +192,16 @@ export const CallsView: React.FC = () => {
     return () => clearTimeout(t);
   }, [q]);
 
-  // An agent cannot list the office's members; the filter is an owner's tool
-  // and its absence is not an error worth showing.
+  // The agent filter is for whoever sees the whole office's calls; anyone else sees only their own.
+  // Listing the members needs user.view too; without it there is simply no filter.
+  const { can } = useAuth();
+  const wholeOffice = can('call.view_all') || can('lead.view_all');
   useEffect(() => {
+    if (!wholeOffice) return;
     void listMembers()
       .then(setAgents)
       .catch(() => setAgents([]));
-  }, []);
+  }, [wholeOffice]);
 
   const filterKey = `${search}|${outcome}|${temperature}|${agentId}|${from}|${to}`;
   // A page belongs to the filters it was picked under: new filters start again

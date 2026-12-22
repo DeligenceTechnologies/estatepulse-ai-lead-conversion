@@ -43,9 +43,9 @@ beforeAll(async () => {
     prisma.user.create({ data: { orgId, firstName: first, lastName: 'Test', email: `oc-${randomUUID()}@example.test`, password: 'not-a-real-hash' } });
   const [a, b, c] = await Promise.all([user('Admin'), user('Agent'), user('Other')]);
   const auth = (id: string, permissions: string[]): AuthContext => ({ userId: id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions });
-  admin = auth(a.id, ['lead.read', 'lead.update']);
-  agent = auth(b.id, ['lead.update']);
-  otherAgent = auth(c.id, ['lead.update']);
+  admin = auth(a.id, ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge']);
+  agent = auth(b.id, ['lead.edit', 'lead.outreach', 'duplicate.merge']);
+  otherAgent = auth(c.id, ['lead.edit', 'lead.outreach', 'duplicate.merge']);
   const lead = await prisma.lead.create({
     data: {
       orgId,

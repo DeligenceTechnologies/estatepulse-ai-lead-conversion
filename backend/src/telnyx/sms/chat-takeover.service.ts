@@ -8,7 +8,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { EventsBus } from '@/events/events.bus';
 import { FollowupService } from '@/followup/followup.service';
 import { toMessageRow } from '@/history/history.service';
-import { AGENT_ROLE_WHERE, fullName } from '@/lead/lead-scope';
+import { LEAD_TAKER_ROLE_WHERE, fullName } from '@/lead/lead-scope';
 import { LeadStateService, type Actor } from '@/lead/lead-state.service';
 import { ActivityService } from '../activity.service';
 import { EngineService } from '../engine.service';
@@ -88,7 +88,7 @@ export class ChatTakeoverService {
       const lead = await this.lockMine(tx, orgId, leadId, userId);
       if (lead.taken_over_by_id === userId && lead.taken_over_at) return { at: lead.taken_over_at, changed: false as const };
       const agent = await tx.user.findFirst({
-        where: { id: userId, orgId, status: 'active', roles: { some: { role: AGENT_ROLE_WHERE } } },
+        where: { id: userId, orgId, status: 'active', roles: { some: { role: LEAD_TAKER_ROLE_WHERE } } },
         select: { firstName: true, lastName: true, email: true },
       });
       if (!agent) throw new AppError('FORBIDDEN', 'Only an active agent can take over a chat.');

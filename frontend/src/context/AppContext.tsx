@@ -4,6 +4,7 @@ import type { Lead } from '../types';
 import { apiFetch, getToken } from '../lib/api';
 import { LEADS_CHANGED_EVENT } from '../api/client';
 
+import { useAuth } from './AuthContext';
 import { isRenamedPath, pathForView, viewForPath, type AppView } from './appViews';
 
 // Moved to ./appViews so the public routes can tell an app path from an unknown one
@@ -88,8 +89,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Load the logged-in organization's leads from the backend,
   // and again whenever a screen reports the list changed (an assignment, an approved import).
+  // Only with lead.view (the route needs it): the server sends the leads this person may see.
+  const canReadLeads = useAuth().can('lead.view');
   useEffect(() => {
-    if (!getToken()) return;
+    if (!getToken() || !canReadLeads) return;
     const load = () =>
       apiFetch<{ leads: Lead[] }>('/leads', { auth: true })
         .then((d) => { if (Array.isArray(d.leads)) setLeads(d.leads); })
@@ -97,7 +100,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void load();
     window.addEventListener(LEADS_CHANGED_EVENT, load);
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, load);
-  }, []);
+  }, [canReadLeads]);
 
   // Persistence to local storage, only while signed in: sign-out clears this copy
   // (lib/accountCache), and a load still in flight must not write it back.

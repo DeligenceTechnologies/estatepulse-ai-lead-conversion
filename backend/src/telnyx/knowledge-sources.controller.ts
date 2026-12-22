@@ -17,28 +17,28 @@ export class KnowledgeSourcesController {
   constructor(private readonly sources: KnowledgeSourcesService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
     return this.sources.status(auth.organizationId);
   }
 
   @Post('website')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   addWebsite(@CurrentAuth() auth: AuthContext, @Body() body: KnowledgeWebsiteDto) {
     return this.sources.addWebsite(auth.organizationId, body.url);
   }
 
   @Post('file')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 0 } }))
   addFile(@CurrentAuth() auth: AuthContext, @UploadedFile() file: UploadedSourceFile | undefined) {
     return this.sources.addFile(auth.organizationId, file);
   }
 
   @Delete()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   remove(@CurrentAuth() auth: AuthContext, @Query() query: KnowledgeSourceNameDto) {
     return this.sources.remove(auth.organizationId, query.name);
   }

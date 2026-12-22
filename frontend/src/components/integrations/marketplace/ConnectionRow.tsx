@@ -3,6 +3,7 @@ import { AlertTriangle, KeyRound, RefreshCw, Settings2, Unlink } from 'lucide-re
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
+import { useAuth } from '../../../context/AuthContext';
 import { integrationsApi, isSyncActive, type IntegrationConnection } from '../../../utils/integrationsApi';
 import { Button } from '../../common/Button';
 import { AirtableSetup } from './AirtableSetup';
@@ -49,6 +50,8 @@ export const ConnectionRow: React.FC<{
 }> = ({ connection: c, index, canEdit, reconnecting, connectBusy, onReconnect, onChanged, onMakePrimary }) => {
   const [confirming, setConfirming] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  // Disconnecting is its own permission (integration.disconnect); connecting and setting up need integration.connect.
+  const canDisconnect = useAuth().can('integration.disconnect');
   const [syncing, setSyncing] = useState(false);
   const Setup = SETUP_PANELS[c.provider];
   const needsSetup = Boolean(c.setup && !c.setup.complete);
@@ -168,7 +171,7 @@ export const ConnectionRow: React.FC<{
                 {active ? 'Syncing' : 'Sync now'}
               </Button>
             )}
-            {confirming ? (
+            {!canDisconnect ? null : confirming ? (
               <>
                 <Button size="sm" variant="danger" icon={<Unlink />} onClick={() => void disconnect()} loading={disconnecting}>
                   Disconnect

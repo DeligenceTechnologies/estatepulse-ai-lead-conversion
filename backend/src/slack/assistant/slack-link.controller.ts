@@ -95,13 +95,13 @@ export class SlackLinkController {
 
   /** Who in the office linked a Slack account, for the Slack card in Integrations. */
   @Get('members')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   members(@CurrentAuth() auth: AuthContext) {
     return this.links.members(auth);
   }
 
   @Delete('members/:userId')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   unlinkMember(@CurrentAuth() auth: AuthContext, @Param('userId', new ParseUUIDPipe()) userId: string) {
     return this.links.unlinkMember(auth, userId);
   }

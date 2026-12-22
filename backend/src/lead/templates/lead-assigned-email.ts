@@ -72,7 +72,7 @@ export function leadAssignedEmail(input: LeadAssignedEmailInput): { subject: str
         ['AI summary', lead.summary ? escapeHtml(clip(lead.summary)) : null],
       ]),
     ...(input.leadUrl ? { button: { label: 'Open lead', url: input.leadUrl } } : {}),
-    afterButtonHtml: note('Reach out soon: leads go cold fast. The lead stays in your list under <em>My Leads</em>.'),
+    afterButtonHtml: note('Reach out soon: leads go cold fast. The lead stays in your list under <em>Leads</em>.'),
     footer: `You received this email because a lead was assigned to you in ${input.organizationName} on RealtyVA.`,
   });
 

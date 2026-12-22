@@ -192,7 +192,7 @@ export const AgentsView: React.FC = () => {
 
   // A new member starts on the organization's timezone and business hours.
   const [orgDefaults, setOrgDefaults] = useState<OrgSettings | null>(null);
-  const canReadOrg = can('organization.read');
+  const canReadOrg = can('organization.view');
   useEffect(() => {
     if (!canReadOrg) return;
     getOrgSettings()
@@ -204,7 +204,7 @@ export const AgentsView: React.FC = () => {
   // someone who manages members without it (or when the list fails) is offered
   // the roles they hold themselves: the server lets anyone but an Owner give
   // out only access they have, so those are always theirs to give.
-  const canReadRoles = can('role.read');
+  const canReadRoles = can('role.view');
   const ownRoles = useMemo(() => ownRolesForMemberForm(myRoles), [myRoles]);
   useEffect(() => {
     if (!canReadRoles) {
@@ -254,7 +254,7 @@ export const AgentsView: React.FC = () => {
   };
 
   const canCreate = can('user.create');
-  const canUpdate = can('user.update');
+  const canUpdate = can('user.edit');
   const canDelete = can('user.delete');
   const hasFilters = Boolean(search || roleFilter || statusFilter);
   const members = result?.data ?? [];
@@ -320,7 +320,7 @@ export const AgentsView: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {can('organization.read') && (
+            {can('organization.view') && (
               <Button
                 variant="outline"
                 onClick={() => setCalendarOpen(true)}

@@ -12,14 +12,14 @@ export class CalendarMembersController {
   constructor(private readonly members: CalendarMembersService) {}
 
   @Get('members')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_VIEW)
   list(@CurrentAuth() auth: AuthContext) {
     return this.members.list(auth.organizationId);
   }
 
   @Post('members/add-agent')
   @HttpCode(HttpStatus.CREATED)
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ, PERMISSIONS.USER_CREATE)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_CALENDAR, PERMISSIONS.USER_CREATE)
   addAsAgent(@CurrentAuth() auth: AuthContext, @Body() dto: AddCalendarMemberDto) {
     return this.members.addAsAgent(auth, dto.externalId);
   }

@@ -33,7 +33,7 @@ const duplicates = new DuplicatesController(prisma, merges, new DuplicateScanner
 
 let orgId: string;
 let userId: string;
-const auth = () => ({ organizationId: orgId, userId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.read', 'lead.update'] }) as any;
+const auth = () => ({ organizationId: orgId, userId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.view', 'lead.view_all', 'import.approve'] }) as any;
 
 async function lead(name: string, n: number, opts: { reasons?: string[] } = {}) {
   const phone = `+1512555${String(n).padStart(4, '0')}`;

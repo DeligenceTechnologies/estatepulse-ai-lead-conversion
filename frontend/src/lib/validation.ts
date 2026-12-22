@@ -182,9 +182,10 @@ export function phoneError(raw: string, { label = 'Phone number', required = tru
   const parsed = parsePhoneNumberFromString(value);
   if (parsed?.isValid()) return null;
   const country = parsed?.country ?? (parsed ? countryForCallingCode(parsed.countryCallingCode) : null);
-  return country
-    ? `Enter a valid ${countryName(country)} number (+${CALLING_CODES[country]}). Check the number of digits.`
-    : 'Enter a valid phone number with its country code, e.g. +1 416 555 0123.';
+  if (!country) return 'Enter a valid phone number with its country code, e.g. +1 416 555 0123.';
+  // With how many digits were typed after the code: "You typed 11 digits" is easier to fix than "check the digits".
+  const typed = parsed ? parsed.nationalNumber.length : value.replace(/\D/g, '').length;
+  return `Enter a valid ${countryName(country)} number (+${CALLING_CODES[country]}). You typed ${typed} digit${typed === 1 ? '' : 's'}.`;
 }
 
 // --- The user's own location ----------------------------------------------------------------------

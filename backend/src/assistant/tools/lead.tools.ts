@@ -6,7 +6,7 @@ import type { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import type { LeadEditService } from '@/lead/lead-edit.service';
 import type { LeadReviewService } from '@/lead/lead-review.service';
 import { INACTIVE_STATUSES } from '@/lead/lead-status';
-import { AGENT_ROLE_WHERE, fullName } from '@/lead/lead-scope';
+import { LEAD_TAKER_ROLE_WHERE, fullName } from '@/lead/lead-scope';
 import { liveReviewReasons } from '@/lead/review-reasons';
 import type { ManualLeadService } from '@/lead/manual-lead.service';
 import { PERMISSIONS } from '@/role/permissions';
@@ -306,12 +306,12 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
       name: 'team_list',
       label: 'Looking up the team',
       description: 'Agents who can be given leads, with how many active leads each holds and their cap.',
-      permissions: [PERMISSIONS.LEAD_READ],
+      permissions: [PERMISSIONS.LEAD_VIEW],
       input: z.object({}).strict(),
       async run({ auth, refs }) {
         const orgId = auth.organizationId;
         const agents = await prisma.user.findMany({
-          where: { orgId, status: 'active', roles: { some: { role: AGENT_ROLE_WHERE } } },
+          where: { orgId, status: 'active', roles: { some: { role: LEAD_TAKER_ROLE_WHERE } } },
           select: { id: true, firstName: true, lastName: true, email: true, maxActiveLeads: true },
           orderBy: { firstName: 'asc' },
         });
@@ -337,7 +337,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
       label: 'Preparing lead update',
       description:
         "Correct a lead's own details. Send only the fields to change; null clears a field. Status, assignment and consent are not changed here.",
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_EDIT],
       input: leadUpdateInput,
       async preview({ auth, refs }, input) {
         const lead = await findVisibleLead(prisma, auth, refs, input.lead, LEAD_DETAIL);
@@ -403,7 +403,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
       label: 'Preparing new lead',
       description:
         'Add one lead by hand. Needs a first name and a phone or email. Ask the user about consent and outreach; never assume either is true.',
-      permissions: [PERMISSIONS.LEAD_IMPORT],
+      permissions: [PERMISSIONS.LEAD_CREATE],
       input: leadCreateInput,
       async preview(_ctx, input) {
         if (!input.phone && !input.email) throw new AppError('VALIDATION_ERROR', 'A lead needs a phone number or an email address.');
@@ -438,7 +438,7 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
       name: 'lead_review_approve',
       label: 'Preparing review approval',
       description: 'Approve a lead flagged for review. Its review reasons clear and, if it can be contacted, outreach starts.',
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.IMPORT_APPROVE],
       input: z.object({ lead: leadRef }).strict(),
       async preview({ auth, refs }, input) {
         const lead = await findVisibleLead(prisma, auth, refs, input.lead, LEAD_DETAIL);

@@ -72,13 +72,15 @@ export class AssistantOrchestrator {
           messages,
           onText: (text) => emit({ type: 'text', text }),
           signal,
+          context: { orgId, userId: auth.userId, feature: 'virtual_assistant' },
         });
       } catch (error) {
         if (signal.aborted) return;
         throw error;
       }
 
-      const costMicros = await this.usage.record(orgId, turn.model, turn.usage);
+      // The office's own key is paid by the office to its provider: it uses none of RealtyVA's allowance.
+      const costMicros = turn.keyMode === 'PERSONAL_KEY' ? undefined : await this.usage.record(orgId, turn.model, turn.usage);
       this.watchCache(provider.name, threadId, step, turn);
       const saved = await this.threads.append(orgId, threadId, {
         role: AssistantRole.assistant,

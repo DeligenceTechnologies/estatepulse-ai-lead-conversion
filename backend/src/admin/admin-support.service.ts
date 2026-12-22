@@ -498,7 +498,7 @@ export class AdminSupportService {
       name: fullName(u),
       email: u.email,
       status: u.status,
-      admin: effectivePermissions(u.roles.map((r) => r.role)).includes(PERMISSIONS.ORGANIZATION_UPDATE),
+      admin: effectivePermissions(u.roles.map((r) => r.role)).includes(PERMISSIONS.ORGANIZATION_EDIT),
     }));
   }
 

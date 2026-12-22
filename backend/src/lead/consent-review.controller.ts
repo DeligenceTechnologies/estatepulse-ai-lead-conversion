@@ -12,21 +12,21 @@ export class ConsentReviewController {
   constructor(private readonly review: ConsentReviewService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_VIEW)
   list(@CurrentAuth() auth: AuthContext) {
     return this.review.list(auth.organizationId);
   }
 
   @Post('approve')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   approve(@CurrentAuth() auth: AuthContext, @Body() body: LeadIdsDto) {
     return this.review.approve(auth.organizationId, auth.userId, body.leadIds);
   }
 
   @Post('reject')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   reject(@CurrentAuth() auth: AuthContext, @Body() body: LeadIdsDto) {
     return this.review.reject(auth.organizationId, auth.userId, body.leadIds);
   }

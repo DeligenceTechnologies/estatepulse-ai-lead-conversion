@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Ban, Search, UserRound } from 'lucide-react';
-import { friendly } from '../../lib/api';
+import { useSearchParams } from 'react-router-dom';
+import { AlertTriangle, Ban, Bot, Loader2, Search, UserRound } from 'lucide-react';
+import { toast } from 'react-toastify';
+import { useAuth } from '../../context/AuthContext';
+import { friendly, messageFor } from '../../lib/api';
+import { useLiveEvents } from '../../lib/liveEvents';
 import { useLiveQuery } from '../../lib/useLiveQuery';
+import { handBackChat, takeOverChat, takeOverPreview } from '../../utils/chatTakeoverApi';
 import {
   listMessages,
   pageConversations,
@@ -14,22 +19,22 @@ import { ListPager } from '../common/ListPager';
 import { LoadError } from '../common/LoadError';
 import { MessageThread } from '../conversations/MessageThread';
 import { PageLoader } from '../common/PageLoader';
+import { ChatComposer } from '../conversations/ChatComposer';
+import { Button } from '../common/Button';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 /** Threads per page of the list. */
 const PAGE_SIZE = 50;
 
 /**
- * SMS history for the office.
+ * Chat History: every SMS thread the person may see. The server decides which: the whole office with
+ * conversation.view_all (or lead.view_all), otherwise only the leads assigned to them.
  *
- * Read-only, and deliberately so. The previous version of this screen had a
- * compose box, a "take over" button and an automation toggle, all of which
- * wrote to localStorage and none of which sent anything — the backend has no
- * agent-send endpoint, and inventing one is a different piece of work from
- * showing the history. A composer that silently does nothing is worse than no
- * composer.
+ * On a lead assigned to them, conversation.takeover lets them take the chat over from the AI and
+ * text the lead from here: the AI stops answering and every automated call and text to the lead
+ * stops. Handing it back lets the AI answer again; automated outreach stays off.
  *
- * What IS real: every outbound message the engine and the nurture runner sent,
- * every inbound reply, delivery state, and whether the lead has opted out.
+ * /conversations?lead=<id> opens that lead's thread.
  */
 
 const TEMP_STYLES: Record<string, string> = {
@@ -39,10 +44,13 @@ const TEMP_STYLES: Record<string, string> = {
 };
 
 export const ConversationsView: React.FC = () => {
+  const { user, can } = useAuth();
+  const wholeOffice = can('conversation.view_all') || can('lead.view_all');
+  const [params] = useSearchParams();
   const [q, setQ] = useState('');
   // Applied separately from `q` so the list is not refetched on every keystroke.
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => params.get('lead'));
 
   useEffect(() => {
     const t = setTimeout(() => setSearch(q.trim()), 350);
@@ -85,7 +93,59 @@ export const ConversationsView: React.FC = () => {
     if (!selectedId || !threads.some((t) => t.id === selectedId)) setSelectedId(threads[0].id);
   }, [threads, selectedId]);
 
+  // A text in or out, a takeover or a reassignment: refetch the list, and the open thread if it is the one.
+  useLiveEvents(
+    useCallback(
+      (e) => {
+        if (e.type !== 'conversation.updated' && e.type !== 'lead.assigned') return;
+        threadsQuery.invalidate();
+        if (e.type === 'conversation.updated' && e.leadId === selectedId) messagesQuery.invalidate();
+      },
+      [threadsQuery, messagesQuery, selectedId],
+    ),
+  );
+
   const current = threads.find((t) => t.id === selectedId) ?? null;
+  // Only the person the lead is assigned to may take its chat over (the server checks the same).
+  const canTakeOver = Boolean(current && user && can('conversation.takeover') && current.assignedToId === user.id);
+  const mine = Boolean(current?.takenOver && current.takenOver.byId === user?.id);
+
+  const [switching, setSwitching] = useState(false);
+  /** The lead whose takeover waits in the Confirm / Cancel popup. */
+  const [askingTakeover, setAskingTakeover] = useState<string | null>(null);
+
+  /** Hands back at once; taking over is asked first, because it texts the lead and stops all outreach. */
+  const toggleTakeover = async () => {
+    if (!current || switching) return;
+    if (!mine) {
+      setAskingTakeover(current.leadId);
+      return;
+    }
+    setSwitching(true);
+    try {
+      await handBackChat(current.leadId);
+      toast.success('The AI is answering this lead again.');
+      threadsQuery.refresh();
+    } catch (e) {
+      toast.error(messageFor(e));
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  /** Runs from the popup, which shows a failure itself. */
+  const takeOver = async (leadId: string) => {
+    setSwitching(true);
+    try {
+      await takeOverChat(leadId);
+      toast.success('You are now texting this lead. The AI and automated outreach are off.');
+      threadsQuery.refresh();
+      // Taking over may have texted the lead the office's greeting.
+      messagesQuery.refresh();
+    } finally {
+      setSwitching(false);
+    }
+  };
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
@@ -93,7 +153,9 @@ export const ConversationsView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-white tracking-tight">Conversations</h2>
           <p className="text-xs text-slate-400">
-            Every SMS thread — what we sent, what came back, and who asked us to stop.
+            {wholeOffice
+              ? 'Every SMS thread — what we sent, what came back, and who asked us to stop.'
+              : "Text threads of the leads assigned to you, including the AI's chat before you got them."}
           </p>
         </div>
       </div>
@@ -154,7 +216,7 @@ export const ConversationsView: React.FC = () => {
                         className="text-2xs uppercase font-bold px-1.5 rounded border bg-emerald-500/20 text-emerald-300 border-emerald-500/40 flex items-center gap-0.5"
                       >
                         <UserRound className="w-2.5 h-2.5" />
-                        agent
+                        {t.takenOver.byId === user?.id ? 'you' : 'agent'}
                       </span>
                     )}
                     {t.dncStatus && (
@@ -226,15 +288,24 @@ export const ConversationsView: React.FC = () => {
                   {current.hasInboundReply && <> • the lead has replied</>}
                 </p>
               </div>
-              {/* <button
-                onClick={() => setSelectedLeadId(current.leadId)}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors cursor-pointer"
-              >
-                View Lead Dossier
-              </button> */}
+              {(canTakeOver || mine) && (
+                <Button
+                  variant={mine ? 'outline' : 'primary'}
+                  onClick={() => void toggleTakeover()}
+                  loading={switching}
+                  icon={mine ? <Bot /> : <UserRound />}
+                >
+                  {mine ? 'Hand back to AI' : 'Take over chat'}
+                </Button>
+              )}
             </div>
 
-            {current.takenOver && (
+            {mine ? (
+              <div className="mx-5 mt-4 flex items-start gap-2 text-xs text-emerald-300 bg-emerald-950/40 border border-emerald-800/40 rounded-lg px-3 py-2">
+                <UserRound className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>You are texting this lead. The AI does not answer them, and no automated call or text goes out.</span>
+              </div>
+            ) : current.takenOver && (
               <div className="mx-5 mt-4 flex items-start gap-2 text-xs text-emerald-300 bg-emerald-950/40 border border-emerald-800/40 rounded-lg px-3 py-2">
                 <UserRound className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>
@@ -269,6 +340,17 @@ export const ConversationsView: React.FC = () => {
                 className="p-5 max-h-[520px] overflow-y-auto custom-scrollbar"
               />
             )}
+
+            {mine && !current.dncStatus && (
+              <ChatComposer
+                key={current.leadId}
+                leadId={current.leadId}
+                onSent={() => {
+                  messagesQuery.refresh();
+                  threadsQuery.refresh();
+                }}
+              />
+            )}
           </div>
         ) : (
           <div className="lg:col-span-8 flex items-center justify-center p-12 text-xs text-slate-500">
@@ -276,6 +358,62 @@ export const ConversationsView: React.FC = () => {
           </div>
         )}
       </div>
+      {askingTakeover && (
+        <TakeoverConfirm
+          leadId={askingTakeover}
+          onConfirm={() => takeOver(askingTakeover)}
+          onClose={() => setAskingTakeover(null)}
+        />
+      )}
     </div>
+  );
+};
+
+/**
+ * "Take over this chat?" with what really happens: the text the lead gets right away (the
+ * office's greeting, asked of the server so it is the exact words), and that outreach stays off.
+ */
+const TakeoverConfirm: React.FC<{ leadId: string; onConfirm: () => Promise<unknown>; onClose: () => void }> = ({ leadId, onConfirm, onClose }) => {
+  /** loading, then the greeting (null: nothing is sent), or unknown when the preview failed. */
+  const [preview, setPreview] = useState<{ state: 'loading' } | { state: 'known'; greeting: string | null } | { state: 'unknown' }>({ state: 'loading' });
+  useEffect(() => {
+    let live = true;
+    takeOverPreview(leadId)
+      .then((r) => live && setPreview({ state: 'known', greeting: r.greeting }))
+      // Not knowing the words must not block the takeover: it only says a text may go out.
+      .catch(() => live && setPreview({ state: 'unknown' }));
+    return () => {
+      live = false;
+    };
+  }, [leadId]);
+
+  return (
+    <ConfirmDialog
+      title="Take over this chat?"
+      icon={<UserRound className="w-4 h-4 text-brand-400 mt-0.5 shrink-0" />}
+      confirmLabel="Take over"
+      onConfirm={onConfirm}
+      onCancel={onClose}
+      onDone={onClose}
+    >
+      <p>The AI stops answering this lead, and all automated calls and texts to them stop.</p>
+      {preview.state === 'loading' ? (
+        <p className="flex items-center gap-1.5 text-slate-400">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking what the lead will be told…
+        </p>
+      ) : preview.state === 'unknown' ? (
+        <p className="text-slate-400">Your office may text the lead a short greeting from you when you take over.</p>
+      ) : preview.greeting ? (
+        <div>
+          <p className="font-semibold text-slate-200">This text goes to the lead right away, from you:</p>
+          <p className="mt-1 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-slate-200 whitespace-pre-wrap">{preview.greeting}</p>
+        </div>
+      ) : (
+        <p className="text-slate-400">No text is sent to the lead when you take over.</p>
+      )}
+      <p className="text-slate-400">
+        If you hand the chat back later, the AI answers their texts again, but automated calls, texts and follow-ups stay off.
+      </p>
+    </ConfirmDialog>
   );
 };

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
@@ -19,9 +19,8 @@ import {
   type ChangePasswordInput,
   type MeResponse,
   type RegisterInput,
-  type Role,
 } from '../lib/api';
-import { profilesFor } from '../lib/access';
+import type { Access } from '../lib/access';
 import { isPlatformAdmin, openAdminConsole } from '../lib/adminConsole';
 import { setDisplayTimeZone } from '../lib/datetime';
 import { announceVerified } from '../lib/verifyHandoff';
@@ -33,18 +32,10 @@ interface AuthContextType {
   status: AuthStatus;
   user: AuthUser | null;
   organization: AuthOrganization | null;
-  /**
-   * Which shell is showing. A user who may open both (see `profiles`) may
-   * switch between the two; everyone else has exactly one.
-   */
-  role: Role | null;
-  /**
-   * The shells this user may open: 'owner' (the office app) with the Owner role or any permission
-   * that opens an office screen, 'agent' (their own leads) with any other role. See profilesFor.
-   */
-  profiles: Role[];
-  /** Opens the other shell on its dashboard. Only for a profile in `profiles`. */
-  switchProfile: (profile: Role) => void;
+  /** Holds the Owner role (the system role, with every permission). */
+  isOwner: boolean;
+  /** What the sidebar and every page check: the permissions. See lib/access. */
+  access: Access;
   /** The roles as named by the organization, e.g. "Owner" or "Agent, Team Lead". */
   roleName: string | null;
   /** Every role the user holds; their permissions are the union of these. */
@@ -53,8 +44,6 @@ interface AuthContextType {
   permissions: string[];
   /** UI courtesy only — the server enforces every permission itself. */
   can: (permission: string) => boolean;
-  /** The current backend has no agent profiles; kept for the views that read it. */
-  agentProfileId: string | null;
   /** Set when a session restore fails for a reason worth retrying (network). */
   restoreError: string | null;
   /**
@@ -274,27 +263,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const permissions = me?.permissions ?? [];
 
-  // From permissions, not role names: a custom role with, say, integration.read gets the office app
-  // with Integrations in it, rather than the agent workspace that has no such screen.
-  const profiles: Role[] = me ? profilesFor(me.roles, permissions) : [];
-
-  // The last profile this user chose on this browser. A view preference only:
-  // permissions come from the server whichever shell is showing.
-  const [chosenProfile, setChosenProfile] = useState<Role | null>(null);
-  useEffect(() => {
-    setChosenProfile(me ? readProfile(me.id) : null);
-  }, [me?.id]);
-
-  const role: Role | null =
-    chosenProfile && profiles.includes(chosenProfile) ? chosenProfile : (profiles[0] ?? null);
-
-  const switchProfile: AuthContextType['switchProfile'] = (profile) => {
-    if (!me || !profiles.includes(profile) || profile === role) return;
-    setChosenProfile(profile);
-    writeProfile(me.id, profile);
-    // Both shells start from their own dashboard; a path from one may not exist in the other.
-    navigate('/dashboard');
-  };
+  // One app for everyone: its pages come from permissions.
+  const access = useMemo<Access>(() => ({ permissions }), [me]);
 
   // Every screen shows times in the signed-in user's profile timezone. Set
   // during render (it is idempotent) so the children rendering next see it.
@@ -306,14 +276,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         status,
         user: me,
         organization: me?.organization ?? null,
-        role,
-        profiles,
-        switchProfile,
+        isOwner: me ? me.roles.some((r) => r.isSystem) : false,
+        access,
         roleName: me ? me.roles.map((r) => r.name).join(', ') : null,
         roles: me?.roles ?? [],
         permissions,
         can: (permission) => permissions.includes(permission),
-        agentProfileId: null,
         restoreError,
         explicitLogout,
         login,
@@ -331,25 +299,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     </AuthContext.Provider>
   );
 };
-
-const profileKey = (userId: string): string => `ep_profile:${userId}`;
-
-function readProfile(userId: string): Role | null {
-  try {
-    const value = localStorage.getItem(profileKey(userId));
-    return value === 'owner' || value === 'agent' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeProfile(userId: string, profile: Role): void {
-  try {
-    localStorage.setItem(profileKey(userId), profile);
-  } catch {
-    /* the choice just will not be remembered */
-  }
-}
 
 export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);

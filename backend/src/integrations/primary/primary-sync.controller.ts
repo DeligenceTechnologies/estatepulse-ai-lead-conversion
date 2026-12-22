@@ -19,35 +19,35 @@ export class PrimarySyncController {
   constructor(private readonly primary: PrimarySyncService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.INTEGRATION_READ)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   view(@CurrentAuth() auth: AuthContext): Promise<PrimarySyncView> {
     return this.primary.view(auth.organizationId);
   }
 
   /** What the owner picks before an account can be primary (Airtable: bases they may add a table to). */
   @Get('options/:connectionId')
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   options(@CurrentAuth() auth: AuthContext, @Param('connectionId', ParseUUIDPipe) connectionId: string): Promise<PrimaryOption[]> {
     return this.primary.options(auth.organizationId, connectionId);
   }
 
   /** Makes an account primary (switching from the current one), or changes its fields. Needs confirm=true. */
   @Put()
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   choose(@CurrentAuth() auth: AuthContext, @Body() body: ChoosePrimarySyncDto): Promise<PrimarySyncView> {
     return this.primary.choose(auth, body);
   }
 
   /** No primary app: nothing is written anywhere. Copies already made stay in the app. */
   @Delete()
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   disable(@CurrentAuth() auth: AuthContext): Promise<PrimarySyncView> {
     return this.primary.disable(auth);
   }
 
   @Post('retry')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   retry(@CurrentAuth() auth: AuthContext): Promise<PrimarySyncView> {
     return this.primary.retry(auth);
   }
@@ -55,7 +55,7 @@ export class PrimarySyncController {
   /** Approves the leads that only wait because they came from a connected app, so they sync. */
   @Post('approve-waiting')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE, PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT, PERMISSIONS.LEAD_OUTREACH)
   approveWaiting(@CurrentAuth() auth: AuthContext): Promise<PrimarySyncView> {
     return this.primary.approveWaiting(auth);
   }
@@ -63,7 +63,7 @@ export class PrimarySyncController {
   /** The owner read the notice that per-source two-way sync has ended. */
   @Post('dismiss-notice')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.INTEGRATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   dismissNotice(@CurrentAuth() auth: AuthContext): Promise<PrimarySyncView> {
     return this.primary.dismissNotice(auth);
   }

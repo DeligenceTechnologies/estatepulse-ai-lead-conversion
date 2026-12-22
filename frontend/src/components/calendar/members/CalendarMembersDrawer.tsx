@@ -58,7 +58,7 @@ export const CalendarMembersDrawer: React.FC<{ onAdded: () => void; onClose: () 
         {broken
           ? (connection?.lastError ?? 'The connection stopped working.')
           : 'Connect Calendly or Cal.com to see its members here and add them to your team.'}
-        {can('organization.update') ? (
+        {can('organization.calendar') ? (
           <Button onClick={openCalendarSettings} className="flex! mx-auto mt-4">
             {broken ? 'Reconnect calendar' : 'Connect calendar'}
           </Button>
@@ -81,7 +81,8 @@ export const CalendarMembersDrawer: React.FC<{ onAdded: () => void; onClose: () 
       hint={connected ? `Add people from ${label} to your team.` : 'People from your connected calendar.'}
       width="xl"
       actions={
-        connected && (
+        connected &&
+        can('organization.calendar') && (
           <SyncButton
             providerLabel={label}
             initialSyncedAt={connection?.syncedAt ?? null}

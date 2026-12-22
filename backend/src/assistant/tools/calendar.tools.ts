@@ -196,7 +196,7 @@ export function calendarTools(deps: CalendarToolDeps): AssistantTool[] {
       label: 'Preparing the booking',
       description:
         "Book a meeting for a lead at an open time from meeting_slots. Calendly picks the agent (round robin), the lead is assigned to them and gets an email invite, and the lead's AI outreach ends.",
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_EDIT],
       input: z.object({ lead: leadRef, slot: slotRef }).strict(),
       async preview({ auth, refs }, input) {
         const orgId = auth.organizationId;
@@ -261,7 +261,7 @@ export function calendarTools(deps: CalendarToolDeps): AssistantTool[] {
       label: 'Preparing the booking link',
       description:
         "Text a lead a link to book a meeting on their agent's calendar. The lead's name and email are filled in, and the meeting is matched back to the lead.",
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_OUTREACH],
       input: z
         .object({
           lead: leadRef,

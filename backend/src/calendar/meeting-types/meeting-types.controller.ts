@@ -11,7 +11,7 @@ export class MeetingTypesController {
   constructor(private readonly meetingTypes: MeetingTypesService) {}
 
   @Get('event-types')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_VIEW)
   list(@CurrentAuth() auth: AuthContext) {
     return this.meetingTypes.list(auth.organizationId);
   }

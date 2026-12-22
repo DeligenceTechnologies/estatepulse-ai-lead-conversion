@@ -171,7 +171,7 @@ beforeAll(async () => {
   restartOrgId = (await prisma.organization.create({ data: { name: `outreach-flow-int restart ${randomUUID().slice(0, 8)}` } })).id;
   twoServersOrgId = (await prisma.organization.create({ data: { name: `outreach-flow-int two-servers ${randomUUID().slice(0, 8)}` } })).id;
   const user = await prisma.user.create({ data: { orgId, firstName: 'Olivia', lastName: 'Owner', email: `flow-${randomUUID()}@example.test`, password: 'not-a-real-hash' } });
-  admin = { userId: user.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.read', 'lead.update'] };
+  admin = { userId: user.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge'] };
   // A nurture sequence for leads parked after the strategy. Its first text is a day away, so nothing in it is due during the test.
   nurtureId = (
     await prisma.sequence.create({

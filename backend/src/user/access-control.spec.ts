@@ -20,10 +20,10 @@ const ROLES = {
   manager: {
     id: 'r-manager',
     isSystem: false,
-    permissions: [P.USER_READ, P.USER_CREATE, P.USER_UPDATE, P.USER_DELETE, P.ROLE_READ, P.ROLE_CREATE, P.ROLE_UPDATE, P.ROLE_DELETE, P.LEAD_READ] as Permission[],
+    permissions: [P.USER_VIEW, P.USER_CREATE, P.USER_EDIT, P.USER_DELETE, P.ROLE_VIEW, P.ROLE_CREATE, P.ROLE_EDIT, P.ROLE_DELETE, P.LEAD_VIEW] as Permission[],
   },
   billing: { id: 'r-billing', isSystem: false, permissions: [P.BILLING_MANAGE] as Permission[] },
-  leads: { id: 'r-leads', isSystem: false, permissions: [P.LEAD_READ] as Permission[] },
+  leads: { id: 'r-leads', isSystem: false, permissions: [P.LEAD_VIEW] as Permission[] },
 };
 const BY_ID = Object.fromEntries(Object.values(ROLES).map((role) => [role.id, role]));
 
@@ -55,6 +55,8 @@ function fakePrisma() {
       count: vi.fn(async ({ where }: any) => (where.id.in as string[]).filter((id) => BY_ID[id]?.isSystem).length),
       findMany: vi.fn(async ({ where }: any) => (where.id.in as string[]).map((id) => BY_ID[id]).filter(Boolean)),
       findUnique: vi.fn(async ({ where }: any) => (BY_ID[where.id] ? { ...BY_ID[where.id], _count: { users: 0 } } : null)),
+      // The name check: no other role is named alike.
+      findFirst: vi.fn(async () => null),
       create: vi.fn(wrote),
       update: vi.fn(wrote),
       delete: vi.fn(wrote),
@@ -187,8 +189,8 @@ describe('a member with a custom role cannot take over the organization', () => 
 
     it('can still manage roles within their own access', async () => {
       const { service } = roles();
-      await expect(service.create({ name: 'Readers', permissions: [P.LEAD_READ] }, manager)).rejects.toThrow('WROTE');
-      await expect(service.update('r-leads', { permissions: [P.LEAD_READ, P.USER_READ] }, manager)).rejects.toThrow('WROTE');
+      await expect(service.create({ name: 'Readers', permissions: [P.LEAD_VIEW] }, manager)).rejects.toThrow('WROTE');
+      await expect(service.update('r-leads', { permissions: [P.LEAD_VIEW, P.USER_VIEW] }, manager)).rejects.toThrow('WROTE');
     });
 
     it('an Owner can give a role anything', async () => {
@@ -208,9 +210,11 @@ describe('a member with a custom role cannot take over the organization', () => 
       return { service: new OrganizationService(prisma as any), prisma };
     }
 
-    it('refuses anyone who is not an Owner, whatever their permissions', async () => {
+    // Who may is the route's: organization.delete, which a role has only when the Owner gives it
+    // (organization.edit never brings it). The service then wants a member of this organization.
+    it('refuses anyone who is not a member of the organization', async () => {
       const { service, prisma } = await organizations('manager');
-      await expect(service.remove(ORG, 'u-manager', 'Right-password-1')).rejects.toThrow(/Only an Owner can delete/);
+      await expect(service.remove(ORG, 'u-manager', 'Right-password-1')).rejects.toThrow(/only delete your own organization/);
       expect(prisma.organization.delete).not.toHaveBeenCalled();
     });
 

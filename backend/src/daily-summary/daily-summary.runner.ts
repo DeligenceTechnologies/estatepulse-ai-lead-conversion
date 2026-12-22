@@ -156,7 +156,7 @@ export class DailySummaryRunner implements OnModuleInit, OnModuleDestroy {
       const timezone = isTimeZone(org.settings?.timezone) ? org.settings!.timezone : 'UTC';
       const sendAt = org.settings?.dailySummaryTime ?? DEFAULT_SEND_AT;
       const day = this.dueDay(now, timezone, sendAt);
-      const email = this.mail.enabled && org.settings?.dailySummaryEnabled !== false;
+      const email = this.mail.enabled && org.settings?.dailySummaryEnabled === true;
       if (day) due.push({ id: org.id, name: org.name, timezone, sendAt, ...day, email, slack: false });
     }
     if (!due.length) return [];

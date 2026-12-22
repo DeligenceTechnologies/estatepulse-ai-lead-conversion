@@ -67,6 +67,8 @@ export interface ConversationRow {
   lastMessageDirection: string | null;
   hasInboundReply: boolean;
   dncStatus: boolean;
+  /** Who the lead is assigned to: only they may take its chat over. */
+  assignedToId: string | null;
   /** The agent texting the lead in place of the AI, if one took the chat over. */
   takenOver: { byId: string; byName: string; at: string } | null;
   createdAt: string;

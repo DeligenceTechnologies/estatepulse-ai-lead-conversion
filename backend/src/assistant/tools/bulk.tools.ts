@@ -77,7 +77,7 @@ export function bulkTools({ prisma, assignments, engine, followup, control }: Bu
       name: 'leads_set_status',
       label: 'Preparing status changes',
       description: `Move many leads to one pipeline status: leads named by ref, or every lead matching a filter (up to 500). ${BACKGROUND}`,
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_EDIT],
       input: selection({
         status: z.enum(LeadStatus),
         reason: z.string().trim().max(500).optional(),
@@ -113,7 +113,7 @@ export function bulkTools({ prisma, assignments, engine, followup, control }: Bu
       name: 'leads_sequence_enroll',
       label: 'Preparing the sequence',
       description: `Add many leads to one active follow-up sequence from sequence_list: leads named by ref, or every lead matching a filter (up to 500). ${BACKGROUND} Leads still in the outreach strategy, already in a sequence, paused or opted out are left out.`,
-      permissions: [PERMISSIONS.AUTOMATION_UPDATE],
+      permissions: [PERMISSIONS.FOLLOWUP_EDIT],
       input: selection({ sequence: sequenceRef }),
       async preview({ auth, refs }, input) {
         const orgId = auth.organizationId;
@@ -156,7 +156,7 @@ export function bulkTools({ prisma, assignments, engine, followup, control }: Bu
       name: 'leads_outreach_pause',
       label: 'Preparing to pause outreach',
       description: `Pause AI outreach for many leads: leads named by ref, or every lead matching a filter (up to 500). Each can be resumed later with leads_outreach_resume. ${BACKGROUND}`,
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_OUTREACH],
       input: selection({ reason: z.string().trim().max(300).optional() }),
       async preview({ auth, refs }, input) {
         const rows = await selectLeads(prisma, auth, refs, input, { automationPaused: true, dncStatus: true });
@@ -187,7 +187,7 @@ export function bulkTools({ prisma, assignments, engine, followup, control }: Bu
       name: 'leads_outreach_resume',
       label: 'Preparing to resume outreach',
       description: `Resume paused AI outreach for many leads: leads named by ref, or every lead matching a filter (up to 500). Each carries on where it stopped. ${BACKGROUND}`,
-      permissions: [PERMISSIONS.LEAD_UPDATE],
+      permissions: [PERMISSIONS.LEAD_OUTREACH],
       input: selection({}),
       async preview({ auth, refs }, input) {
         const rows = await selectLeads(prisma, auth, refs, input, {

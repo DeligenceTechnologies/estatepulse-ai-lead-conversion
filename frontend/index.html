@@ -14,7 +14,9 @@
         if (a) {
           var light = a.mode !== 'dark' && (a.mode !== 'system' || matchMedia('(prefers-color-scheme: light)').matches);
           if (light) d.theme = 'light';
-          if (a.accent && a.accent !== 'emerald') d.accent = a.accent;
+          // Teal is the default; an unversioned emerald was the old default (see VERSION in src/lib/theme.ts).
+          if (a.accent === 'emerald' && a.v !== 2) a.accent = 'teal';
+          if (a.accent && a.accent !== 'teal') d.accent = a.accent;
           if (a.shape && a.shape !== 'rounded') d.shape = a.shape;
           if (a.buttonStyle && a.buttonStyle !== 'solid') d.buttonStyle = a.buttonStyle;
         }

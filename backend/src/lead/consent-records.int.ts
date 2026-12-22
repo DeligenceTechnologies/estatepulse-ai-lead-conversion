@@ -39,7 +39,7 @@ beforeAll(async () => {
   orgId = await office();
   otherOrgId = await office();
   const user = await prisma.user.create({ data: { orgId, firstName: 'Admin', lastName: 'Test', email: `consent-${randomUUID()}@example.test`, password: 'not-a-real-hash' } });
-  admin = { userId: user.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.read', 'lead.update'] };
+  admin = { userId: user.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.view', 'lead.view_all', 'lead.edit'] };
   formSourceId = (await prisma.leadSource.create({ data: { orgId, name: 'Website form', code: `form-${randomUUID().slice(0, 8)}`, provider: 'TYPEFORM', connectionMethod: 'SYNC' } })).id;
   crmSourceId = (await prisma.leadSource.create({ data: { orgId, name: 'CRM', code: `crm-${randomUUID().slice(0, 8)}`, provider: 'HUBSPOT', connectionMethod: 'SYNC' } })).id;
 });

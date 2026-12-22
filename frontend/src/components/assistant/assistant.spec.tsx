@@ -25,7 +25,7 @@ vi.mock('./AssistantProvider', async (importOriginal) => {
   return { ...actual, useAssistant: () => assistant.current };
 });
 vi.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ user: { firstName: 'Sarah' }, can: (p: string) => p === 'lead.read' }),
+  useAuth: () => ({ user: { firstName: 'Sarah' }, can: (p: string) => p === 'lead.view' }),
 }));
 vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();

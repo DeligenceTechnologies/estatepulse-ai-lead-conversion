@@ -8,9 +8,9 @@ const NOW = new Date('2026-11-26T18:00:00Z');
 const LATER = new Date('2026-11-27T16:00:00Z');
 const EARLIER = new Date('2026-11-26T15:00:00Z');
 
-const admin: AuthContext = { userId: 'admin-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.read', 'lead.update'] };
-const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.update'] };
-const viewer: AuthContext = { userId: 'viewer-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.read'] };
+const admin: AuthContext = { userId: 'admin-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge'] };
+const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] };
+const viewer: AuthContext = { userId: 'viewer-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view'] };
 
 const baseLead = {
   id: LEAD,

@@ -28,8 +28,8 @@ beforeAll(async () => {
   const user = (first: string) =>
     prisma.user.create({ data: { orgId, firstName: first, lastName: 'Test', email: `act-${randomUUID()}@example.test`, password: 'not-a-real-hash' } });
   const [o, a] = await Promise.all([user('Owner'), user('Agent')]);
-  owner = { userId: o.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.read', 'integration.read'] };
-  agent = { userId: a.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.update'] };
+  owner = { userId: o.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['dashboard.view', 'lead.view', 'lead.view_all', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'integration.view'] };
+  agent = { userId: a.id, organizationId: orgId, sessionId: randomUUID(), roleIds: [], permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] };
   const mine = await prisma.lead.create({ data: { orgId, firstName: 'Maria', lastName: 'Lopez', assignedToId: a.id } });
   const theirs = await prisma.lead.create({ data: { orgId, firstName: 'Raj', lastName: 'Mehta' } });
   const base = { orgId, source: 'strategy', actorType: 'system' as const };

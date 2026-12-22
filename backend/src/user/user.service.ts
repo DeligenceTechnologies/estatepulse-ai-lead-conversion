@@ -20,7 +20,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { welcomeEmail, type WelcomeEmailInput } from './templates/welcome-email';
 import { toWorkingHoursJson } from '@/common/utils/working-hours';
 import { cleanServiceAreas } from '@/transfer/live-transfer';
-import { assertMemberAreas, assertMemberPhone } from './member-contact';
+import { assertMemberAreas, assertMemberPhone, storedPhone } from './member-contact';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
 import { assertCanGrant, assertCanManageMember, type Actor } from '@/role/privilege';
 import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
@@ -86,13 +86,16 @@ export class UserService {
     if (!organization) {
       throw new NotFoundException('Organization not found');
     }
-    const { roleIds, workingHours, serviceAreas, ...fields } = dto;
+    const { roleIds, workingHours, serviceAreas, phone: rawPhone, ...fields } = dto;
+    const phone = storedPhone(rawPhone);
     if (source === UserSource.web) {
-      assertMemberPhone(fields.phone);
+      assertMemberPhone(rawPhone);
       assertMemberAreas(serviceAreas);
       // The welcome email goes to this address: a domain that takes no mail would leave them locked out.
       await assertEmailDomainAcceptsMail(fields.email);
     }
+    // One number, one member, in each organization.
+    await this.assertPhoneFree(dto.orgId, phone);
     // Never more access than the person adding them holds, and the Owner role only from an Owner.
     assertCanGrant(await this.actor(actor), await this.findRolesInOrg(roleIds, dto.orgId));
     // The plan's member limit (PLAN_LIMIT_REACHED); one place for Team and calendar imports alike.
@@ -106,6 +109,7 @@ export class UserService {
         await this.prisma.user.create({
           data: {
             ...fields,
+            phone,
             ...(workingHours ? { workingHours: toWorkingHoursJson(workingHours) } : {}),
             ...(serviceAreas ? { serviceAreas: cleanServiceAreas(serviceAreas) } : {}),
             password: await hashPassword(password),
@@ -119,7 +123,7 @@ export class UserService {
         }),
       );
     } catch (error) {
-      rethrowPrismaError(error, 'User');
+      rethrowUserError(error);
     }
 
     const credentialsEmail = await this.queueCredentials(user.id, {
@@ -200,7 +204,9 @@ export class UserService {
    * was a typo, whoever owns it could otherwise set a password and sign in as
    * the member. A member who never signed in gets a fresh invite at the new one.
    */
-  async update(id: string, orgId: string, { password, roleIds, workingHours, serviceAreas, ...dto }: UpdateUserDto, actor: AuthContext) {
+  async update(id: string, orgId: string, { password, roleIds, workingHours, serviceAreas, ...input }: UpdateUserDto, actor: AuthContext) {
+    // A new phone is stored in E.164, as on create, so the same number typed differently still counts as taken.
+    const dto = input.phone !== undefined ? { ...input, phone: storedPhone(input.phone) ?? input.phone } : input;
     const current = await this.prisma.user.findFirst({
       where: { id, orgId },
       select: {
@@ -226,6 +232,7 @@ export class UserService {
     if (serviceAreas !== undefined) assertMemberAreas(serviceAreas);
     // A live transfer rings their phone, so turning it on needs one even on an older member without it.
     if (dto.acceptsLiveTransfers && dto.phone === undefined) assertMemberPhone(current.phone);
+    if (dto.phone !== undefined && dto.phone !== current.phone) await this.assertPhoneFree(current.orgId, dto.phone, id);
 
     const newRoles = roleIds ? await this.findRolesInOrg(roleIds, current.orgId) : undefined;
     if (newRoles) assertCanGrant(by, newRoles);
@@ -295,7 +302,7 @@ export class UserService {
         return user;
       });
     } catch (error) {
-      rethrowPrismaError(error, 'User');
+      rethrowUserError(error);
     }
 
     if (passwordChangedAt) {
@@ -370,4 +377,29 @@ export class UserService {
       throw new ConflictException('An organization must keep at least one active owner');
     }
   }
+
+  /** One number, one member, in each organization (the database holds the same rule as a unique index). */
+  private async assertPhoneFree(orgId: string, phone: string | null, exceptUserId?: string) {
+    if (!phone) return;
+    const taken = await this.prisma.user.findFirst({
+      where: { orgId, phone, ...(exceptUserId ? { id: { not: exceptUserId } } : {}) },
+      select: { id: true },
+    });
+    if (taken) throw new ConflictException(PHONE_TAKEN);
+  }
+}
+
+const PHONE_TAKEN = 'This phone number is already used by another member.';
+
+/**
+ * A duplicate caught by the database rather than the checks above (two saves at the same moment):
+ * the same plain message the checks give, not "User with this organization_id, phone already exists".
+ */
+function rethrowUserError(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    const target = ([] as string[]).concat((error.meta?.target as string[] | string | undefined) ?? []).join(',');
+    if (target.includes('phone')) throw new ConflictException(PHONE_TAKEN);
+    if (target.includes('email')) throw new ConflictException('This email is already used by another account.');
+  }
+  rethrowPrismaError(error, 'User');
 }

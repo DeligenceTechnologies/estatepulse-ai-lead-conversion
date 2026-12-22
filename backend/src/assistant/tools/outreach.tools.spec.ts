@@ -8,7 +8,7 @@ const LEAD = 'lead-1';
 const SEQ = 'seq-1';
 const NOON_AUSTIN = new Date('2026-11-25T18:00:00Z');
 
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.read', 'lead.update', 'automation.read', 'automation.update'] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'lead.edit', 'lead.outreach', 'duplicate.merge', 'call_assistant.view', 'followup.view', 'call_assistant.edit', 'followup.create', 'followup.edit', 'followup.delete'] };
 
 const baseLead = {
   id: LEAD,

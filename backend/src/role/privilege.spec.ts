@@ -5,10 +5,10 @@ import { assertCanEditRole, assertCanGrant, assertCanManageMember, type Actor } 
 
 const owner: Actor = { isOwner: true, permissions: [] };
 /** A typical custom "Manager": runs the team, not billing or roles. */
-const manager: Actor = { isOwner: false, permissions: [P.USER_READ, P.USER_UPDATE, P.USER_CREATE, P.LEAD_READ, P.ROLE_READ, P.ROLE_UPDATE] };
+const manager: Actor = { isOwner: false, permissions: [P.USER_VIEW, P.USER_EDIT, P.USER_CREATE, P.LEAD_VIEW, P.ROLE_VIEW, P.ROLE_EDIT] };
 const ownerRole = { isSystem: true, permissions: [] };
 const agentRole = { isSystem: false, permissions: [P.ASSISTANT_USE] };
-const leadRole = { isSystem: false, permissions: [P.LEAD_READ] };
+const leadRole = { isSystem: false, permissions: [P.LEAD_VIEW] };
 const billingRole = { isSystem: false, permissions: [P.BILLING_MANAGE] };
 
 describe('who may hand out access', () => {
@@ -24,13 +24,13 @@ describe('who may hand out access', () => {
   });
 
   it('refuses access the giver does not hold, and names it', () => {
-    expect(() => assertCanGrant(manager, [billingRole])).toThrow(/don't have yourself: "Subscribe, change plan/);
-    expect(() => assertCanGrant(manager, [{ isSystem: false, permissions: [P.LEAD_READ, P.ROLE_CREATE] }])).toThrow(ForbiddenException);
+    expect(() => assertCanGrant(manager, [billingRole])).toThrow(/don't have yourself: "Change or cancel the plan/);
+    expect(() => assertCanGrant(manager, [{ isSystem: false, permissions: [P.LEAD_VIEW, P.ROLE_CREATE] }])).toThrow(ForbiddenException);
   });
 
   it('allows access the giver holds', () => {
     expect(() => assertCanGrant(manager, [leadRole])).not.toThrow();
-    expect(() => assertCanGrant(manager, [{ isSystem: false, permissions: [P.LEAD_READ, P.USER_READ] }])).not.toThrow();
+    expect(() => assertCanGrant(manager, [{ isSystem: false, permissions: [P.LEAD_VIEW, P.USER_VIEW] }])).not.toThrow();
   });
 
   it('never lets anyone but an Owner change or remove an Owner', () => {

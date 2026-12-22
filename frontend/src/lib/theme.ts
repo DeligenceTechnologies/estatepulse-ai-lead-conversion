@@ -40,10 +40,10 @@ export interface Appearance {
   buttonStyle: ButtonStyle;
 }
 
-/** In display order. Each has a matching [data-accent] block in theme.css (emerald is the default scale). */
+/** In display order. Each has a matching [data-accent] block in theme.css (teal is the default scale). */
 export const ACCENTS: { id: Accent; label: string; group: AccentGroup }[] = [
-  { id: 'emerald', label: 'Emerald', group: 'cool' },
   { id: 'teal', label: 'Teal', group: 'cool' },
+  { id: 'emerald', label: 'Emerald', group: 'cool' },
   { id: 'cyan', label: 'Cyan', group: 'cool' },
   { id: 'sky', label: 'Sky', group: 'cool' },
   { id: 'blue', label: 'Blue', group: 'cool' },
@@ -58,8 +58,13 @@ export const ACCENTS: { id: Accent; label: string; group: AccentGroup }[] = [
   { id: 'gold', label: 'Gold', group: 'warm' },
 ];
 
-/** Light until someone picks otherwise (index.html applies the same default before first paint). */
-export const DEFAULT_APPEARANCE: Appearance = { mode: 'light', accent: 'emerald', shape: 'rounded', buttonStyle: 'solid' };
+/** Light and teal (the logo's colour) until someone picks otherwise (index.html applies the same default before first paint). */
+export const DEFAULT_APPEARANCE: Appearance = { mode: 'light', accent: 'teal', shape: 'rounded', buttonStyle: 'solid' };
+/**
+ * Saved with every choice. Before version 2 the default was emerald, and any change (even dark mode)
+ * saved it, so an unversioned "emerald" was almost always the old default, not a pick: it becomes teal.
+ */
+const VERSION = 2;
 
 const KEY = 'ep_appearance';
 /** The old key, from when only light/dark could be chosen. */
@@ -78,7 +83,8 @@ function read(): Appearance {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const v = JSON.parse(raw) as Partial<Appearance>;
+      const v = JSON.parse(raw) as Partial<Appearance> & { v?: number };
+      if (v.v !== VERSION && v.accent === 'emerald') v.accent = 'teal';
       return {
         mode: pick(v.mode, MODES, DEFAULT_APPEARANCE.mode),
         accent: pick(
@@ -109,7 +115,7 @@ function apply(a: Appearance): void {
   const root = document.documentElement;
   root.dataset.theme = resolveTheme(a.mode);
   // The defaults are the bare stylesheet, so they carry no attribute.
-  if (a.accent === 'emerald') delete root.dataset.accent;
+  if (a.accent === 'teal') delete root.dataset.accent;
   else root.dataset.accent = a.accent;
   if (a.shape === 'rounded') delete root.dataset.shape;
   else root.dataset.shape = a.shape;
@@ -132,7 +138,7 @@ export function setAppearance(patch: Partial<Appearance>): void {
   state = { ...state, ...patch };
   apply(state);
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    localStorage.setItem(KEY, JSON.stringify({ ...state, v: VERSION }));
     localStorage.removeItem(LEGACY_KEY);
     localStorage.removeItem(LANDING_KEY);
   } catch {

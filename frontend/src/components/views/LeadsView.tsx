@@ -281,15 +281,19 @@ export const LeadsView: React.FC = () => {
   // Set when the reader takes leads: their own entry in the agent filter reads "Mine".
   const { user, can } = useAuth();
   // The permission the server checks on adding leads, not the Owner role: a custom role can reach this screen too.
-  const isOwner = can('lead.import');
+  // Add Leads: a lead by hand with lead.create, a file with import.upload (while file import is on).
+  // Without lead.view_all the server sends only the leads assigned to them: no agent filter then.
+  const wholeOffice = can('lead.view_all');
+  const canAdd = can('lead.create');
+  const canUpload = can('import.upload');
   // "Add Leads": one lead typed in by hand, or a file import where the server has it switched on.
   const [canImport, setCanImport] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   useEffect(() => {
-    if (isOwner) void fileImportEnabled().then(setCanImport);
-  }, [isOwner]);
+    if (canUpload) void fileImportEnabled().then(setCanImport);
+  }, [canUpload]);
   const {
     setSelectedLeadId,
     registerExternalLeads,
@@ -430,7 +434,7 @@ export const LeadsView: React.FC = () => {
 
   // Needs review: ticking and approving many at once. Approving is what the lead's own page does.
   const reviewing = selectedTab === 'review';
-  const canApprove = reviewing && can('lead.update');
+  const canApprove = reviewing && can('import.approve');
   const togglePicked = (id: string) =>
     setPicked((p) => {
       const next = new Set(p);
@@ -459,13 +463,14 @@ export const LeadsView: React.FC = () => {
           <p className="text-xs text-slate-400">
             {(() => {
               const total = stats?.total ?? rows.length;
-              return `${total.toLocaleString()} ${total === 1 ? 'lead' : 'leads'} from all your sources`;
+              const noun = total === 1 ? 'lead' : 'leads';
+              return wholeOffice ? `${total.toLocaleString()} ${noun} from all your sources` : `${total.toLocaleString()} ${noun} assigned to you`;
             })()}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          {isOwner && (
+          {(canAdd || canImport) && (
             <div
               className="relative"
               onBlur={(e) => {
@@ -480,6 +485,7 @@ export const LeadsView: React.FC = () => {
                   role="menu"
                   className="absolute right-0 mt-1 w-56 bg-slate-900 border border-slate-800 rounded-xl shadow-xl p-1 z-20 text-xs"
                 >
+{canAdd && (
                   <button
                     type="button"
                     role="menuitem"
@@ -495,6 +501,7 @@ export const LeadsView: React.FC = () => {
                       <span className="block text-2xs text-slate-500">Type in one person's details</span>
                     </span>
                   </button>
+                  )}
                   {canImport && (
                     <button
                       type="button"
@@ -599,7 +606,7 @@ export const LeadsView: React.FC = () => {
         {/* Search & Select dropdowns */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
 
-          <div className="md:col-span-6 relative">
+          <div className={`${wholeOffice ? 'md:col-span-6' : 'md:col-span-9'} relative`}>
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
@@ -633,6 +640,7 @@ export const LeadsView: React.FC = () => {
             </Select>
           </div>
 
+          {wholeOffice && (
           <div className="md:col-span-3">
             <Select
               value={agentFilter}
@@ -649,6 +657,7 @@ export const LeadsView: React.FC = () => {
               ))}
             </Select>
           </div>
+          )}
 
         </div>
 

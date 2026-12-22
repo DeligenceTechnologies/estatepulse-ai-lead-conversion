@@ -52,6 +52,18 @@ export interface ModelTurn {
    * history before them no longer matched (a deploy changed the system prompt or tools).
    */
   droppedThinkingBlocks?: number;
+  /**
+   * Whose key answered (set by the routed provider): PERSONAL_KEY requests are paid by the user to their
+   * provider, so they use none of the office's allowance. Absent = RealtyVA's key.
+   */
+  keyMode?: 'APP_KEY' | 'PERSONAL_KEY';
+}
+
+/** Who a request is for and what asked: decides whose API key answers it and is recorded with its usage. */
+export interface RequestContext {
+  orgId: string;
+  userId: string;
+  feature: 'virtual_assistant' | 'chat_summary';
 }
 
 export interface ModelRequest {
@@ -60,6 +72,8 @@ export interface ModelRequest {
   messages: StoredMessage[];
   onText: (delta: string) => void;
   signal: AbortSignal;
+  /** Absent (tests, staff tools): RealtyVA's key answers and nothing is recorded per user. */
+  context?: RequestContext;
 }
 
 export interface ModelProvider {

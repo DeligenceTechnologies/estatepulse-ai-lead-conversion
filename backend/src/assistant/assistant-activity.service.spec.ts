@@ -7,8 +7,8 @@ import { fakeRefs } from './tools/fake-refs.test';
 const ORG = 'org-1';
 const NOW = new Date('2026-11-26T12:00:00Z');
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000);
-const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.read', 'integration.read', 'integration.update'] };
-const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.update'] };
+const owner: AuthContext = { userId: 'owner-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['dashboard.view', 'lead.view', 'call.view', 'conversation.view', 'appointment.view', 'duplicate.view', 'integration.view', 'integration.connect', 'integration.disconnect', 'integration.phone_numbers'] };
+const agent: AuthContext = { userId: 'agent-1', organizationId: ORG, sessionId: 's', roleIds: [], permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] };
 
 const maria = { id: 'lead-1', firstName: 'Maria', lastName: 'Lopez' };
 const raj = { id: 'lead-2', firstName: 'Raj', lastName: 'Mehta' };
@@ -36,7 +36,7 @@ function setup(opts: { events?: object[]; booked?: object[]; canceled?: object[]
   };
   const labels: Record<string, string> = { hubspot: 'HubSpot', airtable: 'Airtable' };
   const apps = {
-    list: vi.fn(async (auth: AuthContext) => ({ apps: opts.apps ?? [], canReconnect: auth.permissions.includes('integration.update') })),
+    list: vi.fn(async (auth: AuthContext) => ({ apps: opts.apps ?? [], canReconnect: auth.permissions.includes('integration.connect') })),
     labelOf: (provider: string) => labels[provider] ?? provider,
   };
   return { prisma, apps, service: new AssistantActivityService(prisma as any, apps as any) };

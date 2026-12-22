@@ -24,8 +24,7 @@ const APP_VIEWS = [
   'consent_review',
   // Live API: leads that look like the same person, to merge or dismiss.
   'duplicates',
-  // An owner who also takes leads: their own working hours and calendar
-  // status, the same screen an agent sees. Live API.
+  // Live API: one's own working hours and calendar link (/agents/me/availability, availability.view).
   'my_availability',
   // Live API: the organization's roles and what each may do.
   'roles',
@@ -38,6 +37,8 @@ const APP_VIEWS = [
   'pricing',
   // Live API: requests to the RealtyVA team (/api/v1/support). Everyone may open it.
   'support',
+  // Live API: AI token usage, with which AI the office runs on (/v1/ai-usage, /v1/ai-settings).
+  'ai_usage',
 ] as const;
 
 export type AppView = (typeof APP_VIEWS)[number];
@@ -51,6 +52,10 @@ const RENAMED_VIEWS: Record<string, AppView> = {
   calendar_members: 'agents',
   // Team Availability was removed; old links land on Appointments.
   team_availability: 'appointments',
+  // The AI connection moved to Settings › Ask RealtyVA; its old page link lands on AI Usage.
+  ai_connection: 'ai_usage',
+  // The agent app's own page, from before agents and owners shared one app.
+  availability: 'my_availability',
 };
 
 const viewId = (pathname: string): string => pathname.replace(/^\/+|\/+$/g, '').replace(/-/g, '_');
@@ -62,14 +67,10 @@ export const viewForPath = (pathname: string): AppView | null => {
   return (APP_VIEWS as readonly string[]).includes(id) ? (id as AppView) : null;
 };
 
-/** Sections only the agent shell has; every other agent section is also an owner view. */
-const AGENT_ONLY_VIEWS: readonly string[] = ['availability'];
-
 /**
- * True when `pathname` is a section of the signed-in app, for either role.
+ * True when `pathname` is a section of the signed-in app.
  * Root uses it so a signed-out visitor on an unknown address gets "Page not
  * found" rather than the sign-in form: a sign-in form answering any made-up
  * URL is what a phishing kit looks like to Google Safe Browsing.
  */
-export const isAppPath = (pathname: string): boolean =>
-  viewForPath(pathname) !== null || AGENT_ONLY_VIEWS.includes(viewId(pathname));
+export const isAppPath = (pathname: string): boolean => viewForPath(pathname) !== null;

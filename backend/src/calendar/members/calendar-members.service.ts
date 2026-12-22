@@ -3,7 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { DEFAULT_WORKING_HOURS, type WorkingDay, type WorkingDayDto } from '@/common/utils/working-hours';
 import { isTimeZone } from '@/common/utils/zoned-time';
-import { DEFAULT_ROLES } from '@/role/permissions';
+import { LEAD_TAKER_ROLE_WHERE } from '@/lead/lead-scope';
 import { UserService } from '@/user/user.service';
 import { PROVIDER_LABEL, type CalendarMemberView, type WeeklySchedule, type WorkspaceRole } from '../calendar.types';
 import { CalendarAccessService } from '../connection/calendar-access.service';
@@ -101,14 +101,12 @@ export class CalendarMembersService {
     }
 
     const [agentRole, settings] = await Promise.all([
-      this.prisma.role.findFirst({
-        where: { orgId, isSystem: false, name: { equals: DEFAULT_ROLES.AGENT.name, mode: 'insensitive' } },
-        select: { id: true },
-      }),
+      // The first role that gets leads: the Agent role sign-up makes, unless the office changed it.
+      this.prisma.role.findFirst({ where: { orgId, ...LEAD_TAKER_ROLE_WHERE }, orderBy: { createdAt: 'asc' }, select: { id: true } }),
       this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { timezone: true, workingHours: true } }),
     ]);
     if (!agentRole) {
-      throw new ConflictException('This organization has no "Agent" role. Create it under Roles, then try again.');
+      throw new ConflictException('No role gets leads yet. Give a role "Get leads assigned" under Roles, then try again.');
     }
 
     const orgHours = (settings?.workingHours as unknown as WorkingDay[] | null | undefined) ?? null;

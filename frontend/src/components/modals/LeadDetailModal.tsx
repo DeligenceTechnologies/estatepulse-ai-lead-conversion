@@ -20,6 +20,7 @@ import {
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT, leadsApi, type LeadTimezone } from '../../api/client';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { TimezoneSelect } from '../common/TimezoneSelect';
 import { AssignAgentControl } from '../leads/AssignAgentControl';
 import { OutreachPauseControl } from '../leads/OutreachPauseControl';
@@ -176,6 +177,11 @@ export const LeadDetailModal: React.FC = () => {
 
   // The edit form, open over the dossier; `phone` puts the cursor on the phone number.
   const [editing, setEditing] = useState<{ focus?: 'phone' } | null>(null);
+  // Each action in the window behind its own permission (Leads, Import Review); the server checks the same.
+  const { can } = useAuth();
+  const canEdit = can('lead.edit');
+  const canOutreach = can('lead.outreach');
+  const canApprove = can('import.approve');
 
   // Where the lead is in its journey (strategy step vs follow-up), from the API.
   const [flow, setFlow] = useState<LeadFlow | null>(null);
@@ -364,7 +370,7 @@ export const LeadDetailModal: React.FC = () => {
 
           {/* Quick Action Buttons, lined up under the name (avatar width + gap). */}
           <div className="flex flex-wrap items-center gap-2 sm:pl-[3.875rem]">
-            {isLive && (
+            {isLive && canEdit && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -384,7 +390,7 @@ export const LeadDetailModal: React.FC = () => {
 
             {/* Only offered while the strategy has not started (a second enrol does nothing), the lead has
                 not withdrawn consent, and outreach is not paused. */}
-            {flow?.phase === 'not_started' && lead.consentStatus !== 'revoked' && !outreach?.paused && (
+            {canOutreach && flow?.phase === 'not_started' && lead.consentStatus !== 'revoked' && !outreach?.paused && (
               <Button
                 size="sm"
                 onClick={() => void startOutreach()}
@@ -543,7 +549,7 @@ export const LeadDetailModal: React.FC = () => {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {/* Approving a bad number only holds it again (NO_DIALABLE_PHONE): fix it first. */}
-                    {(lead.reviewReasons ?? []).some(isPhoneProblem) && (
+                    {canEdit && (lead.reviewReasons ?? []).some(isPhoneProblem) && (
                       <Button
                         variant="secondary"
                         size="sm"
@@ -554,9 +560,11 @@ export const LeadDetailModal: React.FC = () => {
                         Fix phone
                       </Button>
                     )}
-                    <Button size="sm" onClick={() => void approveReview()} loading={approving}>
-                      {approving ? 'Approving…' : 'Approve and start outreach'}
-                    </Button>
+                    {canApprove && (
+                      <Button size="sm" onClick={() => void approveReview()} loading={approving}>
+                        {approving ? 'Approving…' : 'Approve and start outreach'}
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}
@@ -586,12 +594,12 @@ export const LeadDetailModal: React.FC = () => {
                         }.`}
                     </div>
                   </div>
-                  {!tz.hasPhone && (
+                  {!tz.hasPhone && canEdit && (
                     <Button variant="secondary" size="sm" onClick={() => setEditing({ focus: 'phone' })} icon={<Phone />}>
                       {lead.phone ? 'Fix phone' : 'Add phone'}
                     </Button>
                   )}
-                  {tz.hasPhone && (
+                  {tz.hasPhone && canEdit && (
                     <div className="flex items-center gap-2 shrink-0">
                       <TimezoneSelect
                         id="lead-timezone"
@@ -642,7 +650,7 @@ export const LeadDetailModal: React.FC = () => {
               )}
 
               {/* Booking: the assigned agent's own event types, pre-filled for this lead. */}
-              {isLive && <LeadBookMeeting leadId={lead.id} agentKey={liveAgent?.id ?? null} booking={booking} />}
+              {isLive && canEdit && <LeadBookMeeting leadId={lead.id} agentKey={liveAgent?.id ?? null} booking={booking} />}
 
             </div>
           )}

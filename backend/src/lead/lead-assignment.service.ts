@@ -7,7 +7,7 @@ import { EventsBus } from '@/events/events.bus';
 import { ChatTakeoverService } from '@/telnyx/sms/chat-takeover.service';
 import { LeadAssignmentNotifier } from './lead-assignment-notifier.service';
 import { INACTIVE_STATUSES } from './lead-status';
-import { AGENT_ROLE_WHERE, fullName } from './lead-scope';
+import { LEAD_TAKER_ROLE_WHERE, fullName } from './lead-scope';
 
 export interface AssignedBy {
   actorType: Extract<ActorType, 'user' | 'ai'>;
@@ -65,7 +65,7 @@ export class LeadAssignmentService {
         const name = fullName(user.first_name, user.last_name);
 
         const takesLeads = await tx.user.count({
-          where: { id: userId, orgId, status: 'active', roles: { some: { role: AGENT_ROLE_WHERE } } },
+          where: { id: userId, orgId, status: 'active', roles: { some: { role: LEAD_TAKER_ROLE_WHERE } } },
         });
         if (!takesLeads) throw new AppError('CONFLICT', `${name} is not an active agent and cannot take leads`);
 

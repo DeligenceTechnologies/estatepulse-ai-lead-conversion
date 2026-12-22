@@ -98,8 +98,8 @@ const toSummary = (l: Summary) => ({
 const norm = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v).trim().toLowerCase());
 
 /**
- * The duplicates review queue and merge/undo. Merging needs lead.read (it moves history between
- * leads an assigned-only agent may not see) and lead.update.
+ * The duplicates review queue and merge/undo: an office-wide tool, so its pairs are every lead's, not
+ * only the caller's. Seeing them needs duplicate.view; merging, dismissing and undoing duplicate.merge.
  */
 @Controller('v1')
 export class DuplicatesController {
@@ -111,7 +111,7 @@ export class DuplicatesController {
 
   /** Pairs to review, strongest first, with both leads side by side and the suggested lead to keep. */
   @Get('duplicates')
-  @RequirePermissions(PERMISSIONS.LEAD_READ)
+  @RequirePermissions(PERMISSIONS.DUPLICATE_VIEW)
   async list(@CurrentAuth() auth: AuthContext, @Query() q: ListDuplicatesQuery) {
     const status = q.status ?? 'open';
     const where: Prisma.DuplicateCandidateWhereInput = {
@@ -156,7 +156,7 @@ export class DuplicatesController {
 
   /** Just the count, for the nav badge. */
   @Get('duplicates/count')
-  @RequirePermissions(PERMISSIONS.LEAD_READ)
+  @RequirePermissions(PERMISSIONS.DUPLICATE_VIEW)
   async count(@CurrentAuth() auth: AuthContext) {
     const open = await this.prisma.duplicateCandidate.count({
       where: { orgId: auth.organizationId, status: 'open', leadA: { mergedIntoId: null }, leadB: { mergedIntoId: null } },
@@ -167,7 +167,7 @@ export class DuplicatesController {
   /** Look for duplicates across the whole organization now, instead of waiting for the nightly scan. */
   @Post('duplicates/scan')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_READ, PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
   scan(@CurrentAuth() auth: AuthContext) {
     return this.scanner.scanOrg(auth.organizationId);
   }
@@ -178,7 +178,7 @@ export class DuplicatesController {
    */
   @Post('duplicates/:id/dismiss')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_READ, PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
   async dismiss(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     const orgId = auth.organizationId;
     await this.prisma.$transaction(async (tx) => {
@@ -196,7 +196,7 @@ export class DuplicatesController {
   /** Merge the pair, keeping `survivorId`. */
   @Post('duplicates/:id/merge')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_READ, PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
   async mergePair(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: MergePairDto) {
     const pair = await this.prisma.duplicateCandidate.findFirst({ where: { id, orgId: auth.organizationId, status: 'open' } });
     if (!pair) throw new AppError('NOT_FOUND', 'No such open duplicate suggestion.');
@@ -209,7 +209,7 @@ export class DuplicatesController {
 
   /** Open suggestions involving one lead, for the banner on its detail screen. */
   @Get('leads/:leadId/duplicates')
-  @RequirePermissions(PERMISSIONS.LEAD_READ)
+  @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async forLead(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string) {
     const rows = await this.prisma.duplicateCandidate.findMany({
       where: {
@@ -284,14 +284,14 @@ export class DuplicatesController {
   /** Merge any lead into this one (from the lead's own screen). */
   @Post('leads/:leadId/merge')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_READ, PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
   merge(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string, @Body() body: MergeLeadDto) {
     return this.merges.merge(auth.organizationId, leadId, body.mergeLeadId, { type: 'user', id: auth.userId }, ['Merged by hand']);
   }
 
   @Post('merges/:mergeId/undo')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(PERMISSIONS.LEAD_READ, PERMISSIONS.LEAD_UPDATE)
+  @RequirePermissions(PERMISSIONS.DUPLICATE_MERGE)
   undo(@CurrentAuth() auth: AuthContext, @Param('mergeId', ParseUUIDPipe) mergeId: string) {
     return this.merges.unmerge(auth.organizationId, mergeId, { type: 'user', id: auth.userId });
   }

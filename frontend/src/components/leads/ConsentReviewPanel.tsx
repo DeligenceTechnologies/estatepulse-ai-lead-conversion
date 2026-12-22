@@ -14,7 +14,7 @@ const plural = (n: number) => `${n} lead${n === 1 ? '' : 's'}`;
  * Leads added by hand without their consent box ticked, and leads the office's
  * consent setting holds until consent is on record. Nothing contacts them while
  * they wait here. "Mark consent given" makes them ordinary leads (a manual one
- * joins All Leads and the AI outreach starts; a held one's waiting step goes);
+ * joins Leads and the AI outreach starts; a held one's waiting step goes);
  * "Reject" closes them.
  */
 export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({ onTotal }) => {
@@ -52,7 +52,7 @@ export const ConsentReviewPanel: React.FC<{ onTotal: (n: number) => void }> = ({
       const ids = [...selected];
       if (what === 'approve') {
         const { approved } = await approveConsent(ids);
-        toast.success(`Consent recorded for ${plural(approved)}. They are in All Leads now and the AI outreach will start.`);
+        toast.success(`Consent recorded for ${plural(approved)}. They are in Leads now and the AI outreach will start.`);
       } else {
         const { rejected } = await rejectConsent(ids);
         toast.success(`Rejected ${plural(rejected)}. They will not be contacted.`);

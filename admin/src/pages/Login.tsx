@@ -2,6 +2,7 @@ import {Loader2, Lock, ShieldAlert, WifiOff} from 'lucide-react';
 import {Button} from '@/components/ui';
 import {WEBSITE_LOGIN_URL, WEBSITE_URL} from '@/lib/api';
 import {useApp} from '@/lib/app';
+import {BrandLogo} from '@/components/brand/BrandLogo';
 
 /**
  * What shows before the console: there is no sign-in form here. Staff sign in on the RealtyVA
@@ -54,6 +55,7 @@ export const Login = () => {
   return (
     <div className="flex min-h-full items-center justify-center p-6">
       <div className="anim-rise w-full max-w-sm">
+        <BrandLogo className="mb-8 h-9 w-auto" />
         <span className="mb-5 flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand-ink">{view.icon}</span>
         <h2 className="text-2xl font-bold tracking-tight text-fg">{view.title}</h2>
         <p className="mt-1.5 mb-6 text-sm text-fg-muted">{view.body}</p>

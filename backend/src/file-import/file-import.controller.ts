@@ -66,14 +66,14 @@ export class FileImportController {
   constructor(private readonly files: FileImportService) {}
 
   @Get('config')
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_VIEW)
   config() {
     return this.files.limits();
   }
 
   @Post('preview')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_UPLOAD)
   @UseInterceptors(upload())
   preview(@CurrentAuth() auth: AuthContext, @UploadedFile() file: UploadedFileLike | undefined, @Body() body: PreviewUploadDto) {
     return this.files.preview(auth.organizationId, file, parseMapping(body.mapping), body.sheet ?? null);
@@ -81,7 +81,7 @@ export class FileImportController {
 
   @Post('batches')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_UPLOAD)
   @UseInterceptors(upload())
   commit(@CurrentAuth() auth: AuthContext, @UploadedFile() file: UploadedFileLike | undefined, @Body() body: CommitUploadDto) {
     return this.files.commit(
@@ -98,13 +98,13 @@ export class FileImportController {
 
   @Delete('batches/:id')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_UPLOAD)
   remove(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.files.remove({ organizationId: auth.organizationId, userId: auth.userId }, id);
   }
 
   @Get('history')
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_VIEW)
   async history(@CurrentAuth() auth: AuthContext) {
     return { imports: await this.files.history(auth.organizationId) };
   }
@@ -117,21 +117,21 @@ export class ImportReviewController {
   constructor(private readonly reviews: ImportReviewService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_VIEW)
   list(@CurrentAuth() auth: AuthContext, @Query() q: ReviewQueryDto) {
     return this.reviews.list(auth.organizationId, q);
   }
 
   @Post('approve')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   approve(@CurrentAuth() auth: AuthContext, @Body() body: ApproveRowsDto) {
     return this.reviews.approve({ organizationId: auth.organizationId, userId: auth.userId }, body.rowIds, body.outreach);
   }
 
   @Post('reject')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEAD_IMPORT)
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   reject(@CurrentAuth() auth: AuthContext, @Body() body: RowIdsDto) {
     return this.reviews.reject({ organizationId: auth.organizationId, userId: auth.userId }, body.rowIds);
   }

@@ -12,13 +12,13 @@ export class OrganizationController {
   constructor(private readonly organizationService: OrganizationService) {}
 
   @Get(':id')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_READ)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_VIEW)
   findOne(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.organizationService.findOne(this.ownOrgId(auth, id));
   }
 
   @Patch(':id')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_EDIT)
   update(
     @CurrentAuth() auth: AuthContext,
     @Param('id', ParseUUIDPipe) id: string,
@@ -27,9 +27,9 @@ export class OrganizationController {
     return this.organizationService.update(this.ownOrgId(auth, id), updateOrganizationDto);
   }
 
-  /** Deletes the whole organization (every lead, call and member): an Owner only, with their password. */
+  /** Deletes the whole organization (every lead, call and member): organization.delete, with their password. */
   @Delete(':id')
-  @RequirePermissions(PERMISSIONS.ORGANIZATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.ORGANIZATION_DELETE)
   remove(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeleteOrganizationDto) {
     return this.organizationService.remove(this.ownOrgId(auth, id), auth.userId, dto.password);
   }

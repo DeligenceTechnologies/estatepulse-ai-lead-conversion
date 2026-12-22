@@ -24,7 +24,7 @@ export interface KnowledgeSuggestionView {
 }
 
 /** Whether this user may change the office's Knowledge themselves (the Knowledge card's own rule). */
-export const canEditKnowledge = (auth: AuthContext): boolean => auth.permissions.includes(PERMISSIONS.AUTOMATION_UPDATE);
+export const canEditKnowledge = (auth: AuthContext): boolean => auth.permissions.includes(PERMISSIONS.CALL_ASSISTANT_EDIT);
 
 /**
  * Office Knowledge written from Ask RealtyVA. Someone who may edit Knowledge adds a fact at once;

@@ -93,13 +93,13 @@ export class CallToolsSettingsController {
   constructor(private readonly tools: CallToolsService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_READ)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
     return this.tools.status(auth.organizationId);
   }
 
   @Put()
-  @RequirePermissions(PERMISSIONS.AUTOMATION_UPDATE)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   update(@CurrentAuth() auth: AuthContext, @Body() body: UpdateCallToolsDto) {
     return this.tools.update(auth.organizationId, body);
   }

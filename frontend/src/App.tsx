@@ -8,7 +8,7 @@ import { Navigate } from 'react-router-dom';
 import { AppProvider, pathForView, useApp, type AppView } from './context/AppContext';
 import { useAuth } from './context/AuthContext';
 import { canOpenView, firstOpenView } from './lib/access';
-import { useOwnerNav } from './components/layout/Sidebar';
+import { useAppNav } from './components/layout/Sidebar';
 import { AppShell } from './components/layout/AppShell';
 
 // Views.
@@ -27,6 +27,7 @@ import { ConversationsView } from './components/views/ConversationsView';
 import { FollowUpsView } from './components/views/FollowUpsView';
 import { RolesView } from './components/views/RolesView';
 import { SettingsView } from './components/views/SettingsView';
+import { AiUsageView } from './components/views/AiUsageView';
 import { PricingView } from './components/views/PricingView';
 import { SupportView } from './components/views/SupportView';
 import { AgentAvailability } from './components/agent/AgentAvailability';
@@ -36,13 +37,13 @@ import { LeadDetailModal } from './components/modals/LeadDetailModal';
 
 const AppContent: React.FC = () => {
   const { activeView, setActiveView } = useApp();
-  const { permissions } = useAuth();
-  const navGroups = useOwnerNav();
+  const { access } = useAuth();
+  const navGroups = useAppNav();
 
-  // A page whose API this person may not call (a bookmark, an old link, the default /dashboard for
-  // someone without lead.read) opens the first page they can use instead of a "no permission" error.
-  if (!canOpenView(activeView, permissions)) {
-    return <Navigate to={pathForView(firstOpenView(permissions))} replace />;
+  // A page whose API this person may not call (a bookmark, an old link) opens the first page they
+  // can use instead of a "no permission" error.
+  if (!canOpenView(activeView, access)) {
+    return <Navigate to={pathForView(firstOpenView(access))} replace />;
   }
 
   return (
@@ -68,6 +69,7 @@ const AppContent: React.FC = () => {
         {activeView === 'settings' && <SettingsView />}
         {activeView === 'pricing' && <PricingView />}
         {activeView === 'support' && <SupportView />}
+        {activeView === 'ai_usage' && <AiUsageView />}
       </AppShell>
 
       {/* Global Modals */}

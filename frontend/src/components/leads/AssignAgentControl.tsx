@@ -32,10 +32,10 @@ type Assignable = OrganizationMember & { profileId: string };
  * boundary. A paused owner (not taking new leads) stays selectable — pausing
  * stops AUTOMATIC routing, and a hand-assignment is the owner's explicit call.
  *
- * Owner-only. The route answers an agent with 403 regardless.
+ * Only with lead.assign; the route answers anyone else 403 regardless.
  */
 export const AssignAgentControl: React.FC<Props> = ({ leadId, current, onAssigned }) => {
-  const { role, user } = useAuth();
+  const { can, user } = useAuth();
   const { setActiveView, setSelectedLeadId } = useApp();
   const [open, setOpen] = useState(false);
   const [members, setMembers] = useState<Assignable[] | null>(null);
@@ -85,7 +85,7 @@ export const AssignAgentControl: React.FC<Props> = ({ leadId, current, onAssigne
     };
   }, [open]);
 
-  if (role !== 'owner') return null;
+  if (!can('lead.assign')) return null;
 
   const choose = async (m: Assignable): Promise<void> => {
     setSavingId(m.profileId);

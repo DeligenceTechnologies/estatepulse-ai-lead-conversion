@@ -49,7 +49,7 @@ export class SupportService {
   ) {}
 
   private scope(auth: AuthContext): Prisma.SupportTicketWhereInput {
-    return auth.permissions.includes(PERMISSIONS.ORGANIZATION_UPDATE) ? { orgId: auth.organizationId } : { orgId: auth.organizationId, requesterId: auth.userId };
+    return auth.permissions.includes(PERMISSIONS.ORGANIZATION_EDIT) ? { orgId: auth.organizationId } : { orgId: auth.organizationId, requesterId: auth.userId };
   }
 
   private async find(auth: AuthContext, id: string): Promise<SupportTicket> {
@@ -80,7 +80,7 @@ export class SupportService {
         mine: t.requesterId === auth.userId,
       })),
       ...counts,
-      seesWholeOffice: auth.permissions.includes(PERMISSIONS.ORGANIZATION_UPDATE),
+      seesWholeOffice: auth.permissions.includes(PERMISSIONS.ORGANIZATION_EDIT),
     };
   }
 

@@ -2,7 +2,7 @@ import { apiFetch } from '../lib/api';
 
 /**
  * Consent Review: leads added by hand without their consent box ticked (they are
- * not called or texted, and stay out of All Leads), and leads the office's consent
+ * not called or texted, and stay out of Leads), and leads the office's consent
  * setting holds back until their consent is on record. Each waits until the owner
  * records the consent or rejects them.
  */
