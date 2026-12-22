@@ -11,6 +11,7 @@ import { EmailContentDto, SendEmailDto, WriteEmailDto } from './dto/email.dto';
 import { CheckAiModelDto, CreateAiPriceDto, SetOrgAiBudgetDto, UpdateAiPriceDto, UpdateAiSettingsDto } from './dto/ai.dto';
 import { AdminActivityService, SECURITY_KINDS, SECURITY_PAGE_SIZES } from './admin-activity.service';
 import { AdminDemoCallsService, DEMO_PAGE_SIZES, DEMO_STATUSES, type DemoStatus } from './admin-demo-calls.service';
+import { DemoTranscriptService } from '@/demo-call/demo-transcript.service';
 import { AdminOrganizationsService, ORG_PAGE_SIZES, ORG_SORTS, ORG_STATUSES, type OrgSort, type OrgStatusFilter } from './admin-organizations.service';
 import { AdminSearchService, SEARCH_MAX } from './admin-search.service';
 import {
@@ -41,6 +42,7 @@ export class AdminController {
     private readonly dashboard: AdminDashboardService,
     private readonly searcher: AdminSearchService,
     private readonly demoCalls: AdminDemoCallsService,
+    private readonly demoTranscripts: DemoTranscriptService,
     private readonly telnyx: AdminTelnyxService,
     private readonly activity: AdminActivityService,
     private readonly organizations: AdminOrganizationsService,
@@ -124,6 +126,12 @@ export class AdminController {
       days: days === undefined || days === '' || days === 'all' ? null : parseRange(days),
       tz: knownZone(tz),
     });
+  }
+
+  /** What was said on one demo call, oldest line first. Works while the call is still going. */
+  @Get('demo-calls/requests/:id/transcript')
+  demoCallTranscript(@Param('id', ParseUUIDPipe) id: string) {
+    return this.demoTranscripts.read(id);
   }
 
   /** Website traffic, account activity and the security status. Same `days` and `tz` as the dashboard. */

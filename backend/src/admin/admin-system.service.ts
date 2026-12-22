@@ -86,6 +86,7 @@ const JOBS: JobMeta[] = [
   { key: 'assistant-retention', label: 'Assistant chat clean-up', purpose: 'Deletes assistant chats past their keep period.', everyMs: 6 * HOUR, enabled: () => true },
   { key: 'support-auto-close', label: 'Support auto-close', purpose: 'Closes solved support requests after 7 quiet days.', everyMs: HOUR, enabled: () => true },
   { key: 'duplicate-scan', label: 'Duplicate scan', purpose: 'Finds duplicate leads in every office, nightly.', everyMs: DAY, enabled: () => true },
+  { key: 'demo-transcripts', label: 'Demo call transcripts', purpose: 'Saves homepage demo transcripts that were missed right after the call.', everyMs: HOUR, enabled: (c) => set(c, 'DEMO_TELNYX_API_KEY') },
   { key: 'site-activity-prune', label: 'Site activity clean-up', purpose: 'Deletes old site visits and security events, nightly.', everyMs: DAY, enabled: () => true },
 ];
 

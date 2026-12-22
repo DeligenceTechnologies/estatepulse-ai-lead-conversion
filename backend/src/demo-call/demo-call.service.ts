@@ -27,6 +27,7 @@ import {
 } from './demo-scenarios';
 import { DemoToolsService } from './demo-tools.service';
 import { DemoCallLogService, type DemoRefusal, type DemoVisitor } from './demo-call-log.service';
+import { DemoTranscriptService } from './demo-transcript.service';
 
 const DAY_SECS = 86_400;
 const UNAVAILABLE = 'The demo call is not available right now. Please try again later.';
@@ -85,7 +86,7 @@ class DemoRefused extends AppError {
 
 /**
  * The homepage's "Call me now". Runs entirely on RealtyVA's own Telnyx account from the environment
- * (DEMO_TELNYX_*): no organization, no lead, nothing stored but the rate limits and the live call's
+ * (DEMO_TELNYX_*): no organization and no lead; Redis holds the rate limits and the live call's
  * tool session. The visitor picks a scenario (demo_scenarios: DemoScenarioService); every scenario
  * rings from the same number with the same assistant, and only that call's greeting, instructions
  * and tools change (demoAssistantOverrides, handed to ai_assistant_start). The tools answer at
@@ -102,7 +103,8 @@ class DemoRefused extends AppError {
  *  - each call ends after MAX_CALL_SECS.
  *
  * Every request, refused or dialed, is also written to demo_call_requests (DemoCallLogService) for
- * the admin console; that bookkeeping can never fail a request.
+ * the admin console; that bookkeeping can never fail a request. After an answered call, what was said
+ * is saved too (DemoTranscriptService).
  */
 @Injectable()
 export class DemoCallService {
@@ -118,6 +120,7 @@ export class DemoCallService {
     private readonly scenarios: DemoScenarioService,
     private readonly tools: DemoToolsService,
     @Optional() private readonly history?: DemoCallLogService,
+    @Optional() private readonly transcripts?: DemoTranscriptService,
   ) {}
 
   /** The scenarios the homepage form offers, in order; the first is its default. */
@@ -220,6 +223,7 @@ export class DemoCallService {
     const at = eventTime(body.data?.occurred_at);
     if (type === 'call.hangup' && ccid && state) {
       await this.history?.ended({ id: state.rid, callControlId: ccid }, body.data?.payload?.hangup_cause, at);
+      this.transcripts?.saveSoon({ id: state.rid, callControlId: ccid });
       return;
     }
     if (type !== 'call.answered' || !ccid || !state) return;
