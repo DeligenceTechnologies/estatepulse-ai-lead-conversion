@@ -34,6 +34,8 @@ export function stepBlocker(f: StepBlockerFacts): string | null {
     const refused = contactOnlyRefusal(f.lead.phone, f.channel) ?? destinationRefusal(f.lead.phone, f.countries);
     // An undialable number is the time zone's to say ("no usable phone"), as in the runner. Unlike the
     // other blocks this one does not wait: on the step's day the runner ends the sequence (and flags the lead).
+    // Test mode only holds the step (the runner waits on it), so it says so and nothing more.
+    if (refused?.kind === 'test_only') return refused.reason;
     if (refused && refused.kind !== 'invalid') return `${refused.reason}. Unless that changes first, the sequence ends at this step`;
   }
   const window = nextLeadContactAt(leadZone(f.lead), f.rules, f.now);

@@ -31,6 +31,8 @@ import { isTelnyxKeyRejected } from '@/telnyx/telnyx-api';
 const SUSPENDED_RECHECK_MS = 30 * 60_000;
 /** The hold logged on the lead (once a day) while the office cannot send the step; not "Step held —", which heldTooLong reads as a time-zone hold. */
 const SENDER_HOLD = 'Step waits —';
+/** How often a step held only by test mode (CONTACT_ONLY_NUMBERS) looks again. */
+const TEST_ONLY_RECHECK_MS = 60 * 60_000;
 
 interface ClaimedEnrollment {
   id: string;
@@ -286,6 +288,13 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       }
       // A premium-rate number, or one in a country the office does not contact, ends the sequence once.
       const refused = lead.phone ? await orgDestinationRefusal(this.prisma, row.organization_id, lead.phone, step.actionType) : null;
+      // Test mode (CONTACT_ONLY_NUMBERS) keeps this server from the number: the step waits, as it would
+      // for any setup, and the sequence is never ended or flagged for it. Only a server set up for
+      // testing has the list, and the leads of every office in its database are left as they were.
+      if (refused?.kind === 'test_only') {
+        this.logger.debug(`enrolment ${row.id}: step ${row.current_step} waits: ${refused.reason}`);
+        return void (await this.deferTo(row, new Date(Date.now() + TEST_ONLY_RECHECK_MS)));
+      }
       if (refused && refused.kind !== 'invalid') {
         if (isJunkRefusal(refused)) await this.activity.markInvalid(row.lead_id, `Invalid number: ${refused.reason}`);
         await this.finish(row, EnrollmentStatus.stopped, 'number_not_allowed', this.prisma, refused.reason);
@@ -442,10 +451,21 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   /** A lead texting with the AI is not sent the next step until the chat has been quiet as long as the organization set: deferred to then. */
+  /**
+   * Whose texts are the lead's: this record's, and those of any other record in the office with the
+   * same number (two form fills that were never merged). A reply lands on one record only (the newest
+   * with the number), yet it is the same person: the "no reply yet" checks, the chat wait and the
+   * close-out all count it, so the older record never texts "no reply yet" in the middle of a chat (S10).
+   */
+  private async textsFrom(row: ClaimedEnrollment): Promise<Prisma.MessageWhereInput> {
+    const lead = await this.prisma.lead.findFirst({ where: { id: row.lead_id, orgId: row.organization_id }, select: { normalizedPhone: true } });
+    return lead?.normalizedPhone ? { lead: { orgId: row.organization_id, normalizedPhone: lead.normalizedPhone } } : { leadId: row.lead_id };
+  }
+
   private async chatBusy(row: ClaimedEnrollment, quietMs: number): Promise<boolean> {
     if (quietMs <= 0) return false;
     const lastReply = await this.prisma.message.findFirst({
-      where: { leadId: row.lead_id, channel: 'sms', direction: 'inbound' },
+      where: { ...(await this.textsFrom(row)), channel: 'sms', direction: 'inbound' },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
@@ -519,6 +539,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
   ): Promise<JourneyFacts & { callOpen: boolean; lastCallScored: boolean; lastCallEndedAt: Date | null }> {
     const since = new Date(row.enrolled_at);
     const holdFrom = new Date(Date.now() - CALL_HOLD_MAX_MS);
+    const from = await this.textsFrom(row);
     const [latest, queued, reply, lastStep] = await Promise.all([
       this.prisma.call.findFirst({
         where: { leadId: row.lead_id, createdAt: { gte: since } },
@@ -531,7 +552,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
         orderBy: { createdAt: 'desc' },
         select: { createdAt: true, payload: true },
       }),
-      this.prisma.message.findFirst({ where: { leadId: row.lead_id, channel: 'sms', direction: 'inbound', createdAt: { gte: since } }, select: { id: true } }),
+      this.prisma.message.findFirst({ where: { ...from, channel: 'sms', direction: 'inbound', createdAt: { gte: since } }, select: { id: true } }),
       this.prisma.leadEvent.findFirst({
         where: { leadId: row.lead_id, source: 'followup', type: { in: ['step_sent', 'step_skipped', 'step_failed'] }, createdAt: { gte: since } },
         orderBy: { createdAt: 'desc' },
@@ -539,7 +560,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       }),
     ]);
     const textedSinceLastCall = latest
-      ? (await this.prisma.message.findFirst({ where: { leadId: row.lead_id, channel: 'sms', direction: 'inbound', createdAt: { gte: latest.createdAt } }, select: { id: true } })) !== null
+      ? (await this.prisma.message.findFirst({ where: { ...from, channel: 'sms', direction: 'inbound', createdAt: { gte: latest.createdAt } }, select: { id: true } })) !== null
       : false;
     const live = !!latest && (latest.status === CallStatus.ringing || latest.status === CallStatus.in_progress) && latest.createdAt >= holdFrom;
     // A call we queued that has not been placed yet (waiting for a slot, quiet hours or the redial gap).

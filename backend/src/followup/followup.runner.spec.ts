@@ -733,6 +733,30 @@ describe('FollowupRunner failed texts (SMS08)', () => {
     expect(s.activity.recordSms).not.toHaveBeenCalled();
   });
 
+  it('counts a reply that landed on another record with the same number: no "no reply yet" text mid-chat (S10)', async () => {
+    const s = setup([smsStep('one'), { ...smsStep('nudge'), onlyIf: { noReply: true } }], 2);
+    s.prisma.message.findFirst.mockImplementation(async (args: any) =>
+      args?.where?.direction === 'inbound' && args.where.lead?.normalizedPhone === '+12895550100' && args.where.lead?.orgId === 'org-1' ? { id: 'm-other-record', createdAt: new Date(NOW.getTime() - 3 * 3_600_000) } : null,
+    );
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.events()).toContainEqual(expect.objectContaining({ type: 'step_skipped' }));
+  });
+
+  it('a step only test mode keeps from the number waits; the sequence is not ended or flagged (test servers)', async () => {
+    const s = setup([smsStep('one'), smsStep('two')], 1);
+    vi.stubEnv('CONTACT_ONLY_NUMBERS', '+15125550101');
+    try {
+      await s.execute();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(enrolment(s)).toEqual([{ nextActionAt: new Date(NOW.getTime() + 60 * 60_000), attempts: 0, lockedBy: null, lockedAt: null }]);
+    expect(s.followup.flagIfNothingRuns).not.toHaveBeenCalled();
+    expect(s.write).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'stopped' }) }));
+  });
+
   it('opts out a number Telnyx says replied STOP, and goes no further', async () => {
     const s = setup([smsStep('one'), smsStep('two')], 1);
     s.sms.sendSms.mockRejectedValueOnce(new OptedOutError('Telnyx refused the text: this number replied STOP to us (40300)'));

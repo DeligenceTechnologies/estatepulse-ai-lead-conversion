@@ -48,6 +48,7 @@ import { formatDateTime } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
 import { Select } from '../common/Select';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { SendLineNoteIfBlocked } from '../common/SendLineNote';
 import { rejoinLine, rejoinsOnApprove, reviewApprovalsMessage } from '../../utils/leadReview';
 
 /**
@@ -1077,6 +1078,7 @@ export const LeadsView: React.FC = () => {
           onDone={() => setConfirmApprove(false)}
         >
           <p>Your new-lead outreach starts for them: the AI calls and texts them within your contact hours.</p>
+          <SendLineNoteIfBlocked after="They are approved now, and calls and texts start once it is connected." onNavigate={() => setConfirmApprove(false)} />
           {rejoining > 0 && <p>{rejoinLine(rejoining, picked.size)}</p>}
           <p className="text-slate-400">A lead without a phone number that can be called, or one that asked not to be contacted, stays paused.</p>
         </ConfirmDialog>

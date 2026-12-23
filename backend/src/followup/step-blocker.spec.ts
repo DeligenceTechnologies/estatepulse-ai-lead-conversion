@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONSENT_POLICY } from '@/compliance/outbound-gate';
 import { NO_ACCOUNT_HOLD, NO_ASSISTANT_HOLD, NO_NUMBER_HOLD, READY, readinessOf } from '@/telnyx/sender-readiness';
 import { executionPhase } from './execution-state';
@@ -70,6 +70,17 @@ describe('stepBlocker: why the next step cannot go, known on the day the lead jo
   it('consent the office requires and the lead has none of', () => {
     const policy = { ...DEFAULT_CONSENT_POLICY, voice: 'recorded' as const };
     expect(stepBlocker(facts({ policy }, { consentStatus: 'pending' }))).toMatch(/consent on record/);
+  });
+
+  it('test mode (CONTACT_ONLY_NUMBERS) only holds the step, and says nothing about the sequence ending', () => {
+    vi.stubEnv('CONTACT_ONLY_NUMBERS', '+15125550101');
+    try {
+      const said = stepBlocker(facts({}, {}));
+      expect(said).toMatch(/^Test mode/);
+      expect(said).not.toMatch(/sequence ends/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('a country the office does not contact', () => {

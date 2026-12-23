@@ -49,3 +49,12 @@ describe('FollowupService.contactSlot', () => {
     expect(s.prisma.leadEvent.count).toHaveBeenCalledWith({ where: expect.objectContaining({ leadId: 'lead-2' }) });
   });
 });
+
+describe('FollowupService.guardrailsFor', () => {
+  it("never falls back to no rules when the office's settings cannot be read: the step waits for its next try (S11)", async () => {
+    const s = setup({ normalizedPhone: null }, 0);
+    const strategies = { getStrategy: vi.fn(async () => Promise.reject(new Error("Can't reach database server"))) };
+    const service = new FollowupService(s.prisma as any, strategies as any, {} as any);
+    await expect(service.guardrailsFor('org-1')).rejects.toThrow("Can't reach database server");
+  });
+});

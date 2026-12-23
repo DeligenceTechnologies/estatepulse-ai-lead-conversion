@@ -24,14 +24,17 @@ import { SequenceBuilder } from '../followups/SequenceBuilder';
 import { EnrollmentDrawer } from '../followups/EnrollmentDrawer';
 import { StatusPill, StepProgress } from '../followups/EnrollmentParts';
 import { AddToSequence } from '../followups/AddToSequence';
+import { startTodayLabel } from '../followups/LaunchDialog';
 import {
   archiveSequence,
   getSenderReadiness,
   listEnrollments,
   listNotRunning,
   listSequences,
+  matchingLeads,
   readinessNotice,
   sequencePhase,
+  startMatchingLeads,
   stopEnrollment,
   stopReasonLabel,
   TRIGGER_LABELS,
@@ -384,10 +387,28 @@ export const FollowUpsView: React.FC = () => {
           : `“${seq.name}” is paused. No new leads join, and leads in it wait until it is live again.`,
       );
       refreshAll();
+      if (next === 'active') void offerWaitingLeads(seq);
     } catch (e) {
       toast.error(messageFor(e));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  // Leads that landed in its categories while it was off never join by themselves (they join when they
+  // land, S1): back on, it offers to start them, as Launch does.
+  const offerWaitingLeads = async (seq: Sequence) => {
+    try {
+      const matching = await matchingLeads(seq.enrollTriggers, seq.id);
+      const offer = startTodayLabel(matching);
+      if (!offer.available) return;
+      if (!(await confirmToast(`${offer.text.replace(/^Also start/, 'Start')}? They are in Follow-up with no sequence running for them. They begin at its first step, in their contact hours.`, 'Start them')))
+        return;
+      const r = await startMatchingLeads(seq.id);
+      toast.success(r.enrolled > 0 ? `Started ${r.enrolled} ${r.enrolled === 1 ? 'lead' : 'leads'} on “${seq.name}”.` : 'No lead could start: they are already in a sequence or cannot be contacted.');
+      refreshAll();
+    } catch (e) {
+      toast.error(messageFor(e));
     }
   };
 

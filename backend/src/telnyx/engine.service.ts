@@ -49,6 +49,8 @@ export { ZONE_HELD_REVIEW } from '@/common/utils/quiet-hours';
 
 /** While the organization has nothing to send from, a step looks again this often. */
 export const SENDER_RECHECK_MS = 60_000;
+/** How often a step held only by test mode (CONTACT_ONLY_NUMBERS) looks again. */
+const TEST_ONLY_RECHECK_MS = 60 * 60_000;
 /** Shown on the lead while its outreach waits for the organization's setup, in the owner's words. */
 export const NO_SENDER_HOLD = NO_NUMBER_HOLD;
 
@@ -606,6 +608,13 @@ export class EngineService implements OnModuleDestroy {
     // A premium-rate number, or one in a country the office does not contact, ends the strategy once rather
     // than failing at every step. A number nobody can dial goes the usual way (the time-zone hold).
     const refused = lead.phone ? await orgDestinationRefusal(this.prisma, e.orgId, lead.phone, step.channel) : null;
+    // Test mode (CONTACT_ONLY_NUMBERS) keeps this server from the number: the step waits and the strategy
+    // is never ended for it, so a test server leaves the leads of other offices in its database alone.
+    if (refused?.kind === 'test_only') {
+      this.logger.debug(`lead ${e.leadId}: strategy step waits: ${refused.reason}`);
+      this.later(e, () => this.fireStep(e, step, office, guardrails, heldSince), TEST_ONLY_RECHECK_MS);
+      return;
+    }
     if (refused && refused.kind !== 'invalid') {
       this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: refused.reason });
       if (isJunkRefusal(refused)) await this.activity.markInvalid(e.leadId, `Invalid number: ${refused.reason}`);

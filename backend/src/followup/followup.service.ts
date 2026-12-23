@@ -24,7 +24,7 @@ import { consentPolicyOf, type ConsentPolicy } from '@/compliance/outbound-gate'
 import { LIFECYCLE_EVENT, executionPhase, stopReasonText } from './execution-state';
 import { fullName } from '@/lead/lead-scope';
 import { StrategyStoreService } from '@/telnyx/strategy-store.service';
-import { contactOnlyRefusal, destinationRefusal, orgContactCountries } from '@/telnyx/destinations';
+import { destinationRefusal, orgContactCountries } from '@/telnyx/destinations';
 import { CallQueue } from '@/telnyx/calls/call.queue';
 import { TelnyxCredentialsService } from '@/telnyx/telnyx-credentials.service';
 import { READY, senderReadiness, type SenderReadiness } from '@/telnyx/sender-readiness';
@@ -304,6 +304,8 @@ export function matchingWhere(orgId: string, triggers: SequenceTrigger[], sequen
     consentStatus: { not: ConsentStatus.revoked },
     // Nothing to text or call without one (enrollLeads skips it), so it is not counted as starting.
     phone: { not: null },
+    // A copy merged into another lead is hidden: the person is counted, and started, once (S5).
+    mergedIntoId: null,
     AND: [
       { OR: [{ callbackAt: null }, { callbackAt: { lte: now } }] },
       { OR: situations },
@@ -401,7 +403,8 @@ export class FollowupService {
    */
   private refusalFor(phone: string | null, channel: 'sms' | 'voice', countries: readonly string[]): string | null {
     if (!phone) return null;
-    const refused = contactOnlyRefusal(phone, channel) ?? destinationRefusal(phone, countries);
+    // Test mode does not refuse a lead: its steps only wait on a server set up for testing (the runner).
+    const refused = destinationRefusal(phone, countries);
     return refused && refused.kind !== 'invalid' ? refused.reason : null;
   }
 
@@ -421,9 +424,12 @@ export class FollowupService {
   }
 
   async guardrailsFor(orgId: string): Promise<Guardrails> {
+    // A failed read throws, never falls back to "no rules": consent, limits and quiet hours are the
+    // office's compliance settings, and a step sent without them could break the law. The runner takes
+    // the error as a passing one and the step waits for its next try (S11).
     const [settings, strategy] = await Promise.all([
       this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { timezone: true } }),
-      this.strategies.getStrategy(orgId).catch(() => null),
+      this.strategies.getStrategy(orgId),
     ]);
     const g = (strategy?.guardrails ?? {}) as { respectQuietHours?: boolean; quietHours?: QuietHours; skipDays?: unknown; limits?: unknown; consent?: unknown };
     return {

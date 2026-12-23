@@ -4,6 +4,7 @@ import { SheetError, SheetModal } from '../common/SheetModal';
 import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem } from './OutreachPicker';
 import { Button } from '../common/Button';
 import { rejoinLine } from '../../utils/leadReview';
+import { SendLineNote, useNoSendLine } from '../common/SendLineNote';
 
 /**
  * Approve, and choose what happens next: call now, call from a time in a chosen
@@ -24,6 +25,10 @@ export const ApproveOutreachModal: React.FC<{
   onConfirm: (choice: OutreachChoice) => void;
 }> = ({ count, flaggedLeftOut, rejoining = 0, config, busy, error, onClose, onConfirm }) => {
   const [launch, setLaunch] = useState(() => initialLaunch(config));
+  // Nothing can be sent yet (no phone line, a refused key, the office on hold): "call now" would only
+  // promise calls that wait, so it is not offered; a schedule or Save only still is (C8).
+  const noLine = useNoSendLine();
+  const nowBlocked = noLine !== null && launch.mode === 'now';
 
   return (
     <SheetModal title={`Approve ${count} lead${count === 1 ? '' : 's'}`} subtitle="Choose what happens once they are approved." onClose={busy ? () => undefined : onClose}>
@@ -46,6 +51,8 @@ export const ApproveOutreachModal: React.FC<{
         {launch.mode !== 'save' && rejoining > 0 && <div className="text-slate-300">{rejoinLine(rejoining, count)}</div>}
       </div>
 
+      {noLine && <SendLineNote block={noLine} after="You can still schedule them or save them for later." onNavigate={onClose} />}
+
       {error && <SheetError message={error} />}
 
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -53,7 +60,12 @@ export const ApproveOutreachModal: React.FC<{
         <Button variant="secondary" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
-        <Button disabled={launchProblem(launch) !== null} loading={busy} onClick={() => onConfirm(launchChoice(launch))}>
+        <Button
+          disabled={launchProblem(launch) !== null || nowBlocked}
+          title={nowBlocked ? 'No phone line can call yet: schedule them or save them for later' : undefined}
+          loading={busy}
+          onClick={() => onConfirm(launchChoice(launch))}
+        >
           {launch.mode === 'now'
             ? 'Approve and call now'
             : launch.mode === 'scheduled'
