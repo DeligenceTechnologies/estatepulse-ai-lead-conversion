@@ -20,6 +20,7 @@ import { hasUpcomingMeeting } from '@/lead/upcoming-meeting';
 import { CALL_QUEUE, CallJob } from '@/queue/queue.constants';
 import { ActivityService } from '../activity.service';
 import { NumberNotAllowedError } from '../destinations';
+import { isTelnyxKeyRejected } from '../telnyx-api';
 import { VoiceService, WEBHOOK_UNREACHABLE } from '../voice.service';
 import { CallSlots } from './call-slots';
 import { DEFAULT_CALL_LIMIT, type CallIntent, type CallJobData } from './call.types';
@@ -350,6 +351,12 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       await job.updateData({ ...job.data, dialing: undefined });
       // Suspended between the check above and the dial: nothing went out, so it simply waits.
       if (error instanceof OrganizationOnHoldError) return this.delay(job, Date.now() + SUSPENDED_RECHECK_MS, token);
+      // Telnyx refused the office's key (voice.service flagged it): nothing was dialed. The call waits;
+      // its next run is held by the sender check until the key works again, so no step is used up.
+      if (isTelnyxKeyRejected(error)) {
+        this.logger.warn(`Telnyx refused the key of org ${orgId}; call for lead ${leadId} waits: ${message}`);
+        return this.delay(job, Date.now() + SETUP_RECHECK_MS, token);
+      }
       if (isCapacityError(message)) {
         this.logger.warn(`Telnyx is at capacity for org ${orgId}; call for lead ${leadId} waits: ${message}`);
         return this.delay(job, Date.now() + SLOT_WAIT_MS * 6, token);

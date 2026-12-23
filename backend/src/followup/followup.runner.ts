@@ -17,14 +17,15 @@ import { OptedOutError, SMS_RETRY_DELAYS_MS, SmsService, isTransientSmsError } f
 import { CallQueue } from '@/telnyx/calls/call.queue';
 import { SmsConversationService } from '@/telnyx/sms/sms-conversation.service';
 import { fillTemplate } from '@/telnyx/template';
-import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, COUNTRY_STOPPED_REVIEW, FollowupService, NOT_REACHED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW, stepsOf, type SequenceStep } from './followup.service';
+import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, COUNTRY_STOPPED_REVIEW, FollowupService, NOT_REACHED_REVIEW, PROVIDER_RETRY_MS, RESUME_WITHIN_MS, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW, stepsOf, type SequenceStep } from './followup.service';
 import { conditionCheck, unmetCondition, type JourneyFacts } from './journey';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { originOf, smsConsentFor } from '@/lead/consent-records';
 import { outboundGate, type ConsentPolicy } from '@/compliance/outbound-gate';
 import { heartbeat } from '@/common/service/system-telemetry';
-import { SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
+import { KEY_REJECTED_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
+import { isTelnyxKeyRejected } from '@/telnyx/telnyx-api';
 
 /** How often a step of a suspended organization looks again. */
 const SUSPENDED_RECHECK_MS = 30 * 60_000;
@@ -72,8 +73,6 @@ interface StepContext {
   version: number;
 }
 
-/** A sequence call that did not go through on the carrier's or Telnyx's side is placed once more, this long after. */
-export const PROVIDER_RETRY_MS = 10 * 60_000;
 /** The idempotency key of one try of one step of one enrolment: claimed once, ever (lead_events_idempotency_key_key). */
 export const stepKey = (enrollmentId: string, step: SequenceStep, current: number, attempt: number | string): string =>
   `followup:${enrollmentId}:${step.id ?? `n${current}`}:${attempt}`;
@@ -744,6 +743,12 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
           await this.optOuts.optOut(row.organization_id, { leadId: row.lead_id }, { source: 'sms_send', reason, channel: 'sms' });
           return { kind: 'stopped' };
         }
+        // Telnyx refused the office's key (sms.service flagged it): nothing went out, so the step is not
+        // used up. It waits like any step of an office whose texts cannot go (sender-readiness.ts).
+        if (isTelnyxKeyRejected(error)) {
+          await this.followup.holdOnce(row.organization_id, row.lead_id, `${SENDER_HOLD} ${KEY_REJECTED_HOLD}`, 'followup', 'sms');
+          return { kind: 'retry', at: new Date(Date.now() + SETUP_RECHECK_MS) };
+        }
         const tries = isTransientSmsError(error) ? attempt : SMS_RETRY_DELAYS_MS.length;
         if (tries < SMS_RETRY_DELAYS_MS.length) {
           const wait = SMS_RETRY_DELAYS_MS[tries];
@@ -768,7 +773,9 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
           ...(step.voicemail && step.voicemail !== 'default' ? { voicemail: step.voicemail } : {}),
           ...(step.voicePrompt?.trim() ? { context: step.voicePrompt.trim() } : {}),
         },
-        { dedupeKey: `followup:${row.id}:${row.current_step}` },
+        // Keyed by the step's id: after an edit renumbers the steps, a later step that now has an
+        // earlier step's number is still a new call, not the finished job of that number.
+        { dedupeKey: `followup:${row.id}:${step.id ?? row.current_step}` },
       );
       this.state.quietly({ ...event, type: 'step_sent', reason: 'Call queued', payload: stepPayload(ctx, { attempt, idempotencyKey: key, condition, providerRef: jobId, ...resumedMark }) });
     } catch (error) {
@@ -840,7 +847,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
    */
   private async closeOut(row: ClaimedEnrollment, lead: LiveLead, markUnresponsive: boolean): Promise<void> {
     const journey = await this.journeyState(row);
-    if (journey.replied || journey.lastCall === CallDisposition.connected) {
+    if (journey.replied || journey.lastCall === CallDisposition.connected || (await this.talkedBeforeRejoin(row))) {
       await this.finish(row, EnrollmentStatus.completed, 'lead_responded');
       // A callback they asked for is already their next step.
       if (!callbackPending(lead)) await this.followup.flagForPerson(row.lead_id, ANSWERED_REVIEW);
@@ -859,6 +866,27 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       if (!(await this.finish(row, EnrollmentStatus.completed, 'exhausted', tx))) return;
       await this.state.move(row.lead_id, LeadStatus.unresponsive, { source: 'followup', reason, data: { lostReason: reason } }, tx);
     });
+  }
+
+  /**
+   * This enrolment carries on one of the same sequence that stopped because the lead talked or asked
+   * for a callback (it rejoined where it had got to): the lead responded on this sequence, even if
+   * nothing since did. Without this the close-out counts only from the rejoin and calls them unresponsive.
+   */
+  private async talkedBeforeRejoin(row: ClaimedEnrollment): Promise<boolean> {
+    const joined = new Date(row.enrolled_at).getTime();
+    const earlier = await this.prisma.sequenceEnrollment.findFirst({
+      where: {
+        leadId: row.lead_id,
+        sequenceId: row.sequence_id,
+        id: { not: row.id },
+        status: EnrollmentStatus.stopped,
+        stoppedReason: { in: ['lead_talked', 'callback_requested'] },
+        stoppedAt: { gte: new Date(joined - RESUME_WITHIN_MS), lte: new Date(joined + 60_000) },
+      },
+      select: { id: true },
+    });
+    return earlier !== null;
   }
 
   /**

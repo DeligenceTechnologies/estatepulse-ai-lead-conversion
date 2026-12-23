@@ -8,6 +8,7 @@ import { LeadStateService } from '@/lead/lead-state.service';
 import { ActivityService } from '@/telnyx/activity.service';
 import { EngineService } from '@/telnyx/engine.service';
 import { OptOutService } from '@/telnyx/opt-out.service';
+import { FollowupRunner } from './followup.runner';
 import { FollowupService, NO_SEQUENCE_REVIEW, SEQUENCE_DELETED_REVIEW } from './followup.service';
 
 /**
@@ -206,5 +207,71 @@ describe('follow-up: no lead left with nothing running', () => {
     expect((await followup.leadPlace(orgId, merged)).blocked).toMatch(/merged/);
     // A merged copy is never listed as waiting.
     expect((await followup.notRunning(orgId, 100)).leads.map((l) => l.leadId)).not.toContain(merged);
+  });
+});
+
+describe('batch 3: pause keeps the day, a dropped call is retried at once, a talk before a rejoin counts', () => {
+  const enrolment = (leadId: string) => prisma.sequenceEnrollment.findFirstOrThrow({ where: { leadId, status: { in: ['active', 'paused'] } } });
+
+  it('F5: pausing keeps the next step on its day; resume keeps it, and a day that passed goes at the next allowed time', async () => {
+    const sequenceId = await newSequence('Batch3 pause', []);
+    const lead = await newLead('PauseKeep');
+    await followup.enrollLeads(orgId, sequenceId, { leadIds: [lead] }, userId);
+    const e = await enrolment(lead);
+    const due = new Date(Date.now() + 5 * 86_400_000);
+    await prisma.sequenceEnrollment.update({ where: { id: e.id }, data: { nextActionAt: due } });
+
+    await followup.pauseForLead(orgId, lead);
+    expect(await enrolment(lead)).toMatchObject({ status: 'paused', nextActionAt: due });
+    await followup.resumeForLead(orgId, lead, new Date());
+    expect(await enrolment(lead)).toMatchObject({ status: 'active', nextActionAt: due });
+
+    await prisma.sequenceEnrollment.update({ where: { id: e.id }, data: { nextActionAt: new Date(Date.now() - 3_600_000) } });
+    await followup.pauseForLead(orgId, lead);
+    const at = new Date(Date.now() + 60_000);
+    await followup.resumeForLead(orgId, lead, at);
+    expect(await enrolment(lead)).toMatchObject({ status: 'active', nextActionAt: at });
+  });
+
+  it('S3: a sequence call that failed is placed once more 10 minutes on, from the hang-up, once', async () => {
+    const queue = { schedule: vi.fn(async () => 'job-retry'), enqueue: vi.fn() };
+    const withCalls = new FollowupService(prisma, strategies as never, state, undefined, queue as never);
+    const sequenceId = await newSequence('Batch3 dropped', []);
+    const lead = await newLead('Dropped');
+    await followup.enrollLeads(orgId, sequenceId, { leadIds: [lead] }, userId);
+    const e = await enrolment(lead);
+    // Step 2 (the call) went out and the enrolment moved on to step 3.
+    await prisma.sequenceEnrollment.update({ where: { id: e.id }, data: { currentStep: 3, nextActionAt: new Date(Date.now() + 2 * 86_400_000) } });
+    expect(await withCalls.retryFailedCallSoon(orgId, lead)).toBe(false);
+    await state.record({ orgId, leadId: lead, source: 'followup', channel: 'voice', type: 'step_sent', reason: 'Call queued', payload: { enrollmentId: e.id, sequenceId, step: 2, stepId: 's2' } });
+
+    const before = Date.now();
+    expect(await withCalls.retryFailedCallSoon(orgId, lead)).toBe(true);
+    expect(queue.schedule).toHaveBeenCalledWith(expect.objectContaining({ enrollmentId: e.id, step: 2, stepId: 's2', providerRetry: true, source: 'followup' }), expect.any(Date), `followup:${e.id}:2:provider-retry`);
+    const at = (queue.schedule.mock.calls[0] as unknown as [unknown, Date])[1].getTime();
+    expect(at - before).toBeGreaterThanOrEqual(10 * 60_000 - 1_000);
+    expect(at - before).toBeLessThan(11 * 60_000);
+    // The step on its own day is not moved, and the retry is placed once.
+    expect((await enrolment(lead)).nextActionAt!.getTime()).toBeGreaterThan(Date.now() + 86_400_000);
+    expect(await withCalls.retryFailedCallSoon(orgId, lead)).toBe(false);
+    expect(queue.schedule).toHaveBeenCalledOnce();
+  });
+
+  it('F1: the close-out finds the earlier run of this sequence that stopped because the lead talked', async () => {
+    const talked = (row: { id: string; lead_id: string; sequence_id: string; enrolled_at: Date }) =>
+      (FollowupRunner.prototype as unknown as { talkedBeforeRejoin(r: unknown): Promise<boolean> }).talkedBeforeRejoin.call({ prisma }, row);
+    const sequenceId = await newSequence('Batch3 rejoin', []);
+    const lead = await newLead('TalkedThenQuiet');
+    await followup.enrollLeads(orgId, sequenceId, { leadIds: [lead] }, userId);
+    const first = await enrolment(lead);
+    await prisma.sequenceEnrollment.update({ where: { id: first.id }, data: { status: 'stopped', stoppedReason: 'lead_talked', stoppedAt: new Date(), nextActionAt: null } });
+    await followup.enrollLeads(orgId, sequenceId, { leadIds: [lead] }, userId);
+    const second = await enrolment(lead);
+    expect(await talked({ id: second.id, lead_id: lead, sequence_id: sequenceId, enrolled_at: second.enrolledAt })).toBe(true);
+
+    const quiet = await newLead('NeverTalked');
+    await followup.enrollLeads(orgId, sequenceId, { leadIds: [quiet] }, userId);
+    const only = await enrolment(quiet);
+    expect(await talked({ id: only.id, lead_id: quiet, sequence_id: sequenceId, enrolled_at: only.enrolledAt })).toBe(false);
   });
 });

@@ -7,7 +7,7 @@ import { OptedOutError } from '@/telnyx/sms.service';
 import { ZONE_HELD_REVIEW } from '@/common/utils/quiet-hours';
 import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, COUNTRY_STOPPED_REVIEW, NOT_REACHED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW } from './followup.service';
 import { FollowupRunner } from './followup.runner';
-import { NO_ASSISTANT_HOLD, NO_NUMBER_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
+import { KEY_REJECTED_HOLD, NO_ASSISTANT_HOLD, NO_NUMBER_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
 import { DEFAULT_LIMITS } from './journey';
 
 const CLOSE_OUT_AFTER_MS = 48 * 3_600_000;
@@ -34,6 +34,8 @@ function setup(steps: unknown[], currentStep: number) {
     update: vi.fn(async (a: any) => (recordWrite(a), {})),
     updateMany: vi.fn(async (a: any) => (recordWrite(a), { count: 1 })),
     updateManyAndReturn: vi.fn(async (a: any) => (recordWrite(a), moved(a))),
+    // An earlier enrolment of the same sequence that stopped because the lead talked (close-out, F1): none by default.
+    findFirst: vi.fn(async (): Promise<any> => null),
   });
   const tx = {
     sequenceEnrollment: enrolmentWrites(),
@@ -497,6 +499,19 @@ describe('FollowupRunner journey rules', () => {
     expect(s.followup.flagForPerson).toHaveBeenCalledWith('lead-1', ANSWERED_REVIEW);
   });
 
+  it('does not close out as unresponsive a lead who talked earlier in this sequence and rejoined it (F1)', async () => {
+    const s = setup([smsStep('one'), voiceStep()], 3);
+    // Nothing since the rejoin, but the run before it stopped because the lead talked.
+    s.prisma.sequenceEnrollment.findFirst.mockResolvedValue({ id: 'enr-0' });
+    await s.execute();
+    expect(s.tx.lead.updateMany).not.toHaveBeenCalled();
+    expect(s.write).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'completed' }) }));
+    expect(s.followup.flagForPerson).toHaveBeenCalledWith('lead-1', ANSWERED_REVIEW);
+    expect(s.followup.flagForPerson).not.toHaveBeenCalledWith('lead-1', NOT_REACHED_REVIEW);
+    const asked = (s.prisma.sequenceEnrollment.findFirst.mock.calls[0] as unknown as [any])[0];
+    expect(asked.where).toMatchObject({ leadId: 'lead-1', sequenceId: 'seq-1', status: 'stopped', stoppedReason: { in: ['lead_talked', 'callback_requested'] } });
+  });
+
   it('a lead who replied and then went quiet is flagged for a person, unless a callback they asked for is ahead', async () => {
     const replied = setup([smsStep('one')], 2);
     // An inbound text since the enrolment began.
@@ -708,6 +723,16 @@ describe('FollowupRunner failed texts (SMS08)', () => {
     expect(enrolment(s)[0]).toMatchObject({ currentStep: 2 });
   });
 
+  it('holds the step, without using it up, when Telnyx refuses the office key (F4)', async () => {
+    const s = setup([smsStep('one'), smsStep('two')], 1);
+    s.sms.sendSms.mockRejectedValueOnce(new Error('Telnyx POST /messages failed 401: {"errors":[{"code":"10009","title":"Authentication failed"}]}'));
+    await s.execute();
+    expect(enrolment(s)).toEqual([{ nextActionAt: new Date(NOW.getTime() + 5 * 60_000), attempts: 0, lockedBy: null, lockedAt: null }]);
+    expect(s.followup.holdOnce).toHaveBeenCalledWith('org-1', 'lead-1', `Step waits — ${KEY_REJECTED_HOLD}`, 'followup', 'sms');
+    expect(s.events()).not.toContainEqual(expect.objectContaining({ type: 'step_failed' }));
+    expect(s.activity.recordSms).not.toHaveBeenCalled();
+  });
+
   it('opts out a number Telnyx says replied STOP, and goes no further', async () => {
     const s = setup([smsStep('one'), smsStep('two')], 1);
     s.sms.sendSms.mockRejectedValueOnce(new OptedOutError('Telnyx refused the text: this number replied STOP to us (40300)'));
@@ -807,6 +832,12 @@ describe('FollowupRunner execution safety', () => {
     await vi.waitFor(() => expect(s.events().find((e: any) => e.type === 'step_skipped')?.reason).toMatch(/already went out before a restart/));
     // The run moves on to the next step.
     expect(s.write).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ currentStep: 2 }) }));
+  });
+
+  it("queues a step's call under its step id, so a renumbered step is still a new call (S7)", async () => {
+    const s = setup([{ ...voiceStep(), id: 'step-call' }, smsStep('two')], 1);
+    await s.execute();
+    expect(s.calls.enqueue).toHaveBeenCalledWith(expect.objectContaining({ enrollmentId: 'enr-1', step: 1, stepId: 'step-call' }), { dedupeKey: 'followup:enr-1:step-call' });
   });
 
   it('claims each try of a step under its own key before sending', async () => {

@@ -25,6 +25,7 @@ import { LIFECYCLE_EVENT, executionPhase, stopReasonText } from './execution-sta
 import { fullName } from '@/lead/lead-scope';
 import { StrategyStoreService } from '@/telnyx/strategy-store.service';
 import { contactOnlyRefusal, destinationRefusal, orgContactCountries } from '@/telnyx/destinations';
+import { CallQueue } from '@/telnyx/calls/call.queue';
 import { TelnyxCredentialsService } from '@/telnyx/telnyx-credentials.service';
 import { READY, senderReadiness, type SenderReadiness } from '@/telnyx/sender-readiness';
 import { originOf } from '@/lead/consent-records';
@@ -203,6 +204,8 @@ export interface StoppedPlace {
  */
 export const RESUMABLE_STOPS = ['lead_talked', 'callback_requested', 'moved_to_other_sequence'] as const;
 export const RESUME_WITHIN_MS = 30 * 86_400_000;
+/** A sequence call that did not go through on the carrier's or Telnyx's side is placed once more, this long after. */
+export const PROVIDER_RETRY_MS = 10 * 60_000;
 
 /** A hot lead goes straight to an agent (interested ends automation), so a sequence on this trigger never sends. */
 export const HOT_TRIGGER_NOTE = 'Hot leads go straight to an agent, so a sequence for "Qualified as hot" never sends anything.';
@@ -324,7 +327,64 @@ export class FollowupService {
     private readonly state: LeadStateService,
     // Optional for unit and integration suites only, which then count every office as ready; Nest always injects it.
     private readonly creds?: TelnyxCredentialsService,
+    // Optional for the same suites (no failed-call retry from a hang-up then); Nest always injects it.
+    private readonly calls?: CallQueue,
   ) {}
+
+  /**
+   * A follow-up call just ended "failed": the carrier or Telnyx dropped it, so the lead never had a
+   * chance to answer. Its one retry is placed PROVIDER_RETRY_MS on, from now, not when the next step
+   * comes due (days later, or never for a last step). The same job key and the same step_retry record
+   * as the runner's own retry (FollowupRunner.retryFailedCall), so either way it is placed once. Only
+   * for the call of the step just before this one, sent in the last 2 hours. True when it was queued.
+   */
+  async retryFailedCallSoon(orgId: string, leadId: string): Promise<boolean> {
+    if (!this.calls) return false;
+    const e = await this.prisma.sequenceEnrollment.findFirst({
+      where: { orgId, leadId, status: EnrollmentStatus.active },
+      select: { id: true, sequenceId: true, currentStep: true, enrolledAt: true, sequence: { select: { steps: true } } },
+    });
+    if (!e) return false;
+    const previousNo = e.currentStep - 1;
+    const previous = stepsOf(e.sequence)[previousNo - 1];
+    if (!previous || previous.actionType !== 'voice') return false;
+    const ofThatStep = [{ payload: { path: ['enrollmentId'], equals: e.id } }, { payload: { path: ['step'], equals: previousNo } }];
+    const [sent, tried] = await Promise.all([
+      this.prisma.leadEvent.findFirst({
+        where: { leadId, type: 'step_sent', channel: 'voice', createdAt: { gte: new Date(Date.now() - 2 * 3_600_000) }, AND: ofThatStep },
+        select: { id: true },
+      }),
+      this.prisma.leadEvent.findFirst({ where: { leadId, type: 'step_retry', channel: 'voice', createdAt: { gte: e.enrolledAt }, AND: ofThatStep }, select: { id: true } }),
+    ]);
+    if (!sent || tried) return false;
+    const at = new Date(Date.now() + PROVIDER_RETRY_MS);
+    await this.calls.schedule(
+      {
+        orgId,
+        leadId,
+        source: 'followup',
+        sequenceId: e.sequenceId,
+        enrollmentId: e.id,
+        step: previousNo,
+        ...(previous.id ? { stepId: previous.id } : {}),
+        providerRetry: true,
+        ...(previous.voicemail && previous.voicemail !== 'default' ? { voicemail: previous.voicemail } : {}),
+        ...(previous.voicePrompt?.trim() ? { context: previous.voicePrompt.trim() } : {}),
+      },
+      at,
+      `followup:${e.id}:${previousNo}:provider-retry`,
+    );
+    await this.state.record({
+      orgId,
+      leadId,
+      source: 'followup',
+      channel: 'voice',
+      type: 'step_retry',
+      reason: `The call did not go through on the carrier's or provider's side, so it is placed once more in ${PROVIDER_RETRY_MS / 60_000} min`,
+      payload: { enrollmentId: e.id, sequenceId: e.sequenceId, step: previousNo, ...(previous.id ? { stepId: previous.id } : {}), attempt: 1 },
+    });
+    return true;
+  }
 
   /**
    * Whether the office can send a text, or place an AI call, at all (sender-readiness.ts): what the
@@ -806,7 +866,9 @@ export class FollowupService {
     const run = async (tx: Db) => {
       const moved = await tx.sequenceEnrollment.updateManyAndReturn({
         where: { orgId, leadId, status: EnrollmentStatus.active },
-        data: { status: EnrollmentStatus.paused, nextActionAt: null, lockedBy: null, lockedAt: null },
+        // The due time is kept: on resume a step still ahead keeps its day (and a live edit of the
+        // sequence moves it meanwhile), so a pause never makes the next step go out early.
+        data: { status: EnrollmentStatus.paused, lockedBy: null, lockedAt: null },
         select: MOVED,
       });
       await this.logMoves(tx, moved, EnrollmentStatus.paused, reason, { from: EnrollmentStatus.active, to: EnrollmentStatus.paused });
@@ -816,9 +878,9 @@ export class FollowupService {
   }
 
   /**
-   * Paused enrolments go on from their current step, which is due at `at`: a new time worked out
-   * now, never the one the step had before the pause (that one was cleared when it paused). One that
-   * joined while the lead's outreach was paused kept its first step's due time: still ahead, it keeps it.
+   * Paused enrolments go on from their current step. A step still due after `at` keeps its time (the
+   * pause kept it; one that joined paused kept its first step's); one whose time passed during the
+   * pause, or that has none, is due at `at` (the next allowed minute), never all at once before it.
    */
   async resumeForLead(orgId: string, leadId: string, at: Date, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<number> {
     const run = async (tx: Db) => {

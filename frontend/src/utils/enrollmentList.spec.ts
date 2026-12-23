@@ -220,6 +220,7 @@ describe('readinessNotice: the Follow-ups banner', () => {
   it('no number or no Telnyx: both wait', () => {
     expect(readinessNotice({ sms: block('no_number'), voice: block('no_number') })?.text).toMatch(/no phone number is connected/);
     expect(readinessNotice({ sms: block('no_account'), voice: block('no_account') })?.text).toMatch(/Telnyx isn’t connected/);
+    expect(readinessNotice({ sms: block('key_rejected'), voice: block('key_rejected') })).toMatchObject({ text: expect.stringMatching(/refused your API key.*no step is used up/), fix: 'ai_settings' });
   });
 
   it('a trial that ended points to Plans & Billing; a suspension has nothing to click', () => {

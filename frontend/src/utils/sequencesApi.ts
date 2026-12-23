@@ -178,7 +178,7 @@ export const listEnrollments = (limit?: number): Promise<Enrollment[]> =>
 
 /** Why the office cannot send a text or place an AI call at all (the server's sender-readiness). */
 export interface SenderBlock {
-  code: 'org_on_hold' | 'no_account' | 'no_number' | 'no_assistant';
+  code: 'org_on_hold' | 'no_account' | 'key_rejected' | 'no_number' | 'no_assistant';
   reason: string;
 }
 export interface SenderReadiness {
@@ -204,6 +204,8 @@ export function readinessNotice(r: SenderReadiness | null): { text: string; fix:
     }
     case 'no_account':
       return { text: `Texts and AI calls can’t go out: Telnyx isn’t connected. ${wait}`, fix: 'ai_settings' };
+    case 'key_rejected':
+      return { text: `Texts and AI calls can’t go out: Telnyx refused your API key (it was revoked or changed). Save a working key. ${wait}`, fix: 'ai_settings' };
     case 'no_number':
       return { text: `Texts and AI calls can’t go out: no phone number is connected. ${wait}`, fix: 'ai_settings' };
     case 'no_assistant':

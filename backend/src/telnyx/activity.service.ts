@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { FollowupService } from '@/followup/followup.service';
 import { ConfigService } from '@nestjs/config';
 import { CallDisposition, CallStatus, DeliveryStatus, FollowUpReason, LeadStatus } from '@prisma/client';
 import { spoken } from '@/calendar/booking/booking-time';
@@ -141,6 +142,8 @@ export class ActivityService {
     private readonly voicemail: VoicemailService,
     private readonly callTools: CallToolsService,
     private readonly questions: QualificationQuestionsService,
+    // Optional for unit suites built by hand; Nest always injects it.
+    @Optional() @Inject(forwardRef(() => FollowupService)) private readonly followup?: FollowupService,
   ) {}
 
   async recordSms(orgId: string, leadId: string, text: string, ok: boolean, providerIdOrReason?: string | null): Promise<void> {
@@ -327,6 +330,13 @@ export class ActivityService {
       if (lead && callbackPending(lead)) return true;
       await this.state.move(call.leadId, LeadStatus.engaged, { source: 'call', reason: 'Talked on the call', channel: 'voice', callId: call.id });
       return true;
+    }
+    // A sequence call the carrier or Telnyx dropped is placed once more in a few minutes, not days
+    // later when the next step comes due (FollowupService.retryFailedCallSoon).
+    if (disposition === CallDisposition.failed && this.followup) {
+      await this.followup
+        .retryFailedCallSoon(call.orgId, call.leadId)
+        .catch((error) => this.logger.warn(`call ${call.id}: retrying the failed sequence call: ${(error as Error).message}`));
     }
     await this.noteAttemptFailure(call.leadId, cause ? `No answer on the last call (${cause})` : 'No answer on the last call');
     return true;

@@ -605,6 +605,14 @@ describe('CallWorker', () => {
     expect(activity.recordCallFailed).not.toHaveBeenCalled();
   });
 
+  it('waits, without recording a failed call, when Telnyx refuses the office key (F4)', async () => {
+    const { worker, job, slots, activity } = setup({ placeCall: () => Promise.reject(new Error('Telnyx POST /calls failed 401: {"errors":[{"code":"10009"}]}')) });
+    await expect(worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
+    expect(slots.release).toHaveBeenCalledWith(ORG, 'job-1');
+    expect(activity.recordCallFailed).not.toHaveBeenCalled();
+    expect(job.updateData).toHaveBeenLastCalledWith(expect.not.objectContaining({ dialing: expect.anything() }));
+  });
+
   it('frees the slot and waits when Telnyx is at capacity', async () => {
     const { worker, job, slots, activity } = setup({ placeCall: () => Promise.reject(new Error('Telnyx POST /calls failed 429: too many requests')) });
     await expect(worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
