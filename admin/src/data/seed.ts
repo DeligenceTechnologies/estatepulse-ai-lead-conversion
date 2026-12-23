@@ -344,8 +344,8 @@ export interface IntegrationHealth {
 
 export const integrationHealth: IntegrationHealth[] = (
   [
-    ['Google Sheets', 'Lead source', 'Nango', ['spreadsheets.readonly', 'openid', 'userinfo.email']],
-    ['Google Forms', 'Lead source', 'Nango', ['forms.body.readonly', 'forms.responses.readonly']],
+    ['Google Sheets', 'Lead source', 'Nango', ['drive.file', 'openid', 'userinfo.email']],
+    ['Google Forms', 'Lead source', 'Nango', ['drive.file', 'openid', 'userinfo.email']],
     ['Gmail', 'Email', 'Nango', ['gmail.readonly', 'gmail.send']],
     ['HubSpot', 'CRM', 'Nango', ['crm.objects.contacts.read', 'crm.objects.contacts.write']],
     ['Airtable', 'CRM', 'Nango', ['data.records:read', 'data.records:write']],

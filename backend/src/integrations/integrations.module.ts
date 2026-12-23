@@ -21,6 +21,7 @@ import { ConnectedAppsService } from './connected-apps/connected-apps.service';
 import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
 import { CallPlanService } from './call-plan.service';
+import { GooglePickerService } from './google-picker/google-picker.service';
 import { MailboxService } from './mailbox/mailbox.service';
 import { INTEGRATION_ADAPTERS } from './integrations.constants';
 import { NangoModule } from './nango/nango.module';
@@ -88,6 +89,7 @@ const ADAPTERS = [AirtableAdapter, HubSpotAdapter, FollowUpBossAdapter, TallyAda
     ConnectedAppsService,
     GmailMailboxService,
     MailboxService,
+    GooglePickerService,
   ],
   // NangoAdminService: managed from the admin console (AdminNangoController).
   exports: [NangoModule, ConnectionsService, ConnectedAppsService, MailboxService, NangoAdminService, AdapterRegistry],

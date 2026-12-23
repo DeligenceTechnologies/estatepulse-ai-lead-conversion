@@ -1,6 +1,6 @@
 # Google OAuth verification: scopes, justifications and console steps
 
-Written 2026-12-16 from the code on `master-google-verification`. Keep it in step with the
+Updated 2026-12-23 from the code on `google-picker-minimum-scopes`. Keep it in step with the
 adapters' `requiredScopes`, the Privacy Policy's "Google user data" section
 (`frontend/src/content/privacy.ts`) and the connect-screen disclosure
 (`frontend/src/components/integrations/marketplace/GoogleDataDisclosure.tsx`).
@@ -11,41 +11,27 @@ adapters' `requiredScopes`, the Privacy Policy's "Google user data" section
 |---|---|---|---|
 | `openid` | non-sensitive | Sheets, Forms: account id | `GET /oauth2/v3/userinfo` |
 | `https://www.googleapis.com/auth/userinfo.email` (`email`) | non-sensitive | Sheets, Forms: connected account label | `GET /oauth2/v3/userinfo` |
-| `https://www.googleapis.com/auth/spreadsheets.readonly` | sensitive | Google Sheets import | `GET /v4/spreadsheets/{id}`, `GET /v4/spreadsheets/{id}/values/{range}` |
-| `https://www.googleapis.com/auth/forms.body.readonly` | sensitive | Google Forms: questions for mapping | `GET /v1/forms/{id}` |
-| `https://www.googleapis.com/auth/forms.responses.readonly` | sensitive | Google Forms: responses become leads | `GET /v1/forms/{id}/responses` |
+| `https://www.googleapis.com/auth/drive.file` | non-sensitive | Google Sheets and Google Forms import: only the files the user picks in Google Picker | `GET /v4/spreadsheets/{id}`, `GET /v4/spreadsheets/{id}/values/{range}`, `GET /v1/forms/{id}`, `GET /v1/forms/{id}/responses` |
 | `https://www.googleapis.com/auth/gmail.readonly` | restricted | Gmail lead import; Ask RealtyVA search/read | `GET users/me/profile`, `labels`, `messages`, `messages/{id}` |
 | `https://www.googleapis.com/auth/gmail.send` | sensitive | Ask RealtyVA approved send/reply | `POST users/me/messages/send` |
 
-Remove from the console: `https://www.googleapis.com/auth/spreadsheets` and
-`https://www.googleapis.com/auth/gmail.modify`. Nothing writes to a sheet, and nothing
-modifies, labels, archives, trashes, deletes or drafts an email.
+Nothing else may be declared. Remove if present: `spreadsheets`, `spreadsheets.readonly`,
+`forms.body.readonly`, `forms.responses.readonly` and `gmail.modify`. Nothing writes to a
+sheet or form, and nothing modifies, labels, archives, trashes, deletes or drafts an email.
 
 ## Justifications (copy into the console)
 
-### Google Sheets: `spreadsheets.readonly`
+### Google Sheets and Google Forms: `drive.file`
 
 RealtyVA is a lead management platform for real estate offices. Users import leads from a
-Google Sheet they own or can open: they paste the spreadsheet's link in RealtyVA, choose the
-tab, and map columns (name, email, phone, budget and so on) to lead fields. RealtyVA calls
-spreadsheets.get to list the tabs and spreadsheets.values.get to read the header row and the
-rows of the chosen tab, then creates or updates one lead per row. When the user presses Sync,
-or on a schedule, RealtyVA reads the tab again so new and edited rows update the leads.
-RealtyVA only reads: it never writes, appends or deletes anything in a spreadsheet, so we
-request the read-only scope and not the full spreadsheets scope. We do not request a Drive
-scope: the user pastes the link of the one spreadsheet to import instead of us listing their
-files.
-
-### Google Forms: `forms.body.readonly` and `forms.responses.readonly`
-
-Users turn Google Form submissions into leads. They paste the link of their form in
-RealtyVA. forms.body.readonly lets RealtyVA call forms.get to read the form's title and
-questions, so the user can match each question to a lead field (name, email, phone, budget,
-timeline) on the mapping screen. forms.responses.readonly lets RealtyVA call
-forms.responses.list to read the submitted responses, and each response becomes a lead
-(edited responses update the same lead). Both are needed: the questions alone cannot create
-leads, and the responses alone cannot be mapped, because responses reference questions only
-by id. RealtyVA never creates or edits forms or responses, so read-only scopes are enough.
+Google Sheet or turn the responses of a Google Form into leads. The user selects the one
+spreadsheet or form in Google Picker, and RealtyVA can access only that file. For a
+spreadsheet, RealtyVA calls spreadsheets.get to list the tabs and spreadsheets.values.get to
+read the rows of the chosen tab. For a form, it calls forms.get to read the questions, so the
+user can match them to lead fields, and forms.responses.list to read the responses. Each row
+or response becomes a lead. RealtyVA only reads these files. We previously requested
+spreadsheets.readonly, forms.body.readonly and forms.responses.readonly, and have replaced
+all three with drive.file.
 
 ### Gmail: `gmail.readonly` (restricted) and `gmail.send`
 
@@ -72,23 +58,31 @@ gmail.modify and have replaced it with these two narrower scopes.
 Google user data is used only to provide the features above. It is not used for ads, not
 sold, and not used to train AI models. Email content is sent to our AI model provider
 (Anthropic or OpenAI, via business APIs that do not train on API data) only when the user asks
-Ask RealtyVA about it. Tokens are stored encrypted in our self-hosted Nango service on AWS
-and are never sent to the browser. Disconnecting deletes the stored tokens and revokes the
+Ask RealtyVA about it. Tokens are stored encrypted in our self-hosted Nango service on AWS.
+The browser only ever receives a short-lived drive.file access token, to open Google Picker;
+refresh tokens and Gmail access never reach it. Disconnecting deletes the stored tokens and revokes the
 grant at Google. Privacy Policy: https://realtyva.ai/privacy#google-user-data
 
-## Manual steps in Google Cloud Console
+## Steps, in this order
 
-1. OAuth consent screen > Data access: remove `spreadsheets` and `gmail.modify`; add
-   `spreadsheets.readonly`, `gmail.readonly` and `gmail.send`. Keep `openid`,
-   `userinfo.email`, `forms.body.readonly` and `forms.responses.readonly`.
-2. Branding: app name RealtyVA, homepage `https://realtyva.ai/`, privacy policy
+1. Google Cloud Console, same project as `GOOGLE_CLIENT_ID`: enable the Google Picker API
+   (the Sheets, Forms and Gmail APIs stay enabled). Create an API key restricted to
+   `https://realtyva.ai/*` and to the Google Picker API.
+2. Put it in the production backend `.env` as `GOOGLE_PICKER_API_KEY`, before deploying.
+3. Deploy the backend and the frontend together.
+4. Admin console > Integrations: check that Google Sheets, Google Forms and Gmail show
+   `In sync`, and that each lists only the scopes above. The sync removes the retired scopes;
+   any other extra scope must be removed there by hand.
+5. Test with a real Google account: connect Sheets and Forms, choose a file in the picker,
+   import; connect Gmail. Each consent screen must show only the scopes above.
+6. OAuth consent screen > Data access: declare exactly the five scopes above.
+7. Branding: app name RealtyVA, homepage `https://realtyva.ai/`, privacy policy
    `https://realtyva.ai/privacy`, terms `https://realtyva.ai/terms`; authorized domain
    `realtyva.ai`. The support email and logo must match RealtyVA's branding.
-3. Paste the justifications above into each scope's field.
-4. Record a new demo video showing: the consent screen with the new scopes (the URL bar
-   showing the OAuth client id); the Sheets paste-link, mapping and import; the Forms
-   mapping and response import; the Gmail label import; Ask RealtyVA reading an email and
-   sending one after the approval card; Disconnect.
-5. Gmail's restricted scope still needs the annual CASA security assessment.
-6. After the deploy, check the Nango integrations (Admin console > Integrations > Setup from
-   the server .env) show `In sync` with the new scopes.
+8. Record a new demo video on production, consent screens in English: connecting Sheets,
+   Forms and Gmail with each full consent screen; choosing a sheet and a form in the picker
+   and the leads they create; the Gmail label, Preview and the lead it creates; Ask RealtyVA
+   searching email, reading one in full, and replying after the approval card, then the email
+   in Gmail's Sent folder; Disconnect.
+9. Paste the justifications above, add the video link, and reply to Google's email.
+10. Gmail's restricted scope also needs the annual CASA security assessment.

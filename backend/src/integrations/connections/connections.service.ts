@@ -9,6 +9,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { ConnectionRefused, type AccountIdentity, type AdapterContext, type IntegrationAdapter, type SetupResource } from '../adapters/adapter.interface';
 import { ProviderClient } from '../adapters/provider-client';
+import { GooglePickerService, type GooglePickerSession } from '../google-picker/google-picker.service';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
 import { NangoEnvCredentialsSync } from '../nango/env-credentials-sync.service';
 import { NangoError, NangoService, type SessionOwner } from '../nango/nango.service';
@@ -60,6 +61,7 @@ export class ConnectionsService {
     private readonly sync: SyncService,
     private readonly audit: AuditService,
     private readonly envSync: NangoEnvCredentialsSync,
+    private readonly picker: GooglePickerService,
   ) {}
 
   /** A Nango Connect session for a NEW account of `providerId`. Existing accounts are untouched. */
@@ -265,6 +267,15 @@ export class ConnectionsService {
       throw new AppError('VALIDATION_ERROR', `${adapter.displayName} has no "${kind}" to choose from.`);
     }
     return this.callProvider(connection, adapter, () => adapter.setup!.listResources(this.context(connection), kind, parentId));
+  }
+
+  /** What the browser needs to open Google's file picker on this account (Google Sheets, Google Forms). */
+  async openGooglePicker(auth: AuthContext, id: string): Promise<GooglePickerSession> {
+    const connection = await this.usable(auth.organizationId, id);
+    const adapter = this.adapterOf(connection);
+    const { googlePicker } = adapter;
+    if (!googlePicker) throw new AppError('VALIDATION_ERROR', `${adapter.displayName} has no file to choose from Google Drive.`);
+    return this.callProvider(connection, adapter, () => this.picker.open(auth.userId, connection, googlePicker.mimeType, adapter.displayName));
   }
 
   async updateSettings(auth: AuthContext, id: string, input: Record<string, unknown>): Promise<ConnectionView> {

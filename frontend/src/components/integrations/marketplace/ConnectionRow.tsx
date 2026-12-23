@@ -64,6 +64,8 @@ export const ConnectionRow: React.FC<{
   const broken = c.status === 'reauth_required' || c.status === 'error';
   // Slack posts alerts; it has nothing to sync and no leads to keep.
   const messaging = c.provider === 'slack';
+  // Accounts connected before RealtyVA asked for chosen files only must reconnect once before another file can be chosen.
+  const googleFile = c.provider === 'google-sheet' || c.provider === 'google-forms';
 
   const title = c.accountName ?? c.accountEmail ?? `${c.providerName} account ${index + 1}`;
 
@@ -141,8 +143,8 @@ export const ConnectionRow: React.FC<{
                 Reconnect
               </Button>
             )}
-            {/* Slack asks again for its permissions here when RealtyVA adds one, keeping the alerts and switches. */}
-            {!broken && messaging && c.status === 'connected' && (
+            {/* Slack and Google ask again for their permissions here when RealtyVA changes them, keeping the settings. */}
+            {!broken && (messaging || googleFile) && c.status === 'connected' && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -150,7 +152,11 @@ export const ConnectionRow: React.FC<{
                 onClick={onReconnect}
                 loading={reconnecting}
                 disabled={connectBusy && !reconnecting}
-                title="Sign in to Slack again, for example after RealtyVA asks for a new permission. Settings stay."
+                title={
+                  messaging
+                    ? 'Sign in to Slack again, for example after RealtyVA asks for a new permission. Settings stay.'
+                    : 'Sign in to Google again, for example when choosing a file asks for it. Then choose your file again so RealtyVA can open it. Settings stay.'
+                }
               >
                 Reconnect
               </Button>
