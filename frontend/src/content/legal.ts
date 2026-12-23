@@ -10,7 +10,7 @@ export const LEGAL_ENTITY = {
   companyName: 'Deligence Technologies Inc',
   contactEmail: 'sales@deligence.com',
   postalAddress: '1 King Street West, Suite 4800, Toronto, Ontario M5H 1A1, Canada',
-  lastUpdated: 'December 16, 2026',
+  lastUpdated: 'December 23, 2026',
 } as const;
 
 /** A paragraph, or a bullet list when it is an array. */

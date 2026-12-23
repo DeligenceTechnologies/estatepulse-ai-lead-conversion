@@ -1,11 +1,13 @@
 import { apiFetch } from '../lib/api';
+import type { GooglePickerSession } from '../lib/googlePicker';
 import type { OutreachChoice, OutreachSummary } from './outreachApi';
 
 /**
  * The Integration Marketplace API (backend/src/integrations). The catalog comes
  * from Nango through the backend; nothing about which providers exist is
- * hardcoded here. No secret ever reaches this module: a connect returns only a
- * short-lived Nango Connect session token.
+ * hardcoded here. No lasting secret reaches this module: a connect returns only a
+ * short-lived Nango Connect session token, and Google's file picker a short-lived
+ * access token limited to the files the person picks.
  */
 
 export type ProviderReadiness = 'ready' | 'configuration_required' | 'unsupported';
@@ -245,6 +247,9 @@ export const integrationsApi = {
     const q = new URLSearchParams({ kind, ...(parentId ? { parentId } : {}) }).toString();
     return apiFetch<SetupResource[]>(`${BASE}/connections/${id(connectionId)}/resources?${q}`, { auth: true });
   },
+  /** What Google's file picker needs to open on this account (Google Sheets, Google Forms). */
+  googlePicker: (connectionId: string) =>
+    apiFetch<GooglePickerSession>(`${BASE}/connections/${id(connectionId)}/google-picker`, { method: 'POST', auth: true }),
   updateSettings: (connectionId: string, settings: Record<string, unknown>) =>
     apiFetch<IntegrationConnection>(`${BASE}/connections/${id(connectionId)}/settings`, { method: 'PATCH', body: { settings }, auth: true }),
   /** A list app's later contacts, and/or calling the leads that wait only for the go-ahead (now or scheduled). */

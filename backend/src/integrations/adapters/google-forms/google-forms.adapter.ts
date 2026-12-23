@@ -12,6 +12,7 @@ import type {
   SetupResource,
   SetupState,
 } from '../adapter.interface';
+import { DRIVE_FILE_SCOPE } from '../../google-picker/google-picker.service';
 import { NangoError } from '../../nango/nango.service';
 import {
   MAPPABLE,
@@ -40,10 +41,10 @@ import {
  *  - GET /v1/forms/{formId}/responses?pageSize=&pageToken=   responses (max 5000 per page)
  *  - GET https://www.googleapis.com/oauth2/v3/userinfo       who granted access (best effort)
  *
- * No Drive scope: listing a user's forms needs a restricted Drive scope and a
- * Google security review. The owner pastes the form's EDIT link instead (the
- * id in /forms/d/<id>/edit). The public /forms/d/e/<id>/viewform link carries
- * a different, responder-only id the API rejects, so it is refused with a hint.
+ * Scope drive.file, the narrowest there is: RealtyVA can open only the forms the
+ * person picks in Google's file picker (googlePicker), never the rest of their
+ * Drive. Both calls above accept it. Accounts connected when the forms.*.readonly
+ * scopes were requested keep syncing.
  *
  * Google only returns responses to the form's owner and editors: the
  * connected account must be one of them.
@@ -70,22 +71,10 @@ const RESPONSE_PAGE_SIZE = 5000;
 const FORM_TTL_MS = 5 * 60_000;
 const USERINFO_BASE = 'https://www.googleapis.com';
 
-const RESPONDER_LINK =
-  'That is the link people fill the form in with. Open the form in Google Forms (the editor) and paste the link from the address bar: it looks like https://docs.google.com/forms/d/…/edit';
-
-/**
- * A pasted edit link or a bare id -> the form id. Throws a readable error for
- * the responder link (/d/e/…, forms.gle) since that is the most common paste.
- */
+/** The form id the file picker returned. */
 export function formIdFrom(input: string): string {
-  const trimmed = input.trim();
-  if (!trimmed) throw new AppError('VALIDATION_ERROR', 'Paste the link of your Google Form.');
-  if (/forms\.gle\//i.test(trimmed) || /\/forms\/(u\/\d+\/)?d\/e\//.test(trimmed)) throw new AppError('VALIDATION_ERROR', RESPONDER_LINK);
-  const fromUrl = /\/forms\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]+)/.exec(trimmed)?.[1];
-  const id = fromUrl ?? trimmed;
-  if (!FORM_ID.test(id)) {
-    throw new AppError('VALIDATION_ERROR', 'That does not look like a Google Forms link. Copy it from the address bar while the form is open in the editor.');
-  }
+  const id = input.trim();
+  if (!FORM_ID.test(id)) throw new AppError('VALIDATION_ERROR', 'Choose a Google Form.');
   return id;
 }
 
@@ -118,10 +107,10 @@ export class GoogleFormsAdapter implements IntegrationAdapter {
   readonly provider = 'google-forms';
   readonly displayName = 'Google Forms';
   readonly description =
-    'Turn Google Forms responses into leads. Paste the form link, check which question holds the name, email, phone and budget, and every response arrives as a lead.';
+    'Turn Google Forms responses into leads. Choose the form from your Google Drive, check which question holds the name, email, phone and budget, and every response arrives as a lead.';
   readonly features = [
     'Sign in with Google; connect several Google accounts',
-    'Works with any form the account owns or can edit: paste its link',
+    'Works with any form the account owns or can edit; RealtyVA can open only the forms you choose',
     'Automatic question mapping you can adjust (name, email, phone, budget, bedrooms…), including the email Google collects',
     'Answers to the other questions are kept on the lead as custom fields',
     'Renaming a question keeps its mapping; edited responses update the lead',
@@ -129,12 +118,10 @@ export class GoogleFormsAdapter implements IntegrationAdapter {
   ] as const;
   readonly capabilities = ['lead_import'] as const;
   readonly fallbackCategories = ['productivity', 'surveys'] as const;
-  readonly requiredScopes = [
-    'https://www.googleapis.com/auth/forms.body.readonly',
-    'https://www.googleapis.com/auth/forms.responses.readonly',
-    'openid',
-    'email',
-  ] as const;
+  readonly requiredScopes = [DRIVE_FILE_SCOPE, 'openid', 'email'] as const;
+  /** Asked for before: they open every form of the account and its responses. */
+  readonly retiredScopes = ['https://www.googleapis.com/auth/forms.body.readonly', 'https://www.googleapis.com/auth/forms.responses.readonly'] as const;
+  readonly googlePicker = { mimeType: 'application/vnd.google-apps.form' } as const;
   readonly leadSourceProvider = LeadSourceProvider.GOOGLE_FORMS;
 
   async identify(ctx: AdapterContext): Promise<AccountIdentity> {
@@ -169,12 +156,12 @@ export class GoogleFormsAdapter implements IntegrationAdapter {
   }
 
   readonly setup: AdapterSetup = {
-    // form: parentId = the form id (the browser takes it from the pasted link). questions: parentId = form id.
+    // form: parentId = the form id (from Google's file picker). questions: parentId = form id.
     resourceKinds: ['form', 'questions'],
 
     state: (settings): SetupState => {
       const s = readSettings(settings);
-      if (!s) return { complete: false, missing: 'Paste the link of the Google Form your leads fill in.', summary: null };
+      if (!s) return { complete: false, missing: 'Choose the Google Form your leads fill in.', summary: null };
       if (!s.fieldMap.email && !s.fieldMap.phone) {
         return { complete: false, missing: 'Map the email or phone question so leads can be contacted.', summary: s.formName };
       }
@@ -194,7 +181,7 @@ export class GoogleFormsAdapter implements IntegrationAdapter {
         ];
       }
       if (kind === 'questions') {
-        if (!parentId || !FORM_ID.test(parentId)) throw new AppError('VALIDATION_ERROR', 'Paste the form link first.');
+        if (!parentId || !FORM_ID.test(parentId)) throw new AppError('VALIDATION_ERROR', 'Choose the form first.');
         const { questions } = await this.formFor(ctx, parentId, { fresh: true });
         const suggested = suggestFieldMap(questions);
         const suggestedFor = new Map(Object.entries(suggested).map(([target, id]) => [id, target]));
@@ -320,12 +307,12 @@ export class GoogleFormsAdapter implements IntegrationAdapter {
   private explain(error: unknown): unknown {
     const code = status(error);
     if (code === 404 || code === 400) {
-      return new AppError('CONFLICT', 'That Google Form was not found. Check the link (use the editor link, ending in /edit), or the form was deleted.');
+      return new AppError('CONFLICT', 'RealtyVA cannot open that Google Form. Choose it again from Google Drive; if it is not listed there, it was deleted or is not shared with this Google account.');
     }
     if (code === 403) {
       return new AppError(
         'CONFLICT',
-        'This Google account cannot read that form’s responses. Google only shares them with the form’s owner and editors: add this account as an editor, or connect the account that owns the form.',
+        'RealtyVA cannot read that form’s responses. Choose the form again from Google Drive. If that does not help: Google only shares them with the form’s owner and editors: add this account as an editor, or connect the account that owns the form.',
       );
     }
     return error;

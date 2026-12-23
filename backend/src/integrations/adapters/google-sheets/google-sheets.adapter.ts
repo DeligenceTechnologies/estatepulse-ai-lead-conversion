@@ -12,6 +12,7 @@ import type {
   SetupResource,
   SetupState,
 } from '../adapter.interface';
+import { DRIVE_FILE_SCOPE } from '../../google-picker/google-picker.service';
 import { NangoError } from '../../nango/nango.service';
 import { MAPPABLE, readHeader, suggestFieldMap, toImportedRecord, type FieldMap, type MappableField, type SheetColumn } from './google-sheets.mapping';
 
@@ -25,9 +26,10 @@ import { MAPPABLE, readHeader, suggestFieldMap, toImportedRecord, type FieldMap,
  *  - GET /v4/spreadsheets/{id}/values/{range}          cells, as the owner sees them (FORMATTED_VALUE)
  *  - GET https://www.googleapis.com/oauth2/v3/userinfo  who granted access (best effort)
  *
- * No Drive scope: listing a user's files needs a restricted Drive scope and a
- * Google security review. The owner pastes the spreadsheet link instead;
- * `spreadsheets.readonly` reads any sheet their Google account can open.
+ * Scope drive.file, the narrowest there is: RealtyVA can open only the
+ * spreadsheets the person picks in Google's file picker (googlePicker), never
+ * the rest of their Drive. Any other spreadsheet id is answered with a 404.
+ * Accounts connected when spreadsheets.readonly was requested keep syncing.
  *
  * Settings keep the tab's numeric `sheetId`, not its title, so renaming the
  * tab keeps the sync working. Row 1 is the header. Google allows 60 reads a
@@ -68,7 +70,7 @@ const ROW_PAGE_SIZE = 2000;
 const META_TTL_MS = 5 * 60_000;
 const USERINFO_BASE = 'https://www.googleapis.com';
 
-/** A pasted link or a bare id -> the spreadsheet id, or null. */
+/** A spreadsheet id, or the id in a spreadsheet's link; null when it is neither. */
 export function spreadsheetIdFrom(input: string): string | null {
   const trimmed = input.trim();
   const fromUrl = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(trimmed)?.[1];
@@ -107,10 +109,10 @@ export class GoogleSheetsAdapter implements IntegrationAdapter {
   readonly provider = 'google-sheet';
   readonly displayName = 'Google Sheets';
   readonly description =
-    'Import leads from any Google Sheet. Paste the sheet link, pick the tab, check which column holds the name, email, phone and budget, and every row arrives as a lead.';
+    'Import leads from any Google Sheet. Choose the sheet from your Google Drive, pick the tab, check which column holds the name, email, phone and budget, and every row arrives as a lead.';
   readonly features = [
     'Sign in with Google; connect several Google accounts',
-    'Works with any spreadsheet the account can open: paste its link',
+    'RealtyVA can open only the spreadsheets you choose, never the rest of your Drive',
     'Automatic column mapping from the header row, which you can adjust',
     'Other columns are kept on the lead as custom fields',
     'Rows are matched by email or phone, so sorting or inserting rows never mixes leads up',
@@ -118,9 +120,10 @@ export class GoogleSheetsAdapter implements IntegrationAdapter {
   ] as const;
   readonly capabilities = ['lead_import', 'tables'] as const;
   readonly fallbackCategories = ['productivity'] as const;
-  readonly requiredScopes = ['https://www.googleapis.com/auth/spreadsheets.readonly', 'openid', 'email'] as const;
-  /** Read and write. Nothing writes to a sheet, so a Nango integration set up with it asks for read-only again. */
-  readonly retiredScopes = ['https://www.googleapis.com/auth/spreadsheets'] as const;
+  readonly requiredScopes = [DRIVE_FILE_SCOPE, 'openid', 'email'] as const;
+  /** Asked for before: both open every spreadsheet of the account. */
+  readonly retiredScopes = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/spreadsheets.readonly'] as const;
+  readonly googlePicker = { mimeType: 'application/vnd.google-apps.spreadsheet' } as const;
   readonly leadSourceProvider = LeadSourceProvider.GOOGLE_SHEETS;
 
   async identify(ctx: AdapterContext): Promise<AccountIdentity> {
@@ -160,7 +163,7 @@ export class GoogleSheetsAdapter implements IntegrationAdapter {
 
     state: (settings): SetupState => {
       const s = readSettings(settings);
-      if (!s) return { complete: false, missing: 'Paste the link of the Google Sheet your leads are in and choose the tab.', summary: null };
+      if (!s) return { complete: false, missing: 'Choose the Google Sheet your leads are in, and its tab.', summary: null };
       const summary = `${s.spreadsheetName} · ${s.sheetTitle}`;
       if (!s.fieldMap.email && !s.fieldMap.phone) return { complete: false, missing: 'Map the email or phone column so leads can be contacted.', summary };
       return { complete: true, missing: null, summary };
@@ -169,7 +172,7 @@ export class GoogleSheetsAdapter implements IntegrationAdapter {
     listResources: async (ctx, kind, parentId): Promise<SetupResource[]> => {
       if (kind === 'tabs') {
         const spreadsheetId = parentId ? spreadsheetIdFrom(parentId) : null;
-        if (!spreadsheetId) throw new AppError('VALIDATION_ERROR', 'Paste the link of a Google Sheet.');
+        if (!spreadsheetId) throw new AppError('VALIDATION_ERROR', 'Choose a Google Sheet.');
         const meta = await this.metaFor(ctx, spreadsheetId, { fresh: true });
         return meta.tabs.map((t) => ({
           id: String(t.sheetId),
@@ -198,7 +201,7 @@ export class GoogleSheetsAdapter implements IntegrationAdapter {
     saveSettings: async (ctx, input) => {
       const spreadsheetId = typeof input.spreadsheetId === 'string' ? spreadsheetIdFrom(input.spreadsheetId) : null;
       const sheetId = typeof input.sheetId === 'number' ? input.sheetId : Number(input.sheetId);
-      if (!spreadsheetId) throw new AppError('VALIDATION_ERROR', 'Paste the link of a Google Sheet.');
+      if (!spreadsheetId) throw new AppError('VALIDATION_ERROR', 'Choose a Google Sheet.');
       if (!Number.isInteger(sheetId) || sheetId < 0) throw new AppError('VALIDATION_ERROR', 'Choose a tab.');
 
       // Re-read from Google: the sheet must be one this account can open, never trusted from the browser.
@@ -335,9 +338,9 @@ export class GoogleSheetsAdapter implements IntegrationAdapter {
   /** Google's 403/404 on a sheet as something the owner can act on. */
   private explain(error: unknown): unknown {
     const code = status(error);
-    if (code === 404) return new AppError('CONFLICT', 'That Google Sheet was not found. Check the link, or it was deleted.');
-    if (code === 403) {
-      return new AppError('CONFLICT', 'This Google account cannot open that sheet. Share the sheet with it, or connect the account that owns it.');
+    // With drive.file, Google answers a sheet that was never picked like one that does not exist.
+    if (code === 404 || code === 403) {
+      return new AppError('CONFLICT', 'RealtyVA cannot open that Google Sheet. Choose it again from Google Drive; if it is not listed there, it was deleted or is not shared with this Google account.');
     }
     return error;
   }

@@ -2,18 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Save, Sheet } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
+import type { PickedFile } from '../../../lib/googlePicker';
 import { integrationsApi, type IntegrationConnection, type SetupResource } from '../../../utils/integrationsApi';
 import { Button } from '../../common/Button';
 import { Select } from '../../common/Select';
 import { Notice } from '../../calendar/shared/ui';
+import { GoogleFileChooser } from './GoogleFileChooser';
 import { LEAD_FIELDS } from './TallySetup';
-
-/** A pasted link or a bare id -> the spreadsheet id. Mirrors spreadsheetIdFrom in google-sheets.adapter.ts. */
-const spreadsheetIdFrom = (input: string): string | null => {
-  const trimmed = input.trim();
-  const id = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(trimmed)?.[1] ?? trimmed;
-  return /^[A-Za-z0-9_-]{20,100}$/.test(id) ? id : null;
-};
 
 const suggestedMap = (columns: SetupResource[]): Record<string, string> => {
   const map: Record<string, string> = {};
@@ -25,7 +20,7 @@ const suggestedMap = (columns: SetupResource[]): Record<string, string> => {
 };
 
 /**
- * Google Sheets setup: paste the sheet link, choose the tab, check which
+ * Google Sheets setup: choose the sheet from Google Drive and its tab, check which
  * column fills which lead field, save. Row 1 is the header. Every choice is
  * re-validated by the server against Google before it is stored.
  */
@@ -34,10 +29,9 @@ export const GoogleSheetsSetup: React.FC<{
   onSaved: (connection: IntegrationConnection) => void;
   onCancel: () => void;
 }> = ({ connection, onSaved, onCancel }) => {
-  const saved = connection.settings as { spreadsheetId?: string; sheetId?: number; fieldMap?: Record<string, string> };
-  const [link, setLink] = useState(saved.spreadsheetId ? `https://docs.google.com/spreadsheets/d/${saved.spreadsheetId}` : '');
+  const saved = connection.settings as { spreadsheetId?: string; spreadsheetName?: string; sheetId?: number; fieldMap?: Record<string, string> };
   const [spreadsheetId, setSpreadsheetId] = useState<string | null>(saved.spreadsheetId ?? null);
-  const [spreadsheetName, setSpreadsheetName] = useState<string | null>(null);
+  const [spreadsheetName, setSpreadsheetName] = useState<string | null>(saved.spreadsheetName ?? null);
   const [tabs, setTabs] = useState<SetupResource[] | null>(null);
   const [sheetId, setSheetId] = useState(saved.sheetId !== undefined ? String(saved.sheetId) : '');
   const [columns, setColumns] = useState<SetupResource[] | null>(null);
@@ -50,16 +44,17 @@ export const GoogleSheetsSetup: React.FC<{
     setError(null);
     setLoadingTabs(true);
     setTabs(null);
+    // Cleared, so choosing the same sheet again also reads its header row again.
+    setSpreadsheetId(null);
     try {
       const list = await integrationsApi.resources(connection.id, 'tabs', id);
       setTabs(list);
       setSpreadsheetId(id);
-      setSpreadsheetName((list[0]?.detail as { spreadsheetName?: string } | undefined)?.spreadsheetName ?? null);
+      setSpreadsheetName((current) => (list[0]?.detail as { spreadsheetName?: string } | undefined)?.spreadsheetName ?? current);
       // Keep the saved tab when it still exists; one tab needs no choosing.
       setSheetId((current) => (list.some((t) => t.id === current) ? current : list.length === 1 ? list[0].id : ''));
     } catch (e) {
       setError(messageFor(e));
-      setSpreadsheetId(null);
     } finally {
       setLoadingTabs(false);
     }
@@ -98,36 +93,25 @@ export const GoogleSheetsSetup: React.FC<{
   }, [connection.id, spreadsheetId, sheetId]);
 
   const taken = useMemo(() => new Map(Object.entries(fieldMap).map(([target, id]) => [id, target])), [fieldMap]);
-  // The link in the box is not the sheet shown below (pasted and not opened yet, or still opening):
-  // saving now would store the sheet shown, not the one pasted.
-  const linkChanged = spreadsheetIdFrom(link) !== spreadsheetId;
   const canSave =
-    Boolean(spreadsheetId && sheetId !== '' && columns?.length && (fieldMap.email || fieldMap.phone)) && !saving && !loadingTabs && !linkChanged;
+    Boolean(spreadsheetId && sheetId !== '' && columns?.length && (fieldMap.email || fieldMap.phone)) && !saving && !loadingTabs;
 
-  const submitLink = () => {
-    const id = spreadsheetIdFrom(link);
-    if (!id) {
-      setError('That does not look like a Google Sheets link. Copy it from the browser address bar while the sheet is open.');
-      return;
-    }
-    if (id !== spreadsheetId) {
+  const choose = (file: PickedFile) => {
+    // The same sheet chosen again (to give RealtyVA access to it) keeps its tab and columns.
+    if (file.id !== (spreadsheetId ?? saved.spreadsheetId)) {
       setSheetId('');
       setFieldMap({});
     }
-    void loadTabs(id);
+    setSpreadsheetName(file.name || null);
+    void loadTabs(file.id);
   };
 
   const save = async () => {
-    // From the box as it is now, and only when it is the sheet whose tab and columns are shown.
-    const id = spreadsheetIdFrom(link);
-    if (!id || id !== spreadsheetId) {
-      setError('Press Open sheet to load the link you pasted, then check the tab and columns before saving.');
-      return;
-    }
+    if (!spreadsheetId) return;
     setSaving(true);
     setError(null);
     try {
-      const updated = await integrationsApi.updateSettings(connection.id, { spreadsheetId: id, sheetId: Number(sheetId), fieldMap });
+      const updated = await integrationsApi.updateSettings(connection.id, { spreadsheetId, sheetId: Number(sheetId), fieldMap });
       toast.success(
         updated.latestRun
           ? 'Saved. Importing your sheet now. Nobody is called until you choose when, on this card.'
@@ -151,28 +135,16 @@ export const GoogleSheetsSetup: React.FC<{
 
       {error && <Notice tone="error">{error}</Notice>}
 
-      <div>
-        <label className={label} htmlFor={`sheet-link-${connection.id}`}>
-          Google Sheet link
-        </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            id={`sheet-link-${connection.id}`}
-            value={link}
-            disabled={saving}
-            onChange={(e) => setLink(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') submitLink();
-            }}
-            placeholder="https://docs.google.com/spreadsheets/d/…"
-            className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-          />
-          <Button size="sm" variant="ghost" onClick={submitLink} loading={loadingTabs} disabled={!link.trim() || saving}>
-            Open sheet
-          </Button>
-        </div>
-        <div className="mt-1 text-2xs text-slate-500">The Google account you connected must be able to open this sheet.</div>
-      </div>
+      <GoogleFileChooser
+        connectionId={connection.id}
+        what="Google Sheet"
+        fileName={spreadsheetName}
+        hint="RealtyVA can open only the sheet you choose, not the rest of your Drive."
+        loading={loadingTabs}
+        disabled={saving}
+        onPick={choose}
+        onError={setError}
+      />
 
       {tabs && (
         <div>
@@ -202,7 +174,7 @@ export const GoogleSheetsSetup: React.FC<{
       {sheetId !== '' && spreadsheetId && !columns && <div className="text-2xs text-slate-500">Reading the header row…</div>}
 
       {columns && columns.length === 0 && !error && (
-        <Notice tone="warning">Row 1 of this tab is empty. Put the column names (Name, Email, Phone…) in row 1, then open the sheet again.</Notice>
+        <Notice tone="warning">Row 1 of this tab is empty. Put the column names (Name, Email, Phone…) in row 1, then choose the sheet again.</Notice>
       )}
 
       {columns && columns.length > 0 && (
@@ -249,9 +221,6 @@ export const GoogleSheetsSetup: React.FC<{
       )}
 
       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-        {linkChanged && link.trim() && !loadingTabs && (
-          <span className="text-2xs text-amber-200 mr-auto">Press Open sheet to load this link before saving.</span>
-        )}
         <Button variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>

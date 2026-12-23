@@ -85,6 +85,10 @@ export const envValidationSchema = Joi.object({
     NANGO_CALLBACK_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
     // Environment Settings → Webhooks → signing key (not the API key). Without it every webhook is refused.
     NANGO_WEBHOOK_SIGNING_KEY: Joi.string().empty('').optional(),
+    // Google Cloud → Credentials → API key, in the SAME project as GOOGLE_CLIENT_ID, restricted to our website
+    // and the Google Picker API. Sent to the browser (it is not a secret). Unset = nobody can choose a new
+    // Google Sheet or Form; ones already set up keep syncing.
+    GOOGLE_PICKER_API_KEY: Joi.string().empty('').optional(),
     // Nango integrations are added, edited and deleted by RealtyVA staff in the admin console
     // (Integrations). Nothing here decides who may: the platform admin role does.
     // Slack app → Basic Information → Signing Secret. Checks every request Slack sends to
