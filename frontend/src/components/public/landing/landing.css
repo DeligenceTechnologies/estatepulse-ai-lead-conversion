@@ -175,7 +175,7 @@
 .lp-menu .lp-menu-signin { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; color: var(--accent); }
 @media (min-width: 720px) { .lp-menu { left: auto; right: 32px; width: 300px; } }
 /* The four links and the buttons fit from 960px; narrower screens get the menu. */
-/* The section links and "Start for free" need about 1135px; below 1140px they fold into the menu. */
+/* The section links and "Start free trial" need about 1135px; below 1140px they fold into the menu. */
 @media (min-width: 1140px) { .lp-nav-links { display: flex; } .lp-nav-cta { margin-left: 0; } .lp-menu-btn, .lp-menu { display: none; } }
 @media (min-width: 1200px) { .lp-nav-links { gap: 32px; } }
 @media (max-width: 600px) { .lp-signin { display: none; } .lp-nav-pill { padding-left: 12px; gap: 8px; } .lp-brand-logo { height: 30px; } }

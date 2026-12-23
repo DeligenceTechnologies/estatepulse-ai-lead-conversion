@@ -17,7 +17,8 @@ const TONES = {
   danger: 'border-rose-500/30 bg-rose-500/10 text-rose-200',
 } as const;
 
-const openDemo = (): void => {
+/** Book a demo: tells RealtyVA staff (admin console) and opens the team calendar. Also used on Plans & Billing. */
+export const openDemo = (): void => {
   accessApi.demoClicked();
   window.open(DEMO_URL, '_blank', 'noopener,noreferrer');
 };

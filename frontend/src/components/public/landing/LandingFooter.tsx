@@ -27,7 +27,7 @@ const COLUMNS: Array<{ heading: string; links: Array<{ to: string; label: string
   {
     heading: 'Account',
     links: [
-      { to: '/signup', label: 'Start for free' },
+      { to: '/signup', label: 'Start free trial' },
       { to: '/login', label: 'Sign in' },
     ],
   },

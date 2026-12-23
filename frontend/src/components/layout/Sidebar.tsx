@@ -180,8 +180,8 @@ export function useAppNav(): NavGroup[] {
       // How the office itself is set up: its settings, its people and what each role may do.
       label: 'System',
       items: [
-        // UI only for now (PricingView): Free early access and Contact us, no Stripe.
-        { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, and how to reach us for more' },
+        // The free trial (GET /access) and Contact us; no Stripe until subscriptions open.
+        { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your free trial, and how to reach us for more' },
         { id: 'settings', label: 'Settings', icon: Settings, hint: 'Organization, calendar and appearance' },
         // Every user in the organization (owners, agents, custom roles), not only agents. The view id
         // stays `agents` so existing /agents links keep working.

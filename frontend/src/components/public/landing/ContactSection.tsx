@@ -276,7 +276,7 @@ export const ContactSection: React.FC<{ page?: boolean }> = ({ page = false }) =
             Book a demo <ArrowRight />
           </BookDemoButton>
           <Link className="lp-btn lp-btn-ghost" to="/signup">
-            Start for free
+            Start free trial
           </Link>
         </div>
         <p className="lp-contact-mail">

@@ -294,7 +294,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['plan', 'billing', 'subscription', 'upgrade', 'downgrade', 'cancel', 'invoice', 'payment method', 'pricing', 'free', 'early access', 'trial'],
     who: 'Owners (billing.view).',
     where: 'System > Plans & Billing',
-    body: 'RealtyVA is free during early access, so there is no plan to buy, upgrade or cancel yet, and no invoices or payment method. Click Plans & Billing in the sidebar to see your plan (Free early access). For a larger team, setup help or pricing after early access, click Contact us there: it opens the Contact us page in a new tab, where you can book a demo or send the team a message. Calls and texts go through your own Telnyx account, and Telnyx bills those to you directly.',
+    body: 'Every new office gets a free trial (30 days from the first sign-in). Plans & Billing in the sidebar shows the days left. When it ends, AI calls, texts and changes pause until the RealtyVA team gives more time, normally after a demo: click Book a demo there or on the banner. Subscriptions are not open yet, so there is nothing to buy, upgrade or cancel. Contact us opens the Contact us page in a new tab. Telnyx bills calls and texts to your own Telnyx account.',
   },
   {
     id: 'ask-realtyva-settings',
