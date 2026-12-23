@@ -13,7 +13,7 @@ import { LeadStateService } from './lead-state.service';
 import { DuplicateScannerService } from './duplicates/duplicate-scanner.service';
 import { normalizeEmail } from './duplicates/identity';
 import { LeadTimezoneService } from './lead-timezone.service';
-import { PHONE_CORRECTED_REASON, isPhoneReason } from './review-reasons';
+import { NO_PHONE_REASON, PHONE_CORRECTED_REASON, PHONE_UNPARSED_REASON, isPhoneReason } from './review-reasons';
 
 /** Why an edit made the lead do-not-contact; kept with its review reasons so the next person sees it. */
 export const EDIT_DNC_REASON = 'The new phone or email asked not to be contacted before: the lead is now do-not-contact';
@@ -127,12 +127,13 @@ export class LeadEditService {
 
       let reasons = lead.reviewReasons;
       if (phoneChanged) {
-        // The old number's complaints no longer describe this lead.
-        reasons = reasons.filter((r) => !isPhoneReason(r));
+        // The old number's complaints (or its absence) no longer describe this lead.
+        reasons = reasons.filter((r) => !isPhoneReason(r) && r !== NO_PHONE_REASON);
+        const held = lead.needsReview && lead.automationPaused;
+        // Still held, and the new number cannot be dialed either: that is the reason now.
+        if (held && next.phone && !normalizedPhone) reasons = [...reasons, PHONE_UNPARSED_REASON];
         // Held only for its phone: still held, for a person to approve, never released by an edit.
-        if (lead.needsReview && lead.automationPaused && reasons.length === 0 && lead.reviewReasons.length > 0) {
-          reasons = [PHONE_CORRECTED_REASON];
-        }
+        else if (held && reasons.length === 0 && lead.reviewReasons.length > 0) reasons = [PHONE_CORRECTED_REASON];
       }
 
       // Someone who asked not to be contacted stays that way, whatever number or address they come back under.

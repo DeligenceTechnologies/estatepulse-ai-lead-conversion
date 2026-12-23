@@ -39,9 +39,9 @@ interface Props {
 
 /**
  * Floating pill nav: transparent at the top, frosted once scrolled. Below
- * 1100px the section links fold into a menu. The legal pages are open to
+ * 1140px the section links fold into a menu. The legal pages are open to
  * signed-in users too, who get a way back into the app instead of Sign in /
- * Get started; nothing shows while the session is being restored, so neither
+ * Start free trial; nothing shows while the session is being restored, so neither
  * set flashes at the wrong person.
  */
 export const LandingNav: React.FC<Props> = ({ look, onToggleLook }) => {
@@ -115,7 +115,7 @@ export const LandingNav: React.FC<Props> = ({ look, onToggleLook }) => {
                   Sign in
                 </Link>
                 <Link className="lp-btn lp-btn-primary" to="/signup">
-                  Get started
+                  Start free trial
                 </Link>
               </>
             )}

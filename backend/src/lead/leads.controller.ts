@@ -13,7 +13,9 @@ import { AssignLeadDto } from './dto/assign-lead.dto';
 import { CreateLeadDto } from './dto/create-lead.dto';
 import { SetLeadTimezoneDto } from './dto/set-lead-timezone.dto';
 import { RecordConsentDto } from './dto/record-consent.dto';
-import { LeadIdsDto } from './dto/consent-review.dto';
+import { ApproveReviewsDto } from './dto/consent-review.dto';
+import { StartOutreachDto, StartOutreachSelectionDto } from './dto/start-outreach.dto';
+import { LeadOutreachStartService } from './lead-outreach-start.service';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_REVIEW_REASON } from './consent';
 import { originOf, recordConsent, smsConsentFor, CONSENT_LEAD_FIELDS } from './consent-records';
 import { consentPolicyOf } from '@/compliance/outbound-gate';
@@ -22,7 +24,7 @@ import { LeadAssignmentService } from './lead-assignment.service';
 import { LeadEditService } from './lead-edit.service';
 import { LeadReviewService } from './lead-review.service';
 import { LeadTimezoneService } from './lead-timezone.service';
-import { OUTSIDE_CONSENT_REVIEW, canReadAllLeads, fullName, visibleLeads } from './lead-scope';
+import { NOT_CALLED_YET, OUTSIDE_CONSENT_REVIEW, UP_NEXT, canReadAllLeads, fullName, visibleLeads } from './lead-scope';
 import { IN_STRATEGY_STATUSES } from './lead-status';
 import { ManualLeadService } from './manual-lead.service';
 import { liveReviewReasons } from './review-reasons';
@@ -39,15 +41,27 @@ interface OutreachEntry {
 /** Where a lead stands with outreach, for the line under its status; null when the status says it all. */
 export type LeadOutreach =
   | { state: 'scheduled'; startAt: Date; timeZone: string }
-  | { state: 'waiting' | 'released' | 'paused' }
+  | { state: 'waiting' | 'released' | 'paused' | 'not_called' | 'up_next' }
   | { state: 'skipped'; reason: string | null };
 
-function outreachOf(lead: { status: LeadStatus; automationPaused: boolean; dncStatus: boolean }, entry?: OutreachEntry): LeadOutreach | null {
-  if (entry?.state === 'queued') {
+type OutreachFacts = { status: LeadStatus; automationPaused: boolean; dncStatus: boolean; needsReview: boolean; firstContactAt: Date | null; consentStatus: string };
+
+/** Leads → Saved only (lead-scope NOT_CALLED_YET), for a lead whose latest batch entry is not queued. */
+const notCalledYet = (l: OutreachFacts) =>
+  l.status === LeadStatus.new && !l.firstContactAt && l.automationPaused && !l.needsReview && !l.dncStatus && l.consentStatus !== 'revoked';
+
+function outreachOf(lead: OutreachFacts, entry?: OutreachEntry): LeadOutreach | null {
+  if (entry?.state === 'queued' && entry.batch_status !== 'cancelled' && entry.batch_status !== 'completed') {
     return entry.batch_status === 'pending' ? { state: 'scheduled', startAt: entry.start_at, timeZone: entry.timezone } : { state: 'waiting' };
   }
+  // Saved without calling, a cancelled schedule, or paused before its first call: waiting for someone to start it.
+  if (notCalledYet(lead)) return { state: 'not_called' };
   if (entry?.state === 'skipped') return { state: 'skipped', reason: entry.skip_reason };
   if (entry?.state === 'released' && lead.status === LeadStatus.new && !lead.automationPaused) return { state: 'released' };
+  // Outreach on and nothing queued (lead-scope UP_NEXT): the strategy reaches it in its calling hours.
+  if (lead.status === LeadStatus.new && !lead.automationPaused && !lead.firstContactAt && !lead.needsReview && !lead.dncStatus && lead.consentStatus !== 'revoked') {
+    return { state: 'up_next' };
+  }
   if (lead.automationPaused && !lead.dncStatus && IN_STRATEGY_STATUSES.includes(lead.status)) return { state: 'paused' };
   return null;
 }
@@ -66,6 +80,7 @@ const LEAD_FIELDS = {
   followUpReason: true,
   dncStatus: true,
   automationPaused: true,
+  firstContactAt: true,
   aiSummary: true,
   temperature: true,
   score: true,
@@ -163,6 +178,7 @@ export class LeadsController {
     private readonly timezones: LeadTimezoneService,
     private readonly reviews: LeadReviewService,
     private readonly edits: LeadEditService,
+    private readonly starts: LeadOutreachStartService,
   ) {}
 
   /** One lead added by hand. Same pipeline as a form submission, without a lead source. */
@@ -183,10 +199,17 @@ export class LeadsController {
   async list(@CurrentAuth() auth: AuthContext, @Query() query: ListQuery) {
     const orgId = auth.organizationId;
     // "Unassigned" is an absence, which the shared filters cannot express: it is read here and folded into the base where.
-    const { unassigned, ...rest } = query;
+    // So is Leads → Saved only (notCalled, lead-scope NOT_CALLED_YET).
+    const { unassigned, notCalled, ...rest } = query;
     if (unassigned !== undefined && unassigned !== 'true' && unassigned !== 'false') {
       throw new BadRequestException(['unassigned must be true or false']);
     }
+    if (notCalled !== undefined && notCalled !== 'true' && notCalled !== 'false') {
+      throw new BadRequestException(['notCalled must be true or false']);
+    }
+    const stage: Prisma.LeadWhereInput[] = [];
+    if (notCalled === 'true') stage.push(NOT_CALLED_YET);
+    if (notCalled === 'false') stage.push({ NOT: NOT_CALLED_YET });
     const page = await paginate(rest, {
       where: {
         // Only the caller's own leads without lead.view_all; a merged lead lives on in the lead it was
@@ -194,6 +217,7 @@ export class LeadsController {
         ...visibleLeads(auth),
         ...OUTSIDE_CONSENT_REVIEW,
         ...(unassigned === 'true' ? { assignedToId: null } : {}),
+        ...(stage.length ? { AND: stage } : {}),
       } as Prisma.LeadWhereInput,
       searchFields: ['firstName', 'lastName', 'phone', 'email', 'location'],
       filters: {
@@ -231,6 +255,27 @@ export class LeadsController {
    * Tab counts and the filter options, over every lead in the list, not just the page on screen.
    * The same leads the list shows: someone without lead.view_all counts only the leads assigned to them.
    */
+  /**
+   * Leads → Saved only: what starting these leads would do, counted (who is called, who is
+   * skipped and why, what holds some up), so the dialog says it before anyone confirms.
+   */
+  @Post('outreach/start/preview')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.LEAD_OUTREACH)
+  startPreview(@CurrentAuth() auth: AuthContext, @Body() body: StartOutreachSelectionDto) {
+    if (!body.leadIds === !body.filter) throw new BadRequestException(['Send either leadIds or filter']);
+    return this.starts.preview(auth, body);
+  }
+
+  /** Starts outreach for leads saved without calling, now or from a chosen time (paced like an approved import). */
+  @Post('outreach/start')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.LEAD_OUTREACH)
+  startOutreach(@CurrentAuth() auth: AuthContext, @Body() body: StartOutreachDto) {
+    if (!body.leadIds === !body.filter) throw new BadRequestException(['Send either leadIds or filter']);
+    return this.starts.start(auth, { leadIds: body.leadIds, filter: body.filter }, body.choice);
+  }
+
   @Get('stats')
   @RequirePermissions(PERMISSIONS.LEAD_VIEW)
   async stats(@CurrentAuth() auth: AuthContext) {
@@ -238,10 +283,13 @@ export class LeadsController {
     // The same leads as the list: the caller's own without lead.view_all, so the counts and the
     // source and agent options never show another agent's leads.
     const where = { ...visibleLeads(auth), ...OUTSIDE_CONSENT_REVIEW } satisfies Prisma.LeadWhereInput;
-    const [byStatusRows, byTemperatureRows, needsReview, sources, agents] = await Promise.all([
+    const [byStatusRows, byTemperatureRows, needsReview, notCalled, upNext, sources, agents] = await Promise.all([
       this.prisma.lead.groupBy({ by: ['status'], where, _count: { _all: true } }),
       this.prisma.lead.groupBy({ by: ['temperature'], where, _count: { _all: true } }),
       this.prisma.lead.count({ where: { ...where, needsReview: true } }),
+      // Leads → Saved only, and the new leads outreach reaches next by itself (the sidebar badge).
+      this.prisma.lead.count({ where: { AND: [where, NOT_CALLED_YET] } }),
+      this.prisma.lead.count({ where: { AND: [where, UP_NEXT] } }),
       // A source or an agent is an option once it holds a lead, as before pagination.
       // `code` comes too: names are not unique, so two sources can read the same in a dropdown
       // and only the code tells them apart.
@@ -265,6 +313,8 @@ export class LeadsController {
       byTemperature,
       total: byStatusRows.reduce((sum, g) => sum + g._count._all, 0),
       needsReview,
+      notCalled,
+      upNext,
       sources,
       agents: agents.map((a) => ({ id: a.id, name: fullName(a.firstName, a.lastName, 'Unnamed agent') })),
     };
@@ -337,10 +387,10 @@ export class LeadsController {
   @Post('review/approve')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
-  async approveReviews(@CurrentAuth() auth: AuthContext, @Body() body: LeadIdsDto) {
+  async approveReviews(@CurrentAuth() auth: AuthContext, @Body() body: ApproveReviewsDto) {
     const visible = await this.prisma.lead.findMany({ where: { id: { in: body.leadIds }, ...visibleLeads(auth) }, select: { id: true } });
     const ids = new Set(visible.map((l) => l.id));
-    const result = await this.reviews.approveMany(auth.organizationId, auth.userId, body.leadIds.filter((id) => ids.has(id)));
+    const result = await this.reviews.approveMany(auth.organizationId, auth.userId, body.leadIds.filter((id) => ids.has(id)), body.outreach);
     return { ...result, skipped: result.skipped + (body.leadIds.length - ids.size) };
   }
 

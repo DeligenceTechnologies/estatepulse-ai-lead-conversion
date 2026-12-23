@@ -16,6 +16,18 @@ import { PrimarySyncService } from '../primary/primary-sync.service';
 import type { PrimaryJobData } from '../primary/primary.types';
 import { ProvidersService } from '../providers/providers.service';
 import { DuplicateScannerService } from '@/lead/duplicates/duplicate-scanner.service';
+import {
+  arrivalPolicy,
+  firstImportDone,
+  heldRecordKey,
+  heldRecords,
+  importCapped,
+  importFingerprint,
+  markFirstImport,
+  markImportCapped,
+  MAX_HELD_RECORDS,
+  type FirstImport,
+} from '../call-plan';
 import { LeadImporterService } from './lead-importer.service';
 
 /** Stats are written back every this many pages, so a long run shows progress. */
@@ -116,14 +128,22 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
       actorId: null,
     };
     const { name: providerName } = await this.providers.displayOf(connection.provider);
+    const sourceName = adapter.import.sourceName(settings);
     const target = {
       orgId: connection.orgId,
       connectionId: connection.id,
       leadSourceId: connection.leadSourceId,
-      sourceName: adapter.import.sourceName(settings),
+      sourceName,
       providerName,
       channel: adapter.capabilities.includes('contacts') ? ('crm' as const) : ('import' as const),
+      // Until the first full import of this setup is in, every new lead waits for the owner's choice.
+      policy: arrivalPolicy(connection.provider, settings),
+      // Old records the first import could not read: held when they come in now, never called as new.
+      held: heldRecords(settings),
     };
+    const firstImport = !firstImportDone(settings);
+    // The first import's failures, remembered with its mark (call-plan.ts FirstImport.held).
+    const failedKeys: string[] = [];
     const max = this.config.get('INTEGRATION_SYNC_MAX_RECORDS', { infer: true });
     const stats: SyncStats = { ...EMPTY_STATS };
     // The adapter's latest checkpoint this run; stored only if the run reads everything.
@@ -143,6 +163,7 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
           } catch (error) {
             // One bad record never sinks the run; it is counted and the rest go on.
             stats.failed++;
+            if (firstImport && failedKeys.length <= MAX_HELD_RECORDS) failedKeys.push(heldRecordKey(record.objectType, record.externalId));
             this.logger.warn(`Sync ${run.id}: record ${record.externalId} failed: ${safeMessage(error)}`);
           }
         }
@@ -204,6 +225,21 @@ export class IntegrationSyncWorker extends WorkerHost implements OnApplicationBo
         },
       }),
     ]);
+    // Everything that was in the app is in: from now on a new record is a new lead (call-plan.ts).
+    // Stamped with the fingerprint of the setup this run read, so a form, table or field map changed
+    // meanwhile still gets its own first import. Records that failed are named in the mark and held
+    // when a later run brings them in; too many and the first import simply runs again.
+    if (firstImport && !stats.truncated && failedKeys.length <= MAX_HELD_RECORDS) {
+      const mark: FirstImport = { doneAt: finishedAt.toISOString(), source: sourceName, key: importFingerprint(settings), held: failedKeys };
+      await markFirstImport(this.prisma, connection.id, mark).catch((error) =>
+        this.logger.warn(`Could not mark the first import of ${connection.id} done: ${safeMessage(error)}`),
+      );
+    } else if (firstImport && stats.truncated && importCapped(settings) !== max) {
+      // More records than one run reads: the first import cannot finish, so new arrivals keep waiting. The card says so.
+      await markImportCapped(this.prisma, connection.id, max, finishedAt).catch((error) =>
+        this.logger.warn(`Could not note the record limit on ${connection.id}: ${safeMessage(error)}`),
+      );
+    }
     if (checkpoint && !stats.truncated) {
       // Merged into the stored settings in one statement, so an owner's settings change saved meanwhile is never overwritten.
       await this.prisma.$executeRaw`

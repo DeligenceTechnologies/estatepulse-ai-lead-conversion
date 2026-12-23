@@ -42,7 +42,7 @@ export const FinalCta: React.FC = () => (
         </ol>
         <Reveal className="lp-cta-row center" delay={0.1}>
           <Link className="lp-btn lp-btn-primary" to="/signup">
-            Create your organization <ArrowRight />
+            Start free trial <ArrowRight />
           </Link>
           <DemoCallButton className="lp-btn lp-btn-ghost" />
           <BookDemoButton className="lp-btn lp-btn-ghost" />

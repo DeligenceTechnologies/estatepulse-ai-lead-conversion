@@ -10,7 +10,7 @@ import { EventsBus } from '@/events/events.bus';
 import { FollowupService } from '@/followup/followup.service';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { IN_STRATEGY_STATUSES, OUTCOME_STATUSES } from '@/lead/lead-status';
-import { OUTSIDE_CONSENT_REVIEW, fullName, visibleLeads } from '@/lead/lead-scope';
+import { NOT_CALLED_YET, OUTSIDE_CONSENT_REVIEW, fullName, visibleLeads } from '@/lead/lead-scope';
 import { liveReviewReasons } from '@/lead/review-reasons';
 import { PERMISSIONS } from '@/role/permissions';
 import { EngineService } from './engine.service';
@@ -59,6 +59,8 @@ export interface OutreachState {
   canResume: boolean;
   /** Why neither applies, in words for the lead's page ("No outreach is running to pause: the lead is appointment booked."). */
   note: string | null;
+  /** Leads → Saved only (saved without calling, a cancelled schedule, paused before its first call): the page offers Start outreach. */
+  notCalledYet: boolean;
 }
 
 export interface ControlPlan {
@@ -112,7 +114,10 @@ export class OutreachControlService {
     const who = byPerson?.actorId
       ? await this.prisma.user.findFirst({ where: { id: byPerson.actorId, orgId: auth.organizationId }, select: { firstName: true, lastName: true, email: true } })
       : null;
-    const control = await this.controls(auth, lead);
+    const [control, waiting] = await Promise.all([
+      this.controls(auth, lead),
+      lead.automationPaused ? this.prisma.lead.count({ where: { id: lead.id, orgId: auth.organizationId, ...NOT_CALLED_YET } }) : Promise.resolve(0),
+    ]);
     return {
       paused: lead.automationPaused,
       pausedAt: byPerson ? byPerson.createdAt.toISOString() : null,
@@ -120,6 +125,7 @@ export class OutreachControlService {
       reason: byPerson?.reason ?? null,
       canControl: auth.permissions.includes(PERMISSIONS.LEAD_OUTREACH),
       ...control,
+      notCalledYet: waiting > 0,
     };
   }
 

@@ -1,4 +1,4 @@
-import { Body, CanActivate, Controller, Get, HttpCode, Injectable, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, CanActivate, Controller, Get, HttpCode, Injectable, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import type { AuthContext } from '@/auth/auth.types';
@@ -7,7 +7,7 @@ import type { IntegrationEnv } from '@/common/utils/interface';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import { RescheduleDto } from './outreach.dto';
-import { OutreachService } from './outreach.service';
+import { OutreachService, RESULT_FILTERS, type ResultFilter } from './outreach.service';
 import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /** Switched off, every /outreach route answers 404. */
@@ -38,6 +38,22 @@ export class OutreachController {
   @RequirePermissions(PERMISSIONS.IMPORT_VIEW)
   list(@CurrentAuth() auth: AuthContext) {
     return this.outreach.list(auth.organizationId);
+  }
+
+  /** The Outreach page: one launch's leads and what came of each, `result` filtering (all, talked, failed…). */
+  @Get('batches/:id/leads')
+  @RequirePermissions(PERMISSIONS.IMPORT_VIEW)
+  leads(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('result') result?: string,
+    @Query('page') page?: string,
+  ) {
+    const filter = (result ?? 'all') as ResultFilter;
+    if (!RESULT_FILTERS.includes(filter)) throw httpError(400, 'VALIDATION_ERROR', `result must be one of: ${RESULT_FILTERS.join(', ')}`);
+    const n = page === undefined ? 1 : Number(page);
+    if (!Number.isInteger(n) || n < 1 || n > 10_000) throw httpError(400, 'VALIDATION_ERROR', 'page must be a whole number from 1');
+    return this.outreach.leads(auth.organizationId, id, filter, n);
   }
 
   @Post('batches/:id/cancel')

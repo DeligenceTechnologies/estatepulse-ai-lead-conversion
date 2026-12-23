@@ -130,7 +130,7 @@ export const AirtableSetup: React.FC<{
     setError(null);
     try {
       const updated = await integrationsApi.updateSettings(connection.id, { baseId, tableId, fieldMap });
-      toast.success(updated.latestRun ? 'Saved. Importing now.' : 'Saved.');
+      toast.success(updated.latestRun ? 'Saved. Importing now. Nobody is called until you choose when, on this card.' : 'Saved.');
       onSaved(updated);
     } catch (e) {
       setError(messageFor(e));

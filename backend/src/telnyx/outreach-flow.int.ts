@@ -86,7 +86,7 @@ const newEngine = () => {
 };
 const engine = newEngine();
 const control = new OutreachControlService(prisma, engine, followup, { restore: vi.fn(async () => undefined) } as never, state, audit, { publish: vi.fn() } as never);
-const review = new LeadReviewService(prisma, audit, state);
+const review = new LeadReviewService(prisma, audit, state, { get: () => false } as never);
 const consentReview = new ConsentReviewService(prisma, audit, state);
 
 /** The real watcher, limited to one office: every other office in the database is invisible to it. */

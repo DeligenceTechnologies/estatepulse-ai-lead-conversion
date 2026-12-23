@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { AlertTriangle, KeyRound, RefreshCw, Settings2, Unlink } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../../lib/api';
 import { useAuth } from '../../../context/AuthContext';
@@ -16,6 +15,7 @@ import { SlackChannelAssistantPanel } from './SlackChannelAssistantPanel';
 import { SlackMembersPanel } from './SlackMembersPanel';
 import { SlackSetup } from './SlackSetup';
 import { JotformSetup, TallySetup, TypeformSetup } from './TallySetup';
+import { CallPlanPanel } from './CallPlanPanel';
 import { Badge, ConnectionStatusBadge, describeRun, relativeTime } from './parts';
 
 /**
@@ -208,14 +208,9 @@ export const ConnectionRow: React.FC<{
       )}
 
       {runLine && <p className={`text-2xs ${runLine.tone}`}>{runLine.text}</p>}
-      {/* Every new lead from a connected app is held for approval (lead-importer): say so, and where. */}
-      {run && run.status === 'succeeded' && run.stats.created > 0 && (
-        <p className="text-2xs text-amber-300">
-          New leads are not called or texted until you approve them.{' '}
-          <Link to="/leads?tab=review" className="underline underline-offset-2 hover:text-amber-200">
-            Review them in All Leads → Needs review
-          </Link>
-        </p>
+      {/* When this app's leads are called: the ones waiting for the go-ahead, and what happens to the next one. */}
+      {c.calling && c.status === 'connected' && !needsSetup && !importOff && !messaging && !settingUp && (
+        <CallPlanPanel connection={c} syncing={active} onChanged={onChanged} />
       )}
 
       {c.status === 'connected' && messaging && <SlackChannelAssistantPanel connection={c} canEdit={canEdit} onChanged={onChanged} />}

@@ -26,8 +26,8 @@ import { LeadsController } from './leads.controller';
 const prisma = new PrismaService({ get: () => undefined } as unknown as ConfigService);
 const fake = () => new Proxy({}, { get: () => vi.fn(async () => ({})) }) as any;
 const timezones = new LeadTimezoneService(prisma, fake(), fake(), fake());
-const reviews = new LeadReviewService(prisma, new AuditService(prisma), new LeadStateService(prisma));
-const leads = new LeadsController(prisma, fake(), fake(), timezones, reviews, new LeadEditService(prisma, fake(), fake(), fake(), timezones, fake()));
+const reviews = new LeadReviewService(prisma, new AuditService(prisma), new LeadStateService(prisma), { get: () => false } as never);
+const leads = new LeadsController(prisma, fake(), fake(), timezones, reviews, new LeadEditService(prisma, fake(), fake(), fake(), timezones, fake()), fake());
 const merges = new LeadMergeService(prisma, new AuditService(prisma), new LeadStateService(prisma), { publish: () => undefined } as any);
 const duplicates = new DuplicatesController(prisma, merges, new DuplicateScannerService(prisma));
 

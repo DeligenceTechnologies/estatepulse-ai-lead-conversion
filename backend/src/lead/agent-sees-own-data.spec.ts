@@ -51,7 +51,7 @@ function fakePrisma(overrides: Record<string, Record<string, unknown>> = {}) {
 const whereOf = (spy: ReturnType<typeof vi.fn>) => JSON.stringify((spy.mock.calls[0] as [{ where: unknown }])[0].where);
 
 describe('an agent sees only their own leads', () => {
-  const leads = (prisma: ReturnType<typeof fakePrisma>) => new LeadsController(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+  const leads = (prisma: ReturnType<typeof fakePrisma>) => new LeadsController(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
 
   it('in the Leads list', async () => {
     const prisma = fakePrisma();

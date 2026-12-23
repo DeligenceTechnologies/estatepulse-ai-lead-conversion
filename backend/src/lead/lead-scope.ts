@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { ConsentStatus, LeadStatus, OutreachBatchStatus, OutreachItemState, Prisma } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
 import { PERMISSIONS, type Permission } from '@/role/permissions';
 import { AWAITING_CONSENT_REVIEW } from './consent';
@@ -61,6 +61,55 @@ export const OUTSIDE_CONSENT_REVIEW = {
   importRows: { none: { reviewState: { in: ['pending', 'rejected'] } } },
   NOT: AWAITING_CONSENT_REVIEW,
 } satisfies Prisma.LeadWhereInput;
+
+/**
+ * Leads → Saved only (named NOT_CALLED_YET in code): in Leads, never contacted, and nothing will start
+ * by itself. Saved only (an import, an approval, a connected app set to save), a schedule that was cancelled, or a
+ * new lead paused by hand before its first call: all the same thing, waiting for someone to start them.
+ * Not here: one still in Needs review (it has something to fix first), one queued on a live outreach
+ * batch (it is scheduled), and one that may never be contacted (opted out, consent withdrawn).
+ */
+export const NOT_CALLED_YET = {
+  status: LeadStatus.new,
+  firstContactAt: null,
+  automationPaused: true,
+  needsReview: false,
+  dncStatus: false,
+  consentStatus: { not: ConsentStatus.revoked },
+  outreachItems: { none: { state: OutreachItemState.queued, batch: { status: { in: [OutreachBatchStatus.pending, OutreachBatchStatus.running] } } } },
+} satisfies Prisma.LeadWhereInput;
+
+/** NOT_CALLED_YET for a lead aliased `l`, in raw SQL. Keep the two in step. */
+export const NOT_CALLED_YET_SQL = Prisma.sql`l.status = 'new' AND l.first_contact_at IS NULL AND l.automation_paused AND NOT l.needs_review
+  AND NOT l.dnc_status AND l.consent_status <> 'revoked'
+  AND NOT EXISTS (
+    SELECT 1 FROM outreach_batch_leads AS i JOIN outreach_batches AS b ON b.id = i.batch_id
+     WHERE i.lead_id = l.id AND i.state = 'queued' AND b.status IN ('pending', 'running'))`;
+
+/**
+ * New leads outreach reaches next, by itself: right away, in their calling hours, when a line is free,
+ * or at the start of the batch they are scheduled on. Never contacted, nothing to fix first (not in
+ * Needs review), not saved only (NOT_CALLED_YET), and one that may be contacted at all. The sidebar's
+ * Leads badge and the dashboard's never-contacted count use it.
+ */
+export const UP_NEXT = {
+  status: LeadStatus.new,
+  firstContactAt: null,
+  needsReview: false,
+  dncStatus: false,
+  consentStatus: { not: ConsentStatus.revoked },
+  OR: [
+    { automationPaused: false },
+    { outreachItems: { some: { state: OutreachItemState.queued, batch: { status: { in: [OutreachBatchStatus.pending, OutreachBatchStatus.running] } } } } },
+  ],
+} satisfies Prisma.LeadWhereInput;
+
+/** UP_NEXT for a lead aliased `l`, in raw SQL. Keep the two in step. */
+export const UP_NEXT_SQL = Prisma.sql`l.status = 'new' AND l.first_contact_at IS NULL AND NOT l.needs_review
+  AND NOT l.dnc_status AND l.consent_status <> 'revoked'
+  AND (NOT l.automation_paused OR EXISTS (
+    SELECT 1 FROM outreach_batch_leads AS i JOIN outreach_batches AS b ON b.id = i.batch_id
+     WHERE i.lead_id = l.id AND i.state = 'queued' AND b.status IN ('pending', 'running')))`;
 
 /** Whether a lead (aliased `l`) may start outreach; the outreach runner re-checks it at release. Never while an agent holds its chat. */
 export const RELEASABLE_LEAD = Prisma.sql`l.automation_paused AND NOT l.dnc_status AND l.status = 'new' AND l.normalized_phone IS NOT NULL AND l.taken_over_by_id IS NULL`;

@@ -122,7 +122,9 @@ const FormSetup: React.FC<SetupProps & { providerName: string }> = ({ connection
     setError(null);
     try {
       const updated = await integrationsApi.updateSettings(connection.id, { formId, fieldMap });
-      toast.success(updated.latestRun ? `Saved. Importing submissions from ${providerName} now.` : 'Saved.');
+      toast.success(
+        updated.latestRun ? `Saved. Importing the submissions already in ${providerName}. You choose when to call them; new ones are called right away.` : 'Saved.',
+      );
       onSaved(updated);
     } catch (e) {
       setError(messageFor(e));

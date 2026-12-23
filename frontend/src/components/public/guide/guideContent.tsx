@@ -157,7 +157,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             <strong>Build:</strong> Call Assistant and Integrations.
           </li>
           <li>
-            <strong>Leads:</strong> Leads, Follow-ups, Import Review and Duplicates.
+            <strong>Leads:</strong> Leads, Outreach, Follow-ups, Import Review and Duplicates.
           </li>
           <li>
             <strong>Data:</strong> Call History, Chat History and AI Usage.
@@ -626,11 +626,21 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             start importing as soon as you connect.
           </li>
         </Steps>
-        <Note title="Leads from apps wait for you">
+        <Note title="You choose when they are called">
           <p>
-            Leads imported from these apps are not contacted straight away. They wait in Leads with a "Waiting
-            for review" banner: open the lead and click <strong>Approve and start outreach</strong>. A lead whose phone or email already belongs to another lead
-            is added to that lead instead: blanks are filled and nothing is overwritten.
+            The leads already in an app when you connect it are not called straight away. Once they are in, the app's
+            card says how many are ready and asks what to do with them: <strong>Start now</strong>,{' '}
+            <strong>Schedule</strong> or <strong>Save only</strong>. It also says what happens, in your own
+            numbers: how many calls go out at once, how many lines stay free for new leads, and each lead's calling
+            hours. Saved leads wait in <strong>Leads → Saved only</strong> until you start them.
+          </p>
+          <p>
+            After that, a new response to a connected form (Tally, Typeform, Jotform, Google Forms) is called right
+            away, with no approval. For HubSpot, Follow Up Boss, Airtable, Google Sheets and Gmail you choose whether
+            contacts added later are called right away, wait for you in Needs review, or are saved only (no outreach). A lead with something to fix first, such as
+            a phone number without its country code, always waits in Leads → Needs review. A lead whose phone or email
+            already belongs to another lead is added to that lead instead: blanks are filled and nothing is
+            overwritten.
           </p>
         </Note>
         <ul>
@@ -743,8 +753,28 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           </li>
         </Steps>
         <p>
-          Approved leads go into your outreach strategy, so the AI starts texting and calling them inside their
-          contact hours. Leave a row unticked if you want to check it first.
+          Before importing you choose what happens to the approved leads: <strong>Start now</strong>,{' '}
+          <strong>Schedule</strong> a start time, or <strong>Save only</strong> to keep them in Leads and
+          decide later. Calls only go out inside each lead's contact hours. Leave a row unticked if you want to check
+          it first.
+        </p>
+        <h3>Saved-only leads</h3>
+        <p>
+          They wait in <strong>Leads → Saved only</strong>. Nobody calls or texts them. When you are ready, tick
+          the ones to call (or tick the page, then <strong>Select all</strong> for the whole list), click{' '}
+          <strong>Start outreach</strong> and choose Start now or Schedule. A single lead can be started from its own
+          page. If a saved lead fills in one of your connected forms again, they are called right away, because they
+          just asked to be contacted. A cancelled schedule puts its leads back in Saved only.
+        </p>
+        <h3>Following a batch on the Outreach page</h3>
+        <p>
+          Every batch you start or schedule (a file, an approval in Import Review or Needs review, a connected app,
+          or leads started from Saved only) shows up on <strong>Outreach</strong>, named after where it came from.
+          Each one counts who <strong>talked</strong> with the AI, who went to <strong>voicemail</strong>, who
+          didn't pick up, which calls <strong>failed</strong>, who is still <strong>waiting</strong>, and how many
+          booked an appointment. Click a count, or <strong>View leads</strong>, to see those leads and open any of
+          them. A scheduled batch can be moved or cancelled there until it starts. Leads from forms and webhooks
+          are called one by one as they arrive, so they are not batches: their calls are in Call History.
         </p>
       </>
     ),
@@ -764,8 +794,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <ul>
           <li>
             <strong>Waiting for review:</strong> rows from your uploaded files. Select the ones to keep and click{' '}
-            <strong>Approve</strong>, or click <strong>Reject</strong>. Both ask you to confirm first. Approved
-            leads go into your outreach strategy. A lead with no phone number stays paused after you approve it.
+            <strong>Approve</strong>, or click <strong>Reject</strong>. Both ask you to confirm first. When you
+            approve many at once you choose Start now, Schedule or Save only. A lead with no phone number stays paused after you approve it.
           </li>
           <li>
             <strong>Rejected:</strong> rows you turned down. They are closed and never contacted.
@@ -1201,8 +1231,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           </li>
           <li>
             Lead import is optional: choose a label, how far back to start (7 to 90 days) and, if you like, a search
-            such as <code>from:realtor.com</code>. Use Preview to check, then Save. Leads from Gmail wait for your
-            approval like other app leads.
+            such as <code>from:realtor.com</code>. Use Preview to check, then Save. You choose when leads from Gmail
+            are called, like other app leads.
           </li>
         </ul>
       </>
@@ -1276,7 +1306,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         </div>
         <ul>
           <li>Calls and texts follow each lead's local time, and the do-not-contact list always wins.</li>
-          <li>Leads from connected apps and files wait for your approval. Webhook leads do not.</li>
+          <li>
+            Bulk leads (file uploads and what is already in an app when you connect it) wait until you choose when to
+            call them, or are saved only until you start them. New form responses and webhook leads are called right away, unless something needs a fix first.
+          </li>
           <li>Leads you add by hand are only contacted once their consent is recorded.</li>
           <li>Everything the AI said on a call is in Call History, and every text is in Chat History.</li>
         </ul>

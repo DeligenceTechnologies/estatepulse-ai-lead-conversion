@@ -15,10 +15,10 @@ export class RescheduleDto {
   timeZone!: string;
 }
 
-/** How approved leads launch: now, or at a wall-clock time in a zone. */
+/** How approved leads launch: now, at a wall-clock time in a zone, or not at all yet (save without calling). */
 export class OutreachChoiceDto {
-  @IsIn(['now', 'scheduled'])
-  mode!: 'now' | 'scheduled';
+  @IsIn(['now', 'scheduled', 'save'])
+  mode!: 'now' | 'scheduled' | 'save';
 
   @ValidateIf((o: OutreachChoiceDto) => o.mode === 'scheduled')
   @Matches(DATE, { message: 'date must be YYYY-MM-DD' })

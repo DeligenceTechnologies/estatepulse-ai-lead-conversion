@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { OutreachBatchStatus, type Prisma } from '@prisma/client';
+import { OutreachBatchStatus, Prisma } from '@prisma/client';
 import { AuditService } from '@/audit/audit.service';
 import { httpError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { QuietHours } from '@/common/utils/quiet-hours';
+import { skipDaysOf } from '@/followup/journey';
 import { DEFAULT_CALL_LIMIT } from '@/telnyx/calls/call.types';
 import { StrategyStoreService } from '@/telnyx/strategy-store.service';
 import type { RescheduleDto } from './outreach.dto';
@@ -14,17 +15,76 @@ interface Who {
   userId: string;
 }
 
-interface Progress {
+/** What happened to one lead of a launch, from the calls made to it since its release. */
+export type LeadResult = 'talked' | 'voicemail' | 'no_answer' | 'failed' | 'calling' | 'texted' | 'waiting' | 'skipped' | 'cancelled';
+/** The filters the Outreach page offers on a launch's leads. `waiting` includes a call going on now. */
+export const RESULT_FILTERS = ['all', 'talked', 'voicemail', 'no_answer', 'failed', 'waiting', 'texted', 'skipped', 'cancelled', 'booked'] as const;
+export type ResultFilter = (typeof RESULT_FILTERS)[number];
+const PAGE = 25;
+
+/**
+ * One row per lead of the batch (aliased i), with its lead (l) and its calls since release (c), and
+ * `result`: the best thing that happened. A conversation beats a voicemail, which beats no answer,
+ * which beats a failed dial; no call yet but a first text sent is `texted`; nothing yet is `waiting`.
+ */
+const RESULT_ROWS = (orgId: string) => Prisma.sql`
+  SELECT i.batch_id, i.lead_id, i.state, i.skip_reason, l.first_name, l.last_name, l.phone, l.status AS lead_status,
+         coalesce(c.calls, 0)::int AS calls, c.last_call_at,
+         CASE
+           WHEN i.state = 'queued' THEN 'waiting'
+           WHEN i.state = 'skipped' THEN 'skipped'
+           WHEN i.state = 'cancelled' THEN 'cancelled'
+           WHEN c.talked THEN 'talked'
+           WHEN c.voicemail THEN 'voicemail'
+           WHEN c.no_answer THEN 'no_answer'
+           WHEN c.failed THEN 'failed'
+           WHEN c.calls > 0 THEN 'calling'
+           WHEN l.first_contact_at IS NOT NULL THEN 'texted'
+           ELSE 'waiting'
+         END AS result
+    FROM outreach_batch_leads AS i
+    JOIN leads AS l ON l.id = i.lead_id AND l.organization_id = i.organization_id
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS calls,
+             max(ca.created_at) AS last_call_at,
+             bool_or(ca.disposition = 'connected' OR (ca.disposition IS NULL AND ca.status = 'completed')) AS talked,
+             bool_or(ca.disposition = 'voicemail') AS voicemail,
+             bool_or(ca.disposition IN ('no_answer', 'busy', 'rejected', 'short') OR (ca.disposition IS NULL AND ca.status = 'no_answer')) AS no_answer,
+             bool_or(ca.disposition IN ('failed', 'invalid_number') OR (ca.disposition IS NULL AND ca.status = 'failed')) AS failed
+        FROM calls AS ca
+       WHERE ca.organization_id = i.organization_id AND ca.lead_id = i.lead_id
+         AND i.released_at IS NOT NULL AND ca.created_at >= i.released_at
+    ) AS c ON true
+   WHERE i.organization_id = ${orgId}::uuid`;
+
+interface Counts {
   batch_id: string;
-  queued: number;
+  talked: number;
+  voicemail: number;
+  no_answer: number;
+  failed: number;
+  waiting: number;
+  texted: number;
   skipped: number;
   cancelled: number;
-  called: number;
-  failed: number;
-  awaiting: number;
+  booked: number;
+  on_record: number;
 }
 
-/** The owner's view of outreach batches: what launches when, how far each got, and cancelling or moving one. */
+interface LeadRow {
+  lead_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  phone: string | null;
+  lead_status: string;
+  skip_reason: string | null;
+  calls: number;
+  last_call_at: Date | null;
+  result: LeadResult;
+  total: number;
+}
+
+/** The owner's view of outreach batches: what launches when, what came of it, and cancelling or moving one. */
 @Injectable()
 export class OutreachService {
   constructor(
@@ -39,19 +99,21 @@ export class OutreachService {
       this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { timezone: true, maxConcurrentCalls: true, reservedCallSlots: true } }),
       this.strategies.getStrategy(orgId),
     ]);
-    const guard = (strategy.guardrails ?? {}) as { respectQuietHours?: boolean; quietHours?: QuietHours };
+    const guard = (strategy.guardrails ?? {}) as { respectQuietHours?: boolean; quietHours?: QuietHours; skipDays?: unknown };
     return {
       timeZone: settings?.timezone ?? 'UTC',
       quietHours: guard.respectQuietHours === false ? null : (guard.quietHours ?? null),
+      /** Days of the week (0 = Sunday) nobody is contacted, on each lead's own clock; the runner skips them too. */
+      skipDays: ((d) => (d.length >= 7 ? [] : d))(skipDaysOf(guard.skipDays)),
       maxConcurrentCalls: settings?.maxConcurrentCalls ?? DEFAULT_CALL_LIMIT,
       reservedCallSlots: settings?.reservedCallSlots ?? 1,
     };
   }
 
   /**
-   * The latest batches with progress. A released lead counts as called once a
-   * call to it is on record after its release, failed when every such call
-   * failed, and pending until then.
+   * The latest launches, each named by where it came from, with what came of its leads: talked,
+   * voicemail, no answer, failed, texted only, still waiting, skipped or cancelled, and how many booked.
+   * `held`: approved with the launch but never added to it (do not contact, no phone to call).
    */
   async list(orgId: string) {
     const batches = await this.prisma.outreachBatch.findMany({
@@ -66,6 +128,8 @@ export class OutreachService {
         timezone: true,
         total: true,
         heldAtApproval: true,
+        sourceKind: true,
+        sourceName: true,
         createdAt: true,
         startedAt: true,
         completedAt: true,
@@ -73,40 +137,81 @@ export class OutreachService {
       },
     });
     if (batches.length === 0) return { items: [] };
-    const rows = await this.prisma.$queryRaw<Progress[]>`
-      SELECT i.batch_id,
-             count(*) FILTER (WHERE i.state = 'queued')::int AS queued,
-             count(*) FILTER (WHERE i.state = 'skipped')::int AS skipped,
-             count(*) FILTER (WHERE i.state = 'cancelled')::int AS cancelled,
-             count(*) FILTER (WHERE i.state = 'released' AND c.ok)::int AS called,
-             count(*) FILTER (WHERE i.state = 'released' AND NOT c.ok)::int AS failed,
-             count(*) FILTER (WHERE i.state = 'released' AND c.ok IS NULL)::int AS awaiting
-        FROM outreach_batch_leads AS i
-        LEFT JOIN LATERAL (
-          SELECT bool_or(ca.status <> 'failed') AS ok FROM calls AS ca
-           WHERE ca.organization_id = i.organization_id AND ca.lead_id = i.lead_id AND ca.created_at >= i.released_at
-        ) AS c ON true
-       WHERE i.organization_id = ${orgId}::uuid AND i.batch_id = ANY(${batches.map((b) => b.id)}::uuid[])
-       GROUP BY i.batch_id`;
+    const rows = await this.prisma.$queryRaw<Counts[]>`
+      WITH r AS (${RESULT_ROWS(orgId)} AND i.batch_id = ANY(${batches.map((b) => b.id)}::uuid[]))
+      SELECT batch_id,
+             count(*) FILTER (WHERE result = 'talked')::int AS talked,
+             count(*) FILTER (WHERE result = 'voicemail')::int AS voicemail,
+             count(*) FILTER (WHERE result = 'no_answer')::int AS no_answer,
+             count(*) FILTER (WHERE result = 'failed')::int AS failed,
+             count(*) FILTER (WHERE result IN ('waiting', 'calling'))::int AS waiting,
+             count(*) FILTER (WHERE result = 'texted')::int AS texted,
+             count(*) FILTER (WHERE result = 'skipped')::int AS skipped,
+             count(*) FILTER (WHERE result = 'cancelled')::int AS cancelled,
+             count(*) FILTER (WHERE lead_status = 'appointment_booked')::int AS booked,
+             count(*)::int AS on_record
+        FROM r GROUP BY batch_id`;
     const byId = new Map(rows.map((r) => [r.batch_id, r]));
     return {
-      items: batches.map(({ timezone, heldAtApproval, ...b }) => {
+      items: batches.map(({ timezone, heldAtApproval, sourceKind, sourceName, ...b }) => {
         const p = byId.get(b.id);
-        // A deleted lead takes its batch entry with it (cascade); the batch keeps the count it launched with.
-        const onRecord = p ? p.queued + p.skipped + p.cancelled + p.called + p.failed + p.awaiting : 0;
         return {
           ...b,
           timeZone: timezone,
+          source: { kind: sourceKind, name: sourceName },
           progress: {
-            called: p?.called ?? 0,
+            talked: p?.talked ?? 0,
+            voicemail: p?.voicemail ?? 0,
+            noAnswer: p?.no_answer ?? 0,
             failed: p?.failed ?? 0,
-            pending: (p?.queued ?? 0) + (p?.awaiting ?? 0),
-            skipped: (p?.skipped ?? 0) + heldAtApproval,
+            texted: p?.texted ?? 0,
+            waiting: p?.waiting ?? 0,
+            skipped: p?.skipped ?? 0,
+            // Approved in the same decision but never queued (do-not-contact, no dialable phone): not in the
+            // launch's lead list, so counted apart.
+            held: heldAtApproval,
             cancelled: p?.cancelled ?? 0,
-            removed: Math.max(0, b.total - onRecord),
+            booked: p?.booked ?? 0,
+            // A deleted lead takes its batch entry with it (cascade); the batch keeps the count it launched with.
+            removed: Math.max(0, b.total - (p?.on_record ?? 0)),
           },
         };
       }),
+    };
+  }
+
+  /** One launch's leads, with what came of each, filtered by result; 25 a page, the latest calls first. */
+  async leads(orgId: string, batchId: string, result: ResultFilter, page: number) {
+    const batch = await this.prisma.outreachBatch.findFirst({ where: { id: batchId, orgId }, select: { id: true } });
+    if (!batch) throw httpError(404, 'BATCH_NOT_FOUND', 'No such outreach batch.');
+    const filter =
+      result === 'all'
+        ? Prisma.sql`true`
+        : result === 'booked'
+          ? Prisma.sql`lead_status = 'appointment_booked'`
+          : result === 'waiting'
+            ? Prisma.sql`result IN ('waiting', 'calling')`
+            : Prisma.sql`result = ${result}`;
+    const rows = await this.prisma.$queryRaw<LeadRow[]>`
+      WITH r AS (${RESULT_ROWS(orgId)} AND i.batch_id = ${batchId}::uuid)
+      SELECT r.*, count(*) OVER ()::int AS total FROM r
+       WHERE ${filter}
+       ORDER BY r.last_call_at DESC NULLS LAST, r.first_name, r.lead_id
+       LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`;
+    return {
+      items: rows.map((r) => ({
+        leadId: r.lead_id,
+        name: [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Unnamed lead',
+        phone: r.phone,
+        leadStatus: r.lead_status,
+        result: r.result,
+        calls: r.calls,
+        lastCallAt: r.last_call_at,
+        skipReason: r.skip_reason,
+      })),
+      total: rows[0]?.total ?? 0,
+      page,
+      pageSize: PAGE,
     };
   }
 

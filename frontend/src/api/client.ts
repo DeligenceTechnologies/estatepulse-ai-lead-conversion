@@ -9,6 +9,7 @@ import {
 import type { FollowUpReason } from '../types';
 import type { Paginated } from '../utils/usersApi';
 import type { ReviewApprovals } from '../utils/leadReview';
+import type { OutreachChoice, OutreachSummary } from '../utils/outreachApi';
 
 /**
  * Typed client for the RealtyVA ingestion API.
@@ -134,11 +135,12 @@ export const api = {
 /**
  * Where a lead stands with outreach, for the line under its status: waiting in a
  * scheduled batch, queued for a call slot, just released to the strategy,
- * skipped at release, or paused. Null when the status already says it all.
+ * skipped at release, paused, or not called yet (saved without calling, a cancelled schedule,
+ * paused before its first call). Null when the status already says it all.
  */
 export type LeadOutreach =
   | { state: 'scheduled'; startAt: string; timeZone: string }
-  | { state: 'waiting' | 'released' | 'paused' }
+  | { state: 'waiting' | 'released' | 'paused' | 'not_called' | 'up_next' }
   | { state: 'skipped'; reason: string | null };
 
 /**
@@ -249,12 +251,20 @@ export interface LeadStats {
   total: number;
   /** Leads waiting for a person to approve them (All Leads → Needs review; the Dashboard's "Flagged for review"). */
   needsReview: number;
+  /** Leads → Saved only: in Leads, never contacted, nothing starts by itself. All are status new. Missing from an older server. */
+  notCalled?: number;
+  /** New leads outreach reaches next by itself: the sidebar badge. Missing from an older server. */
+  upNext?: number;
   /** Sources and agents that hold at least one lead: the Leads screen's filter options. */
   /** `code` is unique per organization; `name` is not, so it is what tells two alike apart. */
   sources: { id: string; name: string; code: string }[];
   /** Keyed by user id — the same id a lead's assignment holds. */
   agents: { id: string; name: string }[];
 }
+
+/** New leads outreach reaches next by itself, for the sidebar badge (the server's count; older servers: New less Saved only). */
+export const upNextCount = (s: Pick<LeadStats, 'byStatus' | 'notCalled' | 'upNext'>): number =>
+  s.upNext ?? Math.max(0, (s.byStatus.new ?? 0) - (s.notCalled ?? 0));
 
 /**
  * What GET /v1/leads accepts: search matches first name, last name, phone,
@@ -272,6 +282,33 @@ export interface ListLeadsParams {
   unassigned?: boolean;
   /** Only leads waiting for a person to approve them. */
   needsReview?: boolean;
+  /** 'true': only Leads → Saved only. 'false': leave them out. */
+  notCalled?: 'true' | 'false';
+}
+
+/** Which leads to start: these ids, or every lead in Saved only matching the list's filters ("Select all N"). */
+export interface StartSelection {
+  leadIds?: string[];
+  filter?: { search?: string; sourceId?: string; agentId?: string; unassigned?: boolean };
+}
+
+/** What starting would do, counted, shown before anyone confirms (POST /v1/leads/outreach/start/preview). */
+export interface StartPreview {
+  selected: number;
+  ready: number;
+  skipped: { noPhone: number; agentTexting: number; gone: number };
+  heldForCountry: number;
+  warnings: { consentNeeded: number; timezoneUnknown: number };
+  phoneLine: boolean;
+  scheduling: boolean;
+  max: number;
+}
+
+export interface StartResult {
+  started: number;
+  skipped: StartPreview['skipped'];
+  heldForCountry: number;
+  outreach?: OutreachSummary;
 }
 
 // --- Providers & connections ----------------------------------------------
@@ -356,9 +393,15 @@ export const leadsApi = {
       method: 'PUT',
       body: JSON.stringify({ agentId }),
     }),
+  /** Leads → Saved only: what starting these leads would do, before anyone confirms. Needs lead.outreach. */
+  startPreview: (selection: StartSelection) =>
+    request<StartPreview>('/v1/leads/outreach/start/preview', { method: 'POST', body: JSON.stringify(selection) }),
+  /** Starts outreach for leads saved without calling: now, or from a chosen time. Needs lead.outreach. */
+  startOutreach: (selection: StartSelection, choice: OutreachChoice) =>
+    request<StartResult>('/v1/leads/outreach/start', { method: 'POST', body: JSON.stringify({ ...selection, choice }) }),
   /** All Leads → Needs review: approves many held leads at once, each as on its own page. Needs import.approve. */
-  approveReviews: (leadIds: string[]) =>
-    request<ReviewApprovals>('/v1/leads/review/approve', { method: 'POST', body: JSON.stringify({ leadIds }) }),
+  approveReviews: (leadIds: string[], outreach?: OutreachChoice) =>
+    request<ReviewApprovals>('/v1/leads/review/approve', { method: 'POST', body: JSON.stringify(outreach ? { leadIds, outreach } : { leadIds }) }),
   /** Approves a lead held for review: its reasons clear and outreach starts, unless `held` says why it cannot. Needs lead.update. */
   approveReview: (leadId: string) =>
     request<{ released: boolean; held: 'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'COUNTRY_NOT_CONTACTED' | 'NOT_RELEASABLE' | null }>(

@@ -15,7 +15,8 @@ import {
   Settings,
   ClipboardCheck,
   Copy,
-  // CreditCard, (used by Plans & Billing, hidden for now)
+  Rocket,
+  CreditCard,
   Sparkles,
   LifeBuoy,
   BookOpen,
@@ -24,11 +25,12 @@ import { useAssistant } from '../assistant/AssistantProvider';
 import type { AppView } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { canOpenView } from '../../lib/access';
-import { LEADS_CHANGED_EVENT, leadsApi } from '../../api/client';
+import { LEADS_CHANGED_EVENT, leadsApi, upNextCount } from '../../api/client';
 import { consentReviewCount } from '../../utils/consentReviewApi';
 import { duplicateCount } from '../../utils/duplicatesApi';
 import { useSupportUnread } from '../../utils/useSupportUnread';
 import { importReviewEnabled } from '../../utils/fileImportApi';
+import { outreachSchedulingEnabled } from '../../utils/outreachApi';
 import type { NavGroup, NavItem } from './DashboardSidebar';
 
 /** A view in the app, or (with href) a page outside it such as the product guide. */
@@ -71,8 +73,18 @@ export function useAppNav(): NavGroup[] {
     return () => window.removeEventListener(LEADS_CHANGED_EVENT, check);
   }, [canImport]);
 
+  // Outreach lists bulk launches, which exist only while the server has Start now / Schedule on.
+  const [outreachOn, setOutreachOn] = useState(false);
+  useEffect(() => {
+    if (!canImport) return;
+    void outreachSchedulingEnabled()
+      .then(setOutreachOn)
+      .catch(() => undefined);
+  }, [canImport]);
+
   // The Leads badge counts only leads still at New, across every lead they see (not just the page loaded),
-  // from the same stats the Leads tabs use. Kept current on every lead change and once a minute.
+  // from the same stats the Leads tabs use: new leads the AI contacts next, so saved-only leads (often a whole file) and
+  // leads in Needs review (they have their own count) do not light it up. Kept current on every lead change and once a minute.
   const canReadLeads = can('lead.view');
   const [newLeads, setNewLeads] = useState(0);
   useEffect(() => {
@@ -80,7 +92,7 @@ export function useAppNav(): NavGroup[] {
     const load = () =>
       void leadsApi
         .stats()
-        .then((s) => setNewLeads(s.byStatus.new ?? 0))
+        .then((s) => setNewLeads(upNextCount(s)))
         .catch(() => undefined);
     load();
     const id = window.setInterval(() => {
@@ -131,6 +143,9 @@ export function useAppNav(): NavGroup[] {
       label: 'Leads',
       items: [
         { id: 'leads', label: 'Leads', icon: Users, hint: 'Your leads (or every lead, with Whole office), with status and next step', badge: newLeads, badgeTitle: `${newLeads} new lead${newLeads === 1 ? '' : 's'}` },
+        ...(outreachOn
+          ? [{ id: 'outreach' as const, label: 'Outreach', icon: Rocket, hint: 'Every batch you started or scheduled: who talked, who did not pick up, which calls failed, who is waiting' }]
+          : []),
         { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
         ...(importsOn
           ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Leads from uploaded files, and leads added by hand, to approve before the AI contacts them' }]
@@ -165,8 +180,8 @@ export function useAppNav(): NavGroup[] {
       // How the office itself is set up: its settings, its people and what each role may do.
       label: 'System',
       items: [
-        // Plans & Billing is hidden for now; it comes back later. Uncomment to show it again.
-        // { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your plan, usage and invoices' },
+        // The free trial (GET /access) and Contact us; no Stripe until subscriptions open.
+        { id: 'pricing', label: 'Plans & Billing', icon: CreditCard, hint: 'Your free trial, and how to reach us for more' },
         { id: 'settings', label: 'Settings', icon: Settings, hint: 'Organization, calendar and appearance' },
         // Every user in the organization (owners, agents, custom roles), not only agents. The view id
         // stays `agents` so existing /agents links keep working.

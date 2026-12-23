@@ -37,7 +37,11 @@ function setup(opts: { lead?: Partial<typeof baseLead> | null; running?: boolean
   const lead = opts.lead === null ? null : { ...baseLead, ...opts.lead };
   const tx = { lead: { updateMany: vi.fn(async () => ({ count: 1 })) } };
   const prisma = {
-    lead: { findFirst: vi.fn(async (args: any) => (args.select?.firstContactAt && Object.keys(args.select).length === 1 ? { firstContactAt: NOW } : lead)) },
+    lead: {
+      findFirst: vi.fn(async (args: any) => (args.select?.firstContactAt && Object.keys(args.select).length === 1 ? { firstContactAt: NOW } : lead)),
+      // Leads → Saved only (lead-scope NOT_CALLED_YET), worked out from the fake lead.
+      count: vi.fn(async () => (lead && lead.status === 'new' && !lead.firstContactAt && lead.automationPaused && !lead.needsReview ? 1 : 0)),
+    },
     sequenceEnrollment: { findMany: vi.fn(async () => opts.sequences ?? []) },
     leadEvent: { findFirst: vi.fn(async () => opts.lastControl ?? null) },
     user: { findFirst: vi.fn(async () => ({ firstName: 'Sunny', lastName: 'Patel', email: 's@x.test' })) },

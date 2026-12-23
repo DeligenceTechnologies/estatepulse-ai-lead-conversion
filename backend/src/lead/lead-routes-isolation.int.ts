@@ -37,7 +37,7 @@ const reviews = {
   approve: vi.fn(async () => ({ approved: true })),
   approveMany: vi.fn(async (_org: string, _user: string, ids: string[]) => ({ approved: ids.length, released: 0, held: {}, skipped: 0 })),
 };
-const leads = new LeadsController(prisma, fake(), fake(), timezones, reviews as any, new LeadEditService(prisma, fake(), fake(), fake(), timezones, fake()));
+const leads = new LeadsController(prisma, fake(), fake(), timezones, reviews as any, new LeadEditService(prisma, fake(), fake(), fake(), timezones, fake()), fake());
 const history = new HistoryService(prisma, fake());
 const agentApp = new AgentController(prisma, new ChatTakeoverService(prisma, fake(), fake(), fake(), fake(), fake(), fake(), fake(), fake()));
 const duplicates = new DuplicatesController(prisma, fake(), fake());

@@ -13,6 +13,8 @@ export type HoldReason = 'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'STATUS_CHANGE
 export interface ApprovalResult {
   approved: number;
   released: number;
+  /** Save without calling: approved into Leads and left paused on purpose (Leads → Saved only). */
+  saved?: number;
   held: { rowId: string; leadId: string; reason: HoldReason }[];
   skipped: string[];
   /** Scheduling on: the releasable leads were queued on this outreach batch instead of released. */
@@ -26,6 +28,8 @@ export interface ApprovalResult {
  * With an outreach request the releasable leads stay paused and are queued on
  * its batch instead, for the outreach runner to release at the batch's time.
  * `by.userId` null: approved by the import itself, recorded as the system.
+ * `saveOnly` (Save without calling): approved into Leads, nobody released or queued; they wait in
+ * Leads → Saved only until someone starts them.
  */
 export async function approveImportRows(
   tx: Prisma.TransactionClient,
@@ -34,6 +38,7 @@ export async function approveImportRows(
   rowIds: string[],
   by: { userId: string | null },
   outreach?: OutreachRequest,
+  saveOnly = false,
 ): Promise<ApprovalResult> {
   if (rowIds.length === 0) return { approved: 0, released: 0, held: [], skipped: [] };
 
@@ -52,6 +57,29 @@ export async function approveImportRows(
            needs_review = EXISTS (SELECT 1 FROM unnest(review_reasons) AS u(r) WHERE r <> ALL(${IMPORT_REASONS_SPENT_ON_DECISION}::text[])),
            updated_at = now()
      WHERE organization_id = ${orgId}::uuid AND id = ANY(${leadIds}::uuid[])`;
+
+  if (saveOnly) {
+    await audit.recordMany(
+      decided
+        .filter((d) => d.lead_id)
+        .map((d) => ({
+          orgId,
+          actorType: by.userId ? ('user' as const) : ('system' as const),
+          actorId: by.userId,
+          action: 'file_import.approved',
+          entityType: 'lead',
+          entityId: d.lead_id,
+          payload: { rowId: d.id, released: false, savedWithoutCalling: true },
+        })),
+      tx,
+    );
+    // Counted as saved: the ones now in Leads → Saved only. One still flagged stays in Needs review; one that opted out is never called.
+    const [{ n }] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM leads
+       WHERE organization_id = ${orgId}::uuid AND id = ANY(${leadIds}::uuid[])
+         AND NOT needs_review AND NOT dnc_status AND automation_paused AND status = 'new' AND first_contact_at IS NULL`;
+    return { approved: decided.length, released: 0, saved: n, held: [], skipped: notDecided(rowIds, decided) };
+  }
 
   const released = outreach
     ? await tx.$queryRaw<{ id: string }[]>`

@@ -9,8 +9,12 @@ import { ApiError, apiFetch } from '../lib/api';
 
 export type OutreachMode = 'now' | 'scheduled';
 
+/**
+ * How leads approved in bulk go on: called now, called from a time, or `save`: kept in Leads with no
+ * outreach ("Save without calling") until someone starts them from Leads → Saved only.
+ */
 export interface OutreachChoice {
-  mode: OutreachMode;
+  mode: OutreachMode | 'save';
   /** Scheduled only: a wall-clock date (YYYY-MM-DD), time (HH:mm) and IANA zone. */
   date?: string;
   time?: string;
@@ -29,12 +33,17 @@ export interface OutreachConfig {
   timeZone: string;
   /** Null when the organization does not hold outreach back at night. */
   quietHours: { start: string; end: string } | null;
+  /** Days of the week (0 = Sunday) nobody is contacted. Missing from a server older than the field: none. */
+  skipDays?: number[];
   /** The concurrent call limit the call worker enforces (Call Capacity card). */
   maxConcurrentCalls: number;
   reservedCallSlots: number;
 }
 
 export type OutreachBatchStatus = 'pending' | 'running' | 'completed' | 'cancelled';
+
+/** Where a launch came from. Null on launches from before the Outreach page (shown as "Bulk outreach"). */
+export type LaunchSourceKind = 'file' | 'import_review' | 'app' | 'needs_review' | 'saved';
 
 export interface OutreachBatch {
   id: string;
@@ -47,8 +56,50 @@ export interface OutreachBatch {
   startedAt: string | null;
   completedAt: string | null;
   cancelledAt: string | null;
-  /** `removed`: leads of the batch deleted since it launched. */
-  progress: { called: number; failed: number; pending: number; skipped: number; cancelled: number; removed: number };
+  /** The file's or the connected app's name, when there is one. */
+  source: { kind: LaunchSourceKind | null; name: string | null };
+  /**
+   * What came of each lead, from the calls since its release (the best one wins): talked, voicemail,
+   * no answer, failed, texted only, still waiting (incl. on a call now), skipped, cancelled.
+   * `booked` overlaps the others; `removed`: leads deleted since the launch.
+   */
+  progress: {
+    talked: number;
+    voicemail: number;
+    noAnswer: number;
+    failed: number;
+    texted: number;
+    waiting: number;
+    skipped: number;
+    /** Approved with the launch but never added to it (do not contact, no phone to call): not in its lead list. */
+    held: number;
+    cancelled: number;
+    booked: number;
+    removed: number;
+  };
+}
+
+/** What came of one lead of a launch. `calling`: a call is going on, or its result is not in yet. */
+export type LeadResult = 'talked' | 'voicemail' | 'no_answer' | 'failed' | 'calling' | 'texted' | 'waiting' | 'skipped' | 'cancelled';
+export type LaunchLeadFilter = 'all' | 'talked' | 'voicemail' | 'no_answer' | 'failed' | 'waiting' | 'texted' | 'skipped' | 'cancelled' | 'booked';
+
+export interface LaunchLead {
+  leadId: string;
+  name: string;
+  phone: string | null;
+  leadStatus: string;
+  result: LeadResult;
+  calls: number;
+  lastCallAt: string | null;
+  /** Skipped only: DO_NOT_CONTACT, STATUS_CHANGED, NO_DIALABLE_PHONE, AGENT_TAKEOVER, ALREADY_RELEASED. */
+  skipReason: string | null;
+}
+
+export interface LaunchLeadsPage {
+  items: LaunchLead[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 const BASE = '/outreach';
@@ -77,6 +128,9 @@ export const getOutreachConfig = async (): Promise<OutreachConfig | null> => {
 
 export const listOutreachBatches = (): Promise<OutreachBatch[]> =>
   apiFetch<{ items: OutreachBatch[] }>(`${BASE}/batches`, { auth: true }).then((r) => r.items);
+
+export const listLaunchLeads = (id: string, result: LaunchLeadFilter, page: number): Promise<LaunchLeadsPage> =>
+  apiFetch(`${BASE}/batches/${id}/leads?result=${result}&page=${page}`, { auth: true });
 
 export const cancelOutreachBatch = (id: string): Promise<{ cancelled: true; notStarted: number; repaused: number }> =>
   apiFetch(`${BASE}/batches/${id}/cancel`, { method: 'POST', auth: true });

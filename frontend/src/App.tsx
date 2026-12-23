@@ -25,9 +25,11 @@ import { AppointmentsView } from './components/views/AppointmentsView';
 import { CallsView } from './components/views/CallsView';
 import { ConversationsView } from './components/views/ConversationsView';
 import { FollowUpsView } from './components/views/FollowUpsView';
+import { OutreachView } from './components/views/OutreachView';
 import { RolesView } from './components/views/RolesView';
 import { SettingsView } from './components/views/SettingsView';
 import { AiUsageView } from './components/views/AiUsageView';
+import { PricingView } from './components/views/PricingView';
 import { SupportView } from './components/views/SupportView';
 import { AgentAvailability } from './components/agent/AgentAvailability';
 
@@ -54,6 +56,7 @@ const AppContent: React.FC = () => {
         {activeView === 'conversations' && <ConversationsView />}
         {activeView === 'calls' && <CallsView />}
         {activeView === 'appointments' && <AppointmentsView />}
+        {activeView === 'outreach' && <OutreachView />}
         {activeView === 'followups' && <FollowUpsView />}
         {activeView === 'agents' && <AgentsView />}
         {activeView === 'roles' && <RolesView />}
@@ -66,8 +69,8 @@ const AppContent: React.FC = () => {
         {activeView === 'duplicates' && <DuplicatesView />}
         {activeView === 'ai_settings' && <AISettingsView />}
         {activeView === 'settings' && <SettingsView />}
-        {/* Subscriptions are not open yet (PricingView comes back with them); everyone may open Support. */}
-        {activeView === 'pricing' && <Navigate to="/support" replace />}
+        {/* The free trial (GET /access) and Contact us; Stripe plans come back with subscriptions. */}
+        {activeView === 'pricing' && <PricingView />}
         {activeView === 'support' && <SupportView />}
         {activeView === 'ai_usage' && <AiUsageView />}
       </AppShell>

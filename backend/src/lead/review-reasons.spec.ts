@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { PHONE_NO_CODE_REASON, PHONE_UNPARSED_REASON, PHONE_UNREADABLE_REASON, liveReviewReasons } from './review-reasons';
+import { NO_PHONE_REASON, PHONE_NO_CODE_REASON, PHONE_UNPARSED_REASON, PHONE_UNREADABLE_REASON, liveReviewReasons } from './review-reasons';
 
 const DNC = 'This contact previously opted out — imported as do-not-contact';
 
@@ -47,5 +47,17 @@ describe('warnings a lead has outgrown', () => {
   test('a do-not-contact note is never dropped, and neither is anything unrecognised', () => {
     const reasons = [DNC, 'Imported from HubSpot — awaiting owner approval'];
     expect(liveReviewReasons(lead({ phoneValid: true, reviewReasons: reasons }))).toEqual(reasons);
+  });
+
+  test('"no phone" goes once a number that can be dialed is added', () => {
+    expect(liveReviewReasons(lead({ phone: '+19024848980', phoneValid: true, reviewReasons: [NO_PHONE_REASON] }))).toEqual([]);
+  });
+
+  test('"no phone" stays while there is still none', () => {
+    expect(liveReviewReasons(lead({ phone: null, reviewReasons: [NO_PHONE_REASON] }))).toEqual([NO_PHONE_REASON]);
+  });
+
+  test('a number added without its country code: the lead says that, never nothing', () => {
+    expect(liveReviewReasons(lead({ phone: '9024848980', reviewReasons: [NO_PHONE_REASON] }))).toEqual([PHONE_NO_CODE_REASON]);
   });
 });
