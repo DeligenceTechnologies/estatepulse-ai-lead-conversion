@@ -166,6 +166,17 @@ describe('CallWorker', () => {
     const AT = '2026-10-28T11:30:00.000Z';
     const callbackJob = (job: any) => ({ ...job, data: { ...job.data, source: 'callback', callbackAt: AT } });
 
+    it('the office on hold (suspended, or its trial ended): dropped with a history line, and a person is asked to call', async () => {
+      const { worker, job, voice, prisma, followup, state } = setup({ lead: { phone: '+1', status: 'follow_up', dncStatus: false, automationPaused: false, callbackAt: new Date(AT) } });
+      (prisma as any).organization = { findUnique: vi.fn().mockResolvedValue({ status: 'inactive' }) };
+      // Its own organization id: the hold is cached per organization.
+      const cb = { ...callbackJob(job), data: { ...callbackJob(job).data, orgId: 'org-on-hold' } };
+      await worker.process(cb, 'tok');
+      expect(voice.placeCall).not.toHaveBeenCalled();
+      expect(state.quietly).toHaveBeenCalledWith(expect.objectContaining({ type: 'call_dropped', reason: expect.stringContaining('suspended') }));
+      expect(followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_NOT_PLACED_REVIEW);
+    });
+
     it('dials a hot lead too: the AI promised the callback', async () => {
       const { worker, job, voice } = setup({ lead: { phone: '+1', status: 'interested', dncStatus: false, automationPaused: false, callbackAt: new Date(AT) } });
       await worker.process(callbackJob(job), 'tok');

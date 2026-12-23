@@ -190,7 +190,7 @@ describe('a running lead whose next step cannot go out (blocked)', () => {
     expect(line.label).toBe('Blocked');
     expect(line.tone).toBe('paused');
     expect(line.detail).toBe('Waiting for the AI assistant: attach one in Call Assistant');
-    expect(line.title).toMatch(/Step 1 is due in 2 days .*it waits until this is fixed/);
+    expect(line.title).toMatch(/^Waiting for the AI assistant: attach one in Call Assistant Step 1 is due in 2 days \(.*\)\.$/);
   });
 
   it('a switched-off sequence still reads On hold first', () => {

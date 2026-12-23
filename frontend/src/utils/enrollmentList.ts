@@ -145,10 +145,11 @@ export const statusLine = (
   const title = e.nextActionAt ? new Date(e.nextActionAt).toLocaleString() : undefined;
   if (e.phase === 'executing') return { label, tone, detail: 'Sending now' };
   // Its next step cannot go out when it comes due (no phone number, no AI assistant, a country the office
-  // does not contact...): said from the day it joined, not found on the step's day. It waits; nothing is used up.
+  // does not contact...): said from the day it joined, not found on the step's day. The reason says what
+  // happens: most wait, unspent; a country the office does not contact ends the sequence at that step.
   if (e.phase === 'blocked') {
     const reason = e.blockedReason || 'Its next step can’t go out yet';
-    const due = title ? ` Step ${e.currentStep} is due ${when.startsWith('in ') ? when : 'now'} (${title}); it waits until this is fixed.` : '';
+    const due = title ? ` Step ${e.currentStep} is due ${when.startsWith('in ') ? when : 'now'} (${title}).` : '';
     return { label: 'Blocked', tone: 'paused', detail: reason, title: `${reason}${due}` };
   }
   // The lead is texting with the AI: the next step holds until the chat has been quiet a while.

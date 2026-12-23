@@ -5,7 +5,7 @@ import { DEFAULT_CONSENT_POLICY } from '@/compliance/outbound-gate';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { OptedOutError } from '@/telnyx/sms.service';
 import { ZONE_HELD_REVIEW } from '@/common/utils/quiet-hours';
-import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, NOT_REACHED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW } from './followup.service';
+import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, COUNTRY_STOPPED_REVIEW, NOT_REACHED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW } from './followup.service';
 import { FollowupRunner } from './followup.runner';
 import { NO_ASSISTANT_HOLD, NO_NUMBER_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
 import { DEFAULT_LIMITS } from './journey';
@@ -67,6 +67,7 @@ function setup(steps: unknown[], currentStep: number) {
     holdOnce: vi.fn(async () => undefined),
     senderReadiness: vi.fn(async () => ({ sms: null, voice: null }) as { sms: unknown; voice: unknown }),
     flagForPerson: vi.fn(async () => undefined),
+    flagIfNothingRuns: vi.fn(async () => true),
     logMoves: vi.fn(async () => undefined),
     dueAt: vi.fn(async () => NOW),
     // As the real one: free to go is "now", read from its own clock unless it is handed one. Its own clock
@@ -761,6 +762,8 @@ describe('FollowupRunner numbers the AI may not contact', () => {
     );
     expect(moves(s).find((m) => m.type === 'sequence_stopped')?.reason).toContain('premium-rate');
     expect(s.activity.markInvalid).toHaveBeenCalledWith('lead-1', expect.stringContaining('premium-rate'));
+    // Now invalid: nobody needs to decide anything, so no flag.
+    expect(s.followup.flagIfNothingRuns).not.toHaveBeenCalled();
   });
 
   it('ends it for a country the office does not contact without marking the lead; sends once the country is added', async () => {
@@ -770,6 +773,8 @@ describe('FollowupRunner numbers the AI may not contact', () => {
     expect(abroad.sms.sendSms).not.toHaveBeenCalled();
     expect(abroad.activity.markInvalid).not.toHaveBeenCalled();
     expect(moves(abroad).find((m) => m.type === 'sequence_stopped')?.reason).toContain('India');
+    // Nothing else will reach the lead: a person is told (approving after the country is added carries on).
+    expect(abroad.followup.flagIfNothingRuns).toHaveBeenCalledWith('org-1', 'lead-1', COUNTRY_STOPPED_REVIEW);
 
     const added = setup([smsStep('one')], 1);
     added.prisma.lead.findUnique.mockResolvedValue(leadWith('+919876543210'));

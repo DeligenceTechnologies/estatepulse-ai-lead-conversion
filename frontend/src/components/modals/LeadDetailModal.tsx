@@ -24,6 +24,9 @@ import { useAuth } from '../../context/AuthContext';
 import { TimezoneSelect } from '../common/TimezoneSelect';
 import { AssignAgentControl } from '../leads/AssignAgentControl';
 import { OutreachPauseControl } from '../leads/OutreachPauseControl';
+import { AddToSequence } from '../followups/AddToSequence';
+import { getLeadSequencePlace, type LeadSequencePlace } from '../../utils/sequencesApi';
+import { rejoinsOnApprove, reviewApprovalMessage } from '../../utils/leadReview';
 import { LeadAppointments, LeadBookMeeting, useLeadBookingOptions } from '../leads/LeadBooking';
 import { LeadQualificationMemory } from '../leads/LeadQualificationMemory';
 import { LeadTeamNotes } from '../leads/LeadTeamNotes';
@@ -183,11 +186,15 @@ export const LeadDetailModal: React.FC = () => {
   const canEdit = can('lead.edit');
   const canOutreach = can('lead.outreach');
   const canApprove = can('import.approve');
+  // Adding a lead to a sequence is a Follow-ups edit, as on that page; the server checks the same.
+  const canAddToSequence = can('followup.edit');
 
   // Where the lead is in its journey (strategy step vs follow-up), from the API.
   const [flow, setFlow] = useState<LeadFlow | null>(null);
   // Whether its outreach is paused, by whom, and whether this user may pause or resume it.
   const [outreach, setOutreach] = useState<LeadOutreachState | null>(null);
+  // The follow-up sequence it is in, or the live ones it may be added to (null without Follow-ups access).
+  const [place, setPlace] = useState<LeadSequencePlace | null>(null);
   useEffect(() => {
     setAssigned(null);
     setZone(null);
@@ -195,16 +202,19 @@ export const LeadDetailModal: React.FC = () => {
     setEditing(null);
     setFlow(null);
     setOutreach(null);
+    setPlace(null);
     if (!selectedLeadId) return;
     let alive = true;
     getLeadFlow(selectedLeadId).then((f) => { if (alive) setFlow(f); }).catch(() => {});
     getLeadOutreach(selectedLeadId).then((o) => { if (alive) setOutreach(o); }).catch(() => {});
+    getLeadSequencePlace(selectedLeadId).then((p) => { if (alive) setPlace(p); }).catch(() => {});
     return () => { alive = false; };
   }, [selectedLeadId]);
   const reloadOutreach = (): void => {
     if (!selectedLeadId) return;
     getLeadFlow(selectedLeadId).then(setFlow).catch(() => {});
     getLeadOutreach(selectedLeadId).then(setOutreach).catch(() => {});
+    getLeadSequencePlace(selectedLeadId).then(setPlace).catch(() => {});
   };
 
   // The lead's real activity: calls, SMS and appointments from the API.
@@ -258,6 +268,10 @@ export const LeadDetailModal: React.FC = () => {
   // database lead can reach here through either of two loaders (see findLead),
   // and only a database row has a UUID — demo leads are `lead_<timestamp>`.
   const isLive = !!lead && UUID.test(lead.id);
+  // In Follow-up with nothing running (its sequence was deleted, it was removed, or none fits what it said):
+  // a person puts it in one. Not while it waits for review: Approve there decides.
+  const offerAddToSequence =
+    isLive && canAddToSequence && lead?.status === 'follow_up' && !!place && !place.live && !place.blocked && !(lead.needsReview && !reviewed);
 
   // While this lead is open, "this lead" in Ask RealtyVA means it.
   useAssistantOpenLead(isLive && lead ? { id: lead.id, name: `${lead.firstName} ${lead.lastName}`.trim() || 'this lead' } : null);
@@ -283,12 +297,16 @@ export const LeadDetailModal: React.FC = () => {
     if (!lead) return;
     setApproving(true);
     try {
-      const { released, held } = await leadsApi.approveReview(lead.id);
+      const result = await leadsApi.approveReview(lead.id);
       setReviewed(true);
-      if (released) toast.success('Approved. Outreach starts within a minute.');
-      else if (held) toast.info(`Approved, but not contacted: ${HELD_TEXT[held]}.`);
-      else toast.success('Approved.');
+      // Held back: this page's own words, which say where to fix it.
+      const { tone, text } =
+        result.held && !result.released && !result.rejoined && !result.noSequence
+          ? { tone: 'info' as const, text: `Approved, but not contacted: ${HELD_TEXT[result.held]}.` }
+          : reviewApprovalMessage(result);
+      (tone === 'success' ? toast.success : toast.info)(text);
       window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
+      reloadOutreach();
     } catch (err) {
       toast.error(messageFor(err));
     } finally {
@@ -387,7 +405,20 @@ export const LeadDetailModal: React.FC = () => {
               <AssignAgentControl leadId={lead.id} current={liveAgent} onAssigned={setAssigned} />
             )}
 
-            {isLive && <OutreachPauseControl leadId={lead.id} state={outreach} onChanged={reloadOutreach} />}
+            {isLive && <OutreachPauseControl leadId={lead.id} state={outreach} onChanged={reloadOutreach} hideIdleNote={offerAddToSequence} />}
+
+            {/* In Follow-up with nothing running (its sequence was deleted or it was removed, or none fits what
+                it said): a person puts it in one. Not while it waits for review: Approve does that. */}
+            {offerAddToSequence && place && (
+              <AddToSequence
+                leadId={lead.id}
+                leadName={`${lead.firstName} ${lead.lastName}`.trim() || 'This lead'}
+                options={place.options}
+                suggestedId={place.suggestedId}
+                paused={!!outreach?.paused}
+                onAdded={reloadOutreach}
+              />
+            )}
 
             {/* Only offered while the strategy has not started (a second enrol does nothing), the lead has
                 not withdrawn consent, and outreach is not paused. */}
@@ -435,6 +466,17 @@ export const LeadDetailModal: React.FC = () => {
 
             {/* The real-world outcome (SMS sent / Call answered / Exited …) */}
             <span className="font-semibold text-slate-200">{flow.outcome}</span>
+
+            {/* The follow-up sequence it is in now, if any. */}
+            {place?.live && (
+              <span className="px-2 py-0.5 rounded-full border font-semibold text-2xs bg-sky-500/10 text-sky-300 border-sky-500/30">
+                Sequence: {place.live.sequenceName}
+                {place.live.paused ? ' (paused)' : ''}
+              </span>
+            )}
+            {!place?.live && lead.status === 'follow_up' && place && (
+              <span className="text-slate-500">Not in a follow-up sequence</span>
+            )}
 
             {flow.phase === 'strategy' && flow.steps.length > 0 && (
               <>
@@ -563,7 +605,7 @@ export const LeadDetailModal: React.FC = () => {
                     )}
                     {canApprove && (
                       <Button size="sm" onClick={() => void approveReview()} loading={approving}>
-                        {approving ? 'Approving…' : 'Approve and start outreach'}
+                        {approving ? 'Approving…' : rejoinsOnApprove(lead.reviewReasons) ? 'Approve and put back in a sequence' : 'Approve and start outreach'}
                       </Button>
                     )}
                   </div>

@@ -159,7 +159,9 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
     const onHold = await orgHold(this.prisma, orgId);
     if (onHold) {
       if (callback) {
-        this.logger.log(`Callback for lead ${leadId} dropped: ${HOLD_REASON[onHold]}`);
+        // The lead chose the hour, so it is not held for later: said in its history, and a person calls.
+        this.dropped(job.data, HOLD_REASON[onHold]);
+        await this.followup.flagForPerson(leadId, CALLBACK_NOT_PLACED_REVIEW);
         return;
       }
       this.logger.log(`Call for lead ${leadId} waits: ${HOLD_REASON[onHold]}`);

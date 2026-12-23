@@ -17,7 +17,7 @@ import { OptedOutError, SMS_RETRY_DELAYS_MS, SmsService, isTransientSmsError } f
 import { CallQueue } from '@/telnyx/calls/call.queue';
 import { SmsConversationService } from '@/telnyx/sms/sms-conversation.service';
 import { fillTemplate } from '@/telnyx/template';
-import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, FollowupService, NOT_REACHED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW, stepsOf, type SequenceStep } from './followup.service';
+import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, COUNTRY_STOPPED_REVIEW, FollowupService, NOT_REACHED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW, stepsOf, type SequenceStep } from './followup.service';
 import { conditionCheck, unmetCondition, type JourneyFacts } from './journey';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW } from '@/lead/consent';
@@ -289,7 +289,11 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       const refused = lead.phone ? await orgDestinationRefusal(this.prisma, row.organization_id, lead.phone, step.actionType) : null;
       if (refused && refused.kind !== 'invalid') {
         if (isJunkRefusal(refused)) await this.activity.markInvalid(row.lead_id, `Invalid number: ${refused.reason}`);
-        return void (await this.finish(row, EnrollmentStatus.stopped, 'number_not_allowed', this.prisma, refused.reason));
+        await this.finish(row, EnrollmentStatus.stopped, 'number_not_allowed', this.prisma, refused.reason);
+        // A country the office stopped contacting (not a junk number, which is now invalid): nothing else
+        // will reach the lead, so a person decides; once the country is added back, approving carries on.
+        if (!isJunkRefusal(refused)) await this.followup.flagIfNothingRuns(row.organization_id, row.lead_id, COUNTRY_STOPPED_REVIEW);
+        return;
       }
       // The call step before this one did not go through on the provider's side (not the lead's doing):
       // it is placed once more before anything that depends on how it went.

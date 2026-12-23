@@ -74,6 +74,8 @@ describe('stepBlocker: why the next step cannot go, known on the day the lead jo
 
   it('a country the office does not contact', () => {
     expect(stepBlocker(facts({}, { phone: '+919876543210', normalizedPhone: '+919876543210', timezone: 'Asia/Kolkata' }))).toMatch(/India, which is not one of the countries/);
+    // Unlike the other blocks it does not wait: the runner ends the sequence on that step, and the row says so.
+    expect(stepBlocker(facts({}, { phone: '+919876543210', normalizedPhone: '+919876543210', timezone: 'Asia/Kolkata' }))).toMatch(/the sequence ends at this step$/);
     expect(stepBlocker(facts({ countries: ['US', 'CA', 'IN'] }, { phone: '+919876543210', normalizedPhone: '+919876543210', timezone: 'Asia/Kolkata' }))).toBeNull();
   });
 

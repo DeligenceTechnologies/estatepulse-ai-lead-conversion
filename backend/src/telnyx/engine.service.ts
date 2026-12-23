@@ -4,7 +4,7 @@ import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
-import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService } from '@/followup/followup.service';
+import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService, NO_SEQUENCE_REVIEW } from '@/followup/followup.service';
 import { skipDaysOf, unmetCondition } from '@/followup/journey';
 import { consentPolicyOf, consentRequired } from '@/compliance/outbound-gate';
 import { leadOrigin } from '@/compliance/consent-standing';
@@ -446,6 +446,18 @@ export class EngineService implements OnModuleDestroy {
     // Asked to be called back, with no time set and no sequence to call them (none for callbacks, or it
     // is off): a person calls, so the request is never left to lapse.
     if (opts.callbackRequested && !isHot) await this.flagUnscheduledCallback(orgId, leadId);
+    // They talked and are parked in Follow-up, but no live sequence took them (none for what they said,
+    // or it refused them): a person is told, never left with nothing running. A person who set the
+    // score themselves already knows; a callback request has its own flag above.
+    else if (!isHot && !manual) await this.flagNothingRuns(orgId, leadId);
+  }
+
+  private async flagNothingRuns(orgId: string, leadId: string): Promise<void> {
+    try {
+      await this.followup.flagIfNothingRuns(orgId, leadId, NO_SEQUENCE_REVIEW);
+    } catch (error) {
+      this.logger.error(`nothing-runs check ${leadId}: ${(error as Error).message}`);
+    }
   }
 
   private async flagUnscheduledCallback(orgId: string, leadId: string): Promise<void> {
@@ -878,11 +890,9 @@ export class EngineService implements OnModuleDestroy {
     try {
       const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, followUpReason: true, temperature: true } });
       if (lead?.status !== LeadStatus.follow_up || !lead.followUpReason) return;
-      const code =
-        (await this.followup.sequenceForTrigger(orgId, `follow_up_${lead.followUpReason}` as SequenceTrigger)) ??
-        (lead.followUpReason === FollowUpReason.not_ready && lead.temperature
-          ? await this.followup.sequenceForTrigger(orgId, `qualified_${lead.temperature}` as SequenceTrigger)
-          : undefined);
+      // No live sequence for its situation: it waits in Follow-ups → Not in a sequence, where the
+      // office sees it (an office may choose to have no sequence for a situation, so no flag).
+      const code = await this.followup.sequenceCodeFor(orgId, lead);
       if (!code) return;
       if (opts.switch) await this.switchSequence(orgId, leadId, code, 'agent');
       else await this.followup.enroll(orgId, leadId, code);

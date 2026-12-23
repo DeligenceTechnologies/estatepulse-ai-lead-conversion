@@ -23,19 +23,24 @@ import { useLiveQuery } from '../../lib/useLiveQuery';
 import { SequenceBuilder } from '../followups/SequenceBuilder';
 import { EnrollmentDrawer } from '../followups/EnrollmentDrawer';
 import { StatusPill, StepProgress } from '../followups/EnrollmentParts';
+import { AddToSequence } from '../followups/AddToSequence';
 import {
   archiveSequence,
   getSenderReadiness,
   listEnrollments,
+  listNotRunning,
   listSequences,
   readinessNotice,
   sequencePhase,
   stopEnrollment,
+  stopReasonLabel,
   TRIGGER_LABELS,
   updateSequence,
   type Enrollment,
+  type NotRunningLead,
   type SenderReadiness,
   type Sequence,
+  type SequenceOption,
 } from '../../utils/sequencesApi';
 import { Link, useSearchParams } from 'react-router-dom';
 import { pathForView } from '../../context/AppContext';
@@ -120,6 +125,148 @@ const EMPTY_FILTER: Record<EnrollmentFilter, string> = {
   all: 'No leads in a sequence yet.',
 };
 
+/** What a lead in Follow-up with nothing running last had, in a few words. */
+function lastSequenceText(l: NotRunningLead): string {
+  if (!l.last) return 'Never in a sequence';
+  const name = l.last.sequenceName ?? 'A deleted sequence';
+  if (l.last.status === 'completed') return `${name}: finished`;
+  return `${name}: ${stopReasonLabel(l.last.reason ?? 'stopped').toLowerCase()}`;
+}
+
+/** Name or phone, as the main table searches. */
+const idleMatches = (l: NotRunningLead, query: string) => matchesSearch({ leadName: l.leadName, leadPhone: l.leadPhone, sequenceName: l.last?.sequenceName ?? null }, query);
+
+/**
+ * Follow-ups → Not in a sequence: leads in Follow-up with nothing running (their sequence was deleted
+ * or they were removed, none fits what they said, or it ended and the office keeps them in
+ * Follow-up). Each can be added to a live sequence from here; a click on the row opens the lead.
+ */
+const NotInSequenceList: React.FC<{
+  rows: NotRunningLead[];
+  total: number;
+  loading: boolean;
+  /** The first load failed: says so with a Retry, instead of "Loading…" until the next poll. */
+  error: string | null;
+  onRetry: () => void;
+  query: string;
+  onClearSearch: () => void;
+  options: SequenceOption[];
+  canAdd: boolean;
+  onOpenLead: (leadId: string) => void;
+  onAdded: () => void;
+}> = ({ rows, total, loading, error, onRetry, query, onClearSearch, options, canAdd, onOpenLead, onAdded }) => {
+  if (loading && error) {
+    return (
+      <div className="text-center py-10 space-y-2">
+        <p className="text-xs text-rose-300">Couldn’t load this list: {error}</p>
+        <Button variant="link" onClick={onRetry}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (rows.length === 0) {
+    return (
+      <div className="text-center py-10 space-y-2">
+        <p className="text-xs text-slate-500">
+          {loading ? 'Loading…' : query.trim() && total > 0 ? `No lead matches “${query.trim()}”.` : 'Every lead in Follow-up is in a sequence or has a callback set.'}
+        </p>
+        {query.trim() && (
+          <Button variant="link" onClick={onClearSearch} icon={<X />}>
+            Clear search
+          </Button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div>
+      <p className="text-2xs text-slate-400 px-4 sm:px-5 py-2.5 border-b border-slate-800 leading-relaxed">
+        In Follow-up, but nothing is running for them: no sequence and no callback set.{' '}
+        {canAdd ? 'Add them to a sequence, or open the lead to reach out yourself.' : 'Open a lead to reach out, or ask an owner to add them to a sequence.'}
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="text-2xs text-slate-400 bg-slate-950/60">
+            <tr>
+              <th className="text-left font-semibold pl-4 sm:pl-5 pr-3 py-2.5">Lead</th>
+              <th className="text-left font-semibold px-3 py-2.5 hidden sm:table-cell">Situation</th>
+              <th className="text-left font-semibold px-3 py-2.5 hidden md:table-cell">Last sequence</th>
+              <th className="pl-1 pr-3 sm:pr-5 py-2.5">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((l) => {
+              const phone = phoneDisplay(l.leadPhone);
+              const situation = l.situation ? (TRIGGER_LABELS[l.situation] ?? l.situation) : '—';
+              return (
+                <tr key={l.leadId} onClick={() => onOpenLead(l.leadId)} className="group border-t border-slate-800 hover:bg-slate-800/40 cursor-pointer transition-colors align-top">
+                  <td className="pl-4 sm:pl-5 pr-3 py-3 min-w-[8.5rem]">
+                    <button
+                      type="button"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        onOpenLead(l.leadId);
+                      }}
+                      aria-label={`Open ${l.leadName}`}
+                      className="font-semibold text-slate-100 text-left cursor-pointer hover:text-emerald-300 focus:outline-none focus-visible:underline"
+                    >
+                      {l.leadName}
+                    </button>
+                    {l.paused && (
+                      <span className="ml-1.5 inline-block text-2xs text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded px-1.5 py-px align-middle">Paused</span>
+                    )}
+                    {l.needsReview && (
+                      <span className="ml-1.5 inline-block text-2xs text-sky-300 bg-sky-500/10 border border-sky-500/25 rounded px-1.5 py-px align-middle">In Needs review</span>
+                    )}
+                    {phone && <div className="text-2xs text-slate-500 tabular-nums mt-0.5">{phone}</div>}
+                    {/* Small screens: the situation and last sequence fold in here. */}
+                    <div className="md:hidden text-2xs text-slate-400 mt-1">
+                      <span className="sm:hidden">{situation} · </span>
+                      {lastSequenceText(l)}
+                    </div>
+                  </td>
+                  <td className="px-3 py-3 text-slate-300 hidden sm:table-cell">{situation}</td>
+                  <td className="px-3 py-3 text-slate-400 hidden md:table-cell">{lastSequenceText(l)}</td>
+                  <td className="pl-1 pr-3 sm:pr-5 py-3 text-right whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1">
+                      {/* Waiting for review: Approve on its page decides (it may put the lead back by itself), so the
+                          choice is made in one place. */}
+                      {l.needsReview ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onOpenLead(l.leadId);
+                          }}
+                          title="Waiting in Needs review: approve it on its page"
+                        >
+                          Review
+                        </Button>
+                      ) : (
+                        canAdd && <AddToSequence leadId={l.leadId} leadName={l.leadName} options={options} suggestedId={l.suggestedId} paused={l.paused} onAdded={onAdded} />
+                      )}
+                      <ChevronRight aria-hidden className="hidden sm:block w-4 h-4 text-slate-600 group-hover:text-slate-300 transition-colors" />
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {total > rows.length && !query.trim() && (
+          <p className="text-2xs text-slate-500 px-5 py-2.5 border-t border-slate-800">
+            Showing {rows.length} of {total} leads, most recently changed first.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
 /** How often the "Next action" countdown recomputes. */
 const COUNTDOWN_TICK_MS = 15_000;
 
@@ -139,6 +286,8 @@ export const FollowUpsView: React.FC = () => {
   const [busyId, setBusyId] = useState<string | null>(null);
   /** Null until someone picks a tab: then the table opens on "In progress" when there is any. */
   const [filter, setFilter] = useState<EnrollmentFilter | null>(null);
+  /** The "Not in a sequence" tab: leads in Follow-up with nothing running, instead of enrolments. */
+  const [idleView, setIdleView] = useState(false);
   // The lead whose steps are open in the side panel, kept in the address: a refresh keeps it open and Back closes it.
   const [params, setParams] = useSearchParams();
   // Not `lead`: AppContext opens a lead's details for ?lead= on any page.
@@ -173,11 +322,14 @@ export const FollowUpsView: React.FC = () => {
   const fetchEnrollments = useCallback(() => listEnrollments(), []);
 
   const fetchReadiness = useCallback(() => getSenderReadiness(), []);
+  const fetchIdle = useCallback(() => listNotRunning(100), []);
 
   const sequencesQuery = useLiveQuery<Sequence[]>(fetchSequences, { baseIntervalMs: 15_000 });
   const enrollmentsQuery = useLiveQuery<Enrollment[]>(fetchEnrollments, { baseIntervalMs: 15_000 });
   // Whether texts and AI calls can go out at all: the banner says why leads wait, and where to fix it.
   const readinessQuery = useLiveQuery<SenderReadiness>(fetchReadiness, { baseIntervalMs: 60_000 });
+  // Leads in Follow-up with nothing running: none of them may wait unseen.
+  const idleQuery = useLiveQuery<{ total: number; leads: NotRunningLead[] }>(fetchIdle, { baseIntervalMs: 30_000 });
   const notice = readinessNotice(readinessQuery.data);
 
   const sequences = sequencesQuery.data ?? [];
@@ -187,6 +339,7 @@ export const FollowUpsView: React.FC = () => {
     sequencesQuery.refresh();
     enrollmentsQuery.refresh();
     readinessQuery.refresh();
+    idleQuery.refresh();
   };
 
   const create = () => setEditing({ sequence: null });
@@ -239,11 +392,17 @@ export const FollowUpsView: React.FC = () => {
   };
 
   const onRemove = async (e: Enrollment) => {
-    if (!(await confirmToast(`Remove ${e.leadName} from ${e.sequenceName}?`, 'Remove'))) return;
+    if (
+      !(await confirmToast(
+        `Remove ${e.leadName} from ${e.sequenceName ?? 'this sequence'}? Nothing more from it goes out. The lead stays in Follow-up, listed under "Not in a sequence", where you can add them to another.`,
+        'Remove',
+      ))
+    )
+      return;
     setBusyId(e.id);
     try {
       await stopEnrollment(e.id);
-      toast.success(`Removed ${e.leadName} from ${e.sequenceName}.`);
+      toast.success(`Removed ${e.leadName} from ${e.sequenceName ?? 'the sequence'}.`);
       refreshAll();
     } catch (err) {
       toast.error(messageFor(err));
@@ -259,6 +418,14 @@ export const FollowUpsView: React.FC = () => {
   const counts = countByFilter(enrollments);
   const shownFilter = filter ?? defaultFilter(counts);
   const rows = enrollments.filter((e) => inFilter(e, shownFilter) && matchesSearch(e, query));
+  const idle = idleQuery.data;
+  const idleTotal = idle?.total ?? 0;
+  const idleRows = (idle?.leads ?? []).filter((l) => idleMatches(l, query));
+  // The tab is offered while there is someone in it, and stays while it is open (so adding the last one does not snap away).
+  const showIdleTab = idleTotal > 0 || idleView;
+  const options: SequenceOption[] = sequences
+    .filter((q) => q.status === 'active' && q.steps.length > 0)
+    .map((q) => ({ id: q.id, name: q.name, triggers: q.enrollTriggers }));
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
@@ -459,7 +626,7 @@ export const FollowUpsView: React.FC = () => {
                 </h3>
                 <p className="text-2xs text-slate-400 mt-0.5">Leads join by themselves. Click a lead to see its steps.</p>
               </div>
-              {enrollments.length > 0 && (
+              {(enrollments.length > 0 || showIdleTab) && (
                 <label className="relative sm:w-64">
                   <span className="sr-only">Search leads in sequences</span>
                   <Search aria-hidden className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -473,16 +640,19 @@ export const FollowUpsView: React.FC = () => {
                 </label>
               )}
             </div>
-            {enrollments.length > 0 && (
+            {(enrollments.length > 0 || showIdleTab) && (
               <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
                 {ENROLLMENT_FILTERS.map((f) => {
-                  const on = shownFilter === f.id;
+                  const on = !idleView && shownFilter === f.id;
                   return (
                     <button
                       key={f.id}
                       type="button"
                       aria-pressed={on}
-                      onClick={() => setFilter(f.id)}
+                      onClick={() => {
+                        setIdleView(false);
+                        setFilter(f.id);
+                      }}
                       className={`inline-flex items-center gap-1.5 text-xs font-semibold rounded-full border px-3 py-1 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
                         on ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                       }`}
@@ -492,11 +662,39 @@ export const FollowUpsView: React.FC = () => {
                     </button>
                   );
                 })}
+                {showIdleTab && (
+                  <button
+                    type="button"
+                    aria-pressed={idleView}
+                    onClick={() => setIdleView(true)}
+                    title="Leads in Follow-up with nothing running: no sequence and no callback ahead"
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold rounded-full border px-3 py-1 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
+                      idleView ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : 'border-amber-500/30 text-amber-300/90 hover:text-amber-200 hover:border-amber-500/50'
+                    }`}
+                  >
+                    Not in a sequence
+                    <span className={`text-2xs tabular-nums ${idleView ? 'text-amber-300/80' : 'text-amber-400/70'}`}>{idleTotal}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
 
-          {rows.length === 0 ? (
+          {idleView ? (
+            <NotInSequenceList
+              rows={idleRows}
+              total={idleTotal}
+              loading={idle === null}
+              error={idleQuery.error}
+              onRetry={idleQuery.refresh}
+              query={query}
+              onClearSearch={() => setQuery('')}
+              options={options}
+              canAdd={canEdit}
+              onOpenLead={(leadId) => void openLead(leadId)}
+              onAdded={refreshAll}
+            />
+          ) : rows.length === 0 ? (
             <div className="text-center py-10 space-y-2">
               <p className="text-xs text-slate-500">
                 {enrollmentsQuery.data === null

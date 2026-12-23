@@ -3,6 +3,7 @@ import type { OutreachChoice, OutreachConfig } from '../../utils/outreachApi';
 import { SheetError, SheetModal } from '../common/SheetModal';
 import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem } from './OutreachPicker';
 import { Button } from '../common/Button';
+import { rejoinLine } from '../../utils/leadReview';
 
 /**
  * Approve, and choose what happens next: call now, call from a time in a chosen
@@ -14,12 +15,14 @@ export const ApproveOutreachModal: React.FC<{
   count: number;
   /** Flagged rows on screen that are not selected: they stay in review. */
   flaggedLeftOut: number;
+  /** Selected leads whose follow-up sequence was taken away: approving puts them back in one instead. */
+  rejoining?: number;
   config: OutreachConfig;
   busy: boolean;
   error: string | null;
   onClose: () => void;
   onConfirm: (choice: OutreachChoice) => void;
-}> = ({ count, flaggedLeftOut, config, busy, error, onClose, onConfirm }) => {
+}> = ({ count, flaggedLeftOut, rejoining = 0, config, busy, error, onClose, onConfirm }) => {
   const [launch, setLaunch] = useState(() => initialLaunch(config));
 
   return (
@@ -40,6 +43,7 @@ export const ApproveOutreachModal: React.FC<{
         {launch.mode !== 'save' && (
           <div>Leads that opted out, have no dialable phone or are already being worked are approved but not contacted.</div>
         )}
+        {launch.mode !== 'save' && rejoining > 0 && <div className="text-slate-300">{rejoinLine(rejoining, count)}</div>}
       </div>
 
       {error && <SheetError message={error} />}

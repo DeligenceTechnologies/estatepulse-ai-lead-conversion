@@ -356,6 +356,89 @@ export const archiveSequence = (id: string): Promise<{ archived: true; stoppedEn
 export const stopEnrollment = (enrollmentId: string): Promise<{ stopped: true }> =>
   apiFetch(`/v1/sequences/enrollments/${enrollmentId}/stop`, { method: 'POST', auth: true });
 
+/** A live sequence a lead can be added to. */
+export interface SequenceOption {
+  id: string;
+  name: string;
+  triggers: EnrollTrigger[];
+}
+
+/** Where one lead stands for follow-up (GET /v1/sequences/for-lead/:id): in a sequence, or what it can join. */
+export interface LeadSequencePlace {
+  live: { enrollmentId: string; sequenceId: string; sequenceName: string; paused: boolean } | null;
+  /** Why it cannot be added to any sequence now; null when it can. */
+  blocked: string | null;
+  /** The live sequence for its situation, picked first. */
+  suggestedId: string | null;
+  options: SequenceOption[];
+}
+
+export const getLeadSequencePlace = (leadId: string): Promise<LeadSequencePlace> =>
+  apiFetch<LeadSequencePlace>(`/v1/sequences/for-lead/${leadId}`, { auth: true });
+
+/** A lead in Follow-up with nothing running (Follow-ups → Not in a sequence). */
+export interface NotRunningLead {
+  leadId: string;
+  leadName: string;
+  leadPhone: string | null;
+  situation: EnrollTrigger | null;
+  /** Its outreach is paused: added to a sequence, it joins paused. */
+  paused: boolean;
+  /** Waiting in Leads → Needs review: Approve on its page decides, so the list offers Review, not Add. */
+  needsReview?: boolean;
+  /** The sequence it was last in and how that ended; null when it never was in one. */
+  last: { sequenceName: string | null; status: string; reason: string | null; at: string | null } | null;
+  suggestedId: string | null;
+}
+
+export const listNotRunning = (limit?: number): Promise<{ total: number; leads: NotRunningLead[] }> =>
+  apiFetch(`/v1/sequences/not-running${limit ? `?limit=${limit}` : ''}`, { auth: true });
+
+/** Why the server did not add a lead (POST /v1/sequences/:id/enroll). */
+export type EnrollSkipReason =
+  | 'dnc'
+  | 'already_enrolled'
+  | 'not_found'
+  | 'in_strategy'
+  | 'consent_revoked'
+  | 'outcome_status'
+  | 'number_not_allowed'
+  | 'no_phone';
+
+export interface EnrollResult {
+  matched: number;
+  enrolled: number;
+  paused?: number;
+  /** Put back into a sequence they had stopped part-way: on from that step. */
+  resumed?: { leadId: string; step: number }[];
+  skipped: { leadId: string; leadName: string; reason: EnrollSkipReason }[];
+}
+
+/** Adds leads to a sequence by hand. Needs followup.edit. */
+export const addLeadsToSequence = (sequenceId: string, leadIds: string[]): Promise<EnrollResult> =>
+  apiFetch<EnrollResult>(`/v1/sequences/${sequenceId}/enroll`, { method: 'POST', body: { leadIds }, auth: true });
+
+const SKIP_TEXT: Record<EnrollSkipReason, string> = {
+  dnc: 'they asked not to be contacted',
+  already_enrolled: 'they are already in a sequence',
+  not_found: 'that lead is gone, or not yours to change',
+  in_strategy: 'first-contact outreach is still running for them',
+  consent_revoked: 'they withdrew consent',
+  outcome_status: 'they already have a result (booked, hot, closed…)',
+  number_not_allowed: "the AI doesn't contact their number's country. Add it in Call Assistant → Countries the AI Contacts, then try again",
+  no_phone: 'they have no phone number',
+};
+
+/** The toast after adding one lead to a sequence by hand, in plain words. */
+export function addedMessage(r: EnrollResult, leadName: string, sequenceName: string): { ok: boolean; text: string } {
+  const skip = r.skipped[0];
+  if (r.enrolled === 0) return { ok: false, text: `${leadName} wasn't added: ${skip ? SKIP_TEXT[skip.reason] : 'nothing changed'}.` };
+  const step = r.resumed?.[0]?.step;
+  const where = step ? ` It goes on from step ${step}, where it stopped.` : '';
+  if (r.paused) return { ok: true, text: `Added ${leadName} to ${sequenceName}, paused: their outreach is paused, so nothing goes until you resume it.${where}` };
+  return { ok: true, text: `Added ${leadName} to ${sequenceName}.${where}` };
+}
+
 // ---------------------------------------------------------------- read-back
 
 /** Why an enrolment stopped, in plain words. Unknown codes fall back to the code made readable. */

@@ -41,6 +41,23 @@ export class FollowupController {
     return this.followup.senderReadiness(auth.organizationId);
   }
 
+  /**
+   * Leads in Follow-up with nothing running (no live sequence, no callback ahead): Follow-ups →
+   * Not in a sequence, so none of them waits unseen. The caller's own leads without lead.view_all.
+   */
+  @Get('not-running')
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
+  notRunning(@CurrentAuth() auth: AuthContext, @Query('limit', new ParseIntPipe({ optional: true })) limit?: number) {
+    return this.followup.notRunning(auth.organizationId, limit ?? 100, ownLeadsOnly(auth));
+  }
+
+  /** One lead's place for follow-up, for its page: the sequence it is in, or the live ones it may be added to and why not. */
+  @Get('for-lead/:leadId')
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
+  forLead(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string) {
+    return this.followup.leadPlace(auth.organizationId, leadId, ownLeadsOnly(auth));
+  }
+
   /** Leads in each category now, and in the ones asked for together (the builder's "N leads match now"). */
   @Get('matching')
   @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)

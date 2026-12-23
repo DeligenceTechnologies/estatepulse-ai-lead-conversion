@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CALLBACK_UNSCHEDULED_REVIEW } from '@/followup/followup.service';
+import { CALLBACK_UNSCHEDULED_REVIEW, NO_SEQUENCE_REVIEW, situationTriggers } from '@/followup/followup.service';
 import { CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { EngineService, NO_SENDER_HOLD, SENDER_RECHECK_MS, ZONE_HELD_REVIEW, remainingSteps } from './engine.service';
@@ -76,6 +76,15 @@ function setup(steps: StrategyStep[] = SCREENSHOT, guardrails: Record<string, un
     stopLive: vi.fn(async (..._args: unknown[]) => [] as { sequenceId: string; currentStep: number }[]),
     contactSlot: vi.fn(async (..._args: unknown[]) => ({ at: new Date(Date.now()), reason: null as string | null })),
     flagForPerson: vi.fn(async (..._args: unknown[]) => undefined),
+    flagIfNothingRuns: vi.fn(async (..._args: unknown[]) => false),
+    // As the service does: the lead's situations in order, each looked up with sequenceForTrigger.
+    sequenceCodeFor: vi.fn(async (org: string, lead: { followUpReason: any; temperature: string | null }) => {
+      for (const t of situationTriggers(lead)) {
+        const code = await (followup.sequenceForTrigger as any)(org, t);
+        if (code) return code;
+      }
+      return undefined;
+    }),
   };
   const state = new LeadStateService(prisma as any);
   const conversations = { appendOurMessage: vi.fn(async () => undefined) };
@@ -1017,6 +1026,34 @@ describe('EngineService: where a lead goes after a callback and a conversation',
     // No sequence for callbacks or for the score, and none running.
     await s.engine.qualified(ORG, LEAD, 'warm', 'Call me later', { callbackRequested: true, source: 'sms_chat' });
     expect(s.followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_UNSCHEDULED_REVIEW);
+  });
+
+  it('talked and parked, with no live sequence for what they said: the one rule checks, so a person is told', async () => {
+    const s = setup();
+    s.lead.status = 'follow_up';
+    // Only a no-answer sequence is live; the call ended it, and nothing is for "warm".
+    s.followup.stopForConversation.mockResolvedValue([{ sequenceId: 'seq-no-answer', currentStep: 2 }]);
+    await s.engine.qualified(ORG, LEAD, 'warm', 'Maybe in six months', { callId: 'call-1', callStartedAt });
+    expect(s.followup.enroll).not.toHaveBeenCalled();
+    expect(s.followup.flagIfNothingRuns).toHaveBeenCalledWith(ORG, LEAD, NO_SEQUENCE_REVIEW);
+  });
+
+  it('…not for a score a person set by hand (they know), a hot lead (an agent has it), or a callback request (its own flag)', async () => {
+    const byHand = setup();
+    byHand.lead.status = 'follow_up';
+    await byHand.engine.qualified(ORG, LEAD, 'cold', undefined, { actor: { type: 'user', id: 'user-1' } });
+    expect(byHand.followup.flagIfNothingRuns).not.toHaveBeenCalled();
+
+    const hot = setup();
+    hot.lead.status = 'follow_up';
+    await hot.engine.qualified(ORG, LEAD, 'hot', 'Ready now', { callStartedAt });
+    expect(hot.followup.flagIfNothingRuns).not.toHaveBeenCalled();
+
+    const callback = setup();
+    callback.lead.status = 'engaged';
+    await callback.engine.qualified(ORG, LEAD, 'warm', 'Call me later', { callbackRequested: true, source: 'sms_chat' });
+    expect(callback.followup.flagIfNothingRuns).not.toHaveBeenCalled();
+    expect(callback.followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_UNSCHEDULED_REVIEW);
   });
 
   it('…but not when a sequence now runs for them, or a callback time is already set', async () => {

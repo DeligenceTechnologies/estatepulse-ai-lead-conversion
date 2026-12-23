@@ -168,9 +168,10 @@ describe('leads that match now', () => {
     const prisma = {
       sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [SequenceTrigger.qualified_warm], steps: [text] })) },
       lead: {
-        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Sam', lastName: null, dncStatus: false, status: 'follow_up', firstContactAt: new Date(), automationPaused: false, consentStatus: 'granted' }]),
+        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Sam', lastName: null, dncStatus: false, status: 'follow_up', firstContactAt: new Date(), automationPaused: false, consentStatus: 'granted', phone: '+13125550100' }]),
         count: vi.fn(async () => 1),
       },
+      organizationSetting: { findUnique: vi.fn(async () => null) },
       sequenceEnrollment: {
         createManyAndReturn: vi.fn(async (args: { data: object[] }) => {
           created.push(...args.data);
@@ -219,10 +220,13 @@ describe('leads that match now', () => {
     const prisma = {
       sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [], steps: [text] })) },
       lead: {
-        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Priya', lastName: null, dncStatus: false, status: 'follow_up', firstContactAt: new Date(), automationPaused: true, consentStatus: 'granted', phone: null }]),
+        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Priya', lastName: null, dncStatus: false, status: 'follow_up', firstContactAt: new Date(), automationPaused: true, consentStatus: 'granted', phone: '+13125550101' }]),
         count: vi.fn(async () => 1),
       },
+      organizationSetting: { findUnique: vi.fn(async () => null) },
       sequenceEnrollment: {
+        // No earlier time in this sequence: it starts at step 1.
+        findMany: vi.fn(async () => []),
         createManyAndReturn: vi.fn(async (args: { data: Array<{ status: string; nextActionAt: Date }> }) => {
           created.push(...args.data);
           return [{ id: 'enr-1', orgId: 'org-1', leadId: 'l1', sequenceId: 'seq-1', currentStep: 1, status: args.data[0].status }];

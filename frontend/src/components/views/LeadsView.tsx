@@ -48,7 +48,7 @@ import { formatDateTime } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
 import { Select } from '../common/Select';
 import { ConfirmDialog } from '../common/ConfirmDialog';
-import { reviewApprovalsMessage } from '../../utils/leadReview';
+import { rejoinLine, rejoinsOnApprove, reviewApprovalsMessage } from '../../utils/leadReview';
 
 /**
  * Lead pipeline — live rows only.
@@ -533,6 +533,8 @@ export const LeadsView: React.FC = () => {
       setApproving(false);
     }
   };
+  // Picked leads whose follow-up sequence was taken away: Approve puts them back in one, it does not call them.
+  const rejoining = rows.filter((l) => picked.has(l.id) && rejoinsOnApprove(l.reviewReasons)).length;
   const cols = selecting ? 8 : 7;
 
   const openLead = (lead: LiveLead) => setSelectedLeadId(lead.id);
@@ -1054,6 +1056,7 @@ export const LeadsView: React.FC = () => {
         <ApproveOutreachModal
           count={picked.size}
           flaggedLeftOut={0}
+          rejoining={rejoining}
           config={outreachConfig}
           busy={approving}
           error={approveError}
@@ -1074,6 +1077,7 @@ export const LeadsView: React.FC = () => {
           onDone={() => setConfirmApprove(false)}
         >
           <p>Your new-lead outreach starts for them: the AI calls and texts them within your contact hours.</p>
+          {rejoining > 0 && <p>{rejoinLine(rejoining, picked.size)}</p>}
           <p className="text-slate-400">A lead without a phone number that can be called, or one that asked not to be contacted, stays paused.</p>
         </ConfirmDialog>
       )}
