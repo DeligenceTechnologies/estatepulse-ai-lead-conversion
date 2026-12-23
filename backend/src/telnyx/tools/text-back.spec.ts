@@ -1,5 +1,5 @@
 import { DelayedError } from 'bullmq';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TEXT_BACK_MESSAGE } from './call-tools';
 import { ACK_WINDOW_MS, TextBackService } from './text-back.service';
 import { TextBackWorker } from './text-back.worker';
@@ -165,6 +165,16 @@ function worker(
 }
 
 describe('TextBackWorker', () => {
+  // The lead is in Kolkata, where texts go 08:00-21:00: on the real clock these cases failed every
+  // night after 21:00 IST. Each runs at the job's due time unless it sets its own.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-27T05:32:03.000Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('sends the organization message and adds it to the AI chat, keeping the time for the steps after it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-27T05:32:03.000Z')); // 3 s after it was due: on time
