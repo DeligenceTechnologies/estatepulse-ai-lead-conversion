@@ -65,6 +65,8 @@ export const StartOutreachModal: React.FC<{
   }, []);
 
   const noLine = preview !== null && !preview.phoneLine;
+  // A number but no AI assistant: started anyway, but the calls wait for one (texts still go).
+  const noAssistant = preview !== null && preview.phoneLine && preview.aiCalls === false;
   // Scheduling off on this server: there is only Start now.
   const mode = launch ? launch.mode : 'now';
   const problem = launch ? launchProblem(launch) : null;
@@ -164,6 +166,19 @@ export const StartOutreachModal: React.FC<{
                   Call Assistant
                 </Link>
                 {config ? ', or schedule the start for after it is connected.' : '.'}
+              </span>
+            </div>
+          )}
+
+          {noAssistant && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-2xs text-amber-100">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>
+                No AI assistant is attached, so the AI calls wait until one is (texts still go, and no step is used up). Attach one in{' '}
+                <Link to={pathForView('ai_settings')} className="underline underline-offset-2" onClick={onClose}>
+                  Call Assistant
+                </Link>
+                .
               </span>
             </div>
           )}

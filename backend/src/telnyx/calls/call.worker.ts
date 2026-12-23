@@ -6,6 +6,7 @@ import { DelayedError, UnrecoverableError, type Job } from 'bullmq';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { QueueEnv } from '@/common/utils/interface';
 import { HOLD_REASON, OrganizationOnHoldError, orgHold } from '@/common/utils/org-suspension';
+import { SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
 import { legalCallCap } from '@/common/utils/call-windows';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_RECHECK_MS, gateLine, nextLeadContactAt } from '@/common/utils/quiet-hours';
@@ -163,6 +164,19 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       }
       this.logger.log(`Call for lead ${leadId} waits: ${HOLD_REASON[onHold]}`);
       return this.delay(job, Date.now() + SUSPENDED_RECHECK_MS, token);
+    }
+    // No Telnyx account, no number, or no AI assistant (sender-readiness.ts): the dial would fail and be
+    // spent, or ring the lead into silence. A strategy or sequence call waits for the setup; a callback
+    // was for an hour the lead chose, so a person is asked to call instead.
+    const notReady = (await this.followup.senderReadiness(orgId)).voice;
+    if (notReady) {
+      if (callback) {
+        this.dropped(job.data, notReady.reason);
+        await this.followup.flagForPerson(leadId, CALLBACK_NOT_PLACED_REVIEW);
+        return;
+      }
+      await this.followup.holdOnce(orgId, leadId, `Call held — ${notReady.reason}`, 'call_worker', 'voice');
+      return this.delay(job, Date.now() + SETUP_RECHECK_MS, token);
     }
     if (callback && lead.callbackAt?.toISOString() !== callbackAt) {
       // Not worth a history line: a moved callback has its own job, and a cleared one its own event.

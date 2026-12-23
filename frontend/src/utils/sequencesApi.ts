@@ -1,5 +1,6 @@
 import { apiFetch } from '../lib/api';
-import type { StepConditions, StepVoicemail } from './journey';
+import type { StepChannel, StepConditions, StepVoicemail } from './journey';
+import type { LeadEventRow } from './leadHistory';
 
 /**
  * Nurture sequences: authoring them, and putting leads into them.
@@ -143,6 +144,8 @@ export interface Enrollment {
   phase?: EnrollmentPhase;
   /** The callback the lead asked for, when one is still ahead. */
   callbackAt?: string | null;
+  /** With phase 'blocked': why its next step cannot go out (no phone number, no AI assistant, a country the office does not contact...). */
+  blockedReason?: string | null;
 }
 
 /**
@@ -155,6 +158,8 @@ export type EnrollmentPhase =
   | 'executing'
   | 'waiting_for_response'
   | 'conversation_active'
+  /** Running, but its next step cannot go out when it comes due, for a reason known now (blockedReason). */
+  | 'blocked'
   | 'callback_pending'
   | 'paused'
   | 'transferred'
@@ -170,6 +175,41 @@ export const listEnrollments = (limit?: number): Promise<Enrollment[]> =>
   apiFetch<Enrollment[]>(`/v1/sequences/enrollments${limit ? `?limit=${limit}` : ''}`, {
     auth: true,
   });
+
+/** Why the office cannot send a text or place an AI call at all (the server's sender-readiness). */
+export interface SenderBlock {
+  code: 'org_on_hold' | 'no_account' | 'no_number' | 'no_assistant';
+  reason: string;
+}
+export interface SenderReadiness {
+  sms: SenderBlock | null;
+  voice: SenderBlock | null;
+}
+
+export const getSenderReadiness = (): Promise<SenderReadiness> => apiFetch<SenderReadiness>('/v1/sequences/readiness', { auth: true });
+
+/**
+ * What the office's setup means for its sequences, in one sentence, and where it is fixed; null when
+ * texts and calls can both go. Steps never get used up meanwhile: they wait for the setup.
+ */
+export function readinessNotice(r: SenderReadiness | null): { text: string; fix: 'ai_settings' | 'pricing' | null } | null {
+  const block = r?.sms ?? r?.voice ?? null;
+  if (!block) return null;
+  const wait = 'Leads in your sequences wait, and no step is used up.';
+  switch (block.code) {
+    case 'org_on_hold': {
+      const ended = block.reason.includes('trial');
+      if (ended) return { text: `Texts and AI calls are on hold: the free trial has ended. ${wait}`, fix: 'pricing' };
+      return { text: `Texts and AI calls are on hold: the account is suspended. ${wait} Contact RealtyVA support to reactivate it.`, fix: null };
+    }
+    case 'no_account':
+      return { text: `Texts and AI calls can’t go out: Telnyx isn’t connected. ${wait}`, fix: 'ai_settings' };
+    case 'no_number':
+      return { text: `Texts and AI calls can’t go out: no phone number is connected. ${wait}`, fix: 'ai_settings' };
+    case 'no_assistant':
+      return { text: 'AI calls can’t go out: no AI assistant is attached, so call steps wait (texts still go). No step is used up.', fix: 'ai_settings' };
+  }
+}
 
 // ------------------------------------------------------------------- authoring
 
@@ -240,9 +280,72 @@ export const matchingLeads = (triggers: EnrollTrigger[], sequenceId?: string | n
 export const startMatchingLeads = (id: string): Promise<{ matched: number; enrolled: number }> =>
   apiFetch(`/v1/sequences/${id}/enroll`, { method: 'POST', body: { matching: true }, auth: true });
 
+/** Leads already in a sequence whose next step moved to its new day when the steps were saved; `now` of them get it at the next allowed time, its new day having passed. */
+export interface Rescheduled {
+  moved: number;
+  now: number;
+}
+
+/**
+ * One step of a lead's way through its sequence (GET /v1/sequences/enrollments/:id). done / failed /
+ * skipped: it ran. current: the one it waits for (or a call still going). upcoming: still ahead, with
+ * when it is expected. not_reached: the sequence ended before it.
+ */
+export interface JourneyStep {
+  index: number;
+  id: string | null;
+  channel: StepChannel;
+  /** Minutes after joining: the builder's Day N is this over 1440. */
+  minute: number;
+  onlyIf: StepConditions | null;
+  /** The text's wording, or what the call is about. */
+  text: string | null;
+  state: 'done' | 'failed' | 'skipped' | 'current' | 'upcoming' | 'not_reached';
+  /** Text sent, No answer, Voicemail, Skipped, Call queued, Retrying…; null while still ahead. */
+  outcome: string | null;
+  detail: string | null;
+  /** When it ran; for the current step when it is due; for one ahead when it is expected. */
+  at: string | null;
+  estimated: boolean;
+}
+
+/** The wait after the last step: the lead has until `at` to answer. */
+export interface JourneyCloseOut {
+  state: 'upcoming' | 'current' | 'done' | 'not_reached';
+  at: string | null;
+  hours: number;
+  unresponsive: boolean;
+}
+
+export interface EnrollmentJourney {
+  enrollment: Enrollment;
+  sequence: { id: string; name: string; status: string };
+  steps: JourneyStep[];
+  closeOut: JourneyCloseOut;
+  /** The lead's history while it was in the sequence, newest first, as its History tab reads it. */
+  events: LeadEventRow[];
+}
+
+export const getEnrollmentJourney = (id: string): Promise<EnrollmentJourney> =>
+  apiFetch<EnrollmentJourney>(`/v1/sequences/enrollments/${id}`, { auth: true });
+
 /** Replaces every step. The editor owns the whole list, so PUT rather than PATCH. */
-export const replaceSteps = (id: string, steps: StepDraft[]): Promise<Sequence> =>
-  apiFetch<Sequence>(`/v1/sequences/${id}/steps`, { method: 'PUT', body: { steps }, auth: true });
+export const replaceSteps = (id: string, steps: StepDraft[]): Promise<Sequence & { rescheduled?: Rescheduled }> =>
+  apiFetch<Sequence & { rescheduled?: Rescheduled }>(`/v1/sequences/${id}/steps`, { method: 'PUT', body: { steps }, auth: true });
+
+/** The message after saving a live sequence: whether leads already in it moved to the new days. */
+export function liveSaveMessage(r: Rescheduled | null | undefined): string {
+  if (!r?.moved) return 'Saved. The live sequence uses your changes now.';
+  const leads = r.moved === 1 ? '1 lead already in it moves' : `${r.moved} leads already in it move`;
+  if (!r.now) return `Saved. ${leads} to the new days.`;
+  const passed =
+    r.now < r.moved
+      ? `For ${r.now} of them the new day has passed, so they get the step`
+      : r.now === 1
+        ? 'Its new day has passed, so it gets the step'
+        : 'Their new day has passed, so they get the step';
+  return `Saved. ${leads} to the new days. ${passed} at the next allowed time.`;
+}
 
 /** "Delete" on screen. The server archives rather than deletes: the enrolment history is the point. */
 export const archiveSequence = (id: string): Promise<{ archived: true; stoppedEnrollments: number }> =>

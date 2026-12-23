@@ -24,9 +24,12 @@ import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { originOf, smsConsentFor } from '@/lead/consent-records';
 import { outboundGate, type ConsentPolicy } from '@/compliance/outbound-gate';
 import { heartbeat } from '@/common/service/system-telemetry';
+import { SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
 
 /** How often a step of a suspended organization looks again. */
 const SUSPENDED_RECHECK_MS = 30 * 60_000;
+/** The hold logged on the lead (once a day) while the office cannot send the step; not "Step held —", which heldTooLong reads as a time-zone hold. */
+const SENDER_HOLD = 'Step waits —';
 
 interface ClaimedEnrollment {
   id: string;
@@ -235,6 +238,15 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       if (!sequence || !step) return void (await this.finish(row, EnrollmentStatus.completed, 'exhausted'));
       const closeOutMs = sequence.closeOutHours * 3_600_000;
       const ctx: StepContext = { row, step, version: sequence.version };
+
+      // The office cannot send this step at all: no Telnyx account, no number, or no AI assistant for a
+      // call (it would ring the lead into silence). That is the office's setup, not the lead's doing:
+      // the step waits, unspent, and goes once it is connected (as the new-lead strategy waits).
+      const notReady = (await this.followup.senderReadiness(row.organization_id))[step.actionType];
+      if (notReady) {
+        await this.followup.holdOnce(row.organization_id, row.lead_id, `${SENDER_HOLD} ${notReady.reason}`, 'followup', step.actionType);
+        return void (await this.deferTo(row, new Date(Date.now() + SETUP_RECHECK_MS)));
+      }
 
       const { quiet, skipDays, limits, consent } = await this.followup.guardrailsFor(row.organization_id);
       const chatQuietMs = limits.chatQuietMinutes * 60_000;

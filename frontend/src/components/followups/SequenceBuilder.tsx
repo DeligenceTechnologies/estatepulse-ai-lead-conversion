@@ -9,8 +9,12 @@ import {
   ENROLL_TRIGGERS,
   TRIGGER_LABELS,
   createSequence,
+  getSenderReadiness,
   matchingLeads,
+  readinessNotice,
   replaceSteps,
+  liveSaveMessage,
+  type Rescheduled,
   sequencePhase,
   startMatchingLeads,
   updateSequence,
@@ -234,6 +238,7 @@ const Builder: React.FC<{
   const [matching, setMatching] = useState<MatchingLeads | null>(null);
   const [guardrails, setGuardrails] = useState<Guardrails | null>(null);
   const [details, setDetails] = useState<BusinessDetailsView | null>(null);
+  const [launchNotice, setLaunchNotice] = useState<string | null>(null);
   const voicemail = useVoicemailStatus();
 
   const addRef = useRef<HTMLDivElement>(null);
@@ -241,6 +246,10 @@ const Builder: React.FC<{
   const stepsRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    // Whether texts and calls can go out at all, said in the launch dialog before anyone starts.
+    getSenderReadiness()
+      .then((r) => setLaunchNotice(readinessNotice(r)?.text ?? null))
+      .catch(() => undefined);
     // The contact rules (sending window, daily-limit warning) and the brokerage name, for the previews.
     getStrategy()
       .then((s) => setGuardrails(s.guardrails ?? {}))
@@ -289,6 +298,8 @@ const Builder: React.FC<{
   const saved = useRef({ details: savedDetails, steps: savedSteps });
   const idRef = useRef<string | null>(serverId);
   const errorRef = useRef<string | null>(null);
+  /** From the last steps save: leads already in the live sequence that moved to the new days (for the save message). */
+  const rescheduledRef = useRef<Rescheduled | null>(null);
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
 
   /** Gives the steps the ids the server handed out, by their place in what was sent. */
@@ -326,7 +337,11 @@ const Builder: React.FC<{
           saved.current = { ...saved.current, details: d };
           setSavedDetails(d);
         }
-        if (needSteps) assignIds(keys, (await replaceSteps(idRef.current, payload)).steps);
+        if (needSteps) {
+          const out = await replaceSteps(idRef.current, payload);
+          rescheduledRef.current = out.rescheduled ?? null;
+          assignIds(keys, out.steps);
+        }
       }
       saved.current = { details: d, steps: s };
       setSavedDetails(d);
@@ -516,8 +531,9 @@ const Builder: React.FC<{
   const saveLive = async () => {
     setChecked(true);
     if (block) return block.fix();
+    rescheduledRef.current = null;
     if (await save()) {
-      toast.success('Saved. The live sequence uses your changes now.');
+      toast.success(liveSaveMessage(rescheduledRef.current));
       onSaved();
     } else {
       toast.error(errorRef.current ?? 'Your changes could not be saved.');
@@ -833,6 +849,7 @@ const Builder: React.FC<{
           plan={launchLine(steps)}
           matching={matching}
           moves={take.filter((t) => triggers.includes(t) && owners.has(t)).map((t) => `${label(t)} moves here from “${owners.get(t)!.name}”.`)}
+          notice={launchNotice}
           launching={launching}
           onCancel={() => setLaunchOpen(false)}
           onLaunch={(includeToday) => void launch(includeToday)}

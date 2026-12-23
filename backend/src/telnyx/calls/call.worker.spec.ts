@@ -5,6 +5,7 @@ import { DEFAULT_LIMITS } from '@/followup/journey';
 import { CALLBACK_NEEDS_CONSENT_REVIEW, CALLBACK_NOT_PLACED_REVIEW } from '@/followup/followup.service';
 import { NumberNotAllowedError } from '../destinations';
 import { CallWorker, SEQUENCE_OFF_RECHECK_MS, isAmbiguousDialError, isCapacityError, isInvalidNumberError, isTransientDialError } from './call.worker';
+import { NO_ASSISTANT_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
 
 const ORG = 'org-1';
 const LEAD = 'lead-1';
@@ -49,6 +50,7 @@ function setup(
   const followup = {
     guardrailsFor: vi.fn().mockResolvedValue({ timeZone: 'UTC', quiet: undefined, skipDays: [], limits }),
     holdOnce: vi.fn(),
+    senderReadiness: vi.fn().mockResolvedValue({ sms: null, voice: null }),
     flagForPerson: vi.fn().mockResolvedValue(undefined),
     contactSlot: vi.fn().mockResolvedValue(overrides.contactSlot ?? { at: new Date(0), reason: null }),
   };
@@ -729,6 +731,24 @@ describe('callIntent', () => {
       await worker.process(job as any, 'tok');
       expect(activity.recordCallFailed).toHaveBeenCalled();
       expect(followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_NOT_PLACED_REVIEW);
+    });
+
+    it('with no AI assistant attached nothing is dialed: a strategy or sequence call waits, a callback goes to a person', async () => {
+      const block = { code: 'no_assistant', reason: NO_ASSISTANT_HOLD };
+      const waits = setup();
+      waits.followup.senderReadiness.mockResolvedValue({ sms: null, voice: block });
+      const before = Date.now();
+      await expect(waits.worker.process(waits.job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
+      expect(waits.voice.placeCall).not.toHaveBeenCalled();
+      expect(waits.followup.holdOnce).toHaveBeenCalledWith(ORG, LEAD, `Call held — ${NO_ASSISTANT_HOLD}`, 'call_worker', 'voice');
+      expect(waits.job.moveToDelayed.mock.calls[0][0]).toBeGreaterThanOrEqual(before + SETUP_RECHECK_MS);
+
+      const cb = setup({ lead: callbackLead });
+      cb.followup.senderReadiness.mockResolvedValue({ sms: null, voice: block });
+      cb.job.data = { orgId: ORG, leadId: LEAD, source: 'callback', callbackAt: callbackAt.toISOString() };
+      await cb.worker.process(cb.job as any, 'tok');
+      expect(cb.voice.placeCall).not.toHaveBeenCalled();
+      expect(cb.followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_NOT_PLACED_REVIEW);
     });
 
     it('a sequence or strategy call that fails is left to its sequence (it tries the call again itself)', async () => {

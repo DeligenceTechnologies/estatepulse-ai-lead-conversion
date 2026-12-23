@@ -7,6 +7,7 @@ import { OptedOutError } from '@/telnyx/sms.service';
 import { ZONE_HELD_REVIEW } from '@/common/utils/quiet-hours';
 import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, NOT_REACHED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW } from './followup.service';
 import { FollowupRunner } from './followup.runner';
+import { NO_ASSISTANT_HOLD, NO_NUMBER_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
 import { DEFAULT_LIMITS } from './journey';
 
 const CLOSE_OUT_AFTER_MS = 48 * 3_600_000;
@@ -64,6 +65,7 @@ function setup(steps: unknown[], currentStep: number) {
   const followup = {
     guardrailsFor: vi.fn(async () => ({ timeZone: 'UTC', quiet: undefined, skipDays: [] as number[], limits: { ...DEFAULT_LIMITS } })),
     holdOnce: vi.fn(async () => undefined),
+    senderReadiness: vi.fn(async () => ({ sms: null, voice: null }) as { sms: unknown; voice: unknown }),
     flagForPerson: vi.fn(async () => undefined),
     logMoves: vi.fn(async () => undefined),
     dueAt: vi.fn(async () => NOW),
@@ -148,6 +150,33 @@ describe('FollowupRunner last step', () => {
     await s.execute();
     expect(s.calls.enqueue).toHaveBeenCalledOnce();
     expect(s.tx.lead.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('holds a call step, unspent, while no AI assistant is attached, and says why once; a text step still goes', async () => {
+    const s = setup([smsStep('one'), voiceStep()], 2);
+    s.followup.senderReadiness.mockResolvedValue({ sms: null, voice: { code: 'no_assistant', reason: NO_ASSISTANT_HOLD } });
+    await s.execute();
+    expect(s.calls.enqueue).not.toHaveBeenCalled();
+    expect(s.followup.holdOnce).toHaveBeenCalledWith('org-1', 'lead-1', `Step waits — ${NO_ASSISTANT_HOLD}`, 'followup', 'voice');
+    expect(s.write).toHaveBeenCalledWith({
+      where: { id: 'enr-1' },
+      data: { nextActionAt: new Date(NOW.getTime() + SETUP_RECHECK_MS), attempts: 0, lockedBy: null, lockedAt: null },
+    });
+
+    const text = setup([smsStep('one'), smsStep('two')], 2);
+    text.followup.senderReadiness.mockResolvedValue({ sms: null, voice: { code: 'no_assistant', reason: NO_ASSISTANT_HOLD } });
+    await text.execute();
+    expect(text.sms.sendSms).toHaveBeenCalledOnce();
+  });
+
+  it('holds a text step, unspent, while no phone number is connected, instead of failing it and moving on', async () => {
+    const s = setup([smsStep('one'), smsStep('two')], 2);
+    const block = { code: 'no_number', reason: NO_NUMBER_HOLD };
+    s.followup.senderReadiness.mockResolvedValue({ sms: block, voice: block });
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.write).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ currentStep: 3 }) }));
+    expect(s.followup.holdOnce).toHaveBeenCalledWith('org-1', 'lead-1', `Step waits — ${NO_NUMBER_HOLD}`, 'followup', 'sms');
   });
 
   it('closes the lead out as unresponsive once the wait after the last step has passed in silence', async () => {

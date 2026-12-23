@@ -427,6 +427,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     body: "Open Follow-ups and click New sequence. Start from scratch or pick a playbook. One page: Who gets it (lead categories, with how many match now), Follow-up steps by day (Day 0 = the day they join; click a step to edit it and see what the lead gets; on a call, Text them if they don’t pick up), and If they never reply. A draft saves by itself. Click Launch: new leads only, or also the leads that match today. Cards: a Live/Paused switch, Edit (live changes need Save changes) or Continue for a draft, and Delete.",
   },
   {
+    id: 'follow-up-blocked',
+    title: 'Why does a lead in a follow-up sequence show Blocked or Paused?',
+    keywords: ['blocked', 'sequence blocked', 'follow-up not calling', 'follow-up not texting', 'why not calling', 'step waiting', 'no ai assistant', 'paused in sequence'],
+    who: 'Anyone who can see Follow-ups.',
+    where: 'Leads > Follow-ups',
+    body: "Blocked means the lead's next step can't go out, and the reason is under the status: no phone number or AI assistant connected, a country your office doesn't contact, no time zone, or consent your office requires. The step waits and nothing is used up; fix the reason and it goes. A banner at the top says when calls or texts can't go out for the whole office. Paused means the lead's outreach is paused: it carries on when you resume outreach on the lead.",
+  },
+  {
     id: 'follow-up-lead-responds',
     title: 'What happens in a follow-up sequence when the lead answers, replies or asks for a callback?',
     keywords: ['lead answered', 'picked up', 'lead replied', 'call me later', 'call me in 5 minutes', 'text me later', 'message me', 'sequence stopped', 'sequence paused', 'callback', 'missed callback', 'asked for agent'],

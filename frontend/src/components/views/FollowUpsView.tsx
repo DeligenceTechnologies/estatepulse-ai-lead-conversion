@@ -21,17 +21,25 @@ import { useOpenLead } from '../leads/useOpenLead';
 import { messageFor } from '../../lib/api';
 import { useLiveQuery } from '../../lib/useLiveQuery';
 import { SequenceBuilder } from '../followups/SequenceBuilder';
+import { EnrollmentDrawer } from '../followups/EnrollmentDrawer';
+import { StatusPill, StepProgress } from '../followups/EnrollmentParts';
 import {
   archiveSequence,
+  getSenderReadiness,
   listEnrollments,
   listSequences,
+  readinessNotice,
   sequencePhase,
   stopEnrollment,
   TRIGGER_LABELS,
   updateSequence,
   type Enrollment,
+  type SenderReadiness,
   type Sequence,
 } from '../../utils/sequencesApi';
+import { Link, useSearchParams } from 'react-router-dom';
+import { pathForView } from '../../context/AppContext';
+import { canOpenView } from '../../lib/access';
 import { planSummary } from '../../utils/sequenceEditor';
 import {
   countByFilter,
@@ -77,33 +85,9 @@ import { PageLoader } from '../common/PageLoader';
  * a courtesy; the 403 is the actual boundary.
  */
 
-/** Status pills: a soft tint, a hairline border, readable text and a dot of one hue. */
-const STATUS_STYLES: Record<string, { pill: string; dot: string }> = {
-  active: { pill: 'bg-green-500/10 text-green-300 border-green-500/25', dot: 'bg-green-400' },
-  processing: { pill: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/25', dot: 'bg-cyan-400' },
-  waiting: { pill: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/25', dot: 'bg-cyan-400' },
-  paused: { pill: 'bg-amber-500/10 text-amber-300 border-amber-500/25', dot: 'bg-amber-400' },
-  completed: { pill: 'bg-slate-500/10 text-slate-300 border-slate-500/25', dot: 'bg-slate-400' },
-  stopped: { pill: 'bg-rose-500/10 text-rose-300 border-rose-500/25', dot: 'bg-rose-400' },
-  inactive: { pill: 'bg-slate-500/10 text-slate-400 border-slate-500/25', dot: 'bg-slate-500' },
-  archived: { pill: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/25', dot: 'bg-zinc-400' },
-};
-
 /** What a sequence's phase reads as; an enrolment's words come from enrollmentList. */
 const PHASE_LABEL = { live: 'Live', paused: 'Paused', draft: 'Draft' } as const;
 const PHASE_PILL = { live: 'active', paused: 'paused', draft: 'inactive' } as const;
-
-const StatusPill: React.FC<{ status: string; label?: string }> = ({ status, label }) => {
-  const tone = STATUS_STYLES[status] ?? STATUS_STYLES.completed;
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap text-2xs font-semibold pl-2 pr-2.5 py-0.5 rounded-full border ${tone.pill}`}
-    >
-      <span aria-hidden className={`w-1.5 h-1.5 rounded-full ${tone.dot}`} />
-      {label ?? status}
-    </span>
-  );
-};
 
 /** The three things to know before building a sequence, in the order they happen. */
 const HOW_IT_WORKS = [
@@ -128,28 +112,6 @@ const HowItWorks: React.FC = () => (
   </ol>
 );
 
-/** How far a lead is through its sequence, as words over one bar segment per step. */
-const StepProgress: React.FC<{ progress: Progress; tone: StatusTone }> = ({ progress, tone }) => {
-  const { done, total } = progress;
-  const fill = tone === 'active' || tone === 'waiting' ? 'bg-emerald-500' : tone === 'paused' ? 'bg-amber-400' : 'bg-slate-500';
-  return (
-    <div className="min-w-[104px] max-w-[160px]">
-      <div className="text-xs text-slate-300 whitespace-nowrap">{progressText(progress)}</div>
-      {total !== null && total > 0 && (
-        <div aria-hidden className="mt-1.5 flex gap-0.5">
-          {total <= 12 ? (
-            Array.from({ length: total }, (_, i) => <span key={i} className={`h-1 flex-1 rounded-full ${i < done ? fill : 'bg-slate-800'}`} />)
-          ) : (
-            <span className="h-1 flex-1 rounded-full bg-slate-800 overflow-hidden">
-              <span className={`block h-full ${fill}`} style={{ width: `${Math.round((done / total) * 100)}%` }} />
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
-
 /** What the table says when a tab (or a search) has nothing in it. */
 const EMPTY_FILTER: Record<EnrollmentFilter, string> = {
   open: 'No leads are in a sequence right now.',
@@ -164,7 +126,7 @@ const COUNTDOWN_TICK_MS = 15_000;
 export const FollowUpsView: React.FC = () => {
   // Reads the lead by id: an enrolled lead is often not in the list loaded at startup.
   const openLead = useOpenLead();
-  const { can } = useAuth();
+  const { can, access } = useAuth();
   // Editing controls follow the permission the server checks, not the Owner role: a custom
   // role can reach this screen too, and an Owner holds every permission anyway.
   // Each action behind its own Follow-ups permission; the server checks the same.
@@ -177,6 +139,28 @@ export const FollowUpsView: React.FC = () => {
   const [busyId, setBusyId] = useState<string | null>(null);
   /** Null until someone picks a tab: then the table opens on "In progress" when there is any. */
   const [filter, setFilter] = useState<EnrollmentFilter | null>(null);
+  // The lead whose steps are open in the side panel, kept in the address: a refresh keeps it open and Back closes it.
+  const [params, setParams] = useSearchParams();
+  // Not `lead`: AppContext opens a lead's details for ?lead= on any page.
+  const stepsOf = params.get('steps');
+  const openSteps = (id: string) =>
+    setParams((p) => {
+      const next = new URLSearchParams(p);
+      next.set('steps', id);
+      return next;
+    });
+  const closeSteps = useCallback(
+    () =>
+      setParams(
+        (p) => {
+          const next = new URLSearchParams(p);
+          next.delete('steps');
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
   const [query, setQuery] = useState('');
   // Drives the "Next action" countdown. See relative().
   const [now, setNow] = useState(() => Date.now());
@@ -188,8 +172,13 @@ export const FollowUpsView: React.FC = () => {
   const fetchSequences = useCallback(() => listSequences(), []);
   const fetchEnrollments = useCallback(() => listEnrollments(), []);
 
+  const fetchReadiness = useCallback(() => getSenderReadiness(), []);
+
   const sequencesQuery = useLiveQuery<Sequence[]>(fetchSequences, { baseIntervalMs: 15_000 });
   const enrollmentsQuery = useLiveQuery<Enrollment[]>(fetchEnrollments, { baseIntervalMs: 15_000 });
+  // Whether texts and AI calls can go out at all: the banner says why leads wait, and where to fix it.
+  const readinessQuery = useLiveQuery<SenderReadiness>(fetchReadiness, { baseIntervalMs: 60_000 });
+  const notice = readinessNotice(readinessQuery.data);
 
   const sequences = sequencesQuery.data ?? [];
   const enrollments = enrollmentsQuery.data ?? [];
@@ -197,6 +186,7 @@ export const FollowUpsView: React.FC = () => {
   const refreshAll = () => {
     sequencesQuery.refresh();
     enrollmentsQuery.refresh();
+    readinessQuery.refresh();
   };
 
   const create = () => setEditing({ sequence: null });
@@ -206,13 +196,17 @@ export const FollowUpsView: React.FC = () => {
     // Deleting stops every lead still in it, so the count is stated before the confirm rather than discovered afterwards.
     const running = seq.activeCount + seq.pausedCount;
     const warning = running
-      ? `Delete "${seq.name}"? ${running} lead${running === 1 ? ' in it stops' : 's in it stop'} getting it.`
+      ? `Delete "${seq.name}"? ${running} lead${running === 1 ? ' in it stops' : 's in it stop'} getting it and ${running === 1 ? 'moves' : 'move'} to Needs review, so an agent decides what's next.`
       : `Delete "${seq.name}"?`;
     if (!(await confirmToast(warning, 'Delete'))) return;
     setBusyId(seq.id);
     try {
-      await archiveSequence(seq.id);
-      toast.success(`Deleted "${seq.name}".`);
+      const { stoppedEnrollments: stopped } = await archiveSequence(seq.id);
+      toast.success(
+        stopped
+          ? `Deleted "${seq.name}". ${stopped} lead${stopped === 1 ? '' : 's'} moved to Needs review.`
+          : `Deleted "${seq.name}".`,
+      );
       refreshAll();
     } catch (e) {
       toast.error(messageFor(e));
@@ -279,6 +273,25 @@ export const FollowUpsView: React.FC = () => {
           </Button>
         )}
       </div>
+
+      {/* The office cannot send at all: every lead in a sequence waits, so it is said once, here, with where to fix it. */}
+      {notice && (live.length > 0 || enrollments.length > 0) && (
+        <div role="status" className="flex items-start gap-2.5 text-xs text-amber-100 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3">
+          <AlertTriangle aria-hidden className="w-4 h-4 text-amber-400 shrink-0 mt-px" />
+          <p className="leading-relaxed">
+            {notice.text}{' '}
+            {notice.fix &&
+              // Only a link to a page this person may open; anyone else is told who can fix it.
+              (canOpenView(notice.fix, access) ? (
+                <Link to={pathForView(notice.fix)} className="font-semibold text-amber-200 underline underline-offset-2 hover:text-white">
+                  {notice.fix === 'ai_settings' ? 'Open Call Assistant' : 'Open Plans & Billing'}
+                </Link>
+              ) : (
+                <span className="text-amber-200">Ask an admin of your office to fix it.</span>
+              ))}
+          </p>
+        </div>
+      )}
 
       {(sequencesQuery.stale || enrollmentsQuery.stale) && (
         <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-950/40 border border-amber-800/40 rounded-lg px-3 py-2">
@@ -444,7 +457,7 @@ export const FollowUpsView: React.FC = () => {
                 <h3 id="leads-in-sequences" className="text-sm font-bold text-white">
                   Leads in sequences
                 </h3>
-                <p className="text-2xs text-slate-400 mt-0.5">Leads join by themselves. Click a lead to open it.</p>
+                <p className="text-2xs text-slate-400 mt-0.5">Leads join by themselves. Click a lead to see its steps.</p>
               </div>
               {enrollments.length > 0 && (
                 <label className="relative sm:w-64">
@@ -522,7 +535,7 @@ export const FollowUpsView: React.FC = () => {
                     return (
                       <tr
                         key={e.id}
-                        onClick={() => void openLead(e.leadId)}
+                        onClick={() => openSteps(e.id)}
                         className="group border-t border-slate-800 hover:bg-slate-800/40 cursor-pointer transition-colors align-top"
                       >
                         <td className="pl-4 sm:pl-5 pr-3 py-3 min-w-[8.5rem]">
@@ -530,8 +543,9 @@ export const FollowUpsView: React.FC = () => {
                             type="button"
                             onClick={(ev) => {
                               ev.stopPropagation();
-                              void openLead(e.leadId);
+                              openSteps(e.id);
                             }}
+                            aria-label={`See ${e.leadName}'s steps in ${seqName}`}
                             className="font-semibold text-slate-100 text-left cursor-pointer hover:text-emerald-300 focus:outline-none focus-visible:underline"
                           >
                             {e.leadName}
@@ -593,6 +607,22 @@ export const FollowUpsView: React.FC = () => {
             </div>
           )}
         </section>
+      )}
+
+      {stepsOf && (
+        <EnrollmentDrawer
+          key={stepsOf}
+          id={stepsOf}
+          row={enrollments.find((x) => x.id === stepsOf) ?? null}
+          now={now}
+          isOff={(code) => (code ? byCode.get(code)?.status === 'inactive' : false)}
+          onRemove={canEdit ? onRemove : undefined}
+          onOpenLead={(leadId) => {
+            closeSteps();
+            void openLead(leadId);
+          }}
+          onClose={closeSteps}
+        />
       )}
 
       {editing && <SequenceBuilder sequence={editing.sequence} sequences={sequences} onClose={() => setEditing(null)} onSaved={refreshAll} />}

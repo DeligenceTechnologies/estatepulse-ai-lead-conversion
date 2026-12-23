@@ -4,6 +4,7 @@ import { CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { LeadStateService } from '@/lead/lead-state.service';
 import { EngineService, NO_SENDER_HOLD, SENDER_RECHECK_MS, ZONE_HELD_REVIEW, remainingSteps } from './engine.service';
 import { OptedOutError } from './sms.service';
+import { NO_ASSISTANT_HOLD } from './sender-readiness';
 import type { Strategy, StrategyStep } from './strategy-store.service';
 
 const ORG = 'org-1';
@@ -80,7 +81,7 @@ function setup(steps: StrategyStep[] = SCREENSHOT, guardrails: Record<string, un
   const conversations = { appendOurMessage: vi.fn(async () => undefined) };
   const optOuts = { optOut: vi.fn(async () => [LEAD]) };
   // An organization that can send: a Telnyx key and a from-number. Tests of the wait override it.
-  const creds = { getCreds: vi.fn(async (): Promise<{ apiKey: string; fromNumber: string } | null> => ({ apiKey: 'KEY', fromNumber: '+14155550123' })) };
+  const creds = { getCreds: vi.fn(async (): Promise<{ apiKey: string; fromNumber: string; assistantId?: string } | null> => ({ apiKey: 'KEY', fromNumber: '+14155550123', assistantId: 'assistant-1' })) };
   const slack = { leadHot: vi.fn(), meetingBooked: vi.fn(), meetingCanceled: vi.fn() };
   const engine = new EngineService(prisma as any, strategies as any, smsService as any, queue as any, activity as any, followup as any, state, conversations as any, optOuts as any, creds as any, slack as any);
   const text = (direction: 'inbound' | 'outbound') => texts.push({ direction, createdAt: new Date() });
@@ -599,7 +600,24 @@ describe('EngineService with nothing to send from', () => {
     expect(events(s, 'step_held')).toHaveLength(1);
 
     // Connected: the very step that waited goes out on the next look.
+    s.creds.getCreds.mockResolvedValue({ apiKey: 'KEY', fromNumber: '+14155550123', assistantId: 'assistant-1' });
+    await vi.advanceTimersByTimeAsync(SENDER_RECHECK_MS);
+    expect(s.queue.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it('holds a call step, unspent, while no AI assistant is attached (the lead would pick up to silence); texts still go', async () => {
+    const s = setup();
     s.creds.getCreds.mockResolvedValue({ apiKey: 'KEY', fromNumber: '+14155550123' });
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual(['text s1']);
+
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(s.queue.enqueue).not.toHaveBeenCalled();
+    expect(events(s, 'step_failed')).toEqual([]);
+    expect(events(s, 'step_held').map((d) => d.reason)).toEqual([NO_ASSISTANT_HOLD]);
+
+    s.creds.getCreds.mockResolvedValue({ apiKey: 'KEY', fromNumber: '+14155550123', assistantId: 'assistant-1' });
     await vi.advanceTimersByTimeAsync(SENDER_RECHECK_MS);
     expect(s.queue.enqueue).toHaveBeenCalledOnce();
   });

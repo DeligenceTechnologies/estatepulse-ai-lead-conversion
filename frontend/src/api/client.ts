@@ -300,6 +300,8 @@ export interface StartPreview {
   heldForCountry: number;
   warnings: { consentNeeded: number; timezoneUnknown: number };
   phoneLine: boolean;
+  /** AI calls can go out (a number and an AI assistant). Missing on an older server. */
+  aiCalls?: boolean;
   scheduling: boolean;
   max: number;
 }

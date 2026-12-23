@@ -24,6 +24,23 @@ export class FollowupController {
     return this.followup.listEnrollments(auth.organizationId, limit ?? 100, ownLeadRows(auth));
   }
 
+  /** One lead in a sequence, step by step, for the panel a row of "Leads in sequences" opens. */
+  @Get('enrollments/:id')
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
+  enrollment(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.followup.enrollmentJourney(auth.organizationId, id, ownLeadRows(auth));
+  }
+
+  /**
+   * Whether texts and AI calls can go out for the office at all (sender-readiness.ts): the page's
+   * banner when they cannot, so the owner knows why leads in sequences wait, and where to fix it.
+   */
+  @Get('readiness')
+  @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
+  readiness(@CurrentAuth() auth: AuthContext) {
+    return this.followup.senderReadiness(auth.organizationId);
+  }
+
   /** Leads in each category now, and in the ones asked for together (the builder's "N leads match now"). */
   @Get('matching')
   @RequirePermissions(PERMISSIONS.FOLLOWUP_VIEW)
@@ -52,7 +69,7 @@ export class FollowupController {
   @Put(':id/steps')
   @RequirePermissions(PERMISSIONS.FOLLOWUP_EDIT)
   replaceSteps(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReplaceStepsDto) {
-    return this.followup.replaceSteps(auth.organizationId, id, body);
+    return this.followup.replaceSteps(auth.organizationId, id, body, auth.userId ?? null);
   }
 
   @Delete(':id')
