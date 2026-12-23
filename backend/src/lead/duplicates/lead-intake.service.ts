@@ -4,9 +4,9 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { FILE_IMPORT_REVIEW_REASON } from '@/file-import/import-rows';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { NOT_CALLED_YET } from '@/lead/lead-scope';
-import { NO_PHONE_REASON } from '@/lead/review-reasons';
+import { NO_PHONE_REASON, isPhoneReason } from '@/lead/review-reasons';
 import { type Actor, LeadStateService } from '@/lead/lead-state.service';
-import { FILLABLE_FIELDS, type FillableValues, fillBlanks, mergeObjects } from './merge-rules';
+import { FILLABLE_FIELDS, type FillableValues, type OverwritableField, fillBlanks, mergeObjects, overwrites } from './merge-rules';
 import { withSurvivors } from './merged-redirect';
 
 type Tx = Prisma.TransactionClient;
@@ -34,6 +34,21 @@ export interface Submission {
    * does a lead saved without calling (Leads → Saved only): they raised their hand again.
    */
   releaseHeld?: boolean;
+  /**
+   * Fields where the person importing chose the file's value over the lead's (an upload's "Matches with
+   * your leads"). Only these replace a value the lead has; every other field is filled only when blank.
+   */
+  overwrite?: readonly OverwritableField[];
+}
+
+/** What attaching did beyond filling blanks, for the import's summary. */
+export interface AttachResult {
+  /** A phone nobody could dial was replaced by a dialable one. */
+  phoneFixed: boolean;
+  /** Fields the file's value replaced, as chosen. */
+  overwritten: OverwritableField[];
+  /** Chosen fields left as they were: the file's phone or email is another lead's. */
+  kept: OverwritableField[];
 }
 
 /** An app import's hold ("Imported from Tally — awaiting owner approval"); a file import has its own approval. */
@@ -150,8 +165,11 @@ export class LeadIntakeService {
     return decideMatch(phone, email, await withSurvivors(db, found));
   }
 
-  /** Folds a submission into an existing lead: blanks filled, the source kept, the lead's history told. */
-  async attach(tx: Tx, leadId: string, by: 'phone' | 'email', s: Submission): Promise<void> {
+  /**
+   * Folds a submission into an existing lead: blanks filled, the source kept, the lead's history told.
+   * `by`: what matched it; `record` when it is the same sheet row or app record as before.
+   */
+  async attach(tx: Tx, leadId: string, by: 'phone' | 'email' | 'record', s: Submission): Promise<AttachResult> {
     const lead = await tx.lead.findUniqueOrThrow({
       where: { id: leadId },
       select: {
@@ -170,7 +188,40 @@ export class LeadIntakeService {
       },
     });
     const filled = fillBlanks(lead, s.values);
+    // A phone nobody could dial ("512-555-0105", no country code) is as good as none: a dialable one
+    // arriving for the same person replaces it. So uploading the file again with the code added, or
+    // the form sent again, fixes the number; a phone that works is never overwritten.
+    const phoneFixed = Boolean(lead.phone) && !lead.normalizedPhone && Boolean(s.normalizedPhone) && !isBlankText(s.values.phone);
+    if (phoneFixed) filled.phone = s.values.phone;
+    // Chosen by a person: the file's value replaces the lead's. A phone or email that is already another
+    // lead's is not moved onto this one (that would make two leads one person); it stays for Duplicates.
+    const kept: OverwritableField[] = [];
+    const chosen = s.overwrite?.length ? overwrites(lead, s.values, s.overwrite) : { values: {}, changed: {} };
+    for (const key of ['phone', 'email'] as const) {
+      if (!chosen.changed[key]) continue;
+      const value = key === 'phone' ? s.normalizedPhone : s.normalizedEmail;
+      const taken =
+        !value ||
+        (await tx.lead.count({
+          where: { orgId: s.orgId, mergedIntoId: null, id: { not: leadId }, ...(key === 'phone' ? { normalizedPhone: value } : { normalizedEmail: value }) },
+        })) > 0;
+      if (taken) {
+        delete chosen.values[key];
+        delete chosen.changed[key];
+        kept.push(key);
+      }
+    }
+    Object.assign(filled, chosen.values);
+    const overwritten = Object.keys(chosen.changed) as OverwritableField[];
     const data: Prisma.LeadUncheckedUpdateInput = { ...(filled as Prisma.LeadUncheckedUpdateInput) };
+    // Every wording of "this number is no good" goes with it (the importer's, the column check's).
+    if (phoneFixed && lead.reviewReasons.some(isPhoneReason)) {
+      const left = lead.reviewReasons.filter((r) => !isPhoneReason(r));
+      data.reviewReasons = left;
+      // Held for nothing but that number: nothing is left to check. Still paused (Leads → Saved only)
+      // unless this arrival starts outreach by itself (releaseHeld, below).
+      if (left.length === 0) data.needsReview = false;
+    }
 
     if (filled.phone) {
       data.normalizedPhone = s.normalizedPhone;
@@ -191,8 +242,9 @@ export class LeadIntakeService {
     const source = s.sourceName ?? channelLabel(s.channel);
     if (RETURNING_FROM.includes(lead.status)) {
       const reason = returnedReason(source);
-      if (!lead.reviewReasons.includes(reason)) {
-        data.reviewReasons = [...lead.reviewReasons, reason];
+      const current = (data.reviewReasons as string[] | undefined) ?? lead.reviewReasons;
+      if (!current.includes(reason)) {
+        data.reviewReasons = [...current, reason];
         data.needsReview = true;
       }
     }
@@ -239,11 +291,21 @@ export class LeadIntakeService {
         type: 'resubmitted',
         source: s.channel,
         actor: s.actor,
-        reason: `Submitted again via ${source} (matched by ${by})${released ? '; outreach starts' : ''}`,
-        payload: { leadSourceId: s.leadSourceId, matchedBy: by, filled: Object.keys(filled), ...(released ? { released: true } : {}) },
+        reason: `Submitted again via ${source} (${by === 'record' ? 'the same record' : `matched by ${by}`})${phoneFixed ? `; phone fixed to ${s.normalizedPhone}` : ''}${overwritten.length ? `; updated from it: ${overwritten.map((f) => FIELD_LABEL[f]).join(', ')}` : ''}${released ? '; outreach starts' : ''}`,
+        payload: {
+          leadSourceId: s.leadSourceId,
+          matchedBy: by,
+          filled: Object.keys(filled),
+          ...(phoneFixed ? { phoneFixed: true } : {}),
+          // What each replaced field was, so the history says what the file changed.
+          ...(overwritten.length ? { overwritten: chosen.changed } : {}),
+          ...(kept.length ? { keptBecauseTaken: kept } : {}),
+          ...(released ? { released: true } : {}),
+        },
       },
       tx,
     );
+    return { phoneFixed, overwritten, kept };
   }
 
   /** In Leads → Saved only, and not because a person paused it by hand (their pause is theirs to lift). */
@@ -278,7 +340,7 @@ export class LeadIntakeService {
   private submissionRow(
     leadId: string,
     s: Submission,
-    extra: { matchedBy: 'phone' | 'email' | null; isOriginal: boolean },
+    extra: { matchedBy: 'phone' | 'email' | 'record' | null; isOriginal: boolean },
   ): Prisma.LeadSubmissionUncheckedCreateInput {
     const values = Object.fromEntries(
       Object.entries({ ...s.values, ...(s.customFields ?? {}) }).filter(([, v]) => v !== null && v !== undefined && v !== ''),
@@ -295,6 +357,22 @@ export class LeadIntakeService {
     };
   }
 }
+
+/** The field as the lead's history names it. */
+const FIELD_LABEL: Record<OverwritableField, string> = {
+  firstName: 'first name',
+  lastName: 'last name',
+  phone: 'phone',
+  email: 'email',
+  location: 'location',
+  minBudget: 'min budget',
+  maxBudget: 'max budget',
+  bedrooms: 'bedrooms',
+  motivation: 'notes',
+  timezone: 'time zone',
+};
+
+const isBlankText = (v: unknown) => typeof v !== 'string' || v.trim() === '';
 
 const channelLabel = (c: SubmissionChannel) =>
   ({ webhook: 'a form', manual: 'manual entry', import: 'an import', crm: 'the CRM', sms: 'a text' })[c];
