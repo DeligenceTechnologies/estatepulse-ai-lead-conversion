@@ -940,6 +940,7 @@ export class FollowupService {
           name: input.name,
           description: input.description ?? null,
           status,
+          ...(status === SequenceStatus.active ? { launchedAt: new Date() } : {}),
           triggers,
           steps: toSteps(input.steps) as unknown as Prisma.InputJsonArray,
           ...(input.closeOutHours !== undefined ? { closeOutHours: input.closeOutHours } : {}),
@@ -971,6 +972,8 @@ export class FollowupService {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.description !== undefined ? { description: input.description } : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
+          // Its first time live: turned off later, it is paused, not a draft.
+          ...(input.status === SequenceStatus.active && !current.launchedAt ? { launchedAt: new Date() } : {}),
           ...(input.enrollTriggers !== undefined ? { triggers: input.enrollTriggers } : {}),
           ...(input.closeOutHours !== undefined ? { closeOutHours: input.closeOutHours } : {}),
           ...(input.closeOutUnresponsive !== undefined ? { closeOutUnresponsive: input.closeOutUnresponsive } : {}),
@@ -1315,6 +1318,7 @@ export class FollowupService {
       pausedCount: countOf(s.id, EnrollmentStatus.paused),
       completedCount: countOf(s.id, EnrollmentStatus.completed),
       stoppedCount: countOf(s.id, EnrollmentStatus.stopped),
+      launchedAt: s.launchedAt?.toISOString() ?? null,
       createdAt: s.createdAt.toISOString(),
       steps: stepsOf(s).map((step, i) => ({ stepOrder: i + 1, ...step })),
     }));

@@ -118,6 +118,8 @@ export interface Sequence {
   pausedCount: number;
   completedCount: number;
   stoppedCount: number;
+  /** When it first went live; null for a draft never launched. */
+  launchedAt: string | null;
   createdAt: string;
   steps: SequenceStep[];
 }
@@ -257,8 +259,12 @@ export const updateSequence = (
  */
 export type SequencePhase = 'draft' | 'live' | 'paused';
 
-export function sequencePhase(s: Pick<Sequence, 'status' | 'activeCount' | 'pausedCount' | 'completedCount' | 'stoppedCount'>): SequencePhase {
+/** Off after it was ever launched is paused, even if no lead joined yet: only one never launched is a draft. */
+export function sequencePhase(
+  s: Pick<Sequence, 'status' | 'activeCount' | 'pausedCount' | 'completedCount' | 'stoppedCount'> & { launchedAt?: string | null },
+): SequencePhase {
   if (s.status === 'active') return 'live';
+  if (s.launchedAt) return 'paused';
   return s.activeCount + s.pausedCount + s.completedCount + s.stoppedCount > 0 ? 'paused' : 'draft';
 }
 

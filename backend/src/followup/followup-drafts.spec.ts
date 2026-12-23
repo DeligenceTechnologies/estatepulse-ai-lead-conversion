@@ -53,6 +53,27 @@ describe('drafts and launching', () => {
     expect(error.message).toBe(LIVE_NEEDS_A_STEP);
   });
 
+  it('records the first launch only: turned off later it stays launched (paused, not a draft)', async () => {
+    const draft = setup({ status: SequenceStatus.inactive, steps: [text] });
+    await draft.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.active });
+    expect((draft.tx.sequence.update.mock.calls[0] as any)[0].data.launchedAt).toBeInstanceOf(Date);
+
+    const before = new Date('2026-12-01T10:00:00Z');
+    const relaunch = setup({ status: SequenceStatus.inactive, steps: [text], launchedAt: before } as any);
+    await relaunch.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.active });
+    expect((relaunch.tx.sequence.update.mock.calls[0] as any)[0].data).not.toHaveProperty('launchedAt');
+
+    const off = setup({ status: SequenceStatus.active, steps: [text], launchedAt: before } as any);
+    await off.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.inactive });
+    expect((off.tx.sequence.update.mock.calls[0] as any)[0].data).not.toHaveProperty('launchedAt');
+
+    const created = setup({ status: SequenceStatus.inactive, steps: [] });
+    await created.svc.createSequence('org-1', { name: 'Live now', status: SequenceStatus.active, steps: [text] });
+    expect((created.tx.sequence.create.mock.calls[0] as any)[0].data.launchedAt).toBeInstanceOf(Date);
+    await created.svc.createSequence('org-1', { name: 'A draft', status: SequenceStatus.inactive, steps: [] });
+    expect((created.tx.sequence.create.mock.calls[1] as any)[0].data).not.toHaveProperty('launchedAt');
+  });
+
   it('a draft with no steps cannot be launched', async () => {
     const s = setup({ status: SequenceStatus.inactive, steps: [] });
     const error = await s.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.active }).catch((e) => e);
