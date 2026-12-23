@@ -124,7 +124,7 @@ export const LaunchLeads: React.FC<{ batch: OutreachBatch; filter: LaunchLeadFil
 
       {filter === 'skipped' && p.held > 0 && (
         <p className="text-2xs text-slate-500">
-          {p.held} more {p.held === 1 ? 'was' : 'were'} approved with this launch but never added to it: do not contact, or no phone to call. Find them in Leads.
+          {p.held} more {p.held === 1 ? 'was' : 'were'} approved with this launch but never added to it: marked do not contact, or no phone to call. They are in All Leads: add a phone number to one and start it from there; a do-not-contact lead is never called.
         </p>
       )}
 

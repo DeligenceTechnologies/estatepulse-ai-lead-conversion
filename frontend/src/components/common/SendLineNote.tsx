@@ -29,6 +29,7 @@ export function useNoSendLine(enabled = true): SenderBlock | null {
 export function noSendLineText(block: SenderBlock): string {
   if (block.code === 'org_on_hold') return `Texts and AI calls are on hold: ${block.reason.replace(/^Waiting: /, '')}.`;
   if (block.code === 'key_rejected') return 'Telnyx refused your API key, so the AI can’t call or text anyone yet. Save a working key in';
+  if (block.code === 'no_assistant') return 'Your AI caller is not set up yet, so it can’t call or text anyone. Set it up in';
   return 'No phone number is connected yet, so the AI can’t call or text anyone. Connect one in';
 }
 

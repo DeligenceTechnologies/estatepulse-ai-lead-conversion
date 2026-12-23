@@ -10,6 +10,7 @@ import {
   Flame,
   Inbox,
   PhoneCall,
+  PhoneOff,
   Thermometer,
   Timer,
   TrendingDown,
@@ -21,11 +22,14 @@ import {
 import { messageFor } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import { pathForView } from '../../context/AppContext';
 import { getOwnerDashboard, type OwnerDashboard } from '../../utils/dashboardApi';
 import { listMembers, memberName, type OrganizationMember } from '../../utils/agentsApi';
 import { Panel } from '../common/Panel';
 import { Button } from '../common/Button';
 import { Donut, Sparkline, TrendChart, type TrendSeries } from '../dashboard/charts';
+import { noSendLineText, useNoSendLine } from '../common/SendLineNote';
+import type { SenderBlock } from '../../utils/sequencesApi';
 
 /**
  * A group of raw statuses shown as one part of a split bar.
@@ -107,6 +111,29 @@ const TILE_TONES = {
   rose: 'bg-rose-500/10 text-rose-300 border-rose-500/25',
   violet: 'bg-violet-500/10 text-violet-300 border-violet-500/25',
 } as const;
+
+/** Why nothing can be called or texted, as the "Needs your attention" item says it. */
+const LINE_COPY: Record<SenderBlock['code'], { label: string; hint: string; action: string }> = {
+  no_account: { label: 'No phone number connected', hint: 'The AI can’t call or text anyone yet. Leads wait until you connect one.', action: 'Connect a number' },
+  no_number: { label: 'No phone number connected', hint: 'The AI can’t call or text anyone yet. Leads wait until you connect one.', action: 'Connect a number' },
+  no_assistant: { label: 'Your AI caller is not set up', hint: 'The AI can’t call or text anyone until it is. Leads wait until then.', action: 'Set it up' },
+  key_rejected: { label: 'Telnyx refused your API key', hint: 'The AI can’t call or text anyone until you save a working key. Leads wait until then.', action: 'Fix it in Call Assistant' },
+  org_on_hold: { label: 'Calls and texts are on hold', hint: '', action: 'Open Call Assistant' },
+};
+
+/** One thing waiting on someone, on the dashboard's "Needs your attention" row. */
+interface AttentionItem {
+  label: string;
+  sentence: (n: number) => string;
+  hint: string;
+  action: string;
+  count: number;
+  /** Not a number of leads (no phone line): the label says it all. */
+  hideCount?: boolean;
+  to: string;
+  tone: 'rose' | 'amber' | 'sky';
+  icon: React.ReactNode;
+}
 
 /** Icon colours for the "Needs your attention" items. */
 const ATTENTION_TONES = {
@@ -401,21 +428,21 @@ export const DashboardView: React.FC = () => {
   // The whole office's numbers, and the team's workload, with Whole office; else one's own leads.
   const wholeOffice = can('dashboard.view_all') || can('lead.view_all');
   const state = useDashboardData(wholeOffice && (can('lead.view_all') || can('lead.assign')));
-  return <DashboardContent {...state} />;
+  // Why nothing can be called or texted right now (no phone number, a refused key, the office on hold).
+  const noLine = useNoSendLine(can('followup.view'));
+  return <DashboardContent {...state} noLine={noLine} />;
 };
 
 /** How many sources are listed before the tail is summed into one row. */
 const SOURCE_ROWS = 6;
 
 /** The view for a given state of the two reads; rendered on its own in tests. */
-export const DashboardContent: React.FC<Omit<ReturnType<typeof useDashboardData>, 'showTeam'> & { showTeam?: boolean }> = ({
-  data,
-  members,
-  error,
-  membersError,
-  load,
-  showTeam = true,
-}) => {
+export const DashboardContent: React.FC<
+  Omit<ReturnType<typeof useDashboardData>, 'showTeam'> & {
+    showTeam?: boolean;
+    noLine?: SenderBlock | null;
+  }
+> = ({ data, members, error, membersError, load, showTeam = true, noLine = null }) => {
   const { user, organization } = useAuth();
   const navigate = useNavigate();
 
@@ -445,8 +472,27 @@ export const DashboardContent: React.FC<Omit<ReturnType<typeof useDashboardData>
   const tempMax = Math.max(0, ...temps.map((t) => t.value));
 
   // Only what is actually waiting on someone. Each opens Leads filtered to it.
-  const attention = data
+  // First, when nothing can be called or texted at all: every lead waits, whatever else is on the list.
+  const lineCopy = noLine ? LINE_COPY[noLine.code] : null;
+  const lineItem: AttentionItem[] =
+    noLine && lineCopy
+      ? [
+          {
+            label: lineCopy.label,
+            sentence: () => lineCopy.label,
+            hint: noLine.code === 'org_on_hold' ? noSendLineText(noLine) : lineCopy.hint,
+            action: lineCopy.action,
+            count: 1,
+            hideCount: true,
+            to: pathForView('ai_settings'),
+            tone: 'rose',
+            icon: <PhoneOff />,
+          },
+        ]
+      : [];
+  const attention: AttentionItem[] = data
     ? [
+        ...lineItem,
         {
           label: 'Hot leads with no agent',
           sentence: (n: number) => `${n} hot lead${n === 1 ? ' has' : 's have'} no agent`,
@@ -479,7 +525,7 @@ export const DashboardContent: React.FC<Omit<ReturnType<typeof useDashboardData>
           icon: <FileCheck2 />,
         },
       ].filter((a) => a.count > 0)
-    : [];
+    : lineItem;
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -564,7 +610,7 @@ export const DashboardContent: React.FC<Omit<ReturnType<typeof useDashboardData>
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
-                    <span className="text-xl font-bold text-white tabular-nums leading-none">{a.count.toLocaleString()}</span>
+                    {!a.hideCount && <span className="text-xl font-bold text-white tabular-nums leading-none">{a.count.toLocaleString()}</span>}
                     <span className="text-xs font-semibold text-slate-200 truncate">{a.label}</span>
                   </span>
                   <span className="block text-2xs text-slate-400 mt-1.5">{a.hint}</span>
