@@ -16,8 +16,10 @@ import { ResetPasswordDto, ResetTokenDto } from './dto/reset-password.dto';
 import { ResendVerificationDto, SignupClaimDto, VerifyEmailDto } from './dto/verify-email.dto';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordResetService } from './password-reset.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 @Controller('auth')
+@AllowWithoutAccess()
 export class AuthController {
   private readonly cookieSecure: boolean;
 

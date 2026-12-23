@@ -55,7 +55,9 @@ let inFlight: Promise<void> | null = null;
 async function readError(res: Response): Promise<ApiError> {
   let body: {code?: unknown; message?: unknown} = {};
   try {
-    body = await res.json();
+    const json = (await res.json()) as typeof body & {error?: unknown};
+    // The backend's AppError answers {error: {code, message}}; Nest's own errors are flat.
+    body = json.error && typeof json.error === 'object' ? json.error : json;
   } catch {
     /* not JSON (a proxy error page) */
   }

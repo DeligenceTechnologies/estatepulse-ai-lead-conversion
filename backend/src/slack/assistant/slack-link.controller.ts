@@ -9,6 +9,7 @@ import { RequirePermissions } from '@/role/decorators/require-permissions.decora
 import { PERMISSIONS } from '@/role/permissions';
 import { SlackLinkService } from './slack-link.service';
 import { SlackSignInService } from './slack-sign-in.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -61,6 +62,7 @@ export class SlackLinkController {
   }
 
   @Delete('me/link')
+  @AllowWithoutAccess()
   unlinkSelf(@CurrentAuth() auth: AuthContext) {
     return this.links.unlinkSelf(auth);
   }
@@ -101,6 +103,7 @@ export class SlackLinkController {
   }
 
   @Delete('members/:userId')
+  @AllowWithoutAccess()
   @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   unlinkMember(@CurrentAuth() auth: AuthContext, @Param('userId', new ParseUUIDPipe()) userId: string) {
     return this.links.unlinkMember(auth, userId);

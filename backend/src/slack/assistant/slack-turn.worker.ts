@@ -6,6 +6,7 @@ import { AssistantOrchestrator } from '@/assistant/assistant-orchestrator.servic
 import { AssistantService } from '@/assistant/assistant.service';
 import type { AuthContext } from '@/auth/auth.types';
 import { AppError } from '@/common/errors/app-error';
+import { orgHold } from '@/common/utils/org-suspension';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { TenantContext } from '@/common/prisma/tenant-context';
 import { RedisService } from '@/common/service/redis.service';
@@ -194,6 +195,9 @@ export class SlackTurnWorker extends WorkerHost implements OnApplicationBootstra
 
   /** Why this person cannot use the assistant here, in their words; null when they can. */
   private async refusal(auth: AuthContext): Promise<string | null> {
+    const hold = await orgHold(this.prisma, auth.organizationId);
+    if (hold === 'suspended') return 'Your office’s RealtyVA account is suspended, so I can’t answer here.';
+    if (hold) return 'Your office’s RealtyVA free trial has ended. Book a demo from the RealtyVA app to carry on.';
     const status = await TenantContext.run(auth.organizationId, () => this.assistant.status(auth));
     if (!status.allowed) return 'Your role in RealtyVA doesn’t include the assistant. An admin can give it to you in Roles.';
     if (!status.included) return 'Ask RealtyVA isn’t part of your office’s plan.';

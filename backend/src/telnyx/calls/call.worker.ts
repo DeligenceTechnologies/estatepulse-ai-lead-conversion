@@ -5,7 +5,7 @@ import { CallDisposition, CallStatus, EnrollmentStatus, LeadStatus, SequenceStat
 import { DelayedError, UnrecoverableError, type Job } from 'bullmq';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { QueueEnv } from '@/common/utils/interface';
-import { OrganizationSuspendedError, isOrgSuspended } from '@/common/utils/org-suspension';
+import { HOLD_REASON, OrganizationOnHoldError, orgHold } from '@/common/utils/org-suspension';
 import { legalCallCap } from '@/common/utils/call-windows';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_RECHECK_MS, gateLine, nextLeadContactAt } from '@/common/utils/quiet-hours';
@@ -153,14 +153,15 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       return this.delay(job, Date.now() + TZ_RECHECK_MS, token);
     }
     if (!verdict.ok) return this.dropped(job.data, `the lead can no longer be called: ${verdict.reason.toLowerCase()}`);
-    // Suspended by RealtyVA staff. A strategy or sequence call waits and goes when the organization is
-    // reactivated (every check below runs again then); a callback was for an hour the lead chose, so it is dropped.
-    if (await isOrgSuspended(this.prisma, orgId)) {
+    // Suspended by RealtyVA staff, or its trial ended. A strategy or sequence call waits and goes when that
+    // changes (every check below runs again then); a callback was for an hour the lead chose, so it is dropped.
+    const onHold = await orgHold(this.prisma, orgId);
+    if (onHold) {
       if (callback) {
-        this.logger.log(`Callback for lead ${leadId} dropped: the organization is suspended`);
+        this.logger.log(`Callback for lead ${leadId} dropped: ${HOLD_REASON[onHold]}`);
         return;
       }
-      this.logger.log(`Call for lead ${leadId} waits: the organization is suspended`);
+      this.logger.log(`Call for lead ${leadId} waits: ${HOLD_REASON[onHold]}`);
       return this.delay(job, Date.now() + SUSPENDED_RECHECK_MS, token);
     }
     if (callback && lead.callbackAt?.toISOString() !== callbackAt) {
@@ -332,7 +333,7 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       // Telnyx answered with a refusal, or the request never left us: nothing is in doubt any more.
       await job.updateData({ ...job.data, dialing: undefined });
       // Suspended between the check above and the dial: nothing went out, so it simply waits.
-      if (error instanceof OrganizationSuspendedError) return this.delay(job, Date.now() + SUSPENDED_RECHECK_MS, token);
+      if (error instanceof OrganizationOnHoldError) return this.delay(job, Date.now() + SUSPENDED_RECHECK_MS, token);
       if (isCapacityError(message)) {
         this.logger.warn(`Telnyx is at capacity for org ${orgId}; call for lead ${leadId} waits: ${message}`);
         return this.delay(job, Date.now() + SLOT_WAIT_MS * 6, token);

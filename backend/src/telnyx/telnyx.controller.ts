@@ -10,6 +10,7 @@ import { CallCapacityService } from './calls/call-capacity.service';
 import { NumbersService } from './numbers.service';
 import { normalizePhone } from './phone';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /** The organization's Telnyx accounts, phone numbers and AI assistant. */
 @Controller('telnyx')
@@ -68,6 +69,7 @@ export class TelnyxController {
   }
 
   @Delete('accounts/:id')
+  @AllowWithoutAccess()
   @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   async deleteAccount(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     await this.creds.deleteAccount(auth.organizationId, id);
@@ -75,6 +77,7 @@ export class TelnyxController {
   }
 
   @Delete('credentials')
+  @AllowWithoutAccess()
   @RequirePermissions(PERMISSIONS.INTEGRATION_DISCONNECT)
   async clearCredentials(@CurrentAuth() auth: AuthContext) {
     await this.creds.clearCreds(auth.organizationId);
@@ -177,6 +180,7 @@ export class TelnyxController {
   }
 
   @Post('numbers/unassign')
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.INTEGRATION_PHONE_NUMBERS)
   async unassign(@CurrentAuth() auth: AuthContext, @Body() body: PhoneNumberDto) {

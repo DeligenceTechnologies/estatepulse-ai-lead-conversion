@@ -18,6 +18,7 @@
     "prisma:studio": "prisma studio",
     "seed:demo": "node scripts/seed-demo.mjs",
     "demo": "node scripts/seed-team-demo.mjs",
+    "admin": "node scripts/create-admin.mjs",
     "admin:create": "node scripts/create-admin.mjs"
   },
   "dependencies": {

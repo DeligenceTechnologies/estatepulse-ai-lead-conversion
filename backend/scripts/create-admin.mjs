@@ -3,6 +3,7 @@
  * the admin console. Use it for the first admin; after that, admins can add each other from the
  * console (POST /api/admin/admins).
  *
+ *   npm run admin          (reads ADMIN_EMAIL, ADMIN_FIRST_NAME, ADMIN_LAST_NAME, ADMIN_PASSWORD from .env)
  *   npm run admin:create -- --email rohit@realtyva.ai --first Rohit --last Yadav
  *   npm run admin:create -- --email rohit@realtyva.ai --first Rohit --last Yadav --password 'S0me-Strong-Pass'
  *
@@ -70,14 +71,14 @@ function generatePassword(length = 16) {
 
 async function main() {
   const args = readArgs(process.argv.slice(2));
-  const email = (args.email ?? '').trim().toLowerCase();
-  const firstName = (args.first ?? '').trim();
-  const lastName = (args.last ?? '').trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Pass a valid --email.');
-  if (!firstName || !lastName) fail('Pass --first and --last (the admin\'s name).');
+  const email = (args.email ?? process.env.ADMIN_EMAIL ?? '').trim().toLowerCase();
+  const firstName = (args.first ?? process.env.ADMIN_FIRST_NAME ?? '').trim();
+  const lastName = (args.last ?? process.env.ADMIN_LAST_NAME ?? '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Set ADMIN_EMAIL in .env, or pass a valid --email.');
+  if (!firstName || !lastName) fail('Set ADMIN_FIRST_NAME and ADMIN_LAST_NAME in .env, or pass --first and --last.');
   if (firstName.length > 100 || lastName.length > 100) fail('Names are at most 100 characters.');
 
-  const given = args.password ?? process.env.ADMIN_PASSWORD;
+  const given = args.password || process.env.ADMIN_PASSWORD || undefined;
   const password = given ?? generatePassword();
   if (password.length < 8 || password.length > 128) fail('The password must be 8 to 128 characters.');
 

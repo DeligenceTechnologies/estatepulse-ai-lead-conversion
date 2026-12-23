@@ -5,13 +5,25 @@ import { createServer, type Plugin, type ViteDevServer } from 'vite';
 /** Where the admin console opens on this dev server. */
 export const ADMIN_PATH = '/admin';
 
+const isAdminUrl = (url: string): boolean => /^\/admin(?:[/?]|$)/.test(url);
+
+const NOT_INSTALLED_PAGE = `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Admin console not started</title></head>
+  <body style="font: 16px/1.6 system-ui, sans-serif; max-width: 36rem; margin: 15vh auto; padding: 0 1.5rem">
+    <h1 style="font-size: 1.5rem">The admin console is not started</h1>
+    <p>Its packages are not installed. Run <code>npm install</code> in the <code>admin</code> folder, restart the frontend dev server, then reload this page.</p>
+  </body>
+</html>`;
+
 /**
  * Development only: serves the admin console (../admin) at http://localhost:3000/admin from this
  * same dev server, so `npm run dev` here runs both apps on one port. The console keeps its own
  * Vite config, packages and hot reload; the website's /api proxy serves both, and being one origin
  * the sign-in cookie needs no extra setup.
  *
- * Skipped when ../admin has no node_modules (run `npm install` there once), or with ADMIN_CONSOLE=off.
+ * When ../admin has no node_modules (run `npm install` there once), /admin says so instead.
+ * Skipped with ADMIN_CONSOLE=off.
  * Production builds are untouched: the console is built and deployed on its own.
  */
 export function adminConsole(): Plugin {
@@ -24,7 +36,14 @@ export function adminConsole(): Plugin {
       // Not under Vitest (it runs in serve mode too) or when switched off.
       if (process.env.VITEST || process.env.ADMIN_CONSOLE === 'off') return;
       if (!fs.existsSync(path.join(root, 'node_modules'))) {
-        server.config.logger.warn(`[admin] Not started: run "npm install" in ${root} to serve the admin console at ${ADMIN_PATH}.`);
+        server.config.logger.warn(`[admin] Not started: run "npm install" in ${root}, then restart this server, to serve the admin console at ${ADMIN_PATH}.`);
+        // Without this the website itself would answer at /admin/ and send staff there again, forever.
+        server.middlewares.use((req, res, next) => {
+          if (!isAdminUrl(req.url ?? '/')) return next();
+          res.statusCode = 503;
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.end(NOT_INSTALLED_PAGE);
+        });
         return;
       }
       admin = await createServer({

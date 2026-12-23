@@ -7,6 +7,7 @@ import { UpdateBusinessDetailsDto, UpdateTakeoverGreetingDto } from '../dto/teln
 import { BusinessDetailsService } from './business-details.service';
 import { ChatTakeoverService } from './chat-takeover.service';
 import { SmsConversationService } from './sms-conversation.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /** Whether the AI assistant answers a lead's texts, or a person does, what the lead is told when an agent takes over, and who the organization is in its texts. */
 @Controller('sms-conversation')
@@ -30,6 +31,7 @@ export class SmsConversationController {
   }
 
   @Post('disable')
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   disable(@CurrentAuth() auth: AuthContext) {

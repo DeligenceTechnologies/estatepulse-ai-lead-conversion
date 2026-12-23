@@ -7,6 +7,7 @@ import { PERMISSIONS } from '@/role/permissions';
 import { AiUsageLogService, type UsageQuery } from './ai-usage-log.service';
 import { SaveApiKeyDto, SetModelDto, SetUsageModeDto, UsageHistoryQueryDto, UsageQueryDto } from './dto/ai-settings.dto';
 import { AiConnectionService } from './ai-connection.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /** The longest range one usage query may cover. */
 const MAX_RANGE_DAYS = 366;
@@ -38,6 +39,7 @@ export class AiSettingsController {
   }
 
   @Delete('api-key')
+  @AllowWithoutAccess()
   removeKey(@CurrentAuth() auth: AuthContext) {
     return this.connection.removeKey(auth);
   }

@@ -14,6 +14,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { DEFAULT_ROLES, effectivePermissions } from '@/role/permissions';
+import { TrialService } from '@/trial/trial.service';
 import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
 
 const OMIT_PASSWORD = { password: true } as const;
@@ -31,6 +32,7 @@ export class AuthService {
     private readonly emails: AccountEmailService,
     private readonly verification: EmailVerificationService,
     private readonly throttle: LoginThrottleService,
+    private readonly trials: TrialService,
   ) {}
 
   /**
@@ -315,6 +317,9 @@ export class AuthService {
       }),
       this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
     ]);
+
+    // The free month starts with the organization's first sign-in; does nothing once it has. Never throws.
+    await this.trials.start(user.orgId);
 
     const tokens: IssuedTokens = {
       accessToken: access.token,

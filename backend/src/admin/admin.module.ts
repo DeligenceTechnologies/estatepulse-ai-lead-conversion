@@ -7,6 +7,7 @@ import { AdminSupportController } from './admin-support.controller';
 import { AdminAuditController } from './admin-audit.controller';
 import { AdminAuditService } from './admin-audit.service';
 import { AdminSupportService } from './admin-support.service';
+import { DemoCallModule } from '@/demo-call/demo-call.module';
 import { SupportModule } from '@/support/support.module';
 import { SiteActivityModule } from '@/site-activity/site-activity.module';
 import { IntegrationsModule } from '@/integrations/integrations.module';
@@ -23,12 +24,13 @@ import { AdminSearchService } from './admin-search.service';
 import { AdminMessagingService } from './admin-messaging.service';
 import { AdminSuspensionService } from './admin-suspension.service';
 import { AdminUsersService } from './admin-users.service';
+import { AdminAccessService } from './admin-access.service';
 import { AdminService } from './admin.service';
 import { PlatformAdminGuard } from './platform-admin.guard';
 
 @Module({
-  imports: [AuthModule, IntegrationsModule, AiPlatformModule, SupportModule, SiteActivityModule],
+  imports: [AuthModule, IntegrationsModule, AiPlatformModule, SupportModule, SiteActivityModule, DemoCallModule],
   controllers: [AdminController, AdminNangoController, AdminSupportController, AdminAuditController],
-  providers: [AdminService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminMessagingService, AdminAiService, AdminSystemService, AdminReportsService, AdminEmailService, AdminTelnyxService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
+  providers: [AdminService, AdminAccessService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminMessagingService, AdminAiService, AdminSystemService, AdminReportsService, AdminEmailService, AdminTelnyxService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
 })
 export class AdminModule {}

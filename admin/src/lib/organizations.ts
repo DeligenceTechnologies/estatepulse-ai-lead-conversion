@@ -4,6 +4,27 @@ import {ApiError, apiFetch} from './api';
 export type OrgStatus = 'active' | 'inactive';
 export type OrgSort = 'newest' | 'oldest' | 'name' | 'members' | 'active';
 
+export type OrgAccessFilter = 'all' | 'trial' | 'ending' | 'ended' | 'given';
+
+/** How long the organization may use RealtyVA. */
+export interface OrgAccess {
+  state: 'none' | 'subscribed' | 'trial' | 'granted' | 'ended';
+  daysLeft: number | null;
+  startedAt: string | null;
+  endsAt: string | null;
+  grantedAt: string | null;
+  demoClickedAt: string | null;
+  /** False: the lock is only being observed on this server (TRIAL_MODE), so an ended account still works. */
+  enforced: boolean;
+}
+
+/** What POST …/access answers. */
+export interface SetAccessResult {
+  access: OrgAccess;
+  emailed: number;
+  emailProblem: string | null;
+}
+
 /** GET /api/admin/organizations */
 export interface OrgListPage {
   items: {
@@ -17,6 +38,7 @@ export interface OrgListPage {
     calls30d: number;
     lastActiveAt: string | null;
     timezone: string | null;
+    access: {paid: boolean; endsAt: string | null; given: boolean; demoClickedAt: string | null} | null;
   }[];
   page: number;
   pageSize: number;
@@ -54,6 +76,7 @@ export interface OrgDetail {
   id: string;
   name: string;
   status: OrgStatus;
+  access: OrgAccess;
   suspension: Suspension | null;
   suspensionHistory: Suspension[];
   createdAt: string;

@@ -6,6 +6,7 @@ import { PERMISSIONS } from '@/role/permissions';
 import { OrganizationService } from './organization.service';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 import { DeleteOrganizationDto } from './dto/delete-organization.dto';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 @Controller('organization')
 export class OrganizationController {
@@ -29,6 +30,7 @@ export class OrganizationController {
 
   /** Deletes the whole organization (every lead, call and member): organization.delete, with their password. */
   @Delete(':id')
+  @AllowWithoutAccess()
   @RequirePermissions(PERMISSIONS.ORGANIZATION_DELETE)
   remove(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeleteOrganizationDto) {
     return this.organizationService.remove(this.ownOrgId(auth, id), auth.userId, dto.password);

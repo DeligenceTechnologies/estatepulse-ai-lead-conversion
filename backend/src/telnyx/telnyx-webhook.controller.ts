@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, HttpStatus, Logger, Post, Req, type OnModul
 import type { Request } from 'express';
 import { leadByPhone } from '@/lead/duplicates/merged-redirect';
 import { Public } from '@/auth/decorators/public.decorator';
+import { orgHold } from '@/common/utils/org-suspension';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { verifyTelnyxSignature } from '@/common/utils/crypto';
 import { ActivityService } from './activity.service';
@@ -161,7 +162,10 @@ export class TelnyxWebhookController implements OnModuleInit {
           : null;
         leadId = lead?.id ?? null;
         // Never on a call: a paused phone_call conversation would leave the lead in silence.
-        aiPaused = Boolean(lead?.takenOverById || lead?.dncStatus) && p.telnyx_conversation_channel === 'sms_chat';
+        // The office on hold (suspended, or its trial ended) is the same: the text is still saved, and no AI answers it.
+        aiPaused =
+          p.telnyx_conversation_channel === 'sms_chat' &&
+          Boolean(lead?.takenOverById || lead?.dncStatus || (orgId && (await orgHold(this.prisma, orgId))));
       }
       const channel = String(p.telnyx_conversation_channel ?? 'unknown');
       if (!orgId || !leadId) {

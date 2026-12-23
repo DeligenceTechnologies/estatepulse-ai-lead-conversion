@@ -3,7 +3,8 @@ import {useCallback, useEffect, useState} from 'react';
 import {useNavigate, useSearchParams} from 'react-router-dom';
 import {Avatar, Card, Empty, IconButton, Input, PageHeader, Select, StatusPill, Tabs} from '@/components/ui';
 import {cx, date, num, timeAgo} from '@/lib/format';
-import {useApiGet, type OrgListPage, type OrgSort} from '@/lib/organizations';
+import {useApiGet, type OrgAccessFilter, type OrgListPage, type OrgSort} from '@/lib/organizations';
+import {AccessCell} from './Access';
 import {Pager} from './DemoCalls';
 
 type Status = 'all' | 'active' | 'inactive';
@@ -14,6 +15,13 @@ const SORTS: {value: OrgSort; label: string}[] = [
   {value: 'members', label: 'Most members'},
   {value: 'name', label: 'Name A–Z'},
   {value: 'oldest', label: 'Oldest'},
+];
+const ACCESS: {value: OrgAccessFilter; label: string}[] = [
+  {value: 'all', label: 'Any access'},
+  {value: 'trial', label: 'On free trial'},
+  {value: 'ending', label: 'Ending in 7 days'},
+  {value: 'ended', label: 'Ended'},
+  {value: 'given', label: 'Given by us'},
 ];
 const SIZES = ['10', '25', '50', '100'] as const;
 const STATUSES: Status[] = ['all', 'active', 'inactive'];
@@ -29,6 +37,7 @@ export const Organizations = () => {
   const [params, setParams] = useSearchParams();
   const status = pick(params.get('status'), STATUSES, 'all');
   const sort = pick(params.get('sort'), SORTS.map((s) => s.value), 'newest');
+  const access = pick(params.get('access'), ACCESS.map((a) => a.value), 'all');
   const size = pick(params.get('size'), SIZES, '25');
   const page = Math.max(1, Math.floor(Number(params.get('page')) || 1));
   const q = params.get('q') ?? '';
@@ -39,7 +48,7 @@ export const Organizations = () => {
       setParams(
         (prev) => {
           const p = new URLSearchParams(prev);
-          const defaults: Record<string, string> = {status: 'all', sort: 'newest', size: '25', page: '1'};
+          const defaults: Record<string, string> = {status: 'all', access: 'all', sort: 'newest', size: '25', page: '1'};
           for (const [k, v] of Object.entries(next)) {
             if (v === null || v === '' || defaults[k] === v) p.delete(k);
             else p.set(k, v);
@@ -58,7 +67,7 @@ export const Organizations = () => {
     return () => clearTimeout(t);
   }, [text, q, update]);
 
-  const qs = new URLSearchParams({page: String(page), pageSize: size, status, sort});
+  const qs = new URLSearchParams({page: String(page), pageSize: size, status, sort, access});
   if (q) qs.set('q', q);
   const {data, error, loading, reload} = useApiGet<OrgListPage>(`/admin/organizations?${qs}`, 'Could not load organizations.');
 
@@ -102,7 +111,8 @@ export const Organizations = () => {
               <X size={16} />
             </IconButton>
           )}
-          <div className="ml-auto">
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Select label="Access" value={access} onChange={(v) => update({access: v})} options={ACCESS} className="w-44" />
             <Select label="Sort" value={sort} onChange={(v) => update({sort: v})} options={SORTS} className="w-48" />
           </div>
         </div>
@@ -126,13 +136,14 @@ export const Organizations = () => {
               </div>
             )
           ) : data.items.length === 0 ? (
-            <Empty icon={<Building2 size={18} />} title={q || status !== 'all' ? 'Nothing matches' : 'No organizations yet'} body={q ? 'Try another name or email.' : undefined} />
+            <Empty icon={<Building2 size={18} />} title={q || status !== 'all' || access !== 'all' ? 'Nothing matches' : 'No organizations yet'} body={q ? 'Try another name or email.' : undefined} />
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-surface-2/60 text-left text-xs text-fg-subtle">
                   <th className="py-2.5 pl-4 font-medium">Organization</th>
                   <th className="px-3 font-medium">Status</th>
+                  <th className="px-3 font-medium">Access</th>
                   <th className="px-3 text-right font-medium">Members</th>
                   <th className="hidden px-3 text-right font-medium md:table-cell">AI calls 30d</th>
                   <th className="hidden px-3 text-right font-medium lg:table-cell">Integrations</th>
@@ -154,6 +165,9 @@ export const Organizations = () => {
                     </td>
                     <td className="px-3">
                       <OrgStatus status={o.status} />
+                    </td>
+                    <td className="px-3 whitespace-nowrap">
+                      <AccessCell access={o.access} />
                     </td>
                     <td className="px-3 text-right text-fg tnum">{num(o.members)}</td>
                     <td className="hidden px-3 text-right text-fg-body tnum md:table-cell">{num(o.calls30d)}</td>

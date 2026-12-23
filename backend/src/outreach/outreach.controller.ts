@@ -8,6 +8,7 @@ import { RequirePermissions } from '@/role/decorators/require-permissions.decora
 import { PERMISSIONS } from '@/role/permissions';
 import { RescheduleDto } from './outreach.dto';
 import { OutreachService, RESULT_FILTERS, type ResultFilter } from './outreach.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /** Switched off, every /outreach route answers 404. */
 @Injectable()
@@ -56,6 +57,7 @@ export class OutreachController {
   }
 
   @Post('batches/:id/cancel')
+  @AllowWithoutAccess()
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   cancel(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {

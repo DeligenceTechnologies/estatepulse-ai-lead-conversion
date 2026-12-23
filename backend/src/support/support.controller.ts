@@ -3,6 +3,7 @@ import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { CreateSupportTicketDto, SupportMessageDto } from './dto/support.dto';
 import { SupportService, type CustomerTicketFilter } from './support.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 const FILTERS: CustomerTicketFilter[] = ['active', 'closed', 'all'];
 
@@ -11,6 +12,7 @@ const FILTERS: CustomerTicketFilter[] = ['active', 'closed', 'all'];
  * for help, so no permission is required; what each one sees is scoped in SupportService.
  */
 @Controller('v1/support')
+@AllowWithoutAccess()
 export class SupportController {
   constructor(private readonly support: SupportService) {}
 

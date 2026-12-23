@@ -5,6 +5,7 @@ import { RequirePermissions } from '@/role/decorators/require-permissions.decora
 import { PERMISSIONS } from '@/role/permissions';
 import { CALENDAR_ROUTE } from '../calendar.types';
 import { CalendarConnectionService } from './calendar-connection.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /** The organization's calendar connection (Settings → Calendar). Changes need organization.calendar. */
 @Controller(CALENDAR_ROUTE)
@@ -18,6 +19,7 @@ export class CalendarConnectionController {
   }
 
   @Delete()
+  @AllowWithoutAccess()
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions(PERMISSIONS.ORGANIZATION_CALENDAR)
   disconnect(@CurrentAuth() auth: AuthContext) {

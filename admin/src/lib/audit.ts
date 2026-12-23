@@ -125,6 +125,8 @@ const ACTION: Record<string, [string, string]> = {
   'nango.integration_updated': ['changed {x} in Nango', 'an integration'],
   'organization.assistant_budget_set_by_staff': ['set the Virtual Assistant limit of {x}', 'the organization'],
   'organization.assistant_settings_updated': ['changed the Virtual Assistant settings of {x}', 'the organization'],
+  'organization.access_ended': ['ended the access of {x}', 'the organization'],
+  'organization.access_given': ['gave more time to {x}', 'the organization'],
   'organization.reactivated': ['reactivated {x}', 'the organization'],
   'organization.suspended': ['suspended {x}', 'the organization'],
   'outreach_batch.cancelled': ['cancelled an outreach batch', ''],

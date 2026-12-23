@@ -5,17 +5,23 @@ import { Public } from '@/auth/decorators/public.decorator';
 import type { ListQuery } from '@/common/pagination/pagination.types';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
+import { httpError } from '@/common/errors/app-error';
+import { BillingConfig } from './billing.config';
+import { BillingErrorCode } from './billing.constants';
 import { BillingService } from './billing.service';
 import { CancelSubscriptionDto, CheckoutStatusParams, SelectPlanDto } from './dto/billing.dto';
 import { StripeCheckoutService } from './services/stripe-checkout.service';
 import { StripeCustomerPortalService } from './services/stripe-customer-portal.service';
 import { SubscriptionService } from './services/subscription.service';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 /** /api/billing — always scoped to the session's organization. */
 @Controller('billing')
+@AllowWithoutAccess()
 export class BillingController {
   constructor(
     private readonly billing: BillingService,
+    private readonly config: BillingConfig,
     private readonly checkout: StripeCheckoutService,
     private readonly portal: StripeCustomerPortalService,
     private readonly subscriptions: SubscriptionService,
@@ -49,6 +55,9 @@ export class BillingController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.BILLING_MANAGE)
   createCheckout(@CurrentAuth() auth: AuthContext, @Body() body: SelectPlanDto) {
+    if (!this.config.checkoutEnabled) {
+      throw httpError(HttpStatus.SERVICE_UNAVAILABLE, BillingErrorCode.NOT_CONFIGURED, 'Subscriptions are not open yet. Book a demo and we will set you up.');
+    }
     return this.checkout.createCheckout(auth, body.plan, body.interval);
   }
 

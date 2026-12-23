@@ -7,6 +7,7 @@ import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import type { AuthContext } from '@/auth/auth.types';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
+import { AllowWithoutAccess } from '@/trial/allow-without-access.decorator';
 
 @Controller('user')
 export class UserController {
@@ -37,6 +38,7 @@ export class UserController {
   }
 
   @Delete(':id')
+  @AllowWithoutAccess()
   @RequirePermissions(PERMISSIONS.USER_DELETE)
   remove(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() auth: AuthContext) {
     return this.userService.remove(id, auth.organizationId, auth);

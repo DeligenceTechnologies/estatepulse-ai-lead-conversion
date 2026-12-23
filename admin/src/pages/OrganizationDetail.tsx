@@ -8,6 +8,7 @@ import {cx, date, dateTime, money, num, pct, timeAgo} from '@/lib/format';
 import {providerName, SOURCE_LABEL} from '@/lib/labels';
 import {useApiGet, type OrgDetail} from '@/lib/organizations';
 import {bucketLabel} from './Dashboard';
+import {AccessCard, AccessModal} from './Access';
 import {OrgStatus} from './Organizations';
 import {ReactivateModal, SuspendedBanner, SuspendModal, SuspensionHistory, SUSPENSION_REASON, type SuspendTarget} from './Suspension';
 
@@ -43,6 +44,7 @@ export const OrganizationDetail = () => {
   const [tab, setTab] = useState<Tab>('overview');
   const [suspending, setSuspending] = useState<SuspendTarget | null>(null);
   const [reactivating, setReactivating] = useState<SuspendTarget | null>(null);
+  const [givingAccess, setGivingAccess] = useState(false);
 
   const back = (
     <Link to="/organizations" className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-fg-muted hover:text-fg">
@@ -160,12 +162,13 @@ export const OrganizationDetail = () => {
       />
 
       <div className="mt-5">
-        {tab === 'overview' && <Overview o={o} />}
+        {tab === 'overview' && <Overview o={o} onAccess={() => setGivingAccess(true)} />}
         {tab === 'members' && <Members o={o} />}
         {tab === 'integrations' && <Integrations o={o} />}
         {tab === 'activity' && <ActivityTab o={o} />}
       </div>
 
+      <AccessModal open={givingAccess} id={o.id} name={o.name} access={o.access} onClose={() => setGivingAccess(false)} onDone={() => void reload()} />
       <SuspendModal target={suspending} onClose={() => setSuspending(null)} onDone={() => void reload()} />
       <ReactivateModal target={reactivating} orgSuspended={suspended} onClose={() => setReactivating(null)} onDone={() => void reload()} />
     </div>
@@ -174,7 +177,7 @@ export const OrganizationDetail = () => {
 
 /* ------------------------------------------------------------- overview */
 
-const Overview = ({o}: {o: OrgDetail}) => {
+const Overview = ({o, onAccess}: {o: OrgDetail; onAccess: () => void}) => {
   const m = o.last30d;
   const spark = (k: 'calls' | 'texts') => o.trend.map((t) => t[k]);
   const activeMembers = o.members.filter((x) => x.status === 'active').length;
@@ -223,6 +226,7 @@ const Overview = ({o}: {o: OrgDetail}) => {
         </div>
 
         <div className="space-y-4">
+          <AccessCard access={o.access} onChange={onAccess} />
           <Card>
             <CardHeader title="Account" />
             <div className="divide-y divide-line">

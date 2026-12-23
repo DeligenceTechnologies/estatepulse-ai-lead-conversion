@@ -14,8 +14,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../lib/api';
-import { useNavigate } from 'react-router-dom';
-import { isPlanRestriction } from '../../utils/billingApi';
 import {
   createMember,
   listPermissionGroups,
@@ -143,8 +141,6 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The plan's member limit was hit: the error gets a way to the plans.
-  const [planLimited, setPlanLimited] = useState(false);
-  const navigate = useNavigate();
   /** Set once a new member is created; the form is replaced by the outcome. */
   const [created, setCreated] = useState<CreatedMember | null>(null);
   // A field's problem shows once it has been left, or the form was submitted.
@@ -253,7 +249,6 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     setSaving(true);
     setError(null);
     setServerProblem(null);
-    setPlanLimited(false);
     try {
       if (editing) {
         onSaved(await updateMember(member.id, pending));
@@ -284,7 +279,6 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     } catch (err) {
       const message = messageFor(err);
       setError(message);
-      setPlanLimited(isPlanRestriction(err));
       setSaving(false);
       // An email or a number already in use: also under that field, and take them there.
       const field: ContactField | null = /phone/i.test(message) && /already|exists|used/i.test(message) ? 'phone' : /email/i.test(message) && /already|exists|used/i.test(message) ? 'email' : null;
@@ -559,11 +553,6 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden />
                   <span className="min-w-0">
                     Not saved: {error}
-                    {planLimited && (
-                      <button type="button" onClick={() => navigate('/pricing')} className="ml-1.5 font-semibold text-emerald-300 hover:underline cursor-pointer">
-                        View plans
-                      </button>
-                    )}
                   </span>
                 </p>
               )}

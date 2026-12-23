@@ -168,6 +168,13 @@ export const envValidationSchema = Joi.object({
     BILLING_TRIAL_DAYS: Joi.number().integer().min(0).max(730).default(0),
     // How long a past_due subscription keeps its paid features while Stripe retries the card.
     BILLING_PAST_DUE_GRACE_DAYS: Joi.number().integer().min(0).max(60).default(7),
+    // Subscribing in the app. Off: checkout is refused; staff give access from the admin console instead.
+    BILLING_CHECKOUT_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
+    // The free month every organization gets from its first sign-in, then "Book a demo".
+    // observe: trials run and are shown, and what would be blocked after one ends is only logged.
+    // enforce: an organization whose trial ended is locked. off: no trials.
+    TRIAL_MODE: Joi.string().valid('off', 'observe', 'enforce').empty('').default('observe'),
+    TRIAL_DAYS: Joi.number().integer().min(1).max(365).empty('').default(30),
     // Off: plan features and limits are computed and logged ("would block") but not
     // enforced, so turning billing on does not lock existing organizations out.
     BILLING_ENFORCEMENT_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),

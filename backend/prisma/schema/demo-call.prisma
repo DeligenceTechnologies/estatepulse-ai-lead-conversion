@@ -43,7 +43,22 @@ model DemoCallRequest {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  transcript DemoCallTranscript?
+
   @@index([createdAt])
   @@index([phone, createdAt])
   @@map("demo_call_requests")
+}
+
+/// What was said on an answered demo call, copied from Telnyx after the call because Telnyx may
+/// delete its own copy. A table of its own, so listing the requests never loads transcripts.
+model DemoCallTranscript {
+  requestId String   @id @map("request_id") @db.Uuid
+  /// [{ who: "ai" | "visitor", text, at }], oldest first. Empty when nobody spoke.
+  lines     Json
+  savedAt   DateTime @default(now()) @map("saved_at") @db.Timestamptz(6)
+
+  request DemoCallRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("demo_call_transcripts")
 }

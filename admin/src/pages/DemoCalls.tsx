@@ -1,14 +1,16 @@
-import {AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Copy, PhoneIncoming, Search, X} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Copy, MessageSquareText, PhoneIncoming, Search, X} from 'lucide-react';
 import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {Link, useSearchParams} from 'react-router-dom';
-import {Card, Drawer, Empty, IconButton, Input, PageHeader, Select, Tabs, useToast} from '@/components/ui';
+import {Card, Drawer, Empty, IconButton, Input, PageHeader, Segmented, Select, Tabs, useToast} from '@/components/ui';
 import {ApiError, apiFetch} from '@/lib/api';
 import {TIME_ZONE} from '@/lib/dashboard';
 import {cx, dateTime, duration, num, timeAgo} from '@/lib/format';
 import {DemoResult, HANGUP, REASON} from './demoCallResult';
+import {DemoTranscript} from './DemoTranscript';
 import {TelnyxAccountCard} from './TelnyxAccountCard';
 
 type Status = 'all' | 'answered' | 'not_answered' | 'in_progress' | 'refused' | 'failed';
+type DrawerView = 'details' | 'transcript';
 type Range = 'all' | '1' | '7' | '30' | '90';
 
 export interface DemoRequest {
@@ -74,6 +76,11 @@ export const DemoCalls = () => {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<DemoRequest | null>(null);
+  const [view, setView] = useState<DrawerView>('details');
+  const show = (r: DemoRequest, v: DrawerView) => {
+    setView(v);
+    setOpen(r);
+  };
   const seq = useRef(0);
 
   /** Changes filters; any change but the page itself goes back to page 1. */
@@ -200,7 +207,7 @@ export const DemoCalls = () => {
               </thead>
               <tbody>
                 {data.items.map((r) => (
-                  <tr key={r.id} onClick={() => setOpen(r)} className="cursor-pointer border-t border-line/70 transition-colors hover:bg-surface-2">
+                  <tr key={r.id} onClick={() => show(r, 'details')} className="cursor-pointer border-t border-line/70 transition-colors hover:bg-surface-2">
                     <td className="max-w-56 py-2.5 pl-4">
                       <div className="truncate font-medium text-fg">{r.name ?? '—'}</div>
                       <div className="truncate text-xs text-fg-subtle">{r.company ?? 'No company'}</div>
@@ -208,7 +215,21 @@ export const DemoCalls = () => {
                     <td className="hidden max-w-64 truncate px-3 text-fg-body md:table-cell">{r.email ?? '—'}</td>
                     <td className="hidden px-3 whitespace-nowrap text-fg-body tnum lg:table-cell">{r.phone ?? '—'}</td>
                     <td className="px-3">
-                      <DemoResult r={r} />
+                      <div className="flex items-center gap-1.5">
+                        <DemoResult r={r} />
+                        {r.answered && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              show(r, 'transcript');
+                            }}
+                            className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-brand-ink hover:bg-surface-3"
+                            aria-label={`Open the transcript of ${r.name ?? 'this call'}`}
+                          >
+                            <MessageSquareText size={14} /> <span className="hidden sm:inline">Transcript</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                     <td className="pr-4 text-right text-xs whitespace-nowrap text-fg-subtle" title={dateTime(r.createdAt)}>
                       {timeAgo(r.createdAt)}
@@ -233,8 +254,20 @@ export const DemoCalls = () => {
         )}
       </Card>
 
-      <Drawer open={!!open} onClose={() => setOpen(null)} title={open?.name ?? 'Visitor'} sub={open?.company ?? undefined} width={480}>
-        {open && <Detail r={open} />}
+      <Drawer open={!!open} onClose={() => setOpen(null)} title={open?.name ?? 'Visitor'} sub={open?.company ?? undefined} width={520}>
+        {open?.answered && (
+          <div className="mb-5">
+            <Segmented
+              value={view}
+              onChange={setView}
+              options={[
+                {value: 'details', label: 'Details'},
+                {value: 'transcript', label: 'Transcript'},
+              ]}
+            />
+          </div>
+        )}
+        {open && (open.answered && view === 'transcript' ? <DemoTranscript key={open.id} r={open} /> : <Detail r={open} />)}
       </Drawer>
     </div>
   );
