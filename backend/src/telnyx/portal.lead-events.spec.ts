@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PortalLeadsController, shownPayload } from './portal.controller';
+import { PortalLeadsController } from './portal.controller';
+import { shownPayload } from '@/lead/lead-event-rows';
 
 const AUTH = { organizationId: 'org-1', userId: 'user-1', role: 'owner', permissions: [] } as any;
 const LEAD = '0193e000-0000-7000-8000-000000000001';

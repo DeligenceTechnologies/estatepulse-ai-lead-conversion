@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
@@ -6,6 +6,7 @@ import { PERMISSIONS } from '@/role/permissions';
 import type { SetupResource } from '../adapters/adapter.interface';
 import { ConfirmConnectionDto, ListConnectionsQueryDto, ListResourcesQueryDto, PROVIDER_ID, UpdateCallPlanDto, UpdateSettingsDto } from '../dto/integrations.dto';
 import { CallPlanService, type LaunchResult } from '../call-plan.service';
+import type { GooglePickerSession } from '../google-picker/google-picker.service';
 import { INTEGRATIONS_ROUTE } from '../integrations.constants';
 import type { ConnectSessionView, ConnectionView } from '../integrations.types';
 import { ConnectionsService } from './connections.service';
@@ -77,6 +78,15 @@ export class ConnectionsController {
     @Query() query: ListResourcesQueryDto,
   ): Promise<SetupResource[]> {
     return this.connections.listResources(auth.organizationId, id, query.kind, query.parentId ?? null);
+  }
+
+  /** Opens Google's file picker on this account. Carries a short-lived token, so it is a POST and never cached. */
+  @Post('connections/:id/google-picker')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
+  openGooglePicker(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<GooglePickerSession> {
+    return this.connections.openGooglePicker(auth, id);
   }
 
   @Patch('connections/:id/settings')

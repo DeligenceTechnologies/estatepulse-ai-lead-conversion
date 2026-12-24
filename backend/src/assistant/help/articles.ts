@@ -43,7 +43,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['lead source', 'connect form', 'jotform', 'tally', 'typeform', 'google forms', 'webhook', 'website form', 'zapier', 'make', 'integrations'],
     who: 'Owners. Connecting needs Integrations › Connect (integration.connect).',
     where: 'Lead Sources > Integrations',
-    body: 'Open Integrations in the sidebar (tabs All, Calendar, CRM, Messaging, Other and Custom, plus a search box). Click the app\'s card, for example Tally, Jotform or Google Forms, then Connect and sign in. On the connected account click Set up, choose the form (for Google Forms, paste the Google Form link) and click Save and import. An app under Coming soon cannot be connected yet. Any other app or website: on the Webhook card (Custom tab) click Create, then Create a webhook. Add a Time Zone field to your form so calls and texts follow the lead\'s local time.',
+    body: 'Open Integrations in the sidebar (tabs All, Calendar, CRM, Messaging, Other and Custom, plus a search box). Click the app\'s card, for example Tally, Jotform or Google Forms, then Connect and sign in. On the connected account click Set up, choose the form (for Google Forms, click Choose from Google Drive and pick the form) and click Save and import. An app under Coming soon cannot be connected yet. Any other app or website: on the Webhook card (Custom tab) click Create, then Create a webhook. Add a Time Zone field to your form so calls and texts follow the lead\'s local time.',
   },
   {
     id: 'connect-crm-or-sheet',
@@ -51,7 +51,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['google sheets', 'spreadsheet', 'hubspot', 'follow up boss', 'fub', 'boldtrail', 'kvcore', 'airtable', 'crm', 'sync', 'import from crm', 'integrations'],
     who: 'Owners. Connecting needs Integrations › Connect (integration.connect).',
     where: 'Lead Sources > Integrations',
-    body: 'Open Integrations, click the app\'s card, then Connect and sign in. Google Sheets: click Set up, paste the Google Sheet link, choose the tab and click Save and import. Airtable: Set up, choose the base and table, then Save and import. HubSpot and Follow Up Boss import contacts once connected; Sync now pulls again, and HubSpot\'s Map fields matches your own properties. Imported leads arrive Waiting for review: open each one and click Approve and start outreach. An app under Coming soon (BoldTrail, and Follow Up Boss until it is set up) cannot be connected yet.',
+    body: 'Open Integrations, click the app\'s card, then Connect and sign in. Google Sheets: click Set up, then Choose from Google Drive, pick the sheet, choose the tab and click Save and import. Airtable: Set up, choose the base and table, then Save and import. HubSpot and Follow Up Boss import contacts once connected; Sync now pulls again, and HubSpot\'s Map fields matches your own properties. Imported leads arrive Waiting for review: open each one and click Approve and start outreach. An app under Coming soon (BoldTrail, and Follow Up Boss until it is set up) cannot be connected yet.',
   },
   {
     id: 'primary-sync',
@@ -75,7 +75,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['import', 'csv', 'excel', 'xlsx', 'upload leads', 'bulk add', 'spreadsheet upload', 'template', 'import list'],
     who: 'Owners.',
     where: 'No file upload in the app. Use Lead Sources > Integrations > Google Sheets, or Leads > Leads > Add Lead',
-    body: 'There is no CSV or Excel upload in the app at the moment. To bring in a list, put it in a Google Sheet (a header row, then one lead per row with a name and a phone or email). Then open Integrations, connect Google Sheets, click Set up, paste the sheet link, choose the tab and click Save and import. The leads arrive Waiting for review. For a few leads, use Add Lead on Leads, or ask Ask RealtyVA to add them.',
+    body: 'There is no CSV or Excel upload in the app at the moment. To bring in a list, put it in a Google Sheet (a header row, then one lead per row with a name and a phone or email). Then open Integrations, connect Google Sheets, click Set up, then Choose from Google Drive, pick the sheet, choose the tab and click Save and import. The leads arrive Waiting for review. For a few leads, use Add Lead on Leads, or ask Ask RealtyVA to add them.',
   },
   {
     id: 'add-lead-manually',
@@ -425,6 +425,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     who: 'Owners; needs Follow-ups › Create, Edit or Delete (followup.create, followup.edit, followup.delete).',
     where: 'Leads > Follow-ups',
     body: "Open Follow-ups and click New sequence. Start from scratch or pick a playbook. One page: Who gets it (lead categories, with how many match now), Follow-up steps by day (Day 0 = the day they join; click a step to edit it and see what the lead gets; on a call, Text them if they don’t pick up), and If they never reply. A draft saves by itself. Click Launch: new leads only, or also the leads that match today. Cards: a Live/Paused switch, Edit (live changes need Save changes) or Continue for a draft, and Delete.",
+  },
+  {
+    id: 'follow-up-blocked',
+    title: 'Why does a lead in a follow-up sequence show Blocked or Paused?',
+    keywords: ['blocked', 'sequence blocked', 'follow-up not calling', 'follow-up not texting', 'why not calling', 'step waiting', 'no ai assistant', 'paused in sequence'],
+    who: 'Anyone who can see Follow-ups.',
+    where: 'Leads > Follow-ups',
+    body: "Blocked means the lead's next step can't go out, and the reason is under the status: no phone number or AI assistant connected, a country your office doesn't contact, no time zone, or consent your office requires. The step waits and nothing is used up; fix the reason and it goes. A banner at the top says when calls or texts can't go out for the whole office. Paused means the lead's outreach is paused: it carries on when you resume outreach on the lead.",
   },
   {
     id: 'follow-up-lead-responds',

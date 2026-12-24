@@ -9,6 +9,7 @@ import { IconButton } from '../common/Button';
 import { LoadError } from '../common/LoadError';
 import { PageLoader } from '../common/PageLoader';
 import { LaunchCard } from '../outreach/LaunchCard';
+import { SendLineNote, useNoSendLine } from '../common/SendLineNote';
 
 const card = 'bg-slate-900/60 border border-slate-800 rounded-2xl';
 
@@ -19,7 +20,10 @@ const card = 'bg-slate-900/60 border border-slate-800 rounded-2xl';
  * arrives, so they are not launches: their calls are in Call History.
  */
 export const OutreachView: React.FC = () => {
-  const canChange = useAuth().can('import.approve');
+  const { can } = useAuth();
+  const canChange = can('import.approve');
+  // With no phone line nothing on this page moves: say so once, at the top, and on each waiting launch.
+  const noLine = useNoSendLine(can('followup.view'));
   // A server with scheduling off has no launches to show (its routes answer 404).
   const [enabled, setEnabled] = useState<boolean | null>(null);
   useEffect(() => {
@@ -67,8 +71,9 @@ export const OutreachView: React.FC = () => {
       ) : (
         <div className="space-y-3">
           {error && <LoadError variant="inline" message={error} onRetry={refresh} retrying={refreshing} />}
+          {noLine && <SendLineNote block={noLine} after="Leads waiting below are called once it is fixed." />}
           {data.map((b) => (
-            <LaunchCard key={b.id} batch={b} canChange={canChange} onChanged={refresh} />
+            <LaunchCard key={b.id} batch={b} canChange={canChange} onChanged={refresh} noLine={noLine !== null} />
           ))}
           <p className="text-2xs text-slate-500 text-center pt-2">
             {data.length >= 50 ? 'Showing the 50 latest. ' : ''}Leads from forms and webhooks are called one by one as they arrive; their calls are in{' '}

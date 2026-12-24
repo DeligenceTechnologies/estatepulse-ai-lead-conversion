@@ -27,6 +27,7 @@ import {
 import { FileParseError, detectKind, parseFile, type FileKind, type ParsedFile } from './file-parsers';
 import { resolveBareNumbers } from '@/lead/duplicates/bare-numbers';
 import { DuplicateScannerService } from '@/lead/duplicates/duplicate-scanner.service';
+import { type MatchPlanInput, findMatches, resolveMatchPlan } from './import-matches';
 
 export interface UploadedFileLike {
   originalname: string;
@@ -85,6 +86,8 @@ export class FileImportService {
   async preview(orgId: string, file: UploadedFileLike | undefined, columns: ColumnMapping[] | null, sheet: string | null) {
     const a = await this.analyze(orgId, file, columns, sheet);
     const dup = await contactFlags(this.prisma, orgId, a.candidates);
+    // Who each row already is, or may be, with what importing would change: "Matches with your leads".
+    const matches = await findMatches(this.prisma, orgId, a.candidates, dup);
     return {
       file: { name: file!.originalname, size: file!.size, kind: a.kind, rows: a.dataRows, sheets: a.sheets, sheet: a.sheet },
       headers: a.headers.map((h) => ({ fieldKey: h.fieldKey, label: h.label, column: columnLetter(h.index), duplicate: h.duplicate, samples: [] as string[] })),
@@ -111,6 +114,10 @@ export class FileImportService {
         alreadyLead: dup.existingRows.has(built.rowNumber),
         /** The earlier row of this file with the same phone or email: this row is added to the lead that row makes. */
         sameAsRow: dup.sameAsRow.get(built.rowNumber) ?? null,
+        /** The lead it is already, and what importing would change on it (fill, fix, or a value to choose). */
+        match: matches.existing.get(built.rowNumber) ?? null,
+        /** Leads it may already be: importing makes it new unless the person merges it into one of these. */
+        possibleMatches: matches.possible.get(built.rowNumber) ?? [],
         lead: built.lead
           ? {
               first_name: built.lead.first_name,
@@ -140,6 +147,8 @@ export class FileImportService {
     approveRows: number[] | null,
     onlyClean = false,
     choice?: OutreachChoice,
+    /** "Matches with your leads": which file values replace a lead's, and possible duplicates merged. */
+    matchInput: MatchPlanInput | null = null,
   ) {
     const orgId = who.organizationId;
     const a = await this.analyze(orgId, file, columns, sheet);
@@ -150,14 +159,18 @@ export class FileImportService {
 
     let toImport = a.candidates;
     let flaggedLeftOut = 0;
+    const flags = matchInput || onlyClean ? await contactFlags(this.prisma, orgId, a.candidates) : null;
+    const plan = matchInput && flags ? await resolveMatchPlan(this.prisma, orgId, a.candidates, flags, matchInput) : null;
     if (onlyClean) {
-      const dup = await contactFlags(this.prisma, orgId, a.candidates);
+      const dup = flags!;
       // A row that is already a lead is not a problem (it only adds to that lead), so it is not in `reasons`.
       // A row repeating an earlier one goes where that row goes: left out with it, so it never becomes a lead of its own.
       const kept = new Set<number>();
       for (const b of a.candidates) {
         const earlier = dup.sameAsRow.get(b.rowNumber);
-        const clean = b.reviewReasons.length === 0 && (dup.reasons.get(b.rowNumber) ?? []).length === 0;
+        // A possible duplicate the owner merged into a lead is settled: its duplicate flag no longer holds it back.
+        const settled = Boolean(plan?.mergeInto(b.rowNumber));
+        const clean = b.reviewReasons.length === 0 && (settled || (dup.reasons.get(b.rowNumber) ?? []).length === 0);
         if (clean && (earlier === undefined || kept.has(earlier))) kept.add(b.rowNumber);
       }
       toImport = a.candidates.filter((b) => kept.has(b.rowNumber));
@@ -207,7 +220,7 @@ export class FileImportService {
     let approval: ApprovalResult | null = null;
     if (done === 0) {
       const stats = new RunStats();
-      await this.importer.importRows(orgId, source.id, ConsentStatus.pending, toImport, stats, FILE_IMPORT_REVIEW_REASON, approvalRule);
+      await this.importer.importRows(orgId, source.id, ConsentStatus.pending, toImport, stats, FILE_IMPORT_REVIEW_REASON, approvalRule, plan);
       approval = {
         approved: stats.autoApproved,
         released: stats.autoReleased,
@@ -239,6 +252,10 @@ export class FileImportService {
             possibleDuplicates: stats.possibleDuplicates,
             attached: stats.attached,
             repeated: stats.repeated,
+            phonesFixed: stats.phonesFixed,
+            leadsUpdated: stats.leadsUpdated,
+            mergedByChoice: stats.mergedByChoice,
+            keptTaken: stats.keptTaken,
             dncInherited: stats.dncInherited,
           },
           errorSample: a.errorSample,

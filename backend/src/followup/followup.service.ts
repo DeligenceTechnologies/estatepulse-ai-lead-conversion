@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
+  ActorType,
   ConsentStatus,
   EnrollmentStatus,
   FollowUpReason,
@@ -23,6 +24,14 @@ import { consentPolicyOf, type ConsentPolicy } from '@/compliance/outbound-gate'
 import { LIFECYCLE_EVENT, executionPhase, stopReasonText } from './execution-state';
 import { fullName } from '@/lead/lead-scope';
 import { StrategyStoreService } from '@/telnyx/strategy-store.service';
+import { destinationRefusal, orgContactCountries } from '@/telnyx/destinations';
+import { CallQueue } from '@/telnyx/calls/call.queue';
+import { TelnyxCredentialsService } from '@/telnyx/telnyx-credentials.service';
+import { READY, senderReadiness, type SenderReadiness } from '@/telnyx/sender-readiness';
+import { originOf } from '@/lead/consent-records';
+import { stepBlocker } from './step-blocker';
+import { journeySteps, stepMinutes } from './enrollment-journey';
+import { leadEventRows } from '@/lead/lead-event-rows';
 import type { CreateSequenceDto, EnrollLeadsDto, LeadFilterDto, MatchingLeadsQueryDto, ReplaceStepsDto, UpdateSequenceDto } from './dto/sequence.dto';
 import {
   fitConditions,
@@ -65,6 +74,18 @@ export interface SequenceStep {
 }
 
 /** The organization's contact window and limits, shared by the strategy, every sequence and the call worker. */
+/** A lead whose next step moved to its new day when the steps were saved (replaceSteps). */
+interface DayShift {
+  id: string;
+  leadId: string;
+  /** The step it waits for, numbered as saved. */
+  step: number;
+  channel: 'sms' | 'voice';
+  at: Date;
+  /** Its new day had already passed: it goes at the next allowed time. */
+  now: boolean;
+}
+
 export interface Guardrails {
   timeZone: string;
   quiet?: QuietHours;
@@ -77,7 +98,44 @@ export interface Guardrails {
 export interface EnrollSkip {
   leadId: string;
   leadName: string;
-  reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked' | 'outcome_status';
+  /**
+   * number_not_allowed: a country the office does not contact, or a premium-rate number (destinations.ts).
+   * no_phone: nothing to call or text.
+   */
+  reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked' | 'outcome_status' | 'number_not_allowed' | 'no_phone';
+}
+
+/** A live sequence a lead could be added to, for the lead's page and Follow-ups → Not in a sequence. */
+export interface SequenceOption {
+  id: string;
+  name: string;
+  triggers: SequenceTrigger[];
+}
+
+/** Where one lead stands for follow-up, for its page: the sequence it is in, or what it may join and why not. */
+export interface LeadSequencePlace {
+  live: { enrollmentId: string; sequenceId: string; sequenceName: string; paused: boolean } | null;
+  /** Why it cannot join any sequence now, in words; null when it can. */
+  blocked: string | null;
+  /** The live sequence for its situation, if there is one. */
+  suggestedId: string | null;
+  options: SequenceOption[];
+}
+
+/** A lead in Follow-up with nothing running (no live sequence, no callback ahead), for Follow-ups → Not in a sequence. */
+export interface NotRunningLead {
+  leadId: string;
+  leadName: string;
+  leadPhone: string | null;
+  /** Its situation as a sequence category, when it has one. */
+  situation: SequenceTrigger | null;
+  /** Its outreach is paused: added to a sequence, it joins paused. */
+  paused: boolean;
+  /** Waiting in Leads → Needs review: Approve there decides (and may put it back), so it is not added from the list. */
+  needsReview: boolean;
+  /** The sequence it was last in, and why that ended; null when it never was in one. */
+  last: { sequenceName: string | null; status: EnrollmentStatus; reason: string | null; at: string | null } | null;
+  suggestedId: string | null;
 }
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -115,6 +173,22 @@ export const STEP_UNCERTAIN_REVIEW = 'A follow-up step may not have gone out (th
 
 /** A lead who replied by text when no sequence was running for them, and the chat booked nothing. */
 export const CHAT_ANSWERED_REVIEW = 'Replied by text, but nothing was booked and no follow-up is running: an agent should reach out';
+/** Its sequence was deleted while it ran: nothing else will reach out unless a person decides to. */
+export const SEQUENCE_DELETED_REVIEW = 'Its follow-up sequence was deleted while it ran: an agent should decide what is next';
+/** It talked (on a call), its sequence ended for that, and no live sequence is for what it said: nothing else will reach out. */
+export const NO_SEQUENCE_REVIEW = 'Talked, but no live follow-up sequence is for what they said: add them to a sequence or reach out';
+/** The runner ended its sequence because the office does not contact its number's country (or it is premium-rate). */
+export const COUNTRY_STOPPED_REVIEW =
+  "Its follow-up stopped: the AI doesn't contact this number's country. Add it in Call Assistant → Countries the AI Contacts, then approve to carry on";
+
+/**
+ * Flags that mean "its sequence was taken away, nothing decided against following up": approving
+ * the lead puts it back in the live sequence for its situation (FollowupService.rejoinAfterReview).
+ * Flags that ask a person to reach out themselves (answered, callback, never reached) are not here:
+ * approving those only clears them, or the lead would get the whole sequence again.
+ * The frontend's leadReview.ts matches the same texts to say so before Approve.
+ */
+export const REJOIN_ON_APPROVE: readonly string[] = [SEQUENCE_DELETED_REVIEW, NO_SEQUENCE_REVIEW, COUNTRY_STOPPED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW];
 
 /** Where a sequence a lead was in stood when it ended, so the same sequence can go on from there. */
 export interface StoppedPlace {
@@ -130,6 +204,8 @@ export interface StoppedPlace {
  */
 export const RESUMABLE_STOPS = ['lead_talked', 'callback_requested', 'moved_to_other_sequence'] as const;
 export const RESUME_WITHIN_MS = 30 * 86_400_000;
+/** A sequence call that did not go through on the carrier's or Telnyx's side is placed once more, this long after. */
+export const PROVIDER_RETRY_MS = 10 * 60_000;
 
 /** A hot lead goes straight to an agent (interested ends automation), so a sequence on this trigger never sends. */
 export const HOT_TRIGGER_NOTE = 'Hot leads go straight to an agent, so a sequence for "Qualified as hot" never sends anything.';
@@ -165,6 +241,54 @@ export function situationWhere(trigger: SequenceTrigger): Prisma.LeadWhereInput 
 }
 
 /**
+ * The categories a parked lead falls in, in the order the engine tries them: its follow-up reason,
+ * then for "not ready" its temperature (warm/cold). Empty when it has no reason.
+ */
+export function situationTriggers(lead: { followUpReason: FollowUpReason | null; temperature: string | null }): SequenceTrigger[] {
+  if (!lead.followUpReason) return [];
+  const out: SequenceTrigger[] = [];
+  const byReason = `follow_up_${lead.followUpReason}`;
+  if ((Object.values(SequenceTrigger) as string[]).includes(byReason)) out.push(byReason as SequenceTrigger);
+  if (lead.followUpReason === FollowUpReason.not_ready && (lead.temperature === 'warm' || lead.temperature === 'cold')) {
+    out.push(lead.temperature === 'warm' ? SequenceTrigger.qualified_warm : SequenceTrigger.qualified_cold);
+  }
+  return out;
+}
+
+/** The one category to show for a parked lead: Warm or Cold for "not ready" with a temperature, else its reason's. */
+export function situationOf(lead: { followUpReason: FollowUpReason | null; temperature: string | null }): SequenceTrigger | null {
+  const all = situationTriggers(lead);
+  return all.find((t) => t === SequenceTrigger.qualified_warm || t === SequenceTrigger.qualified_cold) ?? all[0] ?? null;
+}
+
+/**
+ * Why a lead's page does not offer "Add to sequence" now, in words; null when it does. enrollLeads' rules, plus a
+ * callback still ahead: something is already coming for it (enrollLeads takes such a lead and holds its steps).
+ */
+export function joinBlock(
+  lead: {
+    status: LeadStatus;
+    dncStatus: boolean;
+    consentStatus: ConsentStatus;
+    firstContactAt: Date | null;
+    automationPaused: boolean;
+    callbackAt: Date | null;
+    phone: string | null;
+    mergedIntoId: string | null;
+  },
+  now = Date.now(),
+): string | null {
+  if (lead.mergedIntoId) return 'This lead was merged into another one.';
+  if (lead.dncStatus) return 'This lead asked not to be contacted.';
+  if (lead.consentStatus === ConsentStatus.revoked) return 'This lead withdrew consent.';
+  if (isInStrategy(lead)) return 'First-contact outreach is still running for this lead.';
+  if (OUTCOME_STATUSES.includes(lead.status)) return `Its status is ${lead.status.replace(/_/g, ' ')}, so no sequence starts.`;
+  if (!lead.phone) return 'This lead has no phone number to call or text.';
+  if (callbackPending(lead, now)) return 'A callback is set for this lead; it comes first.';
+  return null;
+}
+
+/**
  * Leads that match any of `triggers` right now and could start a sequence today: in Follow-up,
  * not opted out, consent not withdrawn, no callback still ahead (it comes first), and in no live
  * sequence (a lead is in one at a time). With `sequenceId`, leads that already had that sequence,
@@ -178,6 +302,10 @@ export function matchingWhere(orgId: string, triggers: SequenceTrigger[], sequen
     status: LeadStatus.follow_up,
     dncStatus: false,
     consentStatus: { not: ConsentStatus.revoked },
+    // Nothing to text or call without one (enrollLeads skips it), so it is not counted as starting.
+    phone: { not: null },
+    // A copy merged into another lead is hidden: the person is counted, and started, once (S5).
+    mergedIntoId: null,
     AND: [
       { OR: [{ callbackAt: null }, { callbackAt: { lte: now } }] },
       { OR: situations },
@@ -199,7 +327,86 @@ export class FollowupService {
     private readonly prisma: PrismaService,
     private readonly strategies: StrategyStoreService,
     private readonly state: LeadStateService,
+    // Optional for unit and integration suites only, which then count every office as ready; Nest always injects it.
+    private readonly creds?: TelnyxCredentialsService,
+    // Optional for the same suites (no failed-call retry from a hang-up then); Nest always injects it.
+    private readonly calls?: CallQueue,
   ) {}
+
+  /**
+   * A follow-up call just ended "failed": the carrier or Telnyx dropped it, so the lead never had a
+   * chance to answer. Its one retry is placed PROVIDER_RETRY_MS on, from now, not when the next step
+   * comes due (days later, or never for a last step). The same job key and the same step_retry record
+   * as the runner's own retry (FollowupRunner.retryFailedCall), so either way it is placed once. Only
+   * for the call of the step just before this one, sent in the last 2 hours. True when it was queued.
+   */
+  async retryFailedCallSoon(orgId: string, leadId: string): Promise<boolean> {
+    if (!this.calls) return false;
+    const e = await this.prisma.sequenceEnrollment.findFirst({
+      where: { orgId, leadId, status: EnrollmentStatus.active },
+      select: { id: true, sequenceId: true, currentStep: true, enrolledAt: true, sequence: { select: { steps: true } } },
+    });
+    if (!e) return false;
+    const previousNo = e.currentStep - 1;
+    const previous = stepsOf(e.sequence)[previousNo - 1];
+    if (!previous || previous.actionType !== 'voice') return false;
+    const ofThatStep = [{ payload: { path: ['enrollmentId'], equals: e.id } }, { payload: { path: ['step'], equals: previousNo } }];
+    const [sent, tried] = await Promise.all([
+      this.prisma.leadEvent.findFirst({
+        where: { leadId, type: 'step_sent', channel: 'voice', createdAt: { gte: new Date(Date.now() - 2 * 3_600_000) }, AND: ofThatStep },
+        select: { id: true },
+      }),
+      this.prisma.leadEvent.findFirst({ where: { leadId, type: 'step_retry', channel: 'voice', createdAt: { gte: e.enrolledAt }, AND: ofThatStep }, select: { id: true } }),
+    ]);
+    if (!sent || tried) return false;
+    const at = new Date(Date.now() + PROVIDER_RETRY_MS);
+    await this.calls.schedule(
+      {
+        orgId,
+        leadId,
+        source: 'followup',
+        sequenceId: e.sequenceId,
+        enrollmentId: e.id,
+        step: previousNo,
+        ...(previous.id ? { stepId: previous.id } : {}),
+        providerRetry: true,
+        ...(previous.voicemail && previous.voicemail !== 'default' ? { voicemail: previous.voicemail } : {}),
+        ...(previous.voicePrompt?.trim() ? { context: previous.voicePrompt.trim() } : {}),
+      },
+      at,
+      `followup:${e.id}:${previousNo}:provider-retry`,
+    );
+    await this.state.record({
+      orgId,
+      leadId,
+      source: 'followup',
+      channel: 'voice',
+      type: 'step_retry',
+      reason: `The call did not go through on the carrier's or provider's side, so it is placed once more in ${PROVIDER_RETRY_MS / 60_000} min`,
+      payload: { enrollmentId: e.id, sequenceId: e.sequenceId, step: previousNo, ...(previous.id ? { stepId: previous.id } : {}), attempt: 1 },
+    });
+    return true;
+  }
+
+  /**
+   * Whether the office can send a text, or place an AI call, at all (sender-readiness.ts): what the
+   * runner holds a step for, and what the list says from the day a lead joins.
+   */
+  senderReadiness(orgId: string): Promise<SenderReadiness> {
+    return this.creds ? senderReadiness(this.prisma, this.creds, orgId) : Promise.resolve(READY);
+  }
+
+  /**
+   * A number the office's AI may not contact (a country it does not contact, a premium-rate number):
+   * the runner would end the sequence on its first step, so the lead is not added at all. An
+   * undialable number is left to the time-zone hold, as the runner leaves it.
+   */
+  private refusalFor(phone: string | null, channel: 'sms' | 'voice', countries: readonly string[]): string | null {
+    if (!phone) return null;
+    // Test mode does not refuse a lead: its steps only wait on a server set up for testing (the runner).
+    const refused = destinationRefusal(phone, countries);
+    return refused && refused.kind !== 'invalid' ? refused.reason : null;
+  }
 
   /**
    * Records why a lead is being held back (no time zone, a closed window),
@@ -217,9 +424,12 @@ export class FollowupService {
   }
 
   async guardrailsFor(orgId: string): Promise<Guardrails> {
+    // A failed read throws, never falls back to "no rules": consent, limits and quiet hours are the
+    // office's compliance settings, and a step sent without them could break the law. The runner takes
+    // the error as a passing one and the step waits for its next try (S11).
     const [settings, strategy] = await Promise.all([
       this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { timezone: true } }),
-      this.strategies.getStrategy(orgId).catch(() => null),
+      this.strategies.getStrategy(orgId),
     ]);
     const g = (strategy?.guardrails ?? {}) as { respectQuietHours?: boolean; quietHours?: QuietHours; skipDays?: unknown; limits?: unknown; consent?: unknown };
     return {
@@ -281,10 +491,10 @@ export class FollowupService {
    * `resume`: where sequences the lead just left stood (a call ended them). When this is one of them,
    * the lead goes on from that step rather than from the first, so it never gets the first text twice.
    */
-  async enroll(orgId: string, leadId: string, code: string, opts: { resume?: StoppedPlace[] } = {}): Promise<boolean> {
+  async enroll(orgId: string, leadId: string, code: string, opts: { resume?: StoppedPlace[]; actor?: Actor } = {}): Promise<boolean> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, orgId },
-      select: { dncStatus: true, status: true, firstContactAt: true, automationPaused: true, callbackAt: true, consentStatus: true },
+      select: { dncStatus: true, status: true, firstContactAt: true, automationPaused: true, callbackAt: true, consentStatus: true, phone: true },
     });
     // Withdrawn consent: never enrolled. Pending consent does not hold a lead back (lead/consent.ts): a
     // lead typed in by hand without it is paused by consent review, and the runner pauses its steps.
@@ -306,21 +516,32 @@ export class FollowupService {
     // Back in a sequence it left part-way: on from where it was; past the last step, into the close-out wait.
     const from = Math.max(1, opts.resume?.find((r) => r.sequenceId === sequence.id)?.currentStep ?? (await this.resumableStep(leadId, sequence.id)) ?? 1);
     const step = steps[from - 1];
+    const refused = lead.phone ? this.refusalFor(lead.phone, step?.actionType ?? 'sms', await orgContactCountries(this.prisma, orgId)) : null;
+    if (refused) {
+      this.logger.log(`lead ${leadId} not enrolled into ${code}: ${refused}`);
+      return false;
+    }
     const due = step ? await this.dueAt(orgId, step.delayMinutes) : new Date(Date.now() + sequence.closeOutHours * 3_600_000);
     const currentStep = step ? from : steps.length + 1;
+    // Its outreach is paused: it joins paused, so the list says so from today, and its first step keeps
+    // its due time for when outreach is resumed (resumeForLead).
+    const status = lead.automationPaused ? EnrollmentStatus.paused : EnrollmentStatus.active;
+    // A person's approval put it back (rejoinAfterReview): said as theirs in the history and on the row.
+    const byUser = opts.actor?.type === 'user' && opts.actor.id ? opts.actor.id : null;
     try {
       await this.prisma.$transaction(async (tx) => {
         const created = await tx.sequenceEnrollment.create({
-          data: { orgId, leadId, sequenceId: sequence.id, currentStep, status: EnrollmentStatus.active, nextActionAt: due },
+          data: { orgId, leadId, sequenceId: sequence.id, currentStep, status, nextActionAt: due, ...(byUser ? { enrolledBy: 'manual', enrolledByUserId: byUser } : {}) },
           select: MOVED,
         });
-        await this.logMoves(tx, [created], 'enrolled', from > 1 ? 'resumed_where_it_left_off' : 'enrolled', { to: EnrollmentStatus.active, extra: { resumed: from > 1, dueAt: due.toISOString() } });
+        const why = status === EnrollmentStatus.paused ? 'joined_paused' : from > 1 ? 'resumed_where_it_left_off' : 'enrolled';
+        await this.logMoves(tx, [created], 'enrolled', why, { to: status, actor: opts.actor, extra: { resumed: from > 1, dueAt: due.toISOString() } });
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false;
       throw error;
     }
-    this.logger.log(`enrolled lead ${leadId} into ${code} at step ${currentStep}, due ${due.toISOString()}`);
+    this.logger.log(`enrolled lead ${leadId} into ${code} at step ${currentStep}, due ${due.toISOString()}${status === EnrollmentStatus.paused ? ' (paused: its outreach is paused)' : ''}`);
     return true;
   }
 
@@ -350,6 +571,192 @@ export class FollowupService {
       where: { id: leadId },
       data: { needsReview: true, ...(lead.reviewReasons.includes(reason) ? {} : { reviewReasons: { push: reason } }) },
     });
+  }
+
+  /**
+   * The one rule for follow-up: a lead in Follow-up has a sequence running, a callback ahead, or a
+   * flag for a person. Called where something just ended a lead's sequence and may have put nothing
+   * in its place; flags it with `reason` when nothing runs. An opted-out, merged or taken-over lead
+   * is left alone (nothing should run, or a person already has it).
+   */
+  async flagIfNothingRuns(orgId: string, leadId: string, reason: string): Promise<boolean> {
+    const lead = await this.prisma.lead.findFirst({
+      where: { id: leadId, orgId },
+      select: { status: true, dncStatus: true, mergedIntoId: true, takenOverById: true, callbackAt: true, consentStatus: true },
+    });
+    if (!lead || lead.status !== LeadStatus.follow_up || lead.dncStatus || lead.mergedIntoId || lead.takenOverById) return false;
+    if (lead.consentStatus === ConsentStatus.revoked || callbackPending(lead)) return false;
+    if (await this.liveEnrollment(orgId, leadId)) return false;
+    await this.flagForPerson(leadId, reason);
+    this.logger.log(`lead ${leadId} is in Follow-up with nothing running: flagged (${reason})`);
+    return true;
+  }
+
+  /** The sequence the lead's situation (follow-up reason, then temperature) puts it in, if one is live. */
+  async sequenceCodeFor(orgId: string, lead: { followUpReason: FollowUpReason | null; temperature: string | null }): Promise<string | undefined> {
+    for (const trigger of situationTriggers(lead)) {
+      const code = await this.sequenceForTrigger(orgId, trigger);
+      if (code) return code;
+    }
+    return undefined;
+  }
+
+  /**
+   * Where each lead's last time in `sequenceId` stopped part-way (any reason, within RESUME_WITHIN_MS),
+   * so a lead put back by a person goes on from there and never gets its first steps twice. One that
+   * ran to its end starts again: that is what a person asks for by adding it once more.
+   */
+  private async lastStoppedPlaces(sequenceId: string, leadIds: readonly string[], now = Date.now()): Promise<Map<string, number>> {
+    if (!leadIds.length) return new Map();
+    const rows = await this.prisma.sequenceEnrollment.findMany({
+      where: { sequenceId, leadId: { in: [...leadIds] } },
+      orderBy: { enrolledAt: 'desc' },
+      select: { leadId: true, status: true, stoppedAt: true, currentStep: true },
+    });
+    const places = new Map<string, number>();
+    const seen = new Set<string>();
+    for (const r of rows) {
+      if (seen.has(r.leadId)) continue;
+      seen.add(r.leadId);
+      if (r.status === EnrollmentStatus.stopped && r.stoppedAt && now - r.stoppedAt.getTime() < RESUME_WITHIN_MS && r.currentStep > 1) places.set(r.leadId, r.currentStep);
+    }
+    return places;
+  }
+
+  /**
+   * Approved at Needs review with a flag that means its sequence was taken away (REJOIN_ON_APPROVE):
+   * it goes back into the live sequence for its situation, on from where it stopped if that was this
+   * sequence. `noSequence` when none is live for it (Follow-ups → Not in a sequence lists it); null
+   * when approving does not put leads back (another flag, not in Follow-up, already in one).
+   */
+  async rejoinAfterReview(orgId: string, leadId: string, reasons: readonly string[], userId: string): Promise<{ sequenceName: string } | { noSequence: true } | null> {
+    if (!reasons.some((r) => REJOIN_ON_APPROVE.includes(r))) return null;
+    const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, followUpReason: true, temperature: true } });
+    if (lead?.status !== LeadStatus.follow_up || (await this.liveEnrollment(orgId, leadId))) return null;
+    const code = await this.sequenceCodeFor(orgId, lead);
+    if (!code) return { noSequence: true };
+    const sequence = await this.prisma.sequence.findFirst({ where: { orgId, code, status: SequenceStatus.active }, select: { id: true, name: true } });
+    if (!sequence) return { noSequence: true };
+    const place = (await this.lastStoppedPlaces(sequence.id, [leadId])).get(leadId);
+    const joined = await this.enroll(orgId, leadId, code, {
+      resume: place ? [{ sequenceId: sequence.id, currentStep: place }] : undefined,
+      actor: { type: ActorType.user, id: userId },
+    });
+    return joined ? { sequenceName: sequence.name } : null;
+  }
+
+  /** The office's live sequences, as a lead may be added to them, and the one for each situation. */
+  private async liveOptions(orgId: string): Promise<SequenceOption[]> {
+    const rows = await this.prisma.sequence.findMany({
+      where: { orgId, status: SequenceStatus.active },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, triggers: true, steps: true },
+    });
+    return rows.filter((s) => stepsOf(s).length > 0).map((s) => ({ id: s.id, name: s.name, triggers: s.triggers }));
+  }
+
+  /**
+   * Where one lead stands for follow-up, for its page: the sequence it is in, or the live ones it may
+   * be added to (the one for its situation first) and, when it may not, why. Same rules as enrollLeads.
+   */
+  async leadPlace(orgId: string, leadId: string, scope: Prisma.LeadWhereInput = {}): Promise<LeadSequencePlace> {
+    const lead = await this.prisma.lead.findFirst({
+      where: { AND: [{ id: leadId, orgId }, scope] },
+      select: {
+        status: true,
+        followUpReason: true,
+        temperature: true,
+        dncStatus: true,
+        consentStatus: true,
+        firstContactAt: true,
+        automationPaused: true,
+        callbackAt: true,
+        phone: true,
+        mergedIntoId: true,
+      },
+    });
+    if (!lead) throw new AppError('NOT_FOUND', 'No such lead');
+    const [live, options] = await Promise.all([
+      this.prisma.sequenceEnrollment.findFirst({
+        where: { orgId, leadId, status: { in: LIVE } },
+        select: { id: true, sequenceId: true, status: true, sequence: { select: { name: true } } },
+      }),
+      this.liveOptions(orgId),
+    ]);
+    const suggested = situationTriggers(lead)
+      .map((t) => options.find((o) => o.triggers.includes(t)))
+      .find(Boolean);
+    return {
+      live: live ? { enrollmentId: live.id, sequenceId: live.sequenceId, sequenceName: live.sequence.name, paused: live.status === EnrollmentStatus.paused } : null,
+      blocked: live ? null : joinBlock(lead),
+      suggestedId: suggested?.id ?? null,
+      options,
+    };
+  }
+
+  /**
+   * Leads in Follow-up with nothing running: no live sequence, no callback ahead, not opted out,
+   * merged or taken over by an agent. Newest change first, at most `limit`, with the total.
+   */
+  async notRunning(orgId: string, limit: number, scope: Prisma.LeadWhereInput = {}): Promise<{ total: number; leads: NotRunningLead[] }> {
+    const now = new Date();
+    const where: Prisma.LeadWhereInput = {
+      AND: [
+        {
+          orgId,
+          status: LeadStatus.follow_up,
+          dncStatus: false,
+          mergedIntoId: null,
+          takenOverById: null,
+          consentStatus: { not: ConsentStatus.revoked },
+          OR: [{ callbackAt: null }, { callbackAt: { lte: now } }],
+          enrollments: { none: { status: { in: LIVE } } },
+        },
+        scope,
+      ],
+    };
+    const [total, rows, options] = await Promise.all([
+      this.prisma.lead.count({ where }),
+      this.prisma.lead.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        take: Math.min(Math.max(limit, 1), 200),
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          followUpReason: true,
+          temperature: true,
+          automationPaused: true,
+          needsReview: true,
+          enrollments: {
+            orderBy: { enrolledAt: 'desc' },
+            take: 1,
+            select: { status: true, stoppedReason: true, stoppedAt: true, completedAt: true, sequence: { select: { name: true } } },
+          },
+        },
+      }),
+      this.liveOptions(orgId),
+    ]);
+    const leads = rows.map((l): NotRunningLead => {
+      const triggers = situationTriggers(l);
+      const last = l.enrollments[0];
+      const suggested = triggers.map((t) => options.find((o) => o.triggers.includes(t))).find(Boolean);
+      return {
+        leadId: l.id,
+        leadName: fullName(l.firstName, l.lastName, 'Unknown lead'),
+        leadPhone: l.phone,
+        situation: situationOf(l),
+        paused: l.automationPaused,
+        needsReview: l.needsReview,
+        last: last
+          ? { sequenceName: last.sequence?.name ?? null, status: last.status, reason: last.stoppedReason, at: (last.stoppedAt ?? last.completedAt)?.toISOString() ?? null }
+          : null,
+        suggestedId: suggested?.id ?? null,
+      };
+    });
+    return { total, leads };
   }
 
   async stopForLead(
@@ -465,7 +872,9 @@ export class FollowupService {
     const run = async (tx: Db) => {
       const moved = await tx.sequenceEnrollment.updateManyAndReturn({
         where: { orgId, leadId, status: EnrollmentStatus.active },
-        data: { status: EnrollmentStatus.paused, nextActionAt: null, lockedBy: null, lockedAt: null },
+        // The due time is kept: on resume a step still ahead keeps its day (and a live edit of the
+        // sequence moves it meanwhile), so a pause never makes the next step go out early.
+        data: { status: EnrollmentStatus.paused, lockedBy: null, lockedAt: null },
         select: MOVED,
       });
       await this.logMoves(tx, moved, EnrollmentStatus.paused, reason, { from: EnrollmentStatus.active, to: EnrollmentStatus.paused });
@@ -475,18 +884,28 @@ export class FollowupService {
   }
 
   /**
-   * Paused enrolments go on from their current step, which is due at `at`: a new time worked out
-   * now, never the one the step had before the pause (that one was cleared when it paused).
+   * Paused enrolments go on from their current step. A step still due after `at` keeps its time (the
+   * pause kept it; one that joined paused kept its first step's); one whose time passed during the
+   * pause, or that has none, is due at `at` (the next allowed minute), never all at once before it.
    */
   async resumeForLead(orgId: string, leadId: string, at: Date, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<number> {
     const run = async (tx: Db) => {
+      const data = { status: EnrollmentStatus.active, attempts: 0, lockedBy: null, lockedAt: null };
+      const kept = await tx.sequenceEnrollment.updateManyAndReturn({
+        where: { orgId, leadId, status: EnrollmentStatus.paused, nextActionAt: { gt: at } },
+        data,
+        select: { ...MOVED, nextActionAt: true },
+      });
       const moved = await tx.sequenceEnrollment.updateManyAndReturn({
         where: { orgId, leadId, status: EnrollmentStatus.paused },
-        data: { status: EnrollmentStatus.active, nextActionAt: at, attempts: 0, lockedBy: null, lockedAt: null },
+        data: { ...data, nextActionAt: at },
         select: MOVED,
       });
+      for (const k of kept) {
+        await this.logMoves(tx, [k], 'resumed', 'outreach_resumed', { from: EnrollmentStatus.paused, to: EnrollmentStatus.active, extra: { dueAt: k.nextActionAt!.toISOString() } });
+      }
       await this.logMoves(tx, moved, 'resumed', 'outreach_resumed', { from: EnrollmentStatus.paused, to: EnrollmentStatus.active, extra: { dueAt: at.toISOString() } });
-      return moved.length;
+      return kept.length + moved.length;
     };
     return db === this.prisma ? this.prisma.$transaction(run) : run(db);
   }
@@ -521,6 +940,7 @@ export class FollowupService {
           name: input.name,
           description: input.description ?? null,
           status,
+          ...(status === SequenceStatus.active ? { launchedAt: new Date() } : {}),
           triggers,
           steps: toSteps(input.steps) as unknown as Prisma.InputJsonArray,
           ...(input.closeOutHours !== undefined ? { closeOutHours: input.closeOutHours } : {}),
@@ -552,6 +972,8 @@ export class FollowupService {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.description !== undefined ? { description: input.description } : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
+          // Its first time live: turned off later, it is paused, not a draft.
+          ...(input.status === SequenceStatus.active && !current.launchedAt ? { launchedAt: new Date() } : {}),
           ...(input.enrollTriggers !== undefined ? { triggers: input.enrollTriggers } : {}),
           ...(input.closeOutHours !== undefined ? { closeOutHours: input.closeOutHours } : {}),
           ...(input.closeOutUnresponsive !== undefined ? { closeOutUnresponsive: input.closeOutUnresponsive } : {}),
@@ -566,9 +988,11 @@ export class FollowupService {
    * added, removed or moved never makes it get a step twice or skip one it was waiting for. Under
    * the organization lock, so two people saving at once go one after the other.
    */
-  async replaceSteps(orgId: string, id: string, input: ReplaceStepsDto) {
+  async replaceSteps(orgId: string, id: string, input: ReplaceStepsDto, userId: string | null = null) {
     const steps = toSteps(input.steps);
-    await this.prisma.$transaction(async (tx) => {
+    // Read outside the transaction, which holds the organization lock: only needed if a lead's day moves.
+    const rules = await this.guardrailsFor(orgId);
+    const rescheduled = await this.prisma.$transaction(async (tx) => {
       await lockOrganization(tx, orgId);
       const current = await this.owned(orgId, id, tx);
       if (steps.length === 0 && current.status === SequenceStatus.active) {
@@ -577,9 +1001,11 @@ export class FollowupService {
       const before = stepsOf(current);
       // A new version: every step a lead is sent from now on records it, so the history says which wording they got.
       await tx.sequence.update({ where: { id }, data: { steps: steps as unknown as Prisma.InputJsonArray, version: { increment: 1 } } });
+      // Read before the renumbering below: each shift is worked out from the step the lead was waiting for.
+      const shifts = await this.dayShifts(tx, orgId, id, before, steps, rules);
       const places = await tx.sequenceEnrollment.groupBy({ by: ['currentStep'], where: { orgId, sequenceId: id, status: { in: LIVE } } });
       const moves = places.map(({ currentStep }) => ({ from: currentStep, to: remapStep(before, steps, currentStep) })).filter((m) => m.from !== m.to);
-      if (moves.length === 0) return;
+      if (moves.length === 0) return this.applyShifts(tx, orgId, id, shifts, userId);
       // Every step it was still to get was removed: it gets the sequence's full wait to answer, from now.
       const intoCloseOut = moves.filter((m) => m.from <= before.length && m.to > steps.length).map((m) => m.from);
       const closeOutAt = new Date(Date.now() + current.closeOutHours * 3_600_000);
@@ -597,8 +1023,78 @@ export class FollowupService {
                updated_at = now()
          WHERE organization_id = ${orgId}::uuid AND sequence_id = ${id}::uuid AND status IN ('active', 'paused')
            AND current_step IN (${Prisma.join(moves.map((m) => m.from))})`;
+      return this.applyShifts(tx, orgId, id, shifts, userId);
     });
-    return this.getSequence(orgId, id);
+    // `rescheduled`: how many leads already in it had their next step moved to its new day, for the save message.
+    return { ...(await this.getSequence(orgId, id)), rescheduled };
+  }
+
+  /**
+   * The new due time of every lead in the sequence whose next step is now on a different day.
+   * The builder sets each step on "Day N" after the lead joins, so a lead's next step moves by
+   * as much as that step's day moved: Day 7 made Day 9 is two days later, and a step put in front
+   * of it is due on its own day. Moving a step the lead already had changes nothing for them.
+   * The shift is added to the time the lead is due now, so a wait it was already given (quiet
+   * hours, a chat still going) is kept. A day that has already passed goes at the next allowed
+   * time, never before now. A lead mid-step (a call being placed, a retry) is left alone.
+   */
+  private async dayShifts(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    sequenceId: string,
+    before: SequenceStep[],
+    after: SequenceStep[],
+    { timeZone, quiet, skipDays }: Guardrails,
+  ): Promise<DayShift[]> {
+    const dayBefore = stepMinutes(before);
+    const dayAfter = stepMinutes(after);
+    const rows = await tx.sequenceEnrollment.findMany({
+      where: { orgId, sequenceId, status: { in: LIVE }, lockedBy: null, attempts: 0, nextActionAt: { not: null }, currentStep: { lte: before.length } },
+      select: { id: true, leadId: true, currentStep: true, nextActionAt: true },
+    });
+    const now = new Date();
+    const moved = rows.flatMap((row) => {
+      const to = remapStep(before, after, row.currentStep);
+      // Every step still to come was removed: the close-out wait (replaceSteps) decides its time.
+      if (to > after.length) return [];
+      const shift = dayAfter[to - 1] - dayBefore[row.currentStep - 1];
+      return shift === 0 ? [] : [{ id: row.id, leadId: row.leadId, step: to, channel: after[to - 1].actionType, at: new Date(row.nextActionAt!.getTime() + shift * 60_000) }];
+    });
+    return moved.map(({ at, ...rest }) => {
+      const passed = at <= now;
+      return { ...rest, at: nextContactAt(timeZone, quiet, skipDays, passed ? now : at), now: passed };
+    });
+  }
+
+  private async applyShifts(tx: Prisma.TransactionClient, orgId: string, sequenceId: string, shifts: DayShift[], userId: string | null) {
+    for (let i = 0; i < shifts.length; i += 1000) {
+      const part = shifts.slice(i, i + 1000);
+      await tx.$executeRaw`
+        UPDATE sequence_enrollments e
+           SET next_action_at = v.at, updated_at = now()
+          FROM (VALUES ${Prisma.join(part.map((x) => Prisma.sql`(${x.id}::uuid, ${x.at}::timestamptz)`))}) AS v(id, at)
+         WHERE e.id = v.id AND e.organization_id = ${orgId}::uuid AND e.sequence_id = ${sequenceId}::uuid AND e.locked_by IS NULL`;
+    }
+    if (shifts.length) {
+      // The lead's history says why its next step's date changed, and who changed it.
+      await tx.leadEvent.createMany({
+        data: shifts.map((x) => ({
+          orgId,
+          leadId: x.leadId,
+          type: 'sequence_rescheduled',
+          source: 'followup',
+          channel: x.channel,
+          actorType: userId ? ActorType.user : ActorType.system,
+          actorId: userId,
+          reason: x.now
+            ? "The sequence was edited and this step's new day has already passed, so it goes at the next allowed time"
+            : 'The sequence was edited, so this step moved to its new day',
+          payload: { sequenceId, enrollmentId: x.id, step: x.step, at: x.at.toISOString() },
+        })),
+      });
+      this.logger.log(`sequence ${sequenceId}: ${shifts.length} lead(s) moved to the new step days`);
+    }
+    return { moved: shifts.length, now: shifts.filter((x) => x.now).length };
   }
 
   async archiveSequence(orgId: string, id: string) {
@@ -606,6 +1102,17 @@ export class FollowupService {
     const stopped = await this.prisma.$transaction(async (tx) => {
       const moved = await this.stopWhere(tx, { orgId, sequenceId: id }, 'sequence_archived');
       await tx.sequence.update({ where: { id }, data: { status: SequenceStatus.archived } });
+      // Left in Follow-up with nothing running, they would wait forever: each goes to Needs review instead.
+      const leadIds = [...new Set(moved.map((m) => m.leadId))];
+      if (leadIds.length) {
+        await tx.$executeRaw`
+          UPDATE leads
+             SET needs_review = true,
+                 review_reasons = CASE WHEN ${SEQUENCE_DELETED_REVIEW} = ANY(review_reasons) THEN review_reasons
+                                       ELSE array_append(review_reasons, ${SEQUENCE_DELETED_REVIEW}) END,
+                 updated_at = now()
+           WHERE organization_id = ${orgId}::uuid AND id IN (${Prisma.join(leadIds.map((l) => Prisma.sql`${l}::uuid`))})`;
+      }
       return moved.length;
     });
     return { archived: true, stoppedEnrollments: stopped };
@@ -679,10 +1186,11 @@ export class FollowupService {
         where,
         orderBy: { createdAt: 'desc' },
         take: MAX_ENROLL_PER_CALL,
-        select: { id: true, firstName: true, lastName: true, dncStatus: true, status: true, firstContactAt: true, automationPaused: true, consentStatus: true },
+        select: { id: true, firstName: true, lastName: true, dncStatus: true, status: true, firstContactAt: true, automationPaused: true, consentStatus: true, phone: true, callbackAt: true },
       }),
       this.prisma.lead.count({ where }),
     ]);
+    const countries = matchedRows.some((l) => l.phone) ? await orgContactCountries(this.prisma, orgId) : [];
     const nameOf = (l: { firstName: string | null; lastName: string | null }) => fullName(l.firstName, l.lastName, 'Unknown lead');
     const skipped: EnrollSkip[] = [];
     if (input.leadIds) {
@@ -695,13 +1203,29 @@ export class FollowupService {
       else if (isInStrategy(lead)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'in_strategy' });
       // Booked, hot, not interested, closed...: the runner would end it before its first step, so it is not added.
       else if (OUTCOME_STATUSES.includes(lead.status)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'outcome_status' });
+      // Nothing to text or call: it would only wait for a time zone it can never get.
+      else if (!lead.phone) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'no_phone' });
+      // A country the office does not contact: the runner would end it on its first step, so it is not added.
+      else if (this.refusalFor(lead.phone, first.actionType, countries)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'number_not_allowed' });
+      // A callback still ahead does not refuse it: it joins, and its steps wait until the callback has had its time
+      // (the runner's hold), as a person who adds it by hand expects. The lead's page does not offer Add then.
       else return true;
       return false;
     });
     if (input.dryRun) return { matched, enrolled: 0, skipped, dryRun: true };
 
-    const due = await this.dueAt(orgId, first.delayMinutes);
+    const steps = stepsOf(sequence);
     const enrolledBy: EnrolledBy = input.filter || input.matching ? 'bulk' : 'manual';
+    // Put back by hand into a sequence it stopped part-way: on from that step, never its first steps twice.
+    // (The matching path never picks a lead that had this sequence: matchingWhere leaves those out.)
+    const places = enrolledBy === 'manual' ? await this.lastStoppedPlaces(sequenceId, eligible.map((l) => l.id)) : new Map<string, number>();
+    const fromOf = (leadId: string) => Math.min(places.get(leadId) ?? 1, steps.length);
+    const dueByStep = new Map<number, Date>();
+    for (const lead of eligible) {
+      const from = fromOf(lead.id);
+      if (!dueByStep.has(from)) dueByStep.set(from, await this.dueAt(orgId, steps[from - 1].delayMinutes));
+    }
+    const due = dueByStep.get(1) ?? (await this.dueAt(orgId, first.delayMinutes));
     const inserted = eligible.length
       ? await this.prisma.$transaction(async (tx) => {
           const rows = await tx.sequenceEnrollment.createManyAndReturn({
@@ -709,20 +1233,34 @@ export class FollowupService {
               orgId,
               leadId: lead.id,
               sequenceId,
-              currentStep: 1,
-              status: EnrollmentStatus.active,
-              nextActionAt: due,
+              currentStep: fromOf(lead.id),
+              // Its outreach is paused: it joins paused (shown so from today); the first step keeps its time for when it is resumed.
+              status: lead.automationPaused ? EnrollmentStatus.paused : EnrollmentStatus.active,
+              nextActionAt: dueByStep.get(fromOf(lead.id)) ?? due,
               enrolledBy,
               enrolledByUserId: userId,
             })),
             skipDuplicates: true,
-            select: MOVED,
+            select: { ...MOVED, status: true, nextActionAt: true },
           });
-          await this.logMoves(tx, rows, 'enrolled', enrolledBy === 'bulk' ? 'added_with_matching_leads' : 'added_by_hand', {
+          const actor = { type: userId ? ('user' as const) : ('system' as const), id: userId };
+          const running = rows.filter((r) => r.status === EnrollmentStatus.active);
+          const paused = rows.filter((r) => r.status === EnrollmentStatus.paused);
+          const fresh = running.filter((r) => r.currentStep === 1);
+          await this.logMoves(tx, fresh, 'enrolled', enrolledBy === 'bulk' ? 'added_with_matching_leads' : 'added_by_hand', {
             to: EnrollmentStatus.active,
-            actor: { type: userId ? 'user' : 'system', id: userId },
+            actor,
             extra: { dueAt: due.toISOString() },
           });
+          for (const r of running.filter((x) => x.currentStep > 1)) {
+            await this.logMoves(tx, [r], 'enrolled', 'added_by_hand', {
+              to: EnrollmentStatus.active,
+              actor,
+              reason: `Added back by hand: goes on from step ${r.currentStep}, where it stopped`,
+              extra: { dueAt: (r.nextActionAt ?? due).toISOString(), resumed: true },
+            });
+          }
+          await this.logMoves(tx, paused, 'enrolled', 'joined_paused', { to: EnrollmentStatus.paused, actor, extra: { dueAt: due.toISOString() } });
           return rows;
         })
       : [];
@@ -733,14 +1271,16 @@ export class FollowupService {
     if (insertedIds.size > 0) {
       await this.state.moveMany([...insertedIds], LeadStatus.follow_up, {
         source: 'followup',
-        reason: `Added to ${sequence.code} by hand`,
+        reason: `Added to ${sequence.name} by hand`,
         onlyFrom: IN_STRATEGY_STATUSES,
         actor: { type: userId ? 'user' : 'system', id: userId },
         data: { followUpReason: FollowUpReason.needs_time },
       });
     }
-    this.logger.log(`${enrolledBy} enrolment into ${sequence.code}: ${insertedIds.size} added, ${skipped.length} skipped`);
-    return { matched, enrolled: insertedIds.size, skipped, dryRun: false };
+    const paused = inserted.filter((r) => r.status === EnrollmentStatus.paused).length;
+    const resumed = inserted.filter((r) => r.currentStep > 1).map((r) => ({ leadId: r.leadId, step: r.currentStep }));
+    this.logger.log(`${enrolledBy} enrolment into ${sequence.code}: ${insertedIds.size} added (${paused} paused, ${resumed.length} resumed), ${skipped.length} skipped`);
+    return { matched, enrolled: insertedIds.size, paused, resumed, skipped, dryRun: false };
   }
 
   async stopEnrollment(orgId: string, enrollmentId: string, userId: string | null = null, scope: { lead?: Prisma.LeadWhereInput } = {}) {
@@ -778,23 +1318,43 @@ export class FollowupService {
       pausedCount: countOf(s.id, EnrollmentStatus.paused),
       completedCount: countOf(s.id, EnrollmentStatus.completed),
       stoppedCount: countOf(s.id, EnrollmentStatus.stopped),
+      launchedAt: s.launchedAt?.toISOString() ?? null,
       createdAt: s.createdAt.toISOString(),
       steps: stepsOf(s).map((step, i) => ({ stepOrder: i + 1, ...step })),
     }));
   }
 
-  async listEnrollments(orgId: string, limit = 100, scope: { lead?: Prisma.LeadWhereInput } = {}) {
-    const [rows, { limits }] = await Promise.all([
+  async listEnrollments(orgId: string, limit = 100, scope: Prisma.SequenceEnrollmentWhereInput = {}) {
+    const [rows, { limits, quiet, skipDays, consent }, office, countries] = await Promise.all([
       this.prisma.sequenceEnrollment.findMany({
         where: { orgId, ...scope },
         orderBy: [{ status: 'asc' }, { nextActionAt: 'asc' }],
         take: Math.min(Math.max(limit, 1), 200),
         include: {
-          lead: { select: { firstName: true, lastName: true, phone: true, temperature: true, callbackAt: true } },
+          lead: {
+            select: {
+              firstName: true,
+              lastName: true,
+              phone: true,
+              temperature: true,
+              callbackAt: true,
+              // What step-blocker.ts needs to say why the next step cannot go.
+              normalizedPhone: true,
+              timezone: true,
+              status: true,
+              dncStatus: true,
+              consentStatus: true,
+              automationPaused: true,
+              mergedIntoId: true,
+              leadSource: { select: { provider: true, connectionMethod: true } },
+            },
+          },
           sequence: { select: { code: true, name: true, steps: true } },
         },
       }),
       this.guardrailsFor(orgId),
+      this.senderReadiness(orgId),
+      orgContactCountries(this.prisma, orgId),
     ]);
     // The lead's latest text, for "the lead is texting, the next step waits": only running rows need it.
     const running = [...new Set(rows.filter((e) => e.status === EnrollmentStatus.active).map((e) => e.leadId))];
@@ -803,7 +1363,24 @@ export class FollowupService {
       : [];
     const lastTextOf = new Map(lastTexts.map((t) => [t.leadId, t._max.createdAt]));
     const now = new Date();
-    return rows.map((e) => ({
+    /** Why the step a running lead waits for cannot go out when it comes due; null when nothing known now stands in the way. */
+    const blockerOf = (e: (typeof rows)[number]): string | null => {
+      if (e.status !== EnrollmentStatus.active || e.lockedBy || !e.lead || !e.sequence) return null;
+      const step = stepsOf(e.sequence)[e.currentStep - 1];
+      if (!step) return null;
+      return stepBlocker({
+        channel: step.actionType,
+        office,
+        lead: { ...e.lead, mergedIntoId: e.lead.mergedIntoId ?? null, origin: originOf(e.lead) },
+        policy: consent,
+        countries,
+        rules: { quiet, skipDays },
+        now,
+      });
+    };
+    return rows.map((e) => {
+      const blockedReason = blockerOf(e);
+      return {
       id: e.id,
       leadId: e.leadId,
       leadName: fullName(e.lead?.firstName, e.lead?.lastName, 'Unknown lead'),
@@ -822,14 +1399,65 @@ export class FollowupService {
         chatQuietMinutes: limits.chatQuietMinutes,
         callbackAt: e.lead?.callbackAt ?? null,
         now,
+        blocker: blockedReason,
       }),
+      /** With phase 'blocked': why its next step cannot go out, in the owner's words, from the day it joined. */
+      blockedReason,
       callbackAt: e.lead?.callbackAt?.toISOString() ?? null,
       nextActionAt: e.nextActionAt?.toISOString() ?? null,
       enrolledAt: e.enrolledAt.toISOString(),
       stoppedReason: e.stoppedReason,
       lastError: e.lastError,
       enrolledBy: e.enrolledBy,
-    }));
+      };
+    });
+  }
+
+  /**
+   * One lead's way through its sequence for the step panel: the same row the list shows, each step
+   * with what it did or when it is due (enrollment-journey.ts), the wait after the last step, and the
+   * lead's history while it was in the sequence, as the lead's History tab reads it.
+   */
+  async enrollmentJourney(orgId: string, id: string, scope: Prisma.SequenceEnrollmentWhereInput = {}) {
+    const [row] = await this.listEnrollments(orgId, 1, { ...scope, id });
+    if (!row) throw new AppError('NOT_FOUND', 'That lead is no longer in this sequence.');
+    const e = await this.prisma.sequenceEnrollment.findFirstOrThrow({
+      where: { id, orgId },
+      select: {
+        leadId: true,
+        status: true,
+        currentStep: true,
+        nextActionAt: true,
+        enrolledAt: true,
+        completedAt: true,
+        stoppedAt: true,
+        sequence: { select: { id: true, name: true, status: true, steps: true, closeOutHours: true, closeOutUnresponsive: true } },
+      },
+    });
+    // While it was in the sequence: from a moment before it joined (the join is logged with it) to a moment after it left.
+    const from = new Date(e.enrolledAt.getTime() - 5_000);
+    const ended = e.stoppedAt ?? e.completedAt;
+    const window = { gte: from, ...(ended ? { lte: new Date(ended.getTime() + 60_000) } : {}) };
+    const [log, calls] = await Promise.all([
+      this.prisma.leadEvent.findMany({ where: { orgId, leadId: e.leadId, createdAt: window }, orderBy: { createdAt: 'asc' }, take: 500 }),
+      this.prisma.call.findMany({ where: { orgId, leadId: e.leadId, createdAt: window }, orderBy: { createdAt: 'asc' }, select: { status: true, disposition: true, createdAt: true } }),
+    ]);
+    const { steps, closeOut } = journeySteps({
+      steps: stepsOf(e.sequence),
+      enrollment: { id, status: e.status, currentStep: e.currentStep, nextActionAt: e.nextActionAt, completedAt: e.completedAt },
+      closeOutHours: e.sequence.closeOutHours,
+      closeOutUnresponsive: e.sequence.closeOutUnresponsive,
+      log,
+      calls,
+    });
+    return {
+      enrollment: row,
+      sequence: { id: e.sequence.id, name: e.sequence.name, status: e.sequence.status },
+      steps,
+      closeOut,
+      /** Newest first, as the lead's History tab lists them. */
+      events: await leadEventRows(this.prisma, orgId, [...log].reverse()),
+    };
   }
 
   async dueAt(orgId: string, delayMinutes: number): Promise<Date> {

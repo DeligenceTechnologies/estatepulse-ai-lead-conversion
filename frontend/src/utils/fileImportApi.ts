@@ -96,7 +96,43 @@ export interface FilePreview {
     alreadyLead?: boolean;
     /** The earlier row with the same phone or email: this row is added to the lead that row makes. */
     sameAsRow?: number | null;
+    /** The lead it is already, and what importing changes on it. Missing from an older server. */
+    match?: (MatchLead & { by: 'phone' | 'email' }) | null;
+    /** Leads it may already be: it becomes a new lead unless merged into one of these. */
+    possibleMatches?: PossibleMatch[];
   }[];
+}
+
+/** Lead fields a file may replace when the person chooses the file's value. */
+export type OverwritableField = 'firstName' | 'lastName' | 'phone' | 'email' | 'location' | 'minBudget' | 'maxBudget' | 'bedrooms' | 'motivation' | 'timezone';
+
+/** One field of a matched lead: what it says, what the file says, and what importing does. */
+export interface CompareField {
+  field: OverwritableField;
+  lead: string | null;
+  file: string;
+  /** fill: the lead has none, filled anyway. fixes: the lead's phone has no country code, replaced anyway. differs: a person chooses. */
+  change: 'fill' | 'fixes' | 'differs';
+}
+
+export interface MatchLead {
+  leadId: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  compare: CompareField[];
+}
+
+export interface PossibleMatch extends MatchLead {
+  /** phone: has this row's phone. email: has its email. other_code: the same number under another country code. */
+  why: 'phone' | 'email' | 'other_code';
+}
+
+/** What the person chose in "Matches with your leads", sent with the import. */
+export interface MatchPlanInput {
+  /** fill: keep the lead's values, fill blanks only. file: the file's value wins. */
+  rule: 'fill' | 'file';
+  rows: { row: number; leadId?: string | null; use?: Partial<Record<OverwritableField, 'file' | 'lead'>> }[];
 }
 
 export interface ImportBatch {
@@ -120,6 +156,14 @@ export interface ImportBatch {
     attached?: number;
     /** Of those, rows that repeated an earlier row of the same file (added to the lead that row made). */
     repeated?: number;
+    /** Of those, leads whose phone had no country code and that this file gave a dialable one. */
+    phonesFixed?: number;
+    /** Leads where the file's values replaced theirs, as chosen. */
+    leadsUpdated?: number;
+    /** Possible duplicates merged into the lead chosen instead of made new. */
+    mergedByChoice?: number;
+    /** Chosen phone or email changes not made: that number or address is another lead's. */
+    keptTaken?: number;
     dncInherited?: number;
     /** "Only clean" imports: flagged rows that were not imported at all. */
     flaggedLeftOut?: number;
@@ -184,6 +228,8 @@ export const importFile = (
   onProgress?: Progress,
   /** How the rows approved on import launch (outreach scheduling on); without it they launch now. */
   outreach?: OutreachChoice,
+  /** "Matches with your leads": file values that replace a lead's, possible duplicates merged. */
+  matches?: MatchPlanInput,
 ): Promise<ImportBatch> =>
   apiUpload<ImportBatch>(
     `${BASE}/batches`,
@@ -194,6 +240,7 @@ export const importFile = (
       approveRows: approveRows ? JSON.stringify(approveRows) : undefined,
       onlyClean: onlyClean ? '1' : undefined,
       outreach: outreach ? JSON.stringify(outreach) : undefined,
+      matches: matches ? JSON.stringify(matches) : undefined,
     }),
     onProgress,
   );

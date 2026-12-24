@@ -111,3 +111,49 @@ describe('stopLive', () => {
     expect(prisma.leadEvent.createMany).not.toHaveBeenCalled();
   });
 });
+
+describe('enroll and resume: a lead whose outreach is paused', () => {
+  it('joins paused (shown so from today) with its first step time kept', async () => {
+    const due = new Date('2026-12-25T10:00:00Z');
+    const prisma: any = {
+      lead: { findFirst: vi.fn(async () => ({ dncStatus: false, status: 'follow_up', firstContactAt: new Date(0), automationPaused: true, callbackAt: null, consentStatus: 'granted', phone: null })) },
+      sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'warm', status: 'active', steps: [{ id: 's1', actionType: 'voice', delayMinutes: 2880 }], closeOutHours: 48 })) },
+      sequenceEnrollment: {
+        findFirst: vi.fn(async () => null),
+        create: vi.fn(async (a: any) => ({ id: 'enr-new', orgId: 'org-1', leadId: 'lead-1', sequenceId: 'seq-1', currentStep: a.data.currentStep })),
+      },
+      leadEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
+    };
+    prisma.$transaction = vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma));
+    const svc = new FollowupService(prisma, {} as any, {} as any);
+    vi.spyOn(svc, 'dueAt').mockResolvedValue(due);
+    expect(await svc.enroll('org-1', 'lead-1', 'warm')).toBe(true);
+    expect(prisma.sequenceEnrollment.create.mock.calls[0][0].data).toMatchObject({ status: 'paused', nextActionAt: due, currentStep: 1 });
+    expect(prisma.leadEvent.createMany.mock.calls[0][0].data[0]).toMatchObject({ type: 'sequence_enrolled', payload: { to: 'paused', reasonCode: 'joined_paused' } });
+  });
+
+  it('on resume, a step still ahead keeps its time (no Day 2 call right away); one already past goes now', async () => {
+    const at = new Date('2026-12-23T12:00:00Z');
+    const prisma: any = {
+      sequenceEnrollment: {
+        updateManyAndReturn: vi
+          .fn()
+          .mockResolvedValueOnce([{ id: 'enr-ahead', orgId: 'org-1', leadId: 'lead-1', sequenceId: 'seq-1', currentStep: 1, nextActionAt: new Date('2026-12-25T10:00:00Z') }])
+          .mockResolvedValueOnce([{ id: 'enr-past', orgId: 'org-1', leadId: 'lead-1', sequenceId: 'seq-2', currentStep: 2 }]),
+      },
+      leadEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
+    };
+    prisma.$transaction = vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma));
+    const svc = new FollowupService(prisma, {} as any, {} as any);
+    expect(await svc.resumeForLead('org-1', 'lead-1', at)).toBe(2);
+    const [kept, rest] = prisma.sequenceEnrollment.updateManyAndReturn.mock.calls.map((c: any[]) => c[0]);
+    expect(kept.where).toEqual({ orgId: 'org-1', leadId: 'lead-1', status: 'paused', nextActionAt: { gt: at } });
+    expect(kept.data.nextActionAt).toBeUndefined();
+    expect(rest.data.nextActionAt).toEqual(at);
+    const logged = prisma.leadEvent.createMany.mock.calls.map((c: any[]) => c[0].data[0].payload);
+    expect(logged).toEqual([
+      expect.objectContaining({ enrollmentId: 'enr-ahead', dueAt: '2026-12-25T10:00:00.000Z' }),
+      expect.objectContaining({ enrollmentId: 'enr-past', dueAt: at.toISOString() }),
+    ]);
+  });
+});

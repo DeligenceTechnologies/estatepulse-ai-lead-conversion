@@ -159,6 +159,11 @@ export interface IntegrationAdapter {
    * more than `requiredScopes`. Accounts granted before the change keep working.
    */
   readonly retiredScopes?: readonly string[];
+  /**
+   * For a Google app whose file is chosen in Google's file picker: the kind of file to offer. With the
+   * drive.file scope RealtyVA can read only the files picked there (google-picker/google-picker.service.ts).
+   */
+  readonly googlePicker?: { readonly mimeType: string };
   /** Lead source provider for attribution of imported leads. */
   readonly leadSourceProvider: LeadSourceProvider | null;
 

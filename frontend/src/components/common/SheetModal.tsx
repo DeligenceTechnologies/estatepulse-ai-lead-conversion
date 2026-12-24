@@ -107,7 +107,13 @@ export const SheetModal: React.FC<{
         if (onBackdrop) requestClose();
       }}
     >
-      <div className={`w-full ${wide ? 'max-w-4xl' : 'max-w-lg'} my-8`} onClick={(e) => e.stopPropagation()}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`w-full ${wide ? 'max-w-4xl' : 'max-w-lg'} my-8`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-2xl">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2 min-w-0">

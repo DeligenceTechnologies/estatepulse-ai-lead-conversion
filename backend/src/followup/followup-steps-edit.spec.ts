@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '@/common/errors/app-error';
-import { FollowupService, remapStep, type SequenceStep } from './followup.service';
+import { FollowupService, SEQUENCE_DELETED_REVIEW, remapStep, type SequenceStep } from './followup.service';
 import { unknownMessageVariables } from './journey';
 
 const step = (id: string | undefined, text = id ?? 'text'): SequenceStep => ({
@@ -66,16 +66,21 @@ describe('unknownMessageVariables', () => {
 });
 
 describe('replaceSteps', () => {
-  function setup(stored: SequenceStep[], places: number[]) {
+  function setup(stored: SequenceStep[], places: number[], waiting: { id: string; currentStep: number; nextActionAt: Date }[] = []) {
     const tx = {
       $queryRaw: vi.fn(async () => []),
       $executeRaw: vi.fn(async () => 1),
       sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', orgId: 'org-1', steps: stored, closeOutHours: 48 })), update: vi.fn(async () => ({})) },
-      sequenceEnrollment: { groupBy: vi.fn(async () => places.map((currentStep) => ({ currentStep }))) },
+      sequenceEnrollment: {
+        groupBy: vi.fn(async () => places.map((currentStep) => ({ currentStep }))),
+        findMany: vi.fn(async () => waiting),
+      },
     };
     const prisma = { $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
     const svc = new FollowupService(prisma as any, {} as any, {} as any);
     vi.spyOn(svc, 'getSequence').mockResolvedValue({} as any);
+    // No quiet hours or days off: a moved time is exactly the step's new day.
+    vi.spyOn(svc, 'guardrailsFor').mockResolvedValue({ timeZone: 'UTC', skipDays: [] } as any);
     const saved = () => (tx.sequence.update.mock.calls[0] as any[])[0].data.steps as SequenceStep[];
     return { svc, tx, saved };
   }
@@ -114,6 +119,151 @@ describe('replaceSteps', () => {
   it('touches no lead when nobody moves', async () => {
     const s = setup(seq('A', 'B'), [1, 2]);
     await s.svc.replaceSteps('org-1', 'seq-1', { steps: [draft('a', 'A'), draft('b', 'B'), draft('c')] });
+    expect(s.tx.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+/** Bug 2026-12-23: a step's day changed in a live sequence, and the leads already in it kept the old day. */
+describe('replaceSteps: leads already in the sequence follow the new days', () => {
+  const DAY = 1440;
+  const dayMs = DAY * 60_000;
+  const at = (ms: number) => new Date(Date.now() + ms);
+  const onDays = (...days: [string, number][]) => {
+    let before = 0;
+    return days.map(([id, d]) => {
+      const s = { ...step(id), delayMinutes: (d - before) * DAY };
+      before = d;
+      return s;
+    });
+  };
+  const asDrafts = (steps: SequenceStep[]) => steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), actionType: s.actionType, delayMinutes: s.delayMinutes, messageTemplate: 'hi' }));
+  function setup(stored: SequenceStep[], waiting: { id: string; currentStep: number; nextActionAt: Date }[]) {
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      $executeRaw: vi.fn(async () => 1),
+      sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', orgId: 'org-1', steps: stored, closeOutHours: 48 })), update: vi.fn(async () => ({})) },
+      sequenceEnrollment: {
+        groupBy: vi.fn(async () => waiting.map((w) => ({ currentStep: w.currentStep }))),
+        findMany: vi.fn(async () => waiting.map((w) => ({ leadId: `lead-${w.id}`, ...w }))),
+      },
+      leadEvent: { createMany: vi.fn(async () => ({ count: waiting.length })) },
+    };
+    const prisma = { $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
+    const svc = new FollowupService(prisma as any, {} as any, {} as any);
+    vi.spyOn(svc, 'getSequence').mockResolvedValue({ id: 'seq-1' } as any);
+    vi.spyOn(svc, 'guardrailsFor').mockResolvedValue({ timeZone: 'UTC', skipDays: [] } as any);
+    /** The due times written, by enrolment id. */
+    const written = () => {
+      const out = new Map<string, Date>();
+      for (const call of s.tx.$executeRaw.mock.calls as unknown as [TemplateStringsArray, ...unknown[]][]) {
+        if (!call[0].join('?').includes('FROM (VALUES')) continue;
+        const flat = JSON.stringify(call.slice(1));
+        for (const m of flat.matchAll(/"values":\["([0-9a-z-]+)","([0-9T:.\-Z]+)"\]/g)) out.set(m[1], new Date(m[2]));
+      }
+      return out;
+    };
+    const s = { svc, tx, written };
+    return s;
+  }
+
+  it('a call moved from Day 7 to Day 9 is two days later for a lead waiting for it', async () => {
+    const due = at(5 * dayMs);
+    const s = setup(onDays(['A', 2], ['B', 7]), [{ id: 'e1', currentStep: 2, nextActionAt: due }]);
+    const out = await s.svc.replaceSteps('org-1', 'seq-1', { steps: asDrafts(onDays(['A', 2], ['B', 9])) }, 'user-1');
+    expect(out.rescheduled).toEqual({ moved: 1, now: 0 });
+    expect(s.written().get('e1')?.getTime()).toBe(due.getTime() + 2 * dayMs);
+    // The lead's history says the step moved, to when, and who saved it.
+    const [{ data }] = s.tx.leadEvent.createMany.mock.calls[0] as unknown as [{ data: Record<string, unknown>[] }];
+    expect(data).toEqual([
+      expect.objectContaining({
+        leadId: 'lead-e1',
+        type: 'sequence_rescheduled',
+        actorType: 'user',
+        actorId: 'user-1',
+        payload: { sequenceId: 'seq-1', enrollmentId: 'e1', step: 2, at: new Date(due.getTime() + 2 * dayMs).toISOString() },
+      }),
+    ]);
+    // Leads mid-step (a call being placed, a retry) are not read at all.
+    expect((s.tx.sequenceEnrollment.findMany.mock.calls[0] as any[])[0].where).toMatchObject({ lockedBy: null, attempts: 0 });
+  });
+
+  it('moving a step the lead already had leaves its next step on its day', async () => {
+    // Step 1 from Day 2 to Day 3, step 2 still on Day 7: the lead that had step 1 keeps Day 7.
+    const s = setup(onDays(['A', 2], ['B', 7]), [{ id: 'e1', currentStep: 2, nextActionAt: at(5 * dayMs) }]);
+    const out = await s.svc.replaceSteps('org-1', 'seq-1', { steps: asDrafts(onDays(['A', 3], ['B', 7])) });
+    expect(out.rescheduled).toEqual({ moved: 0, now: 0 });
+    expect(s.tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('a step put in front of the one a lead waits for is due on its own day', async () => {
+    // Waiting for the Day 7 call (due in 5 days, so today is Day 2); a Day 3 text added before it.
+    const due = at(5 * dayMs);
+    const s = setup(onDays(['A', 2], ['B', 7]), [{ id: 'e1', currentStep: 2, nextActionAt: due }]);
+    const out = await s.svc.replaceSteps('org-1', 'seq-1', { steps: asDrafts(onDays(['A', 2], ['X', 3], ['B', 7])).map((d, i) => (i === 1 ? { ...d, id: undefined } : d)) });
+    expect(out.rescheduled).toEqual({ moved: 1, now: 0 });
+    expect(s.written().get('e1')?.getTime()).toBe(due.getTime() - 4 * dayMs);
+  });
+
+  it('a removed step: the lead goes on with the next one, on that step\'s day', async () => {
+    const due = at(5 * dayMs);
+    const s = setup(onDays(['A', 2], ['B', 7], ['C', 9]), [{ id: 'e1', currentStep: 2, nextActionAt: due }]);
+    await s.svc.replaceSteps('org-1', 'seq-1', { steps: asDrafts(onDays(['A', 2], ['C', 9])) });
+    expect(s.written().get('e1')?.getTime()).toBe(due.getTime() + 2 * dayMs);
+  });
+
+  it('a day that has already passed goes at the next allowed time, never in the past', async () => {
+    // Today is Day 6 for this lead (the Day 7 step is due in an hour); the step is moved to Day 3.
+    const s = setup(onDays(['A', 2], ['B', 7]), [{ id: 'e1', currentStep: 2, nextActionAt: at(3_600_000) }]);
+    const before = Date.now();
+    const out = await s.svc.replaceSteps('org-1', 'seq-1', { steps: asDrafts(onDays(['A', 2], ['B', 3])) });
+    expect(out.rescheduled).toEqual({ moved: 1, now: 1 });
+    const t = s.written().get('e1')!.getTime();
+    expect(t).toBeGreaterThanOrEqual(before);
+    expect(t).toBeLessThan(Date.now() + 1000);
+  });
+
+  it('every step still to come removed: the close-out wait decides, not a shift', async () => {
+    const s = setup(onDays(['A', 2], ['B', 7]), [{ id: 'e1', currentStep: 2, nextActionAt: at(5 * dayMs) }]);
+    const out = await s.svc.replaceSteps('org-1', 'seq-1', { steps: asDrafts(onDays(['A', 2])) });
+    expect(out.rescheduled).toEqual({ moved: 0, now: 0 });
+    expect(s.written().size).toBe(0);
+  });
+});
+
+/** Bug 2026-12-23: deleting a running sequence left its leads in Follow-up with nothing running and no one told. */
+describe('archiveSequence: the leads it stops go to Needs review', () => {
+  function setup(live: { id: string; leadId: string; status: 'active' | 'paused' }[]) {
+    const tx = {
+      $executeRaw: vi.fn(async () => live.length),
+      sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', orgId: 'org-1' })), update: vi.fn(async () => ({})) },
+      sequenceEnrollment: {
+        findMany: vi.fn(async () => live.map(({ id, status }) => ({ id, status }))),
+        updateManyAndReturn: vi.fn(async () => live.map((e) => ({ id: e.id, orgId: 'org-1', leadId: e.leadId, sequenceId: 'seq-1', currentStep: 1 }))),
+      },
+      leadEvent: { createMany: vi.fn(async () => ({ count: live.length })) },
+    };
+    const prisma = { ...tx, $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
+    return { svc: new FollowupService(prisma as any, {} as any, {} as any), tx };
+  }
+
+  it('flags each stopped lead once, with the reason, in the same transaction', async () => {
+    const s = setup([
+      { id: 'e1', leadId: 'l1', status: 'active' },
+      { id: 'e2', leadId: 'l2', status: 'paused' },
+    ]);
+    expect(await s.svc.archiveSequence('org-1', 'seq-1')).toEqual({ archived: true, stoppedEnrollments: 2 });
+    expect(s.tx.sequence.update).toHaveBeenCalledWith({ where: { id: 'seq-1' }, data: { status: 'archived' } });
+    expect(s.tx.$executeRaw).toHaveBeenCalledOnce();
+    const [sql, ...values] = s.tx.$executeRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('?')).toContain('needs_review = true');
+    expect(values).toContain(SEQUENCE_DELETED_REVIEW);
+    expect(JSON.stringify(values)).toContain('l1');
+    expect(JSON.stringify(values)).toContain('l2');
+  });
+
+  it('a sequence nobody is in is deleted without touching any lead', async () => {
+    const s = setup([]);
+    expect(await s.svc.archiveSequence('org-1', 'seq-1')).toEqual({ archived: true, stoppedEnrollments: 0 });
     expect(s.tx.$executeRaw).not.toHaveBeenCalled();
   });
 });

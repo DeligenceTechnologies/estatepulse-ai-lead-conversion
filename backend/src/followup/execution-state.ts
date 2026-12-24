@@ -16,6 +16,12 @@ export type ExecutionPhase =
   | 'waiting_for_response'
   /** Running, but the lead texted within the office's chat quiet time: the next step waits for the chat to go quiet. */
   | 'conversation_active'
+  /**
+   * Running, but the step it waits for cannot go out when it comes due, for a reason known now (no
+   * phone number or AI assistant connected, consent the office requires, no time zone, a country the
+   * office does not contact): step-blocker.ts. Said from the day the lead joins, not found on the day.
+   */
+  | 'blocked'
   /** Ended for a callback the lead asked for, which is still ahead. */
   | 'callback_pending'
   | 'paused'
@@ -77,6 +83,7 @@ export const STOP_REASON_TEXT: Readonly<Record<string, string>> = {
   resumed_where_it_left_off: 'Joined the sequence again, from the step it had reached',
   added_by_hand: 'Added to the sequence by a person',
   added_with_matching_leads: 'Added with the leads that match the sequence',
+  joined_paused: "Joined the sequence paused: the lead's outreach is paused, so its steps wait until it is resumed",
 };
 
 export const stopReasonText = (code: string): string => STOP_REASON_TEXT[code] ?? code.replace(/_/g, ' ');
@@ -98,6 +105,8 @@ export interface PhaseFacts {
   /** A callback the lead asked for. */
   callbackAt: Date | null;
   now: Date;
+  /** Why the next step cannot go out (step-blocker.ts); null or absent when nothing known stands in the way. */
+  blocker?: string | null;
 }
 
 export function executionPhase(e: PhaseInput, f: PhaseFacts): ExecutionPhase {
@@ -113,6 +122,7 @@ export function executionPhase(e: PhaseInput, f: PhaseFacts): ExecutionPhase {
   }
   if (e.lockedBy) return 'executing';
   if (f.stepCount !== null && e.currentStep > f.stepCount) return 'waiting_for_response';
+  if (f.blocker) return 'blocked';
   const quietMs = f.chatQuietMinutes * 60_000;
   if (quietMs > 0 && f.lastInboundAt && f.lastInboundAt.getTime() + quietMs > f.now.getTime()) return 'conversation_active';
   return 'scheduled';

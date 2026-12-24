@@ -2,10 +2,9 @@ import { Inject, Injectable, Logger, OnModuleDestroy, forwardRef } from '@nestjs
 import { CallDisposition, CallStatus, ConsentStatus, FollowUpReason, LeadStatus, type LeadTemperature, type Prisma, type SequenceTrigger } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { HOLD_REASON, orgHold } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
-import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService } from '@/followup/followup.service';
+import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService, NO_SEQUENCE_REVIEW } from '@/followup/followup.service';
 import { skipDaysOf, unmetCondition } from '@/followup/journey';
 import { consentPolicyOf, consentRequired } from '@/compliance/outbound-gate';
 import { leadOrigin } from '@/compliance/consent-standing';
@@ -23,6 +22,7 @@ import { CallQueue } from './calls/call.queue';
 import { CONVERSATION_MIN_SECS } from './calls/call.types';
 import { SmsConversationService } from './sms/sms-conversation.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
+import { NO_NUMBER_HOLD, senderReadiness, type SenderBlock } from './sender-readiness';
 import { fillTemplate } from './template';
 import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 
@@ -49,8 +49,10 @@ export { ZONE_HELD_REVIEW } from '@/common/utils/quiet-hours';
 
 /** While the organization has nothing to send from, a step looks again this often. */
 export const SENDER_RECHECK_MS = 60_000;
+/** How often a step held only by test mode (CONTACT_ONLY_NUMBERS) looks again. */
+const TEST_ONLY_RECHECK_MS = 60 * 60_000;
 /** Shown on the lead while its outreach waits for the organization's setup, in the owner's words. */
-export const NO_SENDER_HOLD = 'Waiting for a phone number: connect one in Call Assistant';
+export const NO_SENDER_HOLD = NO_NUMBER_HOLD;
 
 const OPEN_CALL: CallStatus[] = [CallStatus.queued, CallStatus.ringing, CallStatus.in_progress];
 
@@ -177,30 +179,27 @@ export class EngineService implements OnModuleDestroy {
 
   /**
    * Whether the organization can reach a lead at all: a Telnyx key and a number
-   * to call and text from. Without them every step would fail the same way, and
-   * that is the organization's setup, not something the lead did: outreach
-   * waits instead of spending the lead's steps. An account row that cannot be
-   * read counts as able, so a database blip goes down the usual retry path
-   * rather than holding every lead.
+   * to call and text from, and for a call an AI assistant (sender-readiness.ts).
+   * Without them every step would fail the same way, and that is the
+   * organization's setup, not something the lead did: outreach waits instead of
+   * spending the lead's steps. An account row that cannot be read counts as
+   * able, so a database blip goes down the usual retry path rather than holding
+   * every lead. Without `channel`, the text side: whether anything can go out.
    */
-  async canReachLeads(orgId: string): Promise<boolean> {
-    // Suspended by RealtyVA staff, or its trial ended: outreach waits, unspent, and carries on when that changes.
-    const onHold = await orgHold(this.prisma, orgId);
-    if (onHold) {
-      if (!this.waitingForSender.has(orgId)) {
-        this.waitingForSender.add(orgId);
-        this.logger.warn(`org ${orgId}: outreach waits, ${HOLD_REASON[onHold]}`);
-      }
-      return false;
+  async canReachLeads(orgId: string, channel: 'sms' | 'voice' = 'sms'): Promise<boolean> {
+    return (await this.senderBlock(orgId, channel)) === null;
+  }
+
+  /** Why a step on `channel` cannot go out now (on hold, no account, no number, no assistant for a call); null when it can. */
+  async senderBlock(orgId: string, channel: 'sms' | 'voice'): Promise<SenderBlock | null> {
+    const block = (await senderReadiness(this.prisma, this.creds, orgId))[channel];
+    const key = `${orgId}:${channel}`;
+    if (!block) this.waitingForSender.delete(key);
+    else if (!this.waitingForSender.has(key)) {
+      this.waitingForSender.add(key);
+      this.logger.warn(`org ${orgId}: ${channel === 'voice' ? 'calls' : 'outreach'} wait: ${block.reason}`);
     }
-    const c = await this.creds.getCreds(orgId).catch(() => undefined);
-    const able = c === undefined || Boolean(c?.apiKey && c.fromNumber);
-    if (able) this.waitingForSender.delete(orgId);
-    else if (!this.waitingForSender.has(orgId)) {
-      this.waitingForSender.add(orgId);
-      this.logger.warn(`org ${orgId} has no ${c?.apiKey ? 'phone number to send from' : 'Telnyx account connected'}: outreach waits until it does`);
-    }
-    return able;
+    return block;
   }
 
   onModuleDestroy(): void {
@@ -449,6 +448,18 @@ export class EngineService implements OnModuleDestroy {
     // Asked to be called back, with no time set and no sequence to call them (none for callbacks, or it
     // is off): a person calls, so the request is never left to lapse.
     if (opts.callbackRequested && !isHot) await this.flagUnscheduledCallback(orgId, leadId);
+    // They talked and are parked in Follow-up, but no live sequence took them (none for what they said,
+    // or it refused them): a person is told, never left with nothing running. A person who set the
+    // score themselves already knows; a callback request has its own flag above.
+    else if (!isHot && !manual) await this.flagNothingRuns(orgId, leadId);
+  }
+
+  private async flagNothingRuns(orgId: string, leadId: string): Promise<void> {
+    try {
+      await this.followup.flagIfNothingRuns(orgId, leadId, NO_SEQUENCE_REVIEW);
+    } catch (error) {
+      this.logger.error(`nothing-runs check ${leadId}: ${(error as Error).message}`);
+    }
   }
 
   private async flagUnscheduledCallback(orgId: string, leadId: string): Promise<void> {
@@ -597,6 +608,13 @@ export class EngineService implements OnModuleDestroy {
     // A premium-rate number, or one in a country the office does not contact, ends the strategy once rather
     // than failing at every step. A number nobody can dial goes the usual way (the time-zone hold).
     const refused = lead.phone ? await orgDestinationRefusal(this.prisma, e.orgId, lead.phone, step.channel) : null;
+    // Test mode (CONTACT_ONLY_NUMBERS) keeps this server from the number: the step waits and the strategy
+    // is never ended for it, so a test server leaves the leads of other offices in its database alone.
+    if (refused?.kind === 'test_only') {
+      this.logger.debug(`lead ${e.leadId}: strategy step waits: ${refused.reason}`);
+      this.later(e, () => this.fireStep(e, step, office, guardrails, heldSince), TEST_ONLY_RECHECK_MS);
+      return;
+    }
     if (refused && refused.kind !== 'invalid') {
       this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: refused.reason });
       if (isJunkRefusal(refused)) await this.activity.markInvalid(e.leadId, `Invalid number: ${refused.reason}`);
@@ -625,9 +643,10 @@ export class EngineService implements OnModuleDestroy {
 
     // The number was disconnected (or never there, for a lead resumed from before
     // this check): the step waits, unspent, and goes out once there is one.
-    if (!(await this.canReachLeads(e.orgId))) {
-      const onHold = await orgHold(this.prisma, e.orgId);
-      hold(onHold ? `Waiting: ${HOLD_REASON[onHold]}` : NO_SENDER_HOLD);
+    // A call also needs the AI assistant: without one the lead picks up to silence.
+    const notReady = await this.senderBlock(e.orgId, step.channel);
+    if (notReady) {
+      hold(notReady.reason);
       this.later(e, () => this.fireStep(e, step, office, guardrails, heldSince), SENDER_RECHECK_MS);
       return;
     }
@@ -880,11 +899,9 @@ export class EngineService implements OnModuleDestroy {
     try {
       const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId }, select: { status: true, followUpReason: true, temperature: true } });
       if (lead?.status !== LeadStatus.follow_up || !lead.followUpReason) return;
-      const code =
-        (await this.followup.sequenceForTrigger(orgId, `follow_up_${lead.followUpReason}` as SequenceTrigger)) ??
-        (lead.followUpReason === FollowUpReason.not_ready && lead.temperature
-          ? await this.followup.sequenceForTrigger(orgId, `qualified_${lead.temperature}` as SequenceTrigger)
-          : undefined);
+      // No live sequence for its situation: it waits in Follow-ups → Not in a sequence, where the
+      // office sees it (an office may choose to have no sequence for a situation, so no flag).
+      const code = await this.followup.sequenceCodeFor(orgId, lead);
       if (!code) return;
       if (opts.switch) await this.switchSequence(orgId, leadId, code, 'agent');
       else await this.followup.enroll(orgId, leadId, code);

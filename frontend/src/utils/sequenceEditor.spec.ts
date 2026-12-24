@@ -206,6 +206,9 @@ describe('reading it back', () => {
     expect(sequencePhase({ status: 'inactive', ...counts })).toBe('draft');
     expect(sequencePhase({ status: 'active', ...counts })).toBe('live');
     expect(sequencePhase({ status: 'inactive', ...counts, completedCount: 1 })).toBe('paused');
+    // Launched, then turned off before anyone joined: paused, with its On switch, not a draft.
+    expect(sequencePhase({ status: 'inactive', ...counts, launchedAt: '2026-12-23T10:00:00.000Z' })).toBe('paused');
+    expect(sequencePhase({ status: 'inactive', ...counts, launchedAt: null })).toBe('draft');
   });
 });
 

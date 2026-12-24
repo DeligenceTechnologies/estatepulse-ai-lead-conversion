@@ -90,6 +90,7 @@ export interface NangoEnv {
   NANGO_CONNECT_UI_URL?: string;
   NANGO_CALLBACK_URL?: string;
   NANGO_WEBHOOK_SIGNING_KEY?: string;
+  GOOGLE_PICKER_API_KEY?: string;
   SLACK_SIGNING_SECRET?: string;
   SLACK_WORKER_ENABLED: boolean;
   INTEGRATION_WORKER_ENABLED: boolean;

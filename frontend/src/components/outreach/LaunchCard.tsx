@@ -64,14 +64,31 @@ const parts = (p: OutreachBatch['progress']) =>
 const ALWAYS = new Set(['talked', 'voicemail', 'no_answer', 'failed', 'waiting']);
 
 /** One launch on the Outreach page: where it came from, when it starts, what came of its leads, and moving or cancelling it. */
-export const LaunchCard: React.FC<{ batch: OutreachBatch; canChange: boolean; onChanged: () => void }> = ({ batch: b, canChange, onChanged }) => {
+/**
+ * The badge. A launch counts as "completed" once every lead is handed to the caller, not once the calls are
+ * made: while any lead still waits it says Calling, or, with no phone line to call from, what it waits for.
+ */
+export function launchBadge(b: Pick<OutreachBatch, 'status' | 'progress'>, noLine: boolean): [string, string] {
+  const waiting = b.progress.waiting > 0;
+  if ((b.status === 'completed' || b.status === 'running') && waiting && noLine)
+    return ['Waiting for a phone number', 'bg-amber-500/15 text-amber-300 border-amber-500/30'];
+  if (b.status === 'completed' && waiting) return ['Calling', BADGE.running[1]];
+  return BADGE[b.status];
+}
+
+export const LaunchCard: React.FC<{ batch: OutreachBatch; canChange: boolean; onChanged: () => void; noLine?: boolean }> = ({
+  batch: b,
+  canChange,
+  onChanged,
+  noLine = false,
+}) => {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState<null | 'cancel' | 'reschedule'>(null);
   const [editing, setEditing] = useState(false);
   const [when, setWhen] = useState({ date: '', time: '', timeZone: b.timeZone });
   const [open, setOpen] = useState<LaunchLeadFilter | null>(null);
 
-  const [label, cls] = BADGE[b.status];
+  const [label, cls] = launchBadge(b, noLine);
   const src = sourceOf(b.source);
   const Icon = src.icon;
   const p = b.progress;

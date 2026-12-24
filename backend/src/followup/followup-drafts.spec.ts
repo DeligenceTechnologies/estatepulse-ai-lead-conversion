@@ -31,11 +31,12 @@ describe('drafts and launching', () => {
         }),
         create: vi.fn(async () => ({ id: 'new' })),
       },
-      sequenceEnrollment: { groupBy: vi.fn(async () => []) },
+      sequenceEnrollment: { groupBy: vi.fn(async () => []), findMany: vi.fn(async () => []) },
     };
     const prisma = { $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
     const svc = new FollowupService(prisma as any, {} as any, {} as any);
     vi.spyOn(svc, 'getSequence').mockResolvedValue({} as any);
+    vi.spyOn(svc, 'guardrailsFor').mockResolvedValue({ timeZone: 'UTC', skipDays: [] } as any);
     return { svc, tx };
   }
 
@@ -50,6 +51,27 @@ describe('drafts and launching', () => {
     const error = await s.svc.createSequence('org-1', { name: 'Live', status: SequenceStatus.active, steps: [] }).catch((e) => e);
     expect(error).toBeInstanceOf(AppError);
     expect(error.message).toBe(LIVE_NEEDS_A_STEP);
+  });
+
+  it('records the first launch only: turned off later it stays launched (paused, not a draft)', async () => {
+    const draft = setup({ status: SequenceStatus.inactive, steps: [text] });
+    await draft.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.active });
+    expect((draft.tx.sequence.update.mock.calls[0] as any)[0].data.launchedAt).toBeInstanceOf(Date);
+
+    const before = new Date('2026-12-01T10:00:00Z');
+    const relaunch = setup({ status: SequenceStatus.inactive, steps: [text], launchedAt: before } as any);
+    await relaunch.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.active });
+    expect((relaunch.tx.sequence.update.mock.calls[0] as any)[0].data).not.toHaveProperty('launchedAt');
+
+    const off = setup({ status: SequenceStatus.active, steps: [text], launchedAt: before } as any);
+    await off.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.inactive });
+    expect((off.tx.sequence.update.mock.calls[0] as any)[0].data).not.toHaveProperty('launchedAt');
+
+    const created = setup({ status: SequenceStatus.inactive, steps: [] });
+    await created.svc.createSequence('org-1', { name: 'Live now', status: SequenceStatus.active, steps: [text] });
+    expect((created.tx.sequence.create.mock.calls[0] as any)[0].data.launchedAt).toBeInstanceOf(Date);
+    await created.svc.createSequence('org-1', { name: 'A draft', status: SequenceStatus.inactive, steps: [] });
+    expect((created.tx.sequence.create.mock.calls[1] as any)[0].data).not.toHaveProperty('launchedAt');
   });
 
   it('a draft with no steps cannot be launched', async () => {
@@ -167,13 +189,14 @@ describe('leads that match now', () => {
     const prisma = {
       sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [SequenceTrigger.qualified_warm], steps: [text] })) },
       lead: {
-        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Sam', lastName: null, dncStatus: false, status: 'follow_up', firstContactAt: new Date(), automationPaused: false, consentStatus: 'granted' }]),
+        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Sam', lastName: null, dncStatus: false, status: 'follow_up', firstContactAt: new Date(), automationPaused: false, consentStatus: 'granted', phone: '+13125550100' }]),
         count: vi.fn(async () => 1),
       },
+      organizationSetting: { findUnique: vi.fn(async () => null) },
       sequenceEnrollment: {
         createManyAndReturn: vi.fn(async (args: { data: object[] }) => {
           created.push(...args.data);
-          return [{ id: 'enr-1', orgId: 'org-1', leadId: 'l1', sequenceId: 'seq-1', currentStep: 1 }];
+          return [{ id: 'enr-1', orgId: 'org-1', leadId: 'l1', sequenceId: 'seq-1', currentStep: 1, status: 'active' }];
         }),
       },
       leadEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
@@ -210,6 +233,52 @@ describe('leads that match now', () => {
     const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
     expect(result.enrolled).toBe(0);
     expect(result.skipped).toEqual([{ leadId: 'l1', leadName: 'Sam', reason: 'outcome_status' }]);
+    expect(prisma.sequenceEnrollment.createManyAndReturn).not.toHaveBeenCalled();
+  });
+  it('adds a lead whose outreach is paused as paused, so the list says so from today, keeping its first step time', async () => {
+    const created: Array<{ status: string; nextActionAt: Date }> = [];
+    const due = new Date('2026-12-25T12:00:00Z');
+    const prisma = {
+      sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [], steps: [text] })) },
+      lead: {
+        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Priya', lastName: null, dncStatus: false, status: 'follow_up', firstContactAt: new Date(), automationPaused: true, consentStatus: 'granted', phone: '+13125550101' }]),
+        count: vi.fn(async () => 1),
+      },
+      organizationSetting: { findUnique: vi.fn(async () => null) },
+      sequenceEnrollment: {
+        // No earlier time in this sequence: it starts at step 1.
+        findMany: vi.fn(async () => []),
+        createManyAndReturn: vi.fn(async (args: { data: Array<{ status: string; nextActionAt: Date }> }) => {
+          created.push(...args.data);
+          return [{ id: 'enr-1', orgId: 'org-1', leadId: 'l1', sequenceId: 'seq-1', currentStep: 1, status: args.data[0].status }];
+        }),
+      },
+      leadEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
+      $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma)),
+    };
+    const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    vi.spyOn(svc, 'dueAt').mockResolvedValue(due);
+    const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
+    expect(result).toMatchObject({ enrolled: 1, paused: 1 });
+    expect(created[0]).toMatchObject({ status: 'paused', nextActionAt: due });
+    expect((prisma.leadEvent.createMany.mock.calls[0] as any)[0].data[0]).toMatchObject({ type: 'sequence_enrolled', payload: { to: 'paused', reasonCode: 'joined_paused' } });
+  });
+
+  it('does not add a lead whose number is in a country the office does not contact, and says so', async () => {
+    const prisma = {
+      sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [], steps: [text] })) },
+      lead: {
+        findMany: vi.fn(async () => [{ id: 'l1', firstName: 'Isha', lastName: null, dncStatus: false, status: 'follow_up', firstContactAt: new Date(), automationPaused: false, consentStatus: 'granted', phone: '+919876543210' }]),
+        count: vi.fn(async () => 1),
+      },
+      organizationSetting: { findUnique: vi.fn(async () => ({ contactCountries: ['US', 'CA'] })) },
+      sequenceEnrollment: { createManyAndReturn: vi.fn() },
+    };
+    const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
+    const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
+    expect(result.enrolled).toBe(0);
+    expect(result.skipped).toEqual([{ leadId: 'l1', leadName: 'Isha', reason: 'number_not_allowed' }]);
     expect(prisma.sequenceEnrollment.createManyAndReturn).not.toHaveBeenCalled();
   });
 });

@@ -112,8 +112,8 @@ export const PRIVACY: LegalDocument = {
         'What we access, and why:',
         [
           'Your Google account’s email address and account ID (the openid and email permissions), to show which Google account is connected and to tell several connected accounts apart.',
-          'Google Sheets (read-only access to spreadsheets): the title, tab names and cell values of the spreadsheet you paste a link to, so its rows can be imported as leads and kept up to date when you sync. We read only the spreadsheet you choose, and we never change, add to or delete anything in it.',
-          'Google Forms (read-only access to form content and to responses): the title and questions of the form you paste a link to, so you can match each question to a lead field, and the responses submitted to that form, so each response can be added as a lead. We never change a form or its responses.',
+          'Google Sheets (access only to the Google Drive files you choose, the drive.file permission): the title, tab names and cell values of the spreadsheet you choose in Google’s file picker, so its rows can be imported as leads and kept up to date when you sync. We cannot open any other file in your Google Drive. We only read the spreadsheet, and we never change, add to or delete anything in it.',
+          'Google Forms (access only to the Google Drive files you choose, the drive.file permission): the title and questions of the form you choose in Google’s file picker, so you can match each question to a lead field, and the responses submitted to that form, so each response can be added as a lead. We cannot open any other file in your Google Drive. We never change a form or its responses.',
           'Gmail (read-only access, plus permission to send): the labels in your mailbox, and the emails in the one label you choose for lead import, so each lead email (for example a notification from a property portal or your website’s contact form) can be added as a lead. When you use Ask RealtyVA with your mailbox, it searches and reads the emails your request is about, and it sends or replies to an email only after you approve that exact email on a confirmation card. We never delete, archive, label or otherwise change your emails, and we do not create drafts.',
         ],
         'How we use it:',
@@ -135,7 +135,7 @@ export const PRIVACY: LegalDocument = {
         'Human access: our staff do not read your Google user data, except with your permission for a specific item (for example when you ask us for help with it), when needed for security purposes such as investigating abuse, or to comply with the law.',
         'How we store and protect it:',
         [
-          'Google access and refresh tokens are stored encrypted in our integration service and are used only on our servers to call Google’s APIs. They are never sent to your browser.',
+          'Google access and refresh tokens are stored encrypted in our integration service and are used only on our servers to call Google’s APIs, with one exception: when you choose a file from Google Drive, your browser receives a short-lived access token so that Google’s file picker can open. That token works only for the files you choose with RealtyVA and your account’s email address, is given only to the person who connected the account, and is not stored in the browser. Refresh tokens and Gmail access are never sent to your browser.',
           'Imported leads are stored in our database with the rest of your organization’s account data, kept separate from other organizations’ data, and sent over encrypted (HTTPS) connections.',
           'Emails Ask RealtyVA reads for you are kept only as part of that conversation’s history.',
         ],

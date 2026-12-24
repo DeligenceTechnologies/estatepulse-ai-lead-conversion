@@ -41,6 +41,11 @@ export interface StartPreview {
   warnings: { consentNeeded: number; timezoneUnknown: number };
   /** A number to call from is connected. Without one, Start now is refused; a schedule is allowed. */
   phoneLine: boolean;
+  /**
+   * AI calls can go out: a number, and an AI assistant attached to talk to the lead. Without the
+   * assistant, call steps wait (they would ring into silence) while texts go; said before starting.
+   */
+  aiCalls: boolean;
   /** Scheduling is switched on for this server (OUTREACH_SCHEDULING_ENABLED). */
   scheduling: boolean;
   max: number;
@@ -86,7 +91,12 @@ export class LeadOutreachStartService {
   async preview(auth: AuthContext, selection: StartSelection): Promise<StartPreview> {
     const orgId = auth.organizationId;
     const { leads, gone } = await this.resolve(auth, selection);
-    const [settings, policy, phoneLine] = await Promise.all([this.contactCountries(orgId), this.consentPolicy(orgId), this.phoneLine(orgId)]);
+    const [settings, policy, phoneLine, aiCalls] = await Promise.all([
+      this.contactCountries(orgId),
+      this.consentPolicy(orgId),
+      this.phoneLine(orgId),
+      this.engine.canReachLeads(orgId, 'voice'),
+    ]);
     const out: StartPreview = {
       selected: leads.length,
       ready: 0,
@@ -94,6 +104,7 @@ export class LeadOutreachStartService {
       heldForCountry: 0,
       warnings: { consentNeeded: 0, timezoneUnknown: 0 },
       phoneLine,
+      aiCalls,
       scheduling: this.schedulingOn(),
       max: MAX_START,
     };

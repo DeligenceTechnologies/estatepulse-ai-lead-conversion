@@ -25,6 +25,8 @@ export const LaunchDialog: React.FC<{
   matching: MatchingLeads | null;
   /** Categories that move here from another live sequence, said before launching. */
   moves: string[];
+  /** The office cannot send yet (no phone number, no AI assistant...): leads will wait, said before launching. */
+  notice?: string | null;
   launching: boolean;
   onCancel: () => void;
   onLaunch: (includeToday: boolean) => void;
@@ -57,6 +59,7 @@ export const LaunchDialog: React.FC<{
           <strong className="text-white font-semibold">{p.audience}</strong> leads get <strong className="text-white font-semibold">{p.plan}</strong>. It stops as soon
           as they talk on a call, book a meeting, say no or ask for an agent.
         </p>
+        {p.notice && <p className="mt-2.5 text-xs text-amber-300 leading-relaxed">{p.notice}</p>}
         {p.moves.length > 0 && (
           <ul className="mt-2.5 space-y-1">
             {p.moves.map((m) => (

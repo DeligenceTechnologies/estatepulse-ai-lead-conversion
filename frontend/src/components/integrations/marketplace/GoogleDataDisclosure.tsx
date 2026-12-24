@@ -10,12 +10,12 @@ import { Info } from 'lucide-react';
  */
 const ACCESS: Record<string, { permissions: string[]; use: string }> = {
   'google-sheet': {
-    permissions: ['See your spreadsheets (read-only)', 'See your Google account’s email address'],
-    use: 'RealtyVA reads only the spreadsheet you paste a link to, so its rows can become leads. It never changes, adds to or deletes anything in your sheets.',
+    permissions: ['See, edit, create and delete only the specific Google Drive files you use with RealtyVA', 'See your Google account’s email address'],
+    use: 'You choose a spreadsheet in Google’s own file picker, and RealtyVA can open only that one, so its rows can become leads. Google words this permission more broadly than we use it: RealtyVA only reads. It never changes, adds to or deletes anything in your sheets.',
   },
   'google-forms': {
-    permissions: ['See your forms (read-only)', 'See the responses to your forms (read-only)', 'See your Google account’s email address'],
-    use: 'RealtyVA reads the questions of the form you paste a link to, so you can match them to lead fields, and its responses, so each one can become a lead. It never changes a form or its responses.',
+    permissions: ['See, edit, create and delete only the specific Google Drive files you use with RealtyVA', 'See your Google account’s email address'],
+    use: 'You choose a form in Google’s own file picker, and RealtyVA can open only that one: its questions, so you can match them to lead fields, and its responses, so each one can become a lead. Google words this permission more broadly than we use it: RealtyVA only reads. It never changes a form or its responses.',
   },
   'google-mail': {
     permissions: ['Read your email and labels (read-only)', 'Send email on your behalf'],

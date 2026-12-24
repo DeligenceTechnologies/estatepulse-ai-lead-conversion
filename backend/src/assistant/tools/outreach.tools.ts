@@ -281,6 +281,9 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
         if (skip?.reason === 'outcome_status') {
           throw new AppError('CONFLICT', `${leadName(lead)} already reached a result (booked, hot, not interested, unresponsive, invalid or closed), so a sales sequence would be the wrong next step. Change the status first if that is what you want.`);
         }
+        if (skip?.reason === 'number_not_allowed') {
+          throw new AppError('CONFLICT', `${leadName(lead)}'s number is in a country your office does not contact (or is premium-rate), so a sequence could not reach them. An admin can add the country on the Call Assistant page.`);
+        }
         if (skip?.reason === 'in_strategy') {
           throw new AppError('CONFLICT', 'The lead is still in the AI outreach strategy, so it cannot join a sequence yet. Moving it to follow-up ends the strategy.');
         }

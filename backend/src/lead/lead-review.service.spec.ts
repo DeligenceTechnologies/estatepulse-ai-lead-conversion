@@ -171,3 +171,58 @@ describe('approving many with outreach scheduling on', () => {
     await expect(service.approveMany('org-1', 'user-1', ['a'], { mode: 'scheduled', date: '2030-01-01', time: '10:00', timeZone: 'UTC' })).rejects.toThrow(/Scheduling/);
   });
 });
+
+describe('approving a lead whose follow-up sequence was taken away', () => {
+  const DELETED = 'Its follow-up sequence was deleted while it ran: an agent should decide what is next';
+  /** The review as setup() builds it, with a follow-up service answering `back`. */
+  const withFollowup = (lead: Partial<typeof LEAD>, back: unknown) => {
+    const s = setup(lead, false);
+    const followup = { rejoinAfterReview: vi.fn().mockResolvedValue(back) };
+    const prisma = (s.service as any).prisma;
+    const service = new LeadReviewService(prisma, s.audit as never, s.state as never, OFF as never, followup as never);
+    return { ...s, followup, approve: () => service.approve('org-1', 'user-1', 'lead-1'), many: (ids: string[]) => service.approveMany('org-1', 'user-1', ids) };
+  };
+
+  test('goes back into the live sequence for its situation, said by name', async () => {
+    const s = withFollowup({ automationPaused: false, reviewReasons: [DELETED] }, { sequenceName: 'No response 2' });
+    await expect(s.approve()).resolves.toEqual({ released: false, held: null, rejoined: 'No response 2' });
+    // Asked with the reasons it had, by the person who approved.
+    expect(s.followup.rejoinAfterReview).toHaveBeenCalledWith('org-1', 'lead-1', [DELETED], 'user-1');
+  });
+
+  test('a paused lead goes back paused, and says so instead of "held"', async () => {
+    const s = withFollowup({ automationPaused: true, reviewReasons: [DELETED] }, { sequenceName: 'No response 2' });
+    await expect(s.approve()).resolves.toEqual({ released: false, held: null, rejoined: 'No response 2', rejoinedPaused: true });
+  });
+
+  test('no live sequence for its situation: approved, and told so', async () => {
+    const s = withFollowup({ automationPaused: false, reviewReasons: [DELETED] }, { noSequence: true });
+    await expect(s.approve()).resolves.toEqual({ released: false, held: null, noSequence: true });
+  });
+
+  test('another flag (or not in Follow-up): approving works as before', async () => {
+    const s = withFollowup({ automationPaused: false }, null);
+    await expect(s.approve()).resolves.toEqual({ released: false, held: null });
+  });
+
+  test('saving only never puts it back in a sequence', async () => {
+    const s = withFollowup({ automationPaused: false, reviewReasons: [DELETED] }, { sequenceName: 'No response 2' });
+    const service = new LeadReviewService((s.service as any).prisma, s.audit as never, s.state as never, OFF as never, s.followup as never);
+    await service.approve('org-1', 'user-1', 'lead-1', undefined, true);
+    expect(s.followup.rejoinAfterReview).not.toHaveBeenCalled();
+  });
+
+  test('a failure putting it back does not undo the approval: it is logged, and the lead shows in Not in a sequence', async () => {
+    const s = withFollowup({ automationPaused: false, reviewReasons: [DELETED] }, null);
+    s.followup.rejoinAfterReview.mockRejectedValue(new Error('database blip'));
+    await expect(s.approve()).resolves.toEqual({ released: false, held: null });
+  });
+
+  test('many at once: counts who went back, paused, and who has no sequence', async () => {
+    const s = withFollowup({ automationPaused: false, reviewReasons: [DELETED] }, null);
+    s.followup.rejoinAfterReview
+      .mockResolvedValueOnce({ sequenceName: 'No response 2' })
+      .mockResolvedValueOnce({ noSequence: true });
+    await expect(s.many(['a', 'b'])).resolves.toMatchObject({ approved: 2, released: 0, rejoined: 1, noSequence: 1 });
+  });
+});

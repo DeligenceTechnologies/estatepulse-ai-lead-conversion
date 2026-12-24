@@ -39,6 +39,50 @@ export function fillBlanks(existing: FillableValues, incoming: FillableValues): 
   return out;
 }
 
+/**
+ * What a file may replace on a lead that already has a value, when the person importing chooses the
+ * file's value: contact and property details only. Status, agent, consent, do-not-contact and
+ * outreach are never set from a file.
+ */
+export const OVERWRITABLE_FIELDS = [
+  'firstName',
+  'lastName',
+  'phone',
+  'email',
+  'location',
+  'minBudget',
+  'maxBudget',
+  'bedrooms',
+  'motivation',
+  'timezone',
+] as const satisfies readonly FillableField[];
+export type OverwritableField = (typeof OVERWRITABLE_FIELDS)[number];
+
+/** A value as a person reads it, for comparing and for the history line: "600000" for 600000 and Decimal(600000). */
+export const plainValue = (v: unknown): string | null => (isBlank(v) ? null : String(v).trim());
+
+/**
+ * The fields of `fields` where the file has a value the lead does not already have, with what each
+ * was and becomes. A blank in the file never erases anything; an equal value is not a change; a blank
+ * on the lead is left to fillBlanks.
+ */
+export function overwrites(
+  existing: FillableValues,
+  incoming: FillableValues,
+  fields: readonly OverwritableField[],
+): { values: FillableValues; changed: Partial<Record<OverwritableField, { from: string; to: string }>> } {
+  const values: FillableValues = {};
+  const changed: Partial<Record<OverwritableField, { from: string; to: string }>> = {};
+  for (const f of fields) {
+    const from = plainValue(existing[f]);
+    const to = plainValue(incoming[f]);
+    if (from === null || to === null || from.toLowerCase() === to.toLowerCase()) continue;
+    values[f] = incoming[f];
+    changed[f] = { from, to };
+  }
+  return { values, changed };
+}
+
 type JsonObject = Record<string, unknown>;
 const asObject = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 

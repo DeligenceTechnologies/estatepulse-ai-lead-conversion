@@ -17,16 +17,22 @@ import { OptedOutError, SMS_RETRY_DELAYS_MS, SmsService, isTransientSmsError } f
 import { CallQueue } from '@/telnyx/calls/call.queue';
 import { SmsConversationService } from '@/telnyx/sms/sms-conversation.service';
 import { fillTemplate } from '@/telnyx/template';
-import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, FollowupService, NOT_REACHED_REVIEW, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW, stepsOf, type SequenceStep } from './followup.service';
+import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, COUNTRY_STOPPED_REVIEW, FollowupService, NOT_REACHED_REVIEW, PROVIDER_RETRY_MS, RESUME_WITHIN_MS, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW, stepsOf, type SequenceStep } from './followup.service';
 import { conditionCheck, unmetCondition, type JourneyFacts } from './journey';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { originOf, smsConsentFor } from '@/lead/consent-records';
 import { outboundGate, type ConsentPolicy } from '@/compliance/outbound-gate';
 import { heartbeat } from '@/common/service/system-telemetry';
+import { KEY_REJECTED_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
+import { isTelnyxKeyRejected } from '@/telnyx/telnyx-api';
 
 /** How often a step of a suspended organization looks again. */
 const SUSPENDED_RECHECK_MS = 30 * 60_000;
+/** The hold logged on the lead (once a day) while the office cannot send the step; not "Step held —", which heldTooLong reads as a time-zone hold. */
+const SENDER_HOLD = 'Step waits —';
+/** How often a step held only by test mode (CONTACT_ONLY_NUMBERS) looks again. */
+const TEST_ONLY_RECHECK_MS = 60 * 60_000;
 
 interface ClaimedEnrollment {
   id: string;
@@ -69,8 +75,6 @@ interface StepContext {
   version: number;
 }
 
-/** A sequence call that did not go through on the carrier's or Telnyx's side is placed once more, this long after. */
-export const PROVIDER_RETRY_MS = 10 * 60_000;
 /** The idempotency key of one try of one step of one enrolment: claimed once, ever (lead_events_idempotency_key_key). */
 export const stepKey = (enrollmentId: string, step: SequenceStep, current: number, attempt: number | string): string =>
   `followup:${enrollmentId}:${step.id ?? `n${current}`}:${attempt}`;
@@ -236,6 +240,15 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       const closeOutMs = sequence.closeOutHours * 3_600_000;
       const ctx: StepContext = { row, step, version: sequence.version };
 
+      // The office cannot send this step at all: no Telnyx account, no number, or no AI assistant for a
+      // call (it would ring the lead into silence). That is the office's setup, not the lead's doing:
+      // the step waits, unspent, and goes once it is connected (as the new-lead strategy waits).
+      const notReady = (await this.followup.senderReadiness(row.organization_id))[step.actionType];
+      if (notReady) {
+        await this.followup.holdOnce(row.organization_id, row.lead_id, `${SENDER_HOLD} ${notReady.reason}`, 'followup', step.actionType);
+        return void (await this.deferTo(row, new Date(Date.now() + SETUP_RECHECK_MS)));
+      }
+
       const { quiet, skipDays, limits, consent } = await this.followup.guardrailsFor(row.organization_id);
       const chatQuietMs = limits.chatQuietMinutes * 60_000;
       if (await this.callbackWait(row, lead)) return;
@@ -275,9 +288,20 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       }
       // A premium-rate number, or one in a country the office does not contact, ends the sequence once.
       const refused = lead.phone ? await orgDestinationRefusal(this.prisma, row.organization_id, lead.phone, step.actionType) : null;
+      // Test mode (CONTACT_ONLY_NUMBERS) keeps this server from the number: the step waits, as it would
+      // for any setup, and the sequence is never ended or flagged for it. Only a server set up for
+      // testing has the list, and the leads of every office in its database are left as they were.
+      if (refused?.kind === 'test_only') {
+        this.logger.debug(`enrolment ${row.id}: step ${row.current_step} waits: ${refused.reason}`);
+        return void (await this.deferTo(row, new Date(Date.now() + TEST_ONLY_RECHECK_MS)));
+      }
       if (refused && refused.kind !== 'invalid') {
         if (isJunkRefusal(refused)) await this.activity.markInvalid(row.lead_id, `Invalid number: ${refused.reason}`);
-        return void (await this.finish(row, EnrollmentStatus.stopped, 'number_not_allowed', this.prisma, refused.reason));
+        await this.finish(row, EnrollmentStatus.stopped, 'number_not_allowed', this.prisma, refused.reason);
+        // A country the office stopped contacting (not a junk number, which is now invalid): nothing else
+        // will reach the lead, so a person decides; once the country is added back, approving carries on.
+        if (!isJunkRefusal(refused)) await this.followup.flagIfNothingRuns(row.organization_id, row.lead_id, COUNTRY_STOPPED_REVIEW);
+        return;
       }
       // The call step before this one did not go through on the provider's side (not the lead's doing):
       // it is placed once more before anything that depends on how it went.
@@ -427,10 +451,21 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   /** A lead texting with the AI is not sent the next step until the chat has been quiet as long as the organization set: deferred to then. */
+  /**
+   * Whose texts are the lead's: this record's, and those of any other record in the office with the
+   * same number (two form fills that were never merged). A reply lands on one record only (the newest
+   * with the number), yet it is the same person: the "no reply yet" checks, the chat wait and the
+   * close-out all count it, so the older record never texts "no reply yet" in the middle of a chat (S10).
+   */
+  private async textsFrom(row: ClaimedEnrollment): Promise<Prisma.MessageWhereInput> {
+    const lead = await this.prisma.lead.findFirst({ where: { id: row.lead_id, orgId: row.organization_id }, select: { normalizedPhone: true } });
+    return lead?.normalizedPhone ? { lead: { orgId: row.organization_id, normalizedPhone: lead.normalizedPhone } } : { leadId: row.lead_id };
+  }
+
   private async chatBusy(row: ClaimedEnrollment, quietMs: number): Promise<boolean> {
     if (quietMs <= 0) return false;
     const lastReply = await this.prisma.message.findFirst({
-      where: { leadId: row.lead_id, channel: 'sms', direction: 'inbound' },
+      where: { ...(await this.textsFrom(row)), channel: 'sms', direction: 'inbound' },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
@@ -504,6 +539,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
   ): Promise<JourneyFacts & { callOpen: boolean; lastCallScored: boolean; lastCallEndedAt: Date | null }> {
     const since = new Date(row.enrolled_at);
     const holdFrom = new Date(Date.now() - CALL_HOLD_MAX_MS);
+    const from = await this.textsFrom(row);
     const [latest, queued, reply, lastStep] = await Promise.all([
       this.prisma.call.findFirst({
         where: { leadId: row.lead_id, createdAt: { gte: since } },
@@ -516,7 +552,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
         orderBy: { createdAt: 'desc' },
         select: { createdAt: true, payload: true },
       }),
-      this.prisma.message.findFirst({ where: { leadId: row.lead_id, channel: 'sms', direction: 'inbound', createdAt: { gte: since } }, select: { id: true } }),
+      this.prisma.message.findFirst({ where: { ...from, channel: 'sms', direction: 'inbound', createdAt: { gte: since } }, select: { id: true } }),
       this.prisma.leadEvent.findFirst({
         where: { leadId: row.lead_id, source: 'followup', type: { in: ['step_sent', 'step_skipped', 'step_failed'] }, createdAt: { gte: since } },
         orderBy: { createdAt: 'desc' },
@@ -524,7 +560,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       }),
     ]);
     const textedSinceLastCall = latest
-      ? (await this.prisma.message.findFirst({ where: { leadId: row.lead_id, channel: 'sms', direction: 'inbound', createdAt: { gte: latest.createdAt } }, select: { id: true } })) !== null
+      ? (await this.prisma.message.findFirst({ where: { ...from, channel: 'sms', direction: 'inbound', createdAt: { gte: latest.createdAt } }, select: { id: true } })) !== null
       : false;
     const live = !!latest && (latest.status === CallStatus.ringing || latest.status === CallStatus.in_progress) && latest.createdAt >= holdFrom;
     // A call we queued that has not been placed yet (waiting for a slot, quiet hours or the redial gap).
@@ -728,6 +764,12 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
           await this.optOuts.optOut(row.organization_id, { leadId: row.lead_id }, { source: 'sms_send', reason, channel: 'sms' });
           return { kind: 'stopped' };
         }
+        // Telnyx refused the office's key (sms.service flagged it): nothing went out, so the step is not
+        // used up. It waits like any step of an office whose texts cannot go (sender-readiness.ts).
+        if (isTelnyxKeyRejected(error)) {
+          await this.followup.holdOnce(row.organization_id, row.lead_id, `${SENDER_HOLD} ${KEY_REJECTED_HOLD}`, 'followup', 'sms');
+          return { kind: 'retry', at: new Date(Date.now() + SETUP_RECHECK_MS) };
+        }
         const tries = isTransientSmsError(error) ? attempt : SMS_RETRY_DELAYS_MS.length;
         if (tries < SMS_RETRY_DELAYS_MS.length) {
           const wait = SMS_RETRY_DELAYS_MS[tries];
@@ -752,7 +794,9 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
           ...(step.voicemail && step.voicemail !== 'default' ? { voicemail: step.voicemail } : {}),
           ...(step.voicePrompt?.trim() ? { context: step.voicePrompt.trim() } : {}),
         },
-        { dedupeKey: `followup:${row.id}:${row.current_step}` },
+        // Keyed by the step's id: after an edit renumbers the steps, a later step that now has an
+        // earlier step's number is still a new call, not the finished job of that number.
+        { dedupeKey: `followup:${row.id}:${step.id ?? row.current_step}` },
       );
       this.state.quietly({ ...event, type: 'step_sent', reason: 'Call queued', payload: stepPayload(ctx, { attempt, idempotencyKey: key, condition, providerRef: jobId, ...resumedMark }) });
     } catch (error) {
@@ -824,7 +868,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
    */
   private async closeOut(row: ClaimedEnrollment, lead: LiveLead, markUnresponsive: boolean): Promise<void> {
     const journey = await this.journeyState(row);
-    if (journey.replied || journey.lastCall === CallDisposition.connected) {
+    if (journey.replied || journey.lastCall === CallDisposition.connected || (await this.talkedBeforeRejoin(row))) {
       await this.finish(row, EnrollmentStatus.completed, 'lead_responded');
       // A callback they asked for is already their next step.
       if (!callbackPending(lead)) await this.followup.flagForPerson(row.lead_id, ANSWERED_REVIEW);
@@ -843,6 +887,27 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       if (!(await this.finish(row, EnrollmentStatus.completed, 'exhausted', tx))) return;
       await this.state.move(row.lead_id, LeadStatus.unresponsive, { source: 'followup', reason, data: { lostReason: reason } }, tx);
     });
+  }
+
+  /**
+   * This enrolment carries on one of the same sequence that stopped because the lead talked or asked
+   * for a callback (it rejoined where it had got to): the lead responded on this sequence, even if
+   * nothing since did. Without this the close-out counts only from the rejoin and calls them unresponsive.
+   */
+  private async talkedBeforeRejoin(row: ClaimedEnrollment): Promise<boolean> {
+    const joined = new Date(row.enrolled_at).getTime();
+    const earlier = await this.prisma.sequenceEnrollment.findFirst({
+      where: {
+        leadId: row.lead_id,
+        sequenceId: row.sequence_id,
+        id: { not: row.id },
+        status: EnrollmentStatus.stopped,
+        stoppedReason: { in: ['lead_talked', 'callback_requested'] },
+        stoppedAt: { gte: new Date(joined - RESUME_WITHIN_MS), lte: new Date(joined + 60_000) },
+      },
+      select: { id: true },
+    });
+    return earlier !== null;
   }
 
   /**

@@ -204,6 +204,12 @@ export function historyItem(e: LeadEventRow, when: WhenFormatter = defaultWhen):
       const n = stepNumber(p);
       return item(e, `Started ${sequence}${p.resumed && n ? `, picking up at step ${n}` : ''}`, 'scheduled');
     }
+    // The owner changed the sequence's days: the step this lead waits for moved to its new day.
+    case 'sequence_rescheduled': {
+      const n = stepNumber(p);
+      const at = typeof p.at === 'string' && !Number.isNaN(Date.parse(p.at)) ? when(p.at) : null;
+      return item(e, `${sequence}: ${n ? `step ${n}` : 'next step'} moved${at ? ` to ${at}` : ''}`, 'scheduled');
+    }
     case 'sequence_paused':
       return item(e, `${sequence} paused`, 'waiting');
     case 'sequence_resumed':

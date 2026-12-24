@@ -29,11 +29,12 @@ describe('ActivityService call row', () => {
     };
     const slots = { extend: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
     const state = { quietly: vi.fn(), move: vi.fn(async (..._a: unknown[]) => ({ moved: true, from: 'contacting' })) };
-    const service = new ActivityService(prisma as any, {} as any, {} as any, {} as any, slots as any, { get: vi.fn() } as any, state as any, {} as any, {} as any, { get: vi.fn(async () => []) } as any);
+    const followup = { retryFailedCallSoon: vi.fn(async () => true) };
+    const service = new ActivityService(prisma as any, {} as any, {} as any, {} as any, slots as any, { get: vi.fn() } as any, state as any, {} as any, {} as any, { get: vi.fn(async () => []) } as any, followup as any);
     const attach = vi.fn(async () => undefined);
     (service as any).attach = attach;
     (service as any).prepareAttach = vi.fn(async () => ({ apiKey: 'KEY', assistantId: 'a-1' }));
-    return { service, prisma, tx, state, attach };
+    return { service, prisma, tx, state, attach, followup };
   };
 
   it('an answered event goes live only from dialing, and attaches the assistant then', async () => {
@@ -67,6 +68,17 @@ describe('ActivityService call row', () => {
     const s = make({ status: 'ringing', started_at: null, disposition: null });
     await s.service.onCallHangup('cc-1', { hangup_cause: 'timeout' });
     expect(s.tx.call.update).toHaveBeenCalledWith({ where: { id: 'call-1' }, data: expect.objectContaining({ status: 'no_answer', disposition: 'no_answer' }) });
+  });
+
+  it('a sequence call the carrier dropped is retried in minutes, not when the next step comes due (S3)', async () => {
+    const failed = make({ status: 'ringing', started_at: null, disposition: null });
+    await failed.service.onCallHangup('cc-1', { hangup_cause: 'unspecified', sip_hangup_cause: '503' });
+    expect(failed.tx.call.update).toHaveBeenCalledWith({ where: { id: 'call-1' }, data: expect.objectContaining({ disposition: 'failed' }) });
+    expect(failed.followup.retryFailedCallSoon).toHaveBeenCalledWith('org-1', 'lead-1');
+
+    const missed = make({ status: 'ringing', started_at: null, disposition: null });
+    await missed.service.onCallHangup('cc-1', { hangup_cause: 'timeout' });
+    expect(missed.followup.retryFailedCallSoon).not.toHaveBeenCalled();
   });
 
   it('says whether this hang-up was the one that ended the call, so what follows a call runs once', async () => {

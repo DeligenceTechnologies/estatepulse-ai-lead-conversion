@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { IntegrationProvider, IntegrationStatus, Prisma, type Integration } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '@/common/errors/app-error';
@@ -7,6 +7,7 @@ import { ConnectionAlertService } from '@/common/service/connection-alert.servic
 import { SecretBoxService } from '@/common/service/secret-box.service';
 import { aad } from '@/common/utils/crypto';
 import { normalizePhone } from './phone';
+import { isTelnyxKeyRejected, telnyx } from './telnyx-api';
 
 const TELNYX_API = 'https://api.telnyx.com/v2';
 
@@ -65,6 +66,8 @@ export interface TelnyxAccount {
 const PROVIDER = IntegrationProvider.telnyx;
 /** integrations.last_error_code while Telnyx is refusing the active key; latches the owners' alert. */
 const KEY_REJECTED = 'TELNYX_KEY_REJECTED';
+/** How often a refused key is tried again (recheckRejectedKey). */
+export const KEY_RECHECK_MS = 15 * 60_000;
 const mask = (key: string): string => (key ? `${key.slice(0, 6)}…${key.slice(-4)}` : '');
 
 /**
@@ -75,6 +78,8 @@ const mask = (key: string): string => (key ? `${key.slice(0, 6)}…${key.slice(-
  */
 @Injectable()
 export class TelnyxCredentialsService {
+  private readonly logger = new Logger(TelnyxCredentialsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly secrets: SecretBoxService,
@@ -118,6 +123,32 @@ export class TelnyxCredentialsService {
       where: { orgId, provider: PROVIDER, status: IntegrationStatus.active, lastErrorCode: KEY_REJECTED },
       data: { lastErrorCode: null, lastErrorAt: null },
     });
+  }
+
+  /**
+   * The key was refused: at most once per KEY_RECHECK_MS per office, ask Telnyx with it again (a cheap
+   * read). True when it works now, and the flag is cleared, so held steps go on without anyone saving
+   * the key again. The check is claimed first (lastErrorAt moved on), so many runners ask Telnyx once.
+   */
+  async recheckRejectedKey(orgId: string): Promise<boolean> {
+    const row = await this.activeRow(orgId);
+    if (!row || row.lastErrorCode !== KEY_REJECTED) return false;
+    const claimed = await this.prisma.integration.updateMany({
+      where: { id: row.id, lastErrorCode: KEY_REJECTED, OR: [{ lastErrorAt: null }, { lastErrorAt: { lt: new Date(Date.now() - KEY_RECHECK_MS) } }] },
+      data: { lastErrorAt: new Date() },
+    });
+    if (claimed.count === 0) return false;
+    const creds = this.fromRow(row);
+    if (!creds.apiKey) return false;
+    try {
+      await telnyx(creds.apiKey, '/balance');
+    } catch (error) {
+      if (!isTelnyxKeyRejected(error)) this.logger.warn(`Telnyx key recheck for org ${orgId} did not answer: ${(error as Error).message}`);
+      return false;
+    }
+    await this.keyAccepted(orgId, creds);
+    this.logger.log(`Telnyx accepts the key of org ${orgId} again: held texts and calls go on`);
+    return true;
   }
 
   async isConnected(orgId: string): Promise<boolean> {
