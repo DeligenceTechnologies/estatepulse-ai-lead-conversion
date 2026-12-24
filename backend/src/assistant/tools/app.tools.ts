@@ -7,7 +7,7 @@ const SCREEN: Record<string, string> = {
   '/ai-settings': 'Call Assistant',
   '/settings?tab=telnyx': 'Call Assistant', // old path, still in saved links
   '/settings?tab=calendar': 'Settings > Calendar',
-  '/integrations': 'Lead Integrations',
+  '/integrations': 'Integrations',
 };
 
 export function appTools(apps: ConnectedAppsService): AssistantTool[] {

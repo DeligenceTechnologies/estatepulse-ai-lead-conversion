@@ -88,6 +88,7 @@ function setup(
         opts.memoryBlock && !sent ? { block: opts.memoryBlock, sent: { hash: 'm1', ids: ['mem-1'] } } : null,
       ),
     } as any,
+    { crmLine: vi.fn(async () => 'HubSpot holds the copy') } as any,
   );
   const events: AssistantEvent[] = [];
   const stream = { send: (e: AssistantEvent) => events.push(e) };
@@ -219,6 +220,12 @@ describe('AssistantService.send', () => {
     await owner.service.send(auth, { text: 'Give Kevin to Beth', threadId: 'thread-1' } as any, owner.stream as any);
     expect((owner.threads.append.mock.calls[0] as any[])[2].content[0].text).not.toContain('does not allow');
     expect((owner.threads.append.mock.calls[0] as any[])[2].content[0].text).not.toContain('plan does not include');
+  });
+
+  it('tells the model with every message how the CRM stands', async () => {
+    const s = setup();
+    await s.service.send(auth, { text: "Update Maria's phone in HubSpot", threadId: 'thread-1' } as any, s.stream as any);
+    expect((s.threads.append.mock.calls[0] as any[])[2].content[0].text).toContain('CRM: HubSpot holds the copy');
   });
 
   it("names the tools the office's plan does not include, apart from the role's", async () => {

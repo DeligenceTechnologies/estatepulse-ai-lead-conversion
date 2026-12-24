@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { ConsentStatus, LeadStatus, LeadTemperature } from '@prisma/client';
-import parsePhoneNumberFromString from 'libphonenumber-js';
 import { AuditService } from '@/audit/audit.service';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { EventsBus } from '@/events/events.bus';
 import { CONSENT_REVIEW_REASON } from './consent';
 import type { CreateLeadDto } from './dto/create-lead.dto';
+import { assertBudgetOrder, dialablePhone } from './lead-input';
 import { DUPLICATE_REASON } from './duplicates/duplicate-reasons';
 import { normalizeEmail } from './duplicates/identity';
 import { DuplicateScannerService } from './duplicates/duplicate-scanner.service';
@@ -37,24 +37,9 @@ export class ManualLeadService {
     if (!input.phone && !input.email) {
       throw new AppError('VALIDATION_ERROR', 'Enter a phone number or an email address.');
     }
-    if (input.minBudget !== undefined && input.maxBudget !== undefined && input.minBudget > input.maxBudget) {
-      throw new AppError('VALIDATION_ERROR', 'Budget min cannot be more than budget max.');
-    }
+    assertBudgetOrder(input.minBudget, input.maxBudget);
 
-    let normalizedPhone: string | null = null;
-    if (input.phone) {
-      // No country is assumed from the digits: the same ten digits are a valid number in
-      // dozens of countries, and a wrong guess is a lead nobody can reach. Here there is a
-      // person at the form, so ask them for the code instead of flagging it for later.
-      const parsed = parsePhoneNumberFromString(input.phone);
-      if (!parsed?.isValid()) {
-        throw new AppError(
-          'VALIDATION_ERROR',
-          `"${input.phone}" is not a phone number we can dial. Start with the country code, e.g. +1 512 555 0100.`,
-        );
-      }
-      normalizedPhone = parsed.number;
-    }
+    const normalizedPhone = input.phone ? dialablePhone(input.phone) : null;
     const normalizedEmail = normalizeEmail(input.email);
 
     // Someone who asked not to be contacted stays that way, however they come back in.

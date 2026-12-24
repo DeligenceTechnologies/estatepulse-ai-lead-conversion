@@ -12,7 +12,7 @@ import type { MemoryOffer, SentMemory } from './my-memory';
  */
 
 /** Where an owner edits the facts, named the way the app names it. */
-export const KNOWLEDGE_SCREEN = 'AI Agent > Tools & data > Knowledge';
+export const KNOWLEDGE_SCREEN = 'Call Assistant > Tools & data > Knowledge';
 
 /** What a chat was last sent: the facts' fingerprint, and their titles in order for the [O1] refs. */
 export interface SentKnowledge {

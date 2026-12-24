@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { AuthContext } from '@/auth/auth.types';
 import { PERMISSIONS } from '@/role/permissions';
+import { SYSTEM_PROMPT } from '../assistant.prompt';
 import { ToolRegistry, toolSpecs } from './tool-registry.service';
 
 /** The real catalog, built with stand-in services: no tool calls a service until it runs. */
@@ -22,6 +23,14 @@ describe('ToolRegistry: one tool list for everyone', () => {
     expect(names.length).toBeGreaterThan(0);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual([...names].sort((a, b) => (a < b ? -1 : 1)));
+  });
+
+  it('the system prompt names only tools that exist, so the model is never told to call a removed one', () => {
+    const tools = registry();
+    // Everything_written_like_this, except the names of the blocks a message carries.
+    const named = [...new Set(SYSTEM_PROMPT.replace(/<\w+>/g, '').match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [])];
+    expect(named.length).toBeGreaterThan(10);
+    expect(named.filter((n) => !tools.get(n))).toEqual([]);
   });
 
   it('gives the same bytes whatever order the tools were registered in', () => {

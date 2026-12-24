@@ -242,7 +242,7 @@ describe('lead tools: cards', () => {
     ]);
     const created = await s.tools.lead_create.preview(
       { auth: owner, refs: s.refs },
-      { firstName: 'Ana', phone: '5125550199', minBudget: 300000, maxBudget: 500000, consent: false, startOutreach: false },
+      { firstName: 'Ana', phone: '+15125550199', minBudget: 300000, maxBudget: 500000, consent: false, startOutreach: false },
     );
     expect(created.changes).toContainEqual({ field: 'Budget', from: null, to: '$300,000 – $500,000' });
   });
@@ -261,6 +261,19 @@ describe('lead tools: cards', () => {
     const error = await s.tools.lead_update.preview({ auth: owner, refs: s.refs }, { lead, firstName: 'Maria' }).catch((e: Error) => e);
     expect((error as Error).message).toMatch(/^Maria .*already has that first name, so there is nothing to change\.$/);
     expect((error as Error).message).not.toMatch(/lead_update|values|VALIDATION/);
+  });
+
+  it('refuses before the card what the save would refuse after it: a phone with no country code, a budget upside down, no way to reach them', async () => {
+    const s = setup({ lead: { ...leadRow, maxBudget: 400000 as never } });
+    const lead = await s.leadRefIssued();
+    const ctx = { auth: owner, refs: s.refs };
+    for (const bad of [{ phone: '512-555-0199' }, { minBudget: 500000 }, { phone: null, email: null }]) {
+      await expect(s.tools.lead_update.preview(ctx, { lead, ...bad })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    }
+    await expect(s.tools.lead_update.preview(ctx, { lead, phone: '+1 512 555 0199' })).resolves.toMatchObject({ changes: [{ field: 'Phone' }] });
+    const ana = { firstName: 'Ana', consent: false, startOutreach: false };
+    await expect(s.tools.lead_create.preview(ctx, { ...ana, phone: '512-555-0199' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(s.tools.lead_create.preview(ctx, { ...ana, email: 'a@x.test', minBudget: 5, maxBudget: 1 })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 
   it('a new lead needs a phone or an email', async () => {

@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import parsePhoneNumberFromString from 'libphonenumber-js';
 import type { AuthContext } from '@/auth/auth.types';
 import { AuditService } from '@/audit/audit.service';
 import { AppError } from '@/common/errors/app-error';
@@ -8,6 +7,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { EventsBus } from '@/events/events.bus';
 import { startsDoNotContact } from './contact-suppression';
 import type { UpdateLeadDto } from './dto/update-lead.dto';
+import { assertBudgetOrder, assertReachable, dialablePhone } from './lead-input';
 import { OUTSIDE_CONSENT_REVIEW, visibleLeads } from './lead-scope';
 import { LeadStateService } from './lead-state.service';
 import { DuplicateScannerService } from './duplicates/duplicate-scanner.service';
@@ -99,12 +99,8 @@ export class LeadEditService {
       const changed = this.diff(lead, next);
       if (Object.keys(changed).length === 0) return { changed: {}, becameDoNotContact: false, phoneChanged: false };
 
-      if (!next.phone && !next.email) {
-        throw new AppError('VALIDATION_ERROR', 'A lead needs a phone number or an email address.');
-      }
-      if (next.minBudget !== null && next.maxBudget !== null && next.minBudget > next.maxBudget) {
-        throw new AppError('VALIDATION_ERROR', 'Budget min cannot be more than budget max.');
-      }
+      assertReachable(next.phone as string | null, next.email as string | null);
+      assertBudgetOrder(next.minBudget as number | null, next.maxBudget as number | null);
 
       const data: Prisma.LeadUpdateInput = {};
       for (const field of Object.keys(changed) as Field[]) Object.assign(data, { [field]: next[field] });
@@ -115,7 +111,7 @@ export class LeadEditService {
       let normalizedEmail = lead.normalizedEmail;
 
       if (phoneChanged) {
-        normalizedPhone = next.phone ? this.dialable(next.phone as string) : null;
+        normalizedPhone = next.phone ? dialablePhone(next.phone as string) : null;
         data.normalizedPhone = normalizedPhone;
         data.phoneValid = Boolean(normalizedPhone);
       }
@@ -218,20 +214,5 @@ export class LeadEditService {
       if (before !== next[field]) changed[field] = [before, next[field]];
     }
     return changed;
-  }
-
-  /**
-   * E.164, or a validation error. No country is assumed from the digits: the same ten digits are
-   * a valid number in dozens of countries, and a wrong guess is a lead nobody can reach.
-   */
-  private dialable(phone: string): string {
-    const parsed = parsePhoneNumberFromString(phone);
-    if (!parsed?.isValid()) {
-      throw new AppError(
-        'VALIDATION_ERROR',
-        `"${phone}" is not a phone number we can dial. Start with the country code, e.g. +1 512 555 0100.`,
-      );
-    }
-    return parsed.number;
   }
 }

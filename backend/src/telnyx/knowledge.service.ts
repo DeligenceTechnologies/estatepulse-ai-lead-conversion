@@ -87,7 +87,7 @@ export class KnowledgeService {
     const entry = knowledgeEntry(raw);
     if (!entry) throw new AppError('VALIDATION_ERROR', 'A fact needs a title and an answer.');
     const result = withEntry(await this.get(orgId), entry);
-    if (!result.next) throw new AppError('CONFLICT', `${result.reason} Edit the list in AI Agent > Tools & data > Knowledge.`);
+    if (!result.next) throw new AppError('CONFLICT', `${result.reason} Edit the list in Call Assistant > Tools & data > Knowledge.`);
     return { entry, replaced: result.replaced, next: result.next };
   }
 

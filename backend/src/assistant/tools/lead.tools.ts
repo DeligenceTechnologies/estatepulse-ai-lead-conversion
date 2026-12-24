@@ -5,6 +5,8 @@ import type { GuardedPrisma } from '@/common/prisma/prisma.service';
 import type { LeadAssignmentService } from '@/lead/lead-assignment.service';
 import type { LeadEditService } from '@/lead/lead-edit.service';
 import type { LeadReviewService } from '@/lead/lead-review.service';
+import { CONSENT_REVIEW_REASON } from '@/lead/consent';
+import { assertBudgetOrder, assertReachable, dialablePhone } from '@/lead/lead-input';
 import { INACTIVE_STATUSES } from '@/lead/lead-status';
 import { LEAD_TAKER_ROLE_WHERE, canReadAllLeads, fullName } from '@/lead/lead-scope';
 import { liveReviewReasons } from '@/lead/review-reasons';
@@ -354,6 +356,14 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
           if (from !== to) changes.push({ field: FIELD_LABEL[field], from, to });
         }
         if (changes.length === 0) throw new AppError('VALIDATION_ERROR', `${fullName(lead.firstName, lead.lastName, 'This lead')} already has ${changesAsked(input)}, so there is nothing to change.`);
+        // Everything the save would refuse is refused here, before the user is asked to approve it.
+        if (lead.reviewReasons.includes(CONSENT_REVIEW_REASON)) {
+          throw new AppError('CONFLICT', `${fullName(lead.firstName, lead.lastName, 'This lead')} is waiting in Consent Review. Confirm or reject it there first, then edit it.`);
+        }
+        const after = <T>(asked: T | undefined, now: T): T => (asked === undefined ? now : asked);
+        assertReachable(after(input.phone, lead.phone), after(input.email, lead.email));
+        assertBudgetOrder(after(input.minBudget, lead.minBudget === null ? null : Number(lead.minBudget)), after(input.maxBudget, lead.maxBudget === null ? null : Number(lead.maxBudget)));
+        if (input.phone && input.phone !== lead.phone) dialablePhone(input.phone);
         return {
           title: `Update ${fullName(lead.firstName, lead.lastName, 'lead')}`,
           changes,
@@ -411,7 +421,9 @@ export function leadTools({ prisma, edits, assignments, manualLeads, reviews }: 
       permissions: [PERMISSIONS.LEAD_CREATE],
       input: leadCreateInput,
       async preview(_ctx, input) {
-        if (!input.phone && !input.email) throw new AppError('VALIDATION_ERROR', 'A lead needs a phone number or an email address.');
+        assertReachable(input.phone, input.email);
+        if (input.phone) dialablePhone(input.phone);
+        assertBudgetOrder(input.minBudget, input.maxBudget);
         const rows: [string, unknown][] = [
           ['Name', fullName(input.firstName, input.lastName)],
           ['Phone', input.phone],

@@ -7,6 +7,9 @@ import { PERMISSIONS } from '@/role/permissions';
 import { AdapterRegistry } from '../adapters/adapter.registry';
 import { CAL_COM_PROVIDER } from '../adapters/cal-com/cal-com.adapter';
 import { CALENDLY_PROVIDER } from '../adapters/calendly/calendly.adapter';
+import { FOLLOW_UP_BOSS_PROVIDER } from '../adapters/follow-up-boss/follow-up-boss.adapter';
+import { PRIMARY_FIELDS } from '../primary/primary-fields';
+import { readTarget } from '../primary/primary-sync.service';
 
 /** connected: working. needs_reconnect: the app stopped accepting us; someone has to sign in again. error: it fails for another reason. syncing: a sync is running now. */
 export type AppState = 'connected' | 'needs_reconnect' | 'error' | 'syncing';
@@ -34,6 +37,13 @@ export interface ConnectedAppsDTO {
   canReconnect: boolean;
 }
 
+/** Where a copied change shows in each CRM: the app's own fields are never written over (adapters' *.primary.ts). */
+const COPY_SHOWS_IN: Record<string, string> = {
+  hubspot: 'They show on the contact in the fields whose names start with "RealtyVA"; HubSpot\'s own name, email and phone fields are not changed.',
+  [FOLLOW_UP_BOSS_PROVIDER]: 'They show on the person in the fields whose names start with "RealtyVA"; Follow Up Boss\'s own name, email and phone fields are not changed.',
+  airtable: 'They show in the table RealtyVA made there ("RealtyVA Leads"); the office\'s other tables are not changed.',
+};
+
 const TELNYX_IMPACT = 'AI calls and text messages to leads are failing.';
 const CALENDAR_IMPACT = 'Leads cannot book meetings, and meetings are not syncing.';
 const CALENDAR_LABEL: Record<CalendarProvider, string> = { calendly: 'Calendly', cal: 'Cal.com' };
@@ -59,6 +69,47 @@ export class ConnectedAppsService {
   /** The name a provider shows under ("HubSpot"); its Nango name when no adapter claims it. */
   labelOf(provider: string): string {
     return this.adapters.get(provider)?.displayName ?? provider;
+  }
+
+  /**
+   * The office's CRMs (the apps that can hold a copy of its leads) in one line for the assistant:
+   * which are connected, and whether a change to a lead here reaches one of them (primary sync).
+   */
+  async crmLine(orgId: string): Promise<string> {
+    const crms = this.adapters.all().filter((a) => a.primary).map((a) => a.provider);
+    const rows = await this.prisma.integrationConnection.findMany({
+      where: { orgId, provider: { in: crms }, status: { not: 'disconnected' } },
+      orderBy: { createdAt: 'asc' },
+      select: { provider: true, status: true, primarySync: true, primaryTarget: true, primaryError: true },
+    });
+    if (!rows.length) return 'none connected; nothing is copied to a CRM.';
+
+    const parts: string[] = [];
+    const primary = rows.find((r) => r.primarySync);
+    if (primary) {
+      const app = this.labelOf(primary.provider);
+      const target = readTarget(primary.primaryTarget);
+      if (primary.status !== 'connected') {
+        parts.push(`${app} holds the copy of the office's leads, but copying has stopped: ${app} has to be reconnected on Integrations. Changes made meanwhile are copied after that.`);
+      } else if (primary.primaryError || !target) {
+        const reason = (primary.primaryError ?? 'its settings are missing').replace(/\s+/g, ' ').replace(/[.\s]+$/, '');
+        parts.push(`${app} holds the copy of the office's leads, but copying has stopped: ${reason}. An owner can fix it on the Primary sync card of Integrations.`);
+      } else {
+        const left = PRIMARY_FIELDS.filter((f) => !f.tableOnly && !target.keys.includes(f.key)).map((f) => f.label);
+        parts.push(
+          `${app} holds the copy of the office's leads: changes to approved leads in RealtyVA are copied there by themselves, usually within a minute. ${COPY_SHOWS_IN[primary.provider] ?? ''}`.trim() +
+            (left.length ? ` Not copied, by the office's choice: ${left.join(', ')}.` : ''),
+        );
+      }
+    }
+    const others = [...new Set(rows.filter((r) => r !== primary && r.provider !== primary?.provider).map((r) => this.labelOf(r.provider)))];
+    if (others.length) {
+      parts.push(
+        `${others.join(', ')}: connected to bring leads in only; changes made in RealtyVA are not copied there.` +
+          (primary ? '' : ' An owner can turn copying on with the Primary sync card of Integrations.'),
+      );
+    }
+    return parts.join(' ');
   }
 
   async list(auth: AuthContext): Promise<ConnectedAppsDTO> {

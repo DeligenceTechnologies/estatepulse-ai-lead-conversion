@@ -26,7 +26,7 @@ const IMPORTED = 'Imported from a file — awaiting owner approval';
 
 let orgId: string;
 let userId: string;
-const auth = () => ({ organizationId: orgId, userId }) as any;
+const auth = () => ({ organizationId: orgId, userId, permissions: ['lead.view', 'lead.view_all', 'duplicate.view', 'duplicate.merge'] }) as any;
 
 async function lead(name: string, n: number, opts: { reasons: string[]; held: boolean }) {
   const phone = `+1512555${String(n).padStart(4, '0')}`;

@@ -66,7 +66,7 @@ export class MailboxService {
    */
   async pick(auth: AuthContext, address?: string | null): Promise<Mailbox> {
     const all = await this.mailboxes(auth);
-    if (!all.length) throw new AppError('NOT_FOUND', 'No email account is connected for this user. Connect Gmail on the Lead Integrations page first.');
+    if (!all.length) throw new AppError('NOT_FOUND', 'No email account is connected for this user. Connect Gmail on the Integrations page first.');
     let chosen = all;
     if (address) {
       chosen = all.filter((m) => m.address === address.trim().toLowerCase());
@@ -104,7 +104,7 @@ export class MailboxService {
 
   private async open(orgId: string, m: MailboxRow): Promise<Mailbox> {
     if (m.status === 'reauth_required') {
-      throw new AppError('CONFLICT', `Gmail access for ${m.address} has expired. Reconnect it on the Lead Integrations page.`);
+      throw new AppError('CONFLICT', `Gmail access for ${m.address} has expired. Reconnect it on the Integrations page.`);
     }
     if (!this.nango.configured) throw new AppError('UPSTREAM_ERROR', 'Integrations are not configured on this server.');
     const row = await this.prisma.integrationConnection.findUniqueOrThrow({ where: { id: m.connectionId }, select: { providerConfigKey: true, nangoConnectionId: true } });

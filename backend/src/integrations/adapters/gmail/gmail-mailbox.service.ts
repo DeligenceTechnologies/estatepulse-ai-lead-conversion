@@ -193,7 +193,7 @@ export class GmailMailboxService {
   /** Gmail's refusals in words the user can act on. Never a raw response body. */
   private explain(error: unknown, opts: { sending?: boolean } = {}): unknown {
     if (!(error instanceof NangoError)) return error;
-    if (error.kind === 'REAUTH') return new AppError('CONFLICT', 'Gmail access has expired. Reconnect Gmail on the Lead Integrations page.');
+    if (error.kind === 'REAUTH') return new AppError('CONFLICT', 'Gmail access has expired. Reconnect Gmail on the Integrations page.');
     if (error.kind === 'RATE_LIMITED') return new AppError('RATE_LIMITED', 'Gmail asked to slow down. Try again in a minute.');
     if (error.kind === 'UNAVAILABLE') return new AppError('UPSTREAM_ERROR', 'Gmail is not answering right now. Try again shortly.');
     if (error.kind === 'REJECTED' && error.status === 403) {
@@ -204,7 +204,7 @@ export class GmailMailboxService {
       this.logger.warn(`Gmail refused a request (403): ${detail.slice(0, 200) || 'no detail'}`);
       return new AppError(
         'FORBIDDEN',
-        opts.sending ? 'Gmail did not allow sending. Reconnect Gmail on the Lead Integrations page and allow RealtyVA to send email.' : 'Gmail refused access. Reconnect Gmail on the Lead Integrations page.',
+        opts.sending ? 'Gmail did not allow sending. Reconnect Gmail on the Integrations page and allow RealtyVA to send email.' : 'Gmail refused access. Reconnect Gmail on the Integrations page.',
       );
     }
     if (error.kind === 'REJECTED' && error.status === 400) return new AppError('VALIDATION_ERROR', 'Gmail did not accept that request. Check the search or the addresses.');

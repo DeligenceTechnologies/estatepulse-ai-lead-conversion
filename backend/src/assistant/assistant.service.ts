@@ -7,6 +7,7 @@ import { EntitlementService } from '@/billing/entitlements/entitlement.service';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { fullName } from '@/lead/lead-scope';
+import { ConnectedAppsService } from '@/integrations/connected-apps/connected-apps.service';
 import { PERMISSIONS } from '@/role/permissions';
 import { AssistantActionService } from './assistant-action.service';
 import { AssistantCompactor } from './assistant-compaction.service';
@@ -53,6 +54,7 @@ export class AssistantService {
     private readonly registry: ToolRegistry,
     private readonly compactor: AssistantCompactor,
     private readonly memory: AssistantMemoryService,
+    private readonly apps: ConnectedAppsService,
     @Optional() private readonly platform?: AiPlatformService,
     @Optional() private readonly connection?: AiConnectionService,
   ) {}
@@ -122,6 +124,7 @@ export class AssistantService {
         screen: input.screen,
         deniedTools: denied.role,
         planTools: denied.plan,
+        crm: await this.apps.crmLine(auth.organizationId),
       });
       const once = await this.sentOnce(auth, thread.id);
       await this.threads.append(auth.organizationId, thread.id, {
