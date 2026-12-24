@@ -19,6 +19,8 @@ interface Props {
   state: LeadOutreachState | null;
   /** Called once the server has paused or resumed, so the modal reloads the flow and the state. */
   onChanged: () => void;
+  /** Leave out the "nothing to pause" note: the window offers a next step instead (Add to sequence). */
+  hideIdleNote?: boolean;
 }
 
 /**
@@ -28,7 +30,7 @@ interface Props {
  * Opening it asks the server what would change, so the person confirms the real effect: which
  * steps and sequences pause, or what restarts and what was lost during the pause.
  */
-export const OutreachPauseControl: React.FC<Props> = ({ leadId, state, onChanged }) => {
+export const OutreachPauseControl: React.FC<Props> = ({ leadId, state, onChanged, hideIdleNote }) => {
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<OutreachPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +102,7 @@ export const OutreachPauseControl: React.FC<Props> = ({ leadId, state, onChanged
   }
   // Only a button that would do something: nothing to pause (booked, closed, strategy over) or nothing to restart shows why instead.
   const offered = state.paused ? state.canResume !== false : state.canPause !== false;
-  if (!offered) return <OutreachIdleNote note={state.note ?? null} />;
+  if (!offered) return hideIdleNote ? null : <OutreachIdleNote note={state.note ?? null} />;
 
   const confirm = async (): Promise<void> => {
     setSaving(true);

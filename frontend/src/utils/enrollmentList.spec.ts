@@ -11,7 +11,7 @@ import {
   sequenceOf,
   statusLine,
 } from './enrollmentList';
-import type { Enrollment } from './sequencesApi';
+import { liveSaveMessage, readinessNotice, type Enrollment, type SenderBlock } from './sequencesApi';
 
 const row = (over: Partial<Enrollment> = {}): Enrollment => ({
   id: 'e1',
@@ -178,5 +178,71 @@ describe('phone and sequence', () => {
   it('a running row of a sequence that is switched off reads On hold, not due', () => {
     const line = statusLine({ status: 'active', currentStep: 2, awaitingReply: false, nextActionAt: '2026-01-01T00:00:00Z', stoppedReason: null, lastError: null }, Date.parse('2026-01-02T00:00:00Z'), true);
     expect(line).toEqual({ label: 'On hold', tone: 'paused', detail: 'The sequence is switched off' });
+  });
+});
+
+describe('a running lead whose next step cannot go out (blocked)', () => {
+  const NOW = Date.parse('2026-12-23T12:00:00Z');
+  const due = '2026-12-25T12:00:00Z';
+
+  it('says Blocked and why from the day it joined, not Running', () => {
+    const line = statusLine(row({ status: 'active', phase: 'blocked', blockedReason: 'Waiting for the AI assistant: attach one in Call Assistant', nextActionAt: due, currentStep: 1 }), NOW);
+    expect(line.label).toBe('Blocked');
+    expect(line.tone).toBe('paused');
+    expect(line.detail).toBe('Waiting for the AI assistant: attach one in Call Assistant');
+    expect(line.title).toMatch(/^Waiting for the AI assistant: attach one in Call Assistant Step 1 is due in 2 days \(.*\)\.$/);
+  });
+
+  it('a switched-off sequence still reads On hold first', () => {
+    expect(statusLine(row({ status: 'active', phase: 'blocked', blockedReason: 'x', nextActionAt: due }), NOW, true).label).toBe('On hold');
+  });
+
+  it('without a blocker the row stays Running with its countdown', () => {
+    expect(statusLine(row({ status: 'active', phase: 'scheduled', nextActionAt: due, currentStep: 1 }), NOW)).toMatchObject({ label: 'Running', detail: 'Step 1 in 2 days' });
+  });
+});
+
+describe('readinessNotice: the Follow-ups banner', () => {
+  const block = (code: SenderBlock['code'], reason = '') => ({ code, reason });
+
+  it('nothing when texts and calls can both go', () => {
+    expect(readinessNotice({ sms: null, voice: null })).toBeNull();
+    expect(readinessNotice(null)).toBeNull();
+  });
+
+  it('no AI assistant: calls wait, texts still go, fixed in Call Assistant', () => {
+    expect(readinessNotice({ sms: null, voice: block('no_assistant') })).toEqual({
+      text: expect.stringMatching(/^AI calls can’t go out: no AI assistant is attached/),
+      fix: 'ai_settings',
+    });
+  });
+
+  it('no number or no Telnyx: both wait', () => {
+    expect(readinessNotice({ sms: block('no_number'), voice: block('no_number') })?.text).toMatch(/no phone number is connected/);
+    expect(readinessNotice({ sms: block('no_account'), voice: block('no_account') })?.text).toMatch(/Telnyx isn’t connected/);
+    expect(readinessNotice({ sms: block('key_rejected'), voice: block('key_rejected') })).toMatchObject({ text: expect.stringMatching(/refused your API key.*no step is used up/), fix: 'ai_settings' });
+  });
+
+  it('a trial that ended points to Plans & Billing; a suspension has nothing to click', () => {
+    expect(readinessNotice({ sms: block('org_on_hold', 'Waiting: the free trial has ended'), voice: null })?.fix).toBe('pricing');
+    expect(readinessNotice({ sms: block('org_on_hold', 'Waiting: the account is suspended'), voice: null })).toMatchObject({ fix: null, text: expect.stringMatching(/suspended/) });
+  });
+});
+
+describe('liveSaveMessage: saving a live sequence whose step days changed', () => {
+  it('says nothing about leads when none moved', () => {
+    expect(liveSaveMessage(null)).toBe('Saved. The live sequence uses your changes now.');
+    expect(liveSaveMessage({ moved: 0, now: 0 })).toBe('Saved. The live sequence uses your changes now.');
+  });
+
+  it('counts the leads already in it that move to the new days', () => {
+    expect(liveSaveMessage({ moved: 1, now: 0 })).toBe('Saved. 1 lead already in it moves to the new days.');
+    expect(liveSaveMessage({ moved: 3, now: 0 })).toBe('Saved. 3 leads already in it move to the new days.');
+  });
+
+  it('says when a new day has already passed, so the step goes at the next allowed time', () => {
+    expect(liveSaveMessage({ moved: 1, now: 1 })).toBe('Saved. 1 lead already in it moves to the new days. Its new day has passed, so it gets the step at the next allowed time.');
+    expect(liveSaveMessage({ moved: 4, now: 4 })).toMatch(/Their new day has passed, so they get the step at the next allowed time\.$/);
+    expect(liveSaveMessage({ moved: 4, now: 2 })).toBe('Saved. 4 leads already in it move to the new days. For 2 of them the new day has passed, so they get the step at the next allowed time.');
   });
 });

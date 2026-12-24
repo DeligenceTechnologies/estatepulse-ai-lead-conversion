@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditService } from '@/audit/audit.service';
 import { AppError } from '@/common/errors/app-error';
@@ -7,6 +7,7 @@ import type { IntegrationEnv } from '@/common/utils/interface';
 import { enqueueOutreach, fromSource, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf, type OutreachRequest, type OutreachSummary } from '@/outreach/schedule';
 import { countryRefusal } from '@/telnyx/destinations';
+import { FollowupService } from '@/followup/followup.service';
 import { RELEASABLE_LEAD } from './lead-scope';
 import { LeadStateService } from './lead-state.service';
 
@@ -22,6 +23,12 @@ export interface ReviewApprovals {
   skipped: number;
   /** Scheduling on: the batch the released leads were queued on, to be called now or at the chosen time. */
   outreach?: OutreachSummary;
+  /** Put back into the live follow-up sequence for their situation (their sequence had been taken away). */
+  rejoined?: number;
+  /** Of those, joined paused: their outreach is paused, so nothing goes until it is resumed. */
+  rejoinedPaused?: number;
+  /** Would have gone back into a sequence, but none is live for their situation (Follow-ups → Not in a sequence). */
+  noSequence?: number;
 }
 
 export interface ReviewApproval {
@@ -34,6 +41,12 @@ export interface ReviewApproval {
    * number is in a country the office does not contact; once the country is added, resuming starts it.
    */
   held: 'DO_NOT_CONTACT' | 'NO_DIALABLE_PHONE' | 'COUNTRY_NOT_CONTACTED' | 'NOT_RELEASABLE' | null;
+  /** Its sequence had been taken away (deleted, a country, failures, none for what it said): the sequence it went back into. */
+  rejoined?: string;
+  /** It went back in paused (its outreach is paused). */
+  rejoinedPaused?: boolean;
+  /** It would have gone back into a sequence, but none is live for its situation. */
+  noSequence?: true;
 }
 
 /**
@@ -43,11 +56,15 @@ export interface ReviewApproval {
  */
 @Injectable()
 export class LeadReviewService {
+  private readonly logger = new Logger(LeadReviewService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly state: LeadStateService,
     private readonly config: ConfigService<IntegrationEnv, true>,
+    // Optional for suites that only test the review itself; Nest always injects it.
+    private readonly followup?: FollowupService,
   ) {}
 
   /**
@@ -71,6 +88,9 @@ export class LeadReviewService {
         out.approved += 1;
         if (r.released) out.released += 1;
         if (r.held) out.held[r.held] = (out.held[r.held] ?? 0) + 1;
+        if (r.rejoined) out.rejoined = (out.rejoined ?? 0) + 1;
+        if (r.rejoinedPaused) out.rejoinedPaused = (out.rejoinedPaused ?? 0) + 1;
+        if (r.noSequence) out.noSequence = (out.noSequence ?? 0) + 1;
       } catch (error) {
         if (error instanceof AppError && (error.code === 'CONFLICT' || error.code === 'NOT_FOUND')) out.skipped += 1;
         else throw error;
@@ -159,6 +179,11 @@ export class LeadReviewService {
     const { lead, abroad, released } = result;
     // Saved on purpose: it waits in Leads → Saved only. One flagged mid-outreach was never paused, so nothing changes for it.
     if (saveOnly) return { released: false, saved: lead.automationPaused && !lead.dncStatus, held: null };
+    // Its follow-up sequence had been taken away (REJOIN_ON_APPROVE): approving puts it back in the
+    // live one for its situation, so "Approve" is never a dead end for a lead in Follow-up.
+    const back = await this.rejoin(orgId, leadId, lead.reviewReasons, userId);
+    if (back && 'sequenceName' in back) return { released: false, held: null, rejoined: back.sequenceName, ...(lead.automationPaused ? { rejoinedPaused: true } : {}) };
+    if (back) return { released: false, held: null, noSequence: true };
     // Not paused to begin with (flagged mid-outreach): there was nothing to hold back.
     if (released || !lead.automationPaused) return { released, held: null };
     return {
@@ -166,5 +191,16 @@ export class LeadReviewService {
       // Otherwise it was contacted already, closed, or an agent holds its chat.
       held: lead.dncStatus ? 'DO_NOT_CONTACT' : !lead.normalizedPhone ? 'NO_DIALABLE_PHONE' : abroad ? 'COUNTRY_NOT_CONTACTED' : 'NOT_RELEASABLE',
     };
+  }
+
+  /** The approval is already saved: a failure here is logged, and the lead is listed in Follow-ups → Not in a sequence. */
+  private async rejoin(orgId: string, leadId: string, reasons: readonly string[], userId: string) {
+    if (!this.followup) return null;
+    try {
+      return await this.followup.rejoinAfterReview(orgId, leadId, reasons, userId);
+    } catch (error) {
+      this.logger.error(`rejoin after review ${leadId}: ${(error as Error).message}`);
+      return null;
+    }
   }
 }

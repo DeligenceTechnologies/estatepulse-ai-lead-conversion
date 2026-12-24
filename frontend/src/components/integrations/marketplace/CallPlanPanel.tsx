@@ -12,6 +12,7 @@ import { Button } from '../../common/Button';
 import { Select } from '../../common/Select';
 import { withProgressLink } from '../../outreach/progressLink';
 import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem, type Launch } from '../../imports/OutreachPicker';
+import { SendLineNote, useNoSendLine } from '../../common/SendLineNote';
 
 const field = 'bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-2xs text-slate-100 focus:outline-none focus:border-emerald-600';
 const leads = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'lead' : 'leads'}`;
@@ -57,6 +58,9 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
   const [saved, setSaved] = useState<LaterLeads>(calling.later ?? 'review');
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState<null | 'launch' | 'later'>(null);
+  // Nothing can be sent yet (no phone line, a refused key, the office on hold): "call now" is not
+  // offered, a schedule or Save only still is. Same rule as approving and uploading.
+  const noLine = useNoSendLine(ready > 0 && canApprove);
 
   useEffect(() => {
     setLater(calling.later ?? 'call');
@@ -214,12 +218,14 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
               </div>
             )}
             {config && launch && <OutreachPicker config={config} value={launch} onChange={pick} title="What happens to them" allowSave />}
+            {noLine && <SendLineNote block={noLine} after="You can still schedule them or save them for later." />}
             {config === null && <p className="text-2xs text-slate-300">They are called right away, a few at a time, only inside each lead's calling hours.</p>}
             {calling.kind === 'list' && laterPicker(true)}
             {calling.kind === 'form' && !calling.capped && <p className="text-2xs text-slate-400">New responses to the form are called right away, with no approval.</p>}
             {checkLine}
             <div className="flex flex-wrap items-center justify-end gap-2">
               {mode === null && <span className="text-2xs text-slate-400 mr-auto">{PICK_FIRST}</span>}
+              {mode === 'now' && noLine && <span className="text-2xs text-amber-300/90 mr-auto">No phone line can call yet: schedule them or save them for later.</span>}
               <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setOpen(false)} title="They stay in All Leads → Needs review until you choose">
                 Not now
               </Button>
@@ -227,7 +233,7 @@ export const CallPlanPanel: React.FC<{ connection: IntegrationConnection; syncin
                 size="sm"
                 icon={mode === 'save' ? <Archive /> : <PhoneCall />}
                 loading={busy === 'launch'}
-                disabled={busy !== null || config === undefined || (launch !== null && launchProblem(launch) !== null)}
+                disabled={busy !== null || config === undefined || (launch !== null && launchProblem(launch) !== null) || (mode === 'now' && noLine !== null)}
                 onClick={() => void callThem()}
               >
                 {mode === 'scheduled'

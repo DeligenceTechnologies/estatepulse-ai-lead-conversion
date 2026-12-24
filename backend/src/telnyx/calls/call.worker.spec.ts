@@ -5,6 +5,7 @@ import { DEFAULT_LIMITS } from '@/followup/journey';
 import { CALLBACK_NEEDS_CONSENT_REVIEW, CALLBACK_NOT_PLACED_REVIEW } from '@/followup/followup.service';
 import { NumberNotAllowedError } from '../destinations';
 import { CallWorker, SEQUENCE_OFF_RECHECK_MS, isAmbiguousDialError, isCapacityError, isInvalidNumberError, isTransientDialError } from './call.worker';
+import { NO_ASSISTANT_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
 
 const ORG = 'org-1';
 const LEAD = 'lead-1';
@@ -49,6 +50,7 @@ function setup(
   const followup = {
     guardrailsFor: vi.fn().mockResolvedValue({ timeZone: 'UTC', quiet: undefined, skipDays: [], limits }),
     holdOnce: vi.fn(),
+    senderReadiness: vi.fn().mockResolvedValue({ sms: null, voice: null }),
     flagForPerson: vi.fn().mockResolvedValue(undefined),
     contactSlot: vi.fn().mockResolvedValue(overrides.contactSlot ?? { at: new Date(0), reason: null }),
   };
@@ -163,6 +165,17 @@ describe('CallWorker', () => {
   describe('a callback', () => {
     const AT = '2026-10-28T11:30:00.000Z';
     const callbackJob = (job: any) => ({ ...job, data: { ...job.data, source: 'callback', callbackAt: AT } });
+
+    it('the office on hold (suspended, or its trial ended): dropped with a history line, and a person is asked to call', async () => {
+      const { worker, job, voice, prisma, followup, state } = setup({ lead: { phone: '+1', status: 'follow_up', dncStatus: false, automationPaused: false, callbackAt: new Date(AT) } });
+      (prisma as any).organization = { findUnique: vi.fn().mockResolvedValue({ status: 'inactive' }) };
+      // Its own organization id: the hold is cached per organization.
+      const cb = { ...callbackJob(job), data: { ...callbackJob(job).data, orgId: 'org-on-hold' } };
+      await worker.process(cb, 'tok');
+      expect(voice.placeCall).not.toHaveBeenCalled();
+      expect(state.quietly).toHaveBeenCalledWith(expect.objectContaining({ type: 'call_dropped', reason: expect.stringContaining('suspended') }));
+      expect(followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_NOT_PLACED_REVIEW);
+    });
 
     it('dials a hot lead too: the AI promised the callback', async () => {
       const { worker, job, voice } = setup({ lead: { phone: '+1', status: 'interested', dncStatus: false, automationPaused: false, callbackAt: new Date(AT) } });
@@ -592,6 +605,14 @@ describe('CallWorker', () => {
     expect(activity.recordCallFailed).not.toHaveBeenCalled();
   });
 
+  it('waits, without recording a failed call, when Telnyx refuses the office key (F4)', async () => {
+    const { worker, job, slots, activity } = setup({ placeCall: () => Promise.reject(new Error('Telnyx POST /calls failed 401: {"errors":[{"code":"10009"}]}')) });
+    await expect(worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
+    expect(slots.release).toHaveBeenCalledWith(ORG, 'job-1');
+    expect(activity.recordCallFailed).not.toHaveBeenCalled();
+    expect(job.updateData).toHaveBeenLastCalledWith(expect.not.objectContaining({ dialing: expect.anything() }));
+  });
+
   it('frees the slot and waits when Telnyx is at capacity', async () => {
     const { worker, job, slots, activity } = setup({ placeCall: () => Promise.reject(new Error('Telnyx POST /calls failed 429: too many requests')) });
     await expect(worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
@@ -729,6 +750,24 @@ describe('callIntent', () => {
       await worker.process(job as any, 'tok');
       expect(activity.recordCallFailed).toHaveBeenCalled();
       expect(followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_NOT_PLACED_REVIEW);
+    });
+
+    it('with no AI assistant attached nothing is dialed: a strategy or sequence call waits, a callback goes to a person', async () => {
+      const block = { code: 'no_assistant', reason: NO_ASSISTANT_HOLD };
+      const waits = setup();
+      waits.followup.senderReadiness.mockResolvedValue({ sms: null, voice: block });
+      const before = Date.now();
+      await expect(waits.worker.process(waits.job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
+      expect(waits.voice.placeCall).not.toHaveBeenCalled();
+      expect(waits.followup.holdOnce).toHaveBeenCalledWith(ORG, LEAD, `Call held — ${NO_ASSISTANT_HOLD}`, 'call_worker', 'voice');
+      expect(waits.job.moveToDelayed.mock.calls[0][0]).toBeGreaterThanOrEqual(before + SETUP_RECHECK_MS);
+
+      const cb = setup({ lead: callbackLead });
+      cb.followup.senderReadiness.mockResolvedValue({ sms: null, voice: block });
+      cb.job.data = { orgId: ORG, leadId: LEAD, source: 'callback', callbackAt: callbackAt.toISOString() };
+      await cb.worker.process(cb.job as any, 'tok');
+      expect(cb.voice.placeCall).not.toHaveBeenCalled();
+      expect(cb.followup.flagForPerson).toHaveBeenCalledWith(LEAD, CALLBACK_NOT_PLACED_REVIEW);
     });
 
     it('a sequence or strategy call that fails is left to its sequence (it tries the call again itself)', async () => {

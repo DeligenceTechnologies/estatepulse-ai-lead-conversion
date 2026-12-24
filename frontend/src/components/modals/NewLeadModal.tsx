@@ -16,6 +16,7 @@ import { emailError, nameError, phoneError, toE164 } from '../../lib/validation'
 import { Select } from '../common/Select';
 import { SheetError, SheetModal, errorDetails, errorText, useConfirmClose } from '../common/SheetModal';
 import { Button } from '../common/Button';
+import { SendLineNote, useNoSendLine } from '../common/SendLineNote';
 
 interface CreateProps {
   mode?: 'create';
@@ -146,6 +147,12 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
   const [startOutreach, setStartOutreach] = useState(false);
+  // Nothing can be sent yet (no phone line, a refused key, the office on hold): "Start AI outreach now"
+  // would promise calls that only wait, so it is off with the reason (C8). The lead is still saved.
+  const noLine = useNoSendLine();
+  useEffect(() => {
+    if (noLine) setStartOutreach(false);
+  }, [noLine]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   // The contact field the last failed check was about, outlined in red until it is changed.
@@ -504,23 +511,26 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
                 <span className="block text-2xs text-slate-500">Said yes to calls and texts.</span>
               </span>
             </label>
-            <label className={`flex items-start gap-2.5 ${consent ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}>
+            <label className={`flex items-start gap-2.5 ${consent && !noLine ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}>
               <input
                 type="checkbox"
                 checked={startOutreach}
-                disabled={!consent}
+                disabled={!consent || noLine !== null}
                 onChange={(e) => setStartOutreach(e.target.checked)}
                 className="mt-0.5 w-4 h-4 accent-emerald-500 cursor-pointer disabled:cursor-not-allowed"
               />
               <span>
                 <span className="block text-xs font-semibold text-slate-200">Start AI outreach now</span>
                 <span className="block text-2xs text-slate-500">
-                  {consent
-                    ? 'AI calls them right away. Leave off to call yourself.'
-                    : 'Needs consent first.'}
+                  {noLine
+                    ? 'Not possible yet: see below. The lead is still saved.'
+                    : consent
+                      ? 'AI calls them right away. Leave off to call yourself.'
+                      : 'Needs consent first.'}
                 </span>
               </span>
             </label>
+            {noLine && <SendLineNote block={noLine} after="Then start outreach from the lead's page." />}
           </div>
         )}
         </div>

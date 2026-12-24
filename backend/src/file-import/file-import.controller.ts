@@ -14,10 +14,11 @@ import { FileImportEnabledGuard } from './file-import-enabled.guard';
 import { FileImportService, type UploadedFileLike } from './file-import.service';
 import type { ColumnMapping } from './import-rows';
 import { ImportReviewService } from './import-review.service';
+import { parseMatchPlan } from './import-matches';
 
 /** Hard ceiling on the request itself; the configured limit is checked with a friendlier message. */
 const UPLOAD_CEILING_BYTES = 20 * 1024 * 1024;
-const upload = () => FileInterceptor('file', { limits: { fileSize: UPLOAD_CEILING_BYTES, files: 1, fields: 6, fieldSize: 256 * 1024 } });
+const upload = () => FileInterceptor('file', { limits: { fileSize: UPLOAD_CEILING_BYTES, files: 1, fields: 7, fieldSize: 1024 * 1024 } });
 
 function parseJson(raw: string, field: string): unknown {
   try {
@@ -93,6 +94,7 @@ export class FileImportController {
       parseApproveRows(body.approveRows),
       body.onlyClean === '1',
       parseOutreach(body.outreach),
+      body.matches === undefined ? null : parseMatchPlan(parseJson(body.matches, 'matches')),
     );
   }
 

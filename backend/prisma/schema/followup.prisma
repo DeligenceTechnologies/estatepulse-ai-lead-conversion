@@ -15,6 +15,8 @@ model Sequence {
   closeOutUnresponsive Boolean           @default(true) @map("close_out_unresponsive")
   /// Goes up by one each time the steps are saved; every step a lead is sent records it (lead_events payload).
   version              Int               @default(1)
+  /// When it first went live. Turned off afterwards it is paused, not a draft, even if no lead ever joined.
+  launchedAt           DateTime?         @map("launched_at") @db.Timestamptz(6)
   createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 

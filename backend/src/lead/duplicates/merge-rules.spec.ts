@@ -1,6 +1,6 @@
 import { ConsentStatus, LeadStatus, Prisma } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
-import { type MergeLead, combineNotes, fillBlanks, mergeAnswers, pickSurvivor, resolveMerge, restoreFromSnapshot, snapshotForUndo } from './merge-rules';
+import { type MergeLead, combineNotes, fillBlanks, mergeAnswers, overwrites, pickSurvivor, resolveMerge, restoreFromSnapshot, snapshotForUndo } from './merge-rules';
 
 const base = (over: Partial<MergeLead>): MergeLead =>
   ({
@@ -153,5 +153,20 @@ describe('combineNotes', () => {
   it('one note stays as it is; two are joined within the limit', () => {
     expect(combineNotes(null, 'b')).toBe('b');
     expect(combineNotes('a'.repeat(10), 'b'.repeat(10), 15)).toHaveLength(15);
+  });
+});
+
+describe('overwrites', () => {
+  it('replaces only the chosen fields the file has, and says what each was', () => {
+    const out = overwrites(
+      { firstName: 'Sarah', phone: '+15125550106', location: 'Austin', maxBudget: 600000, motivation: null },
+      { firstName: 'Sara', phone: '+15125550199', location: '', maxBudget: 650000, motivation: 'Relocating' },
+      ['phone', 'location', 'maxBudget', 'motivation'],
+    );
+    expect(out.values).toEqual({ phone: '+15125550199', maxBudget: 650000 });
+    expect(out.changed).toEqual({ phone: { from: '+15125550106', to: '+15125550199' }, maxBudget: { from: '600000', to: '650000' } });
+  });
+  it('never erases with a blank cell and ignores a value that only differs in case', () => {
+    expect(overwrites({ location: 'Austin', firstName: 'ana' }, { location: '  ', firstName: 'Ana' }, ['location', 'firstName']).values).toEqual({});
   });
 });

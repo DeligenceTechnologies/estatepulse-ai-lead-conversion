@@ -180,6 +180,44 @@ export class LeadImporterService {
       bedrooms: record.bedrooms ?? null,
     };
 
+    const submission = {
+      orgId: target.orgId,
+      leadSourceId: target.leadSourceId,
+      sourceName: target.sourceName,
+      channel: target.channel,
+      normalizedPhone,
+      normalizedEmail,
+      values,
+      customFields: record.customFields,
+      submittedAt: now,
+      actor: { type: 'system' as const },
+    };
+
+    // The same row or record as before, now with a number that can be dialled where the old one
+    // could not (the sheet fixed: "+1" added). It is that lead's phone, fixed: never a second lead,
+    // even with no email to match on. Not when another lead already has the number (it is theirs).
+    if (prior?.leadId && normalizedPhone && rawPhone) {
+      const [linked, taken] = await Promise.all([
+        this.prisma.lead.findFirst({
+          where: { id: prior.leadId, orgId: target.orgId, mergedIntoId: null, normalizedPhone: null, NOT: { phone: null } },
+          select: { id: true },
+        }),
+        this.prisma.lead.count({ where: { orgId: target.orgId, normalizedPhone, mergedIntoId: null } }),
+      ]);
+      if (linked && taken === 0) {
+        await this.prisma.$transaction(
+          async (tx) => {
+            await this.intake.lock(tx, target.orgId, normalizedPhone, normalizedEmail);
+            // A connection that calls new contacts calls this one too, now that it can be called.
+            await this.intake.attach(tx, linked.id, 'record', { ...submission, releaseHeld: policy === 'call' });
+          },
+          { timeout: 20_000 },
+        );
+        await this.remember(target, record, hash, linked.id);
+        return { outcome: 'attached', leadId: linked.id };
+      }
+    }
+
     const result = await this.intake.intake(
       {
         orgId: target.orgId,

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TelnyxModule } from '@/telnyx/telnyx.module';
+import { FollowupModule } from '@/followup/followup.module';
 import { ConsentReviewController } from './consent-review.controller';
 import { ConsentReviewService } from './consent-review.service';
 import { DashboardController } from './dashboard.controller';
@@ -16,7 +17,8 @@ import { LeadOutreachStartService } from './lead-outreach-start.service';
 import { ManualLeadService } from './manual-lead.service';
 
 @Module({
-  imports: [TelnyxModule],
+  // FollowupModule: approving a lead whose sequence was taken away puts it back (LeadReviewService).
+  imports: [TelnyxModule, FollowupModule],
   controllers: [ConsentReviewController, LeadsController, LeadNotesController, DashboardController, DuplicatesController],
   providers: [ConsentReviewService, LeadAssignmentService, LeadAssignmentNotifier, ManualLeadService, LeadTimezoneService, LeadReviewService, LeadEditService, LeadNotesService, LeadOutreachStartService],
   exports: [LeadAssignmentService, LeadEditService, ManualLeadService, LeadReviewService, LeadNotesService],

@@ -6,6 +6,8 @@ import { OFFERED_SITUATIONS, missedTextFor, newStep, presetFor, type EditorStep 
 import { StartScreen } from './StartScreen';
 import { StepCard, stepSummary, voicemailSentence, type StepCardProps } from './StepCard';
 import { startTodayLabel } from './LaunchDialog';
+import { JourneyView } from './EnrollmentDrawer';
+import type { EnrollmentJourney } from '../../utils/sequencesApi';
 
 const noop = () => undefined;
 // React separates adjacent text with <!-- -->, which is no space on screen.
@@ -123,5 +125,43 @@ describe('message details', () => {
   it('puts a detail where the cursor is, with a space when it would run into a word', () => {
     expect(insertAt('Hi', '{First name}', 2, 2)).toEqual({ text: 'Hi {First name}', caret: 15 });
     expect(insertAt('Hi ', '{First name}', 3, 3)).toEqual({ text: 'Hi {First name}', caret: 15 });
+  });
+});
+
+describe('a lead\'s step panel', () => {
+  const NOW = Date.parse('2026-12-23T08:00:00Z');
+  const enrollment = {
+    id: 'e1', leadId: 'l1', leadName: 'Riya Dummy', leadPhone: '+13125550160', temperature: null, sequenceCode: 'A', sequenceName: '[Test] A',
+    currentStep: 2, status: 'active', nextActionAt: '2026-12-25T07:00:00Z', enrolledAt: '2026-12-23T07:00:00Z', stoppedReason: null, lastError: null,
+    enrolledBy: 'manual', phase: 'blocked' as const, blockedReason: 'Waiting for the AI assistant: attach one in Call Assistant',
+  };
+  const journey: EnrollmentJourney = {
+    enrollment,
+    sequence: { id: 'q1', name: '[Test] A', status: 'active' },
+    steps: [
+      { index: 1, id: 's1', channel: 'sms', minute: 0, onlyIf: null, text: 'Hi {{firstName}}', state: 'done', outcome: 'Text sent', detail: null, at: '2026-12-23T07:00:00Z', estimated: false },
+      { index: 2, id: 's2', channel: 'voice', minute: 2880, onlyIf: null, text: 'Follow-up call', state: 'current', outcome: null, detail: null, at: '2026-12-25T07:00:00Z', estimated: false },
+      { index: 3, id: 's3', channel: 'sms', minute: 2885, onlyIf: { lastCallMissed: true }, text: 'Sorry we missed you', state: 'upcoming', outcome: null, detail: null, at: '2026-12-25T07:05:00Z', estimated: true },
+    ],
+    closeOut: { state: 'upcoming', at: '2026-12-27T07:05:00Z', hours: 48, unresponsive: true },
+    events: [{ id: 'ev1', type: 'step_sent', fromStatus: null, toStatus: null, reason: null, channel: 'sms', source: 'followup', actorType: 'system', actorId: null, callId: null, payload: { step: 1 }, sequenceName: '[Test] A', createdAt: '2026-12-23T07:00:00Z' }],
+  } as EnrollmentJourney;
+
+  it('shows where the lead stands, every step with how it went or why it waits, the wait after, and what happened', () => {
+    const out = text(renderToString(<JourneyView journey={journey} enrollment={enrollment} now={NOW} sequenceOff={false} />));
+    expect(out).toContain('Blocked');
+    expect(out).toContain('1 of 3 done');
+    expect(out).toContain("Step 2 can't go out yet: see why below.");
+    expect(out).toContain('added by hand');
+    expect(out).toContain('Step 1 · Day 0 · Text Text sent');
+    expect(out).toContain('Hi {First name}');
+    expect(out).toContain('Step 2 · Day 2 · AI call Blocked');
+    expect(out).toContain('Waiting for the AI assistant: attach one in Call Assistant');
+    expect(out).toContain('Step 3 · Day 2 · Text Coming up');
+    expect(out).toContain('Only if the call was missed');
+    expect(out).toContain('If they never reply');
+    expect(out).toContain('then marks them Unresponsive');
+    expect(out).toContain('What happened');
+    expect(out).toContain('Text sent');
   });
 });

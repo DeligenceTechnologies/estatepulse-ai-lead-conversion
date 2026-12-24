@@ -18,7 +18,8 @@ const TARGET: ImportTarget = {
 const setup = (opts: { dnc?: boolean; conflict?: boolean } = {}) => {
   const create = vi.fn().mockResolvedValue({ id: 'lead-1' });
   const prisma = {
-    lead: { count: vi.fn().mockResolvedValue(opts.dnc ? 1 : 0), findMany: vi.fn().mockResolvedValue([]) },
+    // findFirst: the record's own earlier lead, when its number could not be dialled (none here).
+    lead: { count: vi.fn().mockResolvedValue(opts.dnc ? 1 : 0), findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
     integrationRecord: { upsert: vi.fn().mockResolvedValue({ id: 'r1' }), findMany: vi.fn().mockResolvedValue([]) },
   };
   const intake = {

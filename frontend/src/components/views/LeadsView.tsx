@@ -16,6 +16,7 @@ import {
   Pause,
   PenLine,
   PhoneCall,
+  PhoneOff,
   Radio,
   Rocket,
   Search,
@@ -48,7 +49,8 @@ import { formatDateTime } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
 import { Select } from '../common/Select';
 import { ConfirmDialog } from '../common/ConfirmDialog';
-import { reviewApprovalsMessage } from '../../utils/leadReview';
+import { SendLineNote, SendLineNoteIfBlocked, useNoSendLine } from '../common/SendLineNote';
+import { rejoinLine, rejoinsOnApprove, reviewApprovalsMessage } from '../../utils/leadReview';
 
 /**
  * Lead pipeline — live rows only.
@@ -149,7 +151,7 @@ const attentionReasons = (l: LiveLead): string[] => [
   // Such a lead must never be auto-dialed. Only said here when the lead carries no warning of
   // its own about the number — otherwise this is the same news twice.
   ...(l.phone && !l.phoneValid && !(l.needsReview && l.reviewReasons.some((r) => r.startsWith('Phone')))
-    ? ['Phone cannot be dialed — fix it where this lead came from and sync again']
+    ? ['Phone cannot be dialed (no country code) — add the code where this lead came from: in the file or sheet, then upload or sync again; or edit the lead']
     : []),
   // Nothing to call or text: no number at all (an unparseable one is reported just above).
   ...(l.timezone && !l.timezone.hasPhone && !l.phone ? ['No phone number — this lead cannot be called or texted.'] : []),
@@ -227,9 +229,20 @@ const SKIP_TEXT: Record<string, string> = {
   AGENT_TAKEOVER: 'an agent is texting them',
 };
 
-/** The line under a lead's status that says where it stands with outreach, or null. */
-function outreachLine(o: LiveLead['outreach']): { Icon: LucideIcon; text: string; title: string; tone: string } | null {
+/**
+ * The line under a lead's status that says where it stands with outreach, or null. noLine: nothing can be
+ * called or texted yet (no phone number, a refused key, on hold), so a lead about to be contacted says what
+ * it really waits for instead of "starting".
+ */
+function outreachLine(o: LiveLead['outreach'], noLine = false): { Icon: LucideIcon; text: string; title: string; tone: string } | null {
   if (!o) return null;
+  if (noLine && (o.state === 'released' || o.state === 'up_next' || o.state === 'waiting'))
+    return {
+      Icon: PhoneOff,
+      text: 'Waiting for a phone number',
+      title: 'Nothing can be called or texted until a phone number is connected in Call Assistant; then this lead is contacted on its own',
+      tone: 'text-amber-300',
+    };
   switch (o.state) {
     case 'scheduled':
       return { Icon: CalendarClock, text: `Scheduled · ${startLabel(o.startAt, o.timeZone)}`, title: 'Approved in a scheduled outreach batch: released at this time', tone: 'text-sky-300' };
@@ -316,6 +329,8 @@ export const LeadsView: React.FC = () => {
   const canAdd = can('lead.create');
   const canUpload = can('import.upload');
   const navigate = useNavigate();
+  // Nothing can be called or texted yet: said once at the top, and on each lead that would otherwise say "starting".
+  const noLine = useNoSendLine(can('followup.view'));
   // A bulk start or approval with a time picked is a launch: its toast links to the Outreach page.
   const toOutreach = can('import.view') ? () => navigate('/outreach') : null;
   // "Add Leads": one lead typed in by hand, or a file import where the server has it switched on.
@@ -533,12 +548,16 @@ export const LeadsView: React.FC = () => {
       setApproving(false);
     }
   };
+  // Picked leads whose follow-up sequence was taken away: Approve puts them back in one, it does not call them.
+  const rejoining = rows.filter((l) => picked.has(l.id) && rejoinsOnApprove(l.reviewReasons)).length;
   const cols = selecting ? 8 : 7;
 
   const openLead = (lead: LiveLead) => setSelectedLeadId(lead.id);
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
+      {/* Nothing can be called or texted yet (no phone number, a refused key, on hold): every lead here waits. */}
+      {wholeOffice && noLine && <SendLineNote block={noLine} after="Until then nobody here is called or texted." />}
 
       {/* Top Header & Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -984,7 +1003,7 @@ export const LeadsView: React.FC = () => {
                           </p>
                         )}
                         {(() => {
-                          const line = outreachLine(lead.outreach);
+                          const line = outreachLine(lead.outreach, noLine !== null);
                           return line ? (
                             <p className={`text-2xs mt-1 flex items-center gap-1 whitespace-nowrap ${line.tone}`} title={line.title}>
                               <line.Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -1054,6 +1073,7 @@ export const LeadsView: React.FC = () => {
         <ApproveOutreachModal
           count={picked.size}
           flaggedLeftOut={0}
+          rejoining={rejoining}
           config={outreachConfig}
           busy={approving}
           error={approveError}
@@ -1074,6 +1094,8 @@ export const LeadsView: React.FC = () => {
           onDone={() => setConfirmApprove(false)}
         >
           <p>Your new-lead outreach starts for them: the AI calls and texts them within your contact hours.</p>
+          <SendLineNoteIfBlocked after="They are approved now, and calls and texts start once it is connected." onNavigate={() => setConfirmApprove(false)} />
+          {rejoining > 0 && <p>{rejoinLine(rejoining, picked.size)}</p>}
           <p className="text-slate-400">A lead without a phone number that can be called, or one that asked not to be contacted, stays paused.</p>
         </ConfirmDialog>
       )}

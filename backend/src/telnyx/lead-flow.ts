@@ -39,7 +39,7 @@ const CALL_LABELS: Partial<Record<CallDisposition, string>> = {
   [CallDisposition.invalid_number]: 'Invalid number',
 };
 
-function callOutcome(call: FlowCall | undefined): { state: FlowState; outcome: string } {
+export function callOutcome(call: FlowCall | undefined): { state: FlowState; outcome: string } {
   if (!call || call.status === CallStatus.queued) return { state: 'current', outcome: 'Call queued' };
   if (call.status === CallStatus.ringing) return { state: 'current', outcome: 'Ringing' };
   if (call.status === CallStatus.in_progress) return { state: 'current', outcome: 'On the call' };

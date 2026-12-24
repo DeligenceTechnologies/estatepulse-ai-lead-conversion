@@ -15,6 +15,11 @@ const FIX_AT: Record<ImportKind, string> = {
   file_upload: 'Fix the row in the file and upload it again.',
 };
 
+/** A number with no country code: the one thing the file can fix on this same lead, said plainly. */
+const FIX_PHONE: Record<ImportKind, string> = {
+  file_upload: 'Add the country code in your file (like +1 512 555 0100) and upload it again: this lead’s number is fixed and it stays here for you to approve.',
+};
+
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
 /** Field names an import kept as extra columns are shown as they were written, tidied a little. */
@@ -69,6 +74,8 @@ export const ReviewLeadDrawer: React.FC<{ item: ReviewItem; warnings: string[]; 
       : []),
     ...warnings.map((w) => ({ icon: lead?.dncStatus && w.includes('opted out') ? <Ban className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />, text: w })),
   ];
+  // A number nobody can dial: the file uploaded again with the code fixes it on this lead.
+  const phoneProblem = Boolean(lead?.phone) && warnings.some((w) => /^Phone/i.test(w) || w.includes('country code'));
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-labelledby="review-lead-title">
@@ -103,7 +110,7 @@ export const ReviewLeadDrawer: React.FC<{ item: ReviewItem; warnings: string[]; 
                   </div>
                 ))}
                 <p className="text-2xs text-amber-200/80 border-t border-amber-500/20 pt-2 leading-relaxed">
-                  {`These details cannot be changed here. ${FIX_AT[kind]}`}
+                  {`These details cannot be changed here. ${phoneProblem ? FIX_PHONE[kind] : FIX_AT[kind]}`}
                 </p>
               </div>
             </div>

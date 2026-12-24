@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
-import type { PreviewLead } from '../../utils/fileImportApi';
+import type { MatchLead, PossibleMatch, PreviewLead } from '../../utils/fileImportApi';
+import { changeSummary } from './MatchesPanel';
 import { ISSUE_TEXT } from '../../utils/importMapping';
 
 export interface PreviewRow {
@@ -12,6 +13,12 @@ export interface PreviewRow {
   alreadyLead?: boolean;
   /** The earlier row with the same phone or email: this row is added to the lead that row makes. */
   sameAsRow?: number | null;
+  /** The lead it is already, with what importing changes on it. */
+  match?: MatchLead | null;
+  /** Leads it may already be. */
+  possibleMatches?: PossibleMatch[];
+  /** Chosen in "Matches with your leads": merged into this lead (its name) instead of made new. */
+  mergeInto?: string | null;
 }
 
 /**
@@ -27,7 +34,7 @@ export type RowKind = 'ready' | 'check' | 'existing' | 'repeat' | 'skipped';
 export const rowKind = (r: PreviewRow): RowKind =>
   r.issue !== null
     ? 'skipped'
-    : r.alreadyLead
+    : r.alreadyLead || r.mergeInto
       ? 'existing'
       : r.sameAsRow != null
         ? 'repeat'
@@ -83,10 +90,18 @@ const Verdict: React.FC<{ row: PreviewRow }> = ({ row }) => {
       </div>
     );
   }
+  if (kind === 'existing' && row.mergeInto) {
+    return (
+      <div title="You chose to merge this row into a lead you already have: no new lead is made.">
+        <span className="text-sky-300 font-semibold cursor-help">Merges into {row.mergeInto}</span>
+      </div>
+    );
+  }
   if (kind === 'existing') {
     return (
-      <div title="This person is already in your leads. No new lead is made: we only fill in details that lead is missing.">
+      <div title="This person is already in your leads. No new lead is made. What changes on that lead is in Matches with your leads above.">
         <span className="text-sky-300 font-semibold cursor-help">Already a lead</span>
+        {row.match && <span className="block text-slate-500">{changeSummary(row.match.compare)}</span>}
       </div>
     );
   }
@@ -178,8 +193,8 @@ export const PreviewRowsTable: React.FC<{
               {plural(missingCode, 'new lead has a phone', 'new leads have phones')} with no country code, so we will not call or text{' '}
               {missingCode === 1 ? 'it' : 'them'}.
             </span>{' '}
-            Best fix: add the code in your file now (like +1 512 555 0100) and choose the file again. Once imported, uploading the file
-            again does not change a saved number; you would edit each lead instead.
+            Best fix: add the code in your file now (like +1 512 555 0100) and choose the file again. Imported as they are, they wait in
+            Import Review; upload the file again with the code added and their numbers are fixed there.
           </span>
         </div>
       )}
