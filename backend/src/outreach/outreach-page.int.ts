@@ -131,7 +131,7 @@ describe('the Outreach page', () => {
       const config = { get: (k: string) => (k === 'FILE_IMPORT_MAX_BYTES' ? 5_000_000 : k === 'OUTREACH_SCHEDULING_ENABLED') } as unknown as ConfigService;
       const scanner = new DuplicateScannerService(prisma);
       vi.spyOn(scanner, 'scanOrgSoon').mockImplementation(() => undefined);
-      const reviews = new ImportReviewService(prisma, audit, config as never);
+      const reviews = new ImportReviewService(prisma, audit, config as never, null as never);
       const intake = new LeadIntakeService(prisma, new LeadStateService(prisma));
       const files = new FileImportService(prisma, new ImportEngineService(prisma, audit, intake), reviews, { publish: vi.fn() } as never, audit, config as never, scanner);
       const text = 'Full Name,Phone\nFile One,+15125550181\nFile Two,+15125550182\n';

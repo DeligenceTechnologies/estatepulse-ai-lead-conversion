@@ -298,6 +298,8 @@ export interface StartPreview {
   ready: number;
   skipped: { noPhone: number; agentTexting: number; gone: number };
   heldForCountry: number;
+  /** The countries the office contacts, and the countries of the numbers held back (ISO codes). Missing on an older server. */
+  countries?: { contacted: string[]; refused: string[] };
   warnings: { consentNeeded: number; timezoneUnknown: number };
   phoneLine: boolean;
   /** AI calls can go out (a number and an AI assistant). Missing on an older server. */

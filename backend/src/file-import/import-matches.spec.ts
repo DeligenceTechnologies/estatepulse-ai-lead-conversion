@@ -41,12 +41,13 @@ describe('compareFields', () => {
 });
 
 describe('parseMatchPlan', () => {
-  it('reads the rule and the rows', () => {
-    expect(parseMatchPlan({ rule: 'file', rows: [{ row: 3, use: { phone: 'lead' } }] })).toEqual({ rule: 'file', rows: [{ row: 3, leadId: null, use: { phone: 'lead' } }] });
+  it('reads the rule, and ignores anything else an older client sends', () => {
+    expect(parseMatchPlan({ rule: 'file', rows: [] })).toEqual({ rule: 'file' });
+    expect(parseMatchPlan({ rule: 'new' })).toEqual({ rule: 'new' });
+    expect(parseMatchPlan(undefined)).toBeNull();
   });
-  it('refuses a field a file may not set and a bad lead id', () => {
-    expect(() => parseMatchPlan({ rule: 'fill', rows: [{ row: 2, use: { status: 'file' } }] })).toThrow();
-    expect(() => parseMatchPlan({ rule: 'fill', rows: [{ row: 2, leadId: 'x' }] })).toThrow();
+  it('refuses an unknown rule', () => {
     expect(() => parseMatchPlan({ rule: 'always' })).toThrow();
+    expect(() => parseMatchPlan([])).toThrow();
   });
 });

@@ -493,8 +493,15 @@ const Builder: React.FC<{
   };
 
   const commitName = (value: string) => {
-    setName(value.trim() || UNTITLED);
+    const next = value.trim() || UNTITLED;
     setEditingName(false);
+    // Two sequences with one name cannot be told apart in the list or on a lead. The server checks again.
+    const clash = sequences.find((s) => s.status !== 'archived' && s.id !== idRef.current && s.name.trim().toLowerCase() === next.toLowerCase());
+    if (clash) {
+      toast.error(`You already have a sequence named “${clash.name}”. The name stays “${name}”. Give this one a different name.`, { toastId: 'sequence-name-taken' });
+      return;
+    }
+    setName(next);
   };
 
   // ------------------------------------------------------------ launching

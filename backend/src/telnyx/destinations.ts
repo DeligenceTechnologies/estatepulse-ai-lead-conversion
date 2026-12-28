@@ -136,6 +136,9 @@ export async function orgContactCountries(prisma: PrismaService, orgId: string):
   return contactCountries(row?.contactCountries);
 }
 
+/** The country a number is in ("IN"), or null when it cannot be read or is in no single country. */
+export const numberCountry = (phone: string | null | undefined): string | null => parsePhoneNumberFromString(phone ?? '')?.country ?? null;
+
 /** The refusal when this number is in none of these countries (as stored: the default when unset); null otherwise, whatever else is wrong with it. */
 export function countryRefusal(phone: string, stored: readonly string[] | null | undefined): Refusal | null {
   const refused = destinationRefusal(phone, contactCountries(stored));

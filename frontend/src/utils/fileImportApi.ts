@@ -1,3 +1,4 @@
+import type { LeadPatch } from '../api/client';
 import { ApiError, apiFetch, apiUpload } from '../lib/api';
 import type { OutreachChoice, OutreachSummary } from './outreachApi';
 
@@ -128,11 +129,13 @@ export interface PossibleMatch extends MatchLead {
   why: 'phone' | 'email' | 'other_code';
 }
 
-/** What the person chose in "Matches with your leads", sent with the import. */
+/** What to do with rows that are people already in your leads: one choice for the whole file. */
+export type MatchRule = 'fill' | 'file' | 'new';
+
+/** What the person chose in "Already in your leads", sent with the import. */
 export interface MatchPlanInput {
-  /** fill: keep the lead's values, fill blanks only. file: the file's value wins. */
-  rule: 'fill' | 'file';
-  rows: { row: number; leadId?: string | null; use?: Partial<Record<OverwritableField, 'file' | 'lead'>> }[];
+  /** fill: keep the lead's values, fill blanks only. file: the file's value wins. new: add them as new leads. */
+  rule: MatchRule;
 }
 
 export interface ImportBatch {
@@ -160,8 +163,6 @@ export interface ImportBatch {
     phonesFixed?: number;
     /** Leads where the file's values replaced theirs, as chosen. */
     leadsUpdated?: number;
-    /** Possible duplicates merged into the lead chosen instead of made new. */
-    mergedByChoice?: number;
     /** Chosen phone or email changes not made: that number or address is another lead's. */
     keptTaken?: number;
     dncInherited?: number;
@@ -293,7 +294,7 @@ export function downloadTemplate(): void {
 
 // --- Import Review --------------------------------------------------------------------
 
-/** The lead fields a review row could be corrected in; an uploaded file has none (fix the file and upload it again). */
+/** Unused since a waiting lead is corrected with editReviewRow; kept for the `edit` field older servers send. */
 export type EditableField = 'first_name' | 'last_name' | 'phone' | 'email' | 'timezone';
 
 export interface ReviewItem {
@@ -305,7 +306,7 @@ export interface ReviewItem {
   missing: boolean;
   /** The uploaded file the row came from. */
   source: { id: string; name: string; kind: ImportKind } | null;
-  /** Always null for an uploaded file: it is read once, and corrected in the file itself. */
+  /** Always null: a waiting lead is corrected with editReviewRow. */
   edit: { via: 'sheet' | 'crm'; fields: EditableField[] } | null;
   lead: {
     id: string;
@@ -371,6 +372,18 @@ export const reviewQueue = (q: {
 /** `outreach` is how they launch (only with outreach scheduling on); without it they launch now. */
 export const approveRows = (rowIds: string[], outreach?: OutreachChoice): Promise<ApproveResult> =>
   apiFetch<ApproveResult>(`${BASE}/review/approve`, { method: 'POST', auth: true, body: outreach ? { rowIds, outreach } : { rowIds } });
+
+/** What correcting a waiting lead answers: the row as it is now (its warnings refreshed), and what changed. */
+export interface ReviewEditResult {
+  item: ReviewItem;
+  changed: string[];
+  /** The new phone or email belongs to someone who opted out: the lead is now do-not-contact. */
+  becameDoNotContact: boolean;
+}
+
+/** Corrects a lead that waits in Import Review: only the fields sent change, null clears one. Saving never approves. */
+export const editReviewRow = (rowId: string, patch: LeadPatch): Promise<ReviewEditResult> =>
+  apiFetch<ReviewEditResult>(`${BASE}/review/${rowId}`, { method: 'PATCH', auth: true, body: patch });
 
 export const rejectRows = (rowIds: string[]): Promise<RejectResult> =>
   apiFetch<RejectResult>(`${BASE}/review/reject`, { method: 'POST', auth: true, body: { rowIds } });

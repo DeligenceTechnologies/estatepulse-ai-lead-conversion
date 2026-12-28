@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Ban, CheckCircle2, Eye, FileUp, History, Inbox, PhoneOff, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, Eye, FileUp, History, Inbox, Pencil, PhoneOff, XCircle } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { LEADS_CHANGED_EVENT } from '../../api/client';
@@ -71,7 +71,9 @@ const ReviewCard: React.FC<{
   selected: boolean;
   onToggle: () => void;
   onView: () => void;
-}> = ({ item: i, pending, selected, onToggle, onView }) => {
+  /** The details open as a form (a waiting lead, and a person who may approve). */
+  editable: boolean;
+}> = ({ item: i, pending, selected, onToggle, onView, editable }) => {
   const name = leadName(i);
   const badPhone = !!i.lead?.phone && !i.lead.phoneValid;
   const field = (label: string, value: React.ReactNode, tone = 'text-slate-200') => (
@@ -102,7 +104,14 @@ const ReviewCard: React.FC<{
         )}
         <div className="min-w-0 flex-1 text-sm font-semibold text-slate-100 wrap-anywhere">{name || '—'}</div>
         {i.lead && (
-          <IconButton variant="outline" size="sm" onClick={onView} title="See everything this row brought in" aria-label="View details" icon={<Eye />} />
+          <IconButton
+            variant="outline"
+            size="sm"
+            onClick={onView}
+            title={editable ? 'See and edit this lead’s details' : 'See everything this row brought in'}
+            aria-label={editable ? 'Edit details' : 'View details'}
+            icon={editable ? <Pencil /> : <Eye />}
+          />
         )}
       </div>
       <dl className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
@@ -519,6 +528,7 @@ export const ImportReviewView: React.FC = () => {
                     selected={selected.has(i.rowId)}
                     onToggle={() => toggle(i.rowId)}
                     onView={() => setViewing(i)}
+                    editable={tab === 'pending' && canApprove}
                   />
                 ))}
               </ul>
@@ -659,9 +669,9 @@ export const ImportReviewView: React.FC = () => {
                                   variant="outline"
                                   size="sm"
                                   onClick={() => setViewing(i)}
-                                  title="See everything this row brought in"
-                                  aria-label="View details"
-                                  icon={<Eye />}
+                                  title={canApprove ? 'See and edit this lead’s details' : 'See everything this row brought in'}
+                                  aria-label={canApprove ? 'Edit details' : 'View details'}
+                                  icon={canApprove ? <Pencil /> : <Eye />}
                                 />
                               )}
                             </div>
@@ -733,6 +743,14 @@ export const ImportReviewView: React.FC = () => {
           item={viewing}
           warnings={rowWarnings(viewing)}
           onClose={() => setViewing(null)}
+          edit={
+            tab === 'pending' && canApprove
+              ? {
+                  // The row as the server has it now: its warnings follow the corrected details. Approving stays in the list.
+                  onSaved: (item) => setItems((list) => list.map((x) => (x.rowId === item.rowId ? item : x))),
+                }
+              : undefined
+          }
         />
       )}
 

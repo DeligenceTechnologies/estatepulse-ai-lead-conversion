@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AppError } from '@/common/errors/app-error';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
 import { normalizePhone } from './phone';
@@ -12,9 +12,26 @@ interface SearchOptions {
   limit?: number;
 }
 
+/**
+ * What Telnyx answered, without the request line ("Telnyx PATCH /phone_numbers/… failed 422: ") or
+ * its documentation link: the part a person can act on.
+ */
+export function saidByTelnyx(error: unknown): string {
+  const text = (error as Error)?.message ?? '';
+  const said = text
+    .replace(/^Telnyx \S+ \S+ failed \d+:\s*/, '')
+    .replace(/,?\s*please check the documentation at:?\s*\S+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!said || /^Telnyx unreachable/.test(text)) return 'Telnyx could not be reached.';
+  return `Telnyx said: ${said.replace(/\.?$/, '.')}`;
+}
+
 /** Searching, buying and routing phone numbers on the organization's Telnyx account. */
 @Injectable()
 export class NumbersService {
+  private readonly logger = new Logger(NumbersService.name);
+
   constructor(private readonly creds: TelnyxCredentialsService) {}
 
   private async requireCreds(orgId: string): Promise<TelnyxCreds> {
@@ -95,7 +112,13 @@ export class NumbersService {
     return res.data ?? res;
   }
 
-  /** Routes the number to the AI assistant (or the Call Control app) and makes it the from-number. */
+  /**
+   * Routes the number to the AI assistant (or the Call Control app) and makes it the from-number.
+   * Two Telnyx requests: the call routing is a field of the number, the texting profile is a field of
+   * its messaging settings (PATCH /phone_numbers/{id}/messaging). Sent together on the number, Telnyx
+   * refuses both (422, 10027). Calls come first: a number that cannot text (voice only) is still
+   * connected, and the answer says texting was not set up.
+   */
   async assignNumber(orgId: string, phoneNumber: string) {
     const c = await this.requireCreds(orgId);
     let id: string | null = null;
@@ -108,10 +131,24 @@ export class NumbersService {
     const body: Record<string, string> = {};
     if (texml) body.connection_id = texml;
     else if (c.connectionId) body.connection_id = c.connectionId;
-    if (c.messagingProfileId) body.messaging_profile_id = c.messagingProfileId;
-    if (Object.keys(body).length) await telnyx(c.apiKey, `/phone_numbers/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (Object.keys(body).length) {
+      try {
+        await telnyx(c.apiKey, `/phone_numbers/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+      } catch (error) {
+        throw new AppError('UPSTREAM_ERROR', `${phoneNumber} could not be connected for calls. ${saidByTelnyx(error)} Nothing was changed; try again.`);
+      }
+    }
+    let textingWarning: string | null = null;
+    if (c.messagingProfileId) {
+      try {
+        await telnyx(c.apiKey, `/phone_numbers/${id}/messaging`, { method: 'PATCH', body: JSON.stringify({ messaging_profile_id: c.messagingProfileId }) });
+      } catch (error) {
+        this.logger.warn(`assign ${phoneNumber}: texting profile not set: ${(error as Error).message}`);
+        textingWarning = `${phoneNumber} is connected for calls, but texting could not be set up on it. ${saidByTelnyx(error)} Check that this number can send SMS in your Telnyx account, then connect it again.`;
+      }
+    }
     await this.creds.saveCreds(orgId, { fromNumber: phoneNumber });
-    return { phone_number: phoneNumber, routedTo: texml ? 'assistant' : c.connectionId ? 'connection' : 'none' };
+    return { phone_number: phoneNumber, routedTo: texml ? 'assistant' : c.connectionId ? 'connection' : 'none', textingWarning };
   }
 
   async unassignNumber(orgId: string, phoneNumber: string) {

@@ -38,7 +38,7 @@ let schedulingOn = true;
 const config = {
   get: (k: string) => (k === 'FILE_IMPORT_MAX_BYTES' ? 5_000_000 : k === 'OUTREACH_SCHEDULING_ENABLED' ? schedulingOn : false),
 } as unknown as ConfigService;
-const reviews = new ImportReviewService(prisma, audit, config as never);
+const reviews = new ImportReviewService(prisma, audit, config as never, null as never);
 const files = new FileImportService(prisma, new ImportEngineService(prisma, audit, intake), reviews, { publish: vi.fn() } as never, audit, config as never, scanner);
 // The office has no Telnyx account, so it has no number to call from (the real check, unstubbed).
 const starts = new LeadOutreachStartService(prisma, audit, { canReachLeads: async () => true } as never, config as never);

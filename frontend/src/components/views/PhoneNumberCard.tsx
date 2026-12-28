@@ -61,18 +61,23 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
     setOwned(null);
     try {
       toast.info(`Purchased ${n.phone_number}. Connecting it to your assistant…`);
-      await assignNumber(n.phone_number);
-      onChange();
-      toast.success(`${n.phone_number} is now your active number.`);
+      connected(n.phone_number, (await assignNumber(n.phone_number)).textingWarning);
     } catch (e) {
       toast.error(`${n.phone_number} is bought but could not be connected yet (${errorText(e, 'please try again')}). Connect it from My numbers; there is no need to buy it again.`);
     } finally { setBusy(null); }
   };
 
+  /** The number is the active one now; if only its calls were set up, that is said instead of a plain success. */
+  const connected = (phone: string, textingWarning?: string | null) => {
+    onChange();
+    if (textingWarning) toast.warning(textingWarning, { autoClose: 12000 });
+    else toast.success(`${phone} is now your active number.`);
+  };
+
   const useOwned = async (n: OwnedNumber) => {
     setBusy(n.phone_number); setError(null);
-    try { await assignNumber(n.phone_number); onChange(); toast.success(`${n.phone_number} is now your active number.`); }
-    catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
+    try { connected(n.phone_number, (await assignNumber(n.phone_number)).textingWarning); }
+    catch (e) { toast.error(errorText(e, 'The number could not be connected. Please try again.')); } finally { setBusy(null); }
   };
 
   const disconnect = async (phone: string) => {

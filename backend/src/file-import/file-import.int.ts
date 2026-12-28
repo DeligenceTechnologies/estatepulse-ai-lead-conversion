@@ -30,7 +30,7 @@ const events = { publish: vi.fn() } as any;
 const service = new FileImportService(
   prisma,
   new ImportEngineService(prisma, audit, intake),
-  new ImportReviewService(prisma, audit, config as any),
+  new ImportReviewService(prisma, audit, config as any, null as never),
   events,
   audit,
   config as any,

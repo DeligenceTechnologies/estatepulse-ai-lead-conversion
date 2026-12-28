@@ -12,7 +12,7 @@ import { leadOrigin } from '@/compliance/consent-standing';
 import { enqueueOutreach, fromSource, outreachRequest, type OutreachChoice } from '@/outreach/batches';
 import { summaryOf, type OutreachSummary } from '@/outreach/schedule';
 import { EngineService } from '@/telnyx/engine.service';
-import { countryHeldReview, countryRefusal } from '@/telnyx/destinations';
+import { contactCountries, countryHeldReview, countryRefusal, numberCountry } from '@/telnyx/destinations';
 import { NOT_CALLED_YET, NOT_CALLED_YET_SQL, OUTSIDE_CONSENT_REVIEW, RELEASABLE_LEAD, canReadAllLeads, visibleLeads } from './lead-scope';
 
 /** Leads started in one go, at most: a bigger list is started in parts (a source, an agent or a search narrows it). */
@@ -37,6 +37,11 @@ export interface StartPreview {
   skipped: { noPhone: number; agentTexting: number; gone: number };
   /** Their number is in a country the office does not contact: they move to Needs review, saying so. */
   heldForCountry: number;
+  /**
+   * For saying that plainly: the countries the office contacts, and the countries of the numbers held
+   * back (ISO codes, most leads first, at most 5).
+   */
+  countries: { contacted: string[]; refused: string[] };
   /** Started, but held up later, said before confirming. */
   warnings: { consentNeeded: number; timezoneUnknown: number };
   /** A number to call from is connected. Without one, Start now is refused; a schedule is allowed. */
@@ -102,16 +107,21 @@ export class LeadOutreachStartService {
       ready: 0,
       skipped: { noPhone: 0, agentTexting: 0, gone },
       heldForCountry: 0,
+      countries: { contacted: contactCountries(settings), refused: [] },
       warnings: { consentNeeded: 0, timezoneUnknown: 0 },
       phoneLine,
       aiCalls,
       scheduling: this.schedulingOn(),
       max: MAX_START,
     };
+    const refused = new Map<string, number>();
     for (const lead of leads) {
       const verdict = this.verdict(lead, settings);
-      if (verdict === 'country') out.heldForCountry += 1;
-      else if (verdict !== 'ready') out.skipped[verdict] += 1;
+      if (verdict === 'country') {
+        out.heldForCountry += 1;
+        const country = numberCountry(lead.phone);
+        if (country) refused.set(country, (refused.get(country) ?? 0) + 1);
+      } else if (verdict !== 'ready') out.skipped[verdict] += 1;
       else {
         out.ready += 1;
         if (this.needsConsent(lead, policy)) out.warnings.consentNeeded += 1;
@@ -119,6 +129,7 @@ export class LeadOutreachStartService {
         if (zone.hasPhone && (zone.status === 'needs_review' || zone.status === 'unknown')) out.warnings.timezoneUnknown += 1;
       }
     }
+    out.countries.refused = [...refused.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([code]) => code);
     return out;
   }
 
