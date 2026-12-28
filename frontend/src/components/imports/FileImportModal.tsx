@@ -12,6 +12,7 @@ import {
   type FileImportLimits,
   type FilePreview,
   type ImportBatch,
+  type MatchRule,
 } from '../../utils/fileImportApi';
 import type { ColumnMapping } from '../../utils/fileImportApi';
 import { getOutreachConfig, type OutreachConfig } from '../../utils/outreachApi';
@@ -20,11 +21,11 @@ import { CHOICES, approveMessage, choicesFromColumns, columnsFromChoices, skipLi
 import { SheetError, SheetModal, errorDetails, errorText } from '../common/SheetModal';
 import { OutreachPicker, PICK_FIRST, initialLaunch, launchChoice, launchProblem, type Launch } from './OutreachPicker';
 import { SendLineNote, useNoSendLine } from '../common/SendLineNote';
-import { MatchesPanel, type RowPick } from './MatchesPanel';
+import { MatchesPanel, applyRule } from './MatchesPanel';
 
 /** Shown by the import button while "Start now" is picked and nothing can call yet. */
 const NO_LINE_NOW = 'No phone line can call yet: schedule them or save them for later.';
-import { PreviewRowsTable, isNewLead, rowKind, type RowKind } from './PreviewRowsTable';
+import { NoCountryCodeNote, checkReasons, rowKind, type RowKind } from './previewRows';
 import { TimezoneNotice } from '../common/TimezoneNotice';
 import { Button, buttonClass } from '../common/Button';
 import { mappingKey, shouldAutoReread } from './mappingReread';
@@ -84,8 +85,8 @@ const ProgressBar: React.FC<{ progress: Progress }> = ({ progress }) => {
 /**
  * Upload a CSV or Excel file of leads: choose the file (and, for a workbook,
  * the worksheet), check the server's reading of it (and fix the column mapping
- * if it guessed wrong), then import. Clean rows come ticked and are approved as
- * they land; flagged rows wait in Import Review. Nothing here contacts anyone:
+ * if it guessed wrong), then import. Clean rows are approved as they land;
+ * flagged rows wait in Import Review. Nothing here contacts anyone:
  * approval only makes a lead eligible for the outreach strategy.
  *
  * The file stays in the browser between the steps — the server parses it for
@@ -99,8 +100,6 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const [sheet, setSheet] = useState<string | null>(null);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [choices, setChoices] = useState<Record<string, ColumnChoice>>({});
-  /** Row numbers ticked in the preview: approved as soon as they are imported. Clean rows start ticked. */
-  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState<null | 'limits' | 'preview' | 'import'>('limits');
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
@@ -109,9 +108,8 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   /** Outreach scheduling (server switch): how the rows approved on import launch. Null when it is off. */
   const [outreach, setOutreach] = useState<OutreachConfig | null>(null);
   const [launch, setLaunch] = useState<Launch | null>(null);
-  /** "Matches with your leads": keep the lead's values or take the file's, and per-row choices (Compare, merge). */
-  const [matchRule, setMatchRule] = useState<'fill' | 'file'>('fill');
-  const [picks, setPicks] = useState<Record<number, RowPick>>({});
+  /** "Already in your leads": keep the lead's details, take the file's, or add those rows as new leads. One choice for the file. */
+  const [matchRule, setMatchRule] = useState<MatchRule>('fill');
   const input = useRef<HTMLInputElement>(null);
   // One token per chosen file and worksheet: a retry of the same import can never make a second batch.
   const token = useRef<string>(crypto.randomUUID());
@@ -119,10 +117,6 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const previewed = useRef<string>('');
   // A mapping whose re-read failed: not tried again on its own (that re-uploads the file each time), only by Retry.
   const [failed, setFailed] = useState<string | null>(null);
-  // The owner changed the ticks on this file: a re-read after a column change keeps their choice.
-  const touched = useRef(false);
-  // What each row was in the last preview, to tell a row that became one to check.
-  const lastKinds = useRef<Map<number, RowKind>>(new Map());
 
   useEffect(() => {
     getFileImportLimits()
@@ -150,29 +144,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
       setPreview(p);
       setSheet(p.file.sheet);
       setChoices(choicesFromColumns(p.mapping.columns));
-      // New leads with nothing to check start ticked: they are approved on import. The rest wait for review.
-      // Rows that are already a lead (or repeat a row) cannot be ticked: they make no new lead to approve.
-      // Read again after a column change, the owner's own ticks stay as they were: a row is never ticked
-      // behind their back, and a ticked row that now has something to check loses its tick.
-      const before = lastKinds.current;
-      setSelected((prev) =>
-        columns && touched.current
-          ? new Set(p.rows.filter((r) => prev.has(r.rowNumber) && isNewLead(r) && !(rowKind(r) === 'check' && before.get(r.rowNumber) === 'ready')).map((r) => r.rowNumber))
-          : new Set(p.rows.filter((r) => rowKind(r) === 'ready').map((r) => r.rowNumber)),
-      );
-      lastKinds.current = new Map(p.rows.map((r) => [r.rowNumber, rowKind(r)]));
       previewed.current = mappingKey(p.mapping.columns);
-      // Re-read after a column change: a merge stays only while that lead is still one the row may be.
-      setPicks((prev) => {
-        const next: Record<number, RowPick> = {};
-        for (const r of p.rows) {
-          const was = prev[r.rowNumber];
-          if (!was) continue;
-          const stillThere = !was.leadId || (r.possibleMatches ?? []).some((m) => m.leadId === was.leadId);
-          if (r.match || (r.possibleMatches?.length ?? 0) > 0) next[r.rowNumber] = stillThere ? was : { use: was.use };
-        }
-        return next;
-      });
     } catch (e) {
       setError({ message: errorText(e), details: errorDetails(e) });
       if (columns) setFailed(mappingKey(columns));
@@ -195,8 +167,6 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
       return;
     }
     token.current = crypto.randomUUID();
-    touched.current = false;
-    setPicks({});
     setMatchRule('fill');
     setFile(f);
     setSheet(null);
@@ -208,8 +178,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const chooseSheet = (ws: string) => {
     if (!file || ws === sheet) return;
     token.current = crypto.randomUUID();
-    touched.current = false;
-    setPicks({});
+    setMatchRule('fill');
     setSheet(ws);
     void read(file, null, ws);
   };
@@ -224,13 +193,13 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   }, [columns, file, preview, busy, sheet, read, failed]);
 
   /**
-   * 'all': import every importable row; the ticked ones are approved as they land, the rest wait for review.
+   * 'all': import every importable row; new leads with nothing to check are approved as they land, the rest wait for review.
    * 'clean': import only the rows without a flag, approved at once; flagged rows are left out entirely.
    */
   const run = async (mode: 'all' | 'clean') => {
     if (!file || !preview) return;
-    // Both buttons approve only ticked rows: an unticked row always waits in Import Review.
-    const approving = selected.size > 0;
+    // Only new leads with nothing to check are approved: one to check always waits in Import Review.
+    const approving = selected.length > 0;
     setBusy('import');
     setProgress({ phase: 'import', fraction: 0 });
     setError(null);
@@ -240,13 +209,11 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
         columns,
         token.current,
         sheet,
-        [...selected],
+        selected,
         mode === 'clean',
         (fraction) => setProgress({ phase: 'import', fraction }),
         outreach && launch && approving ? launchChoice(launch) : undefined,
-        matchRule === 'file' || Object.keys(picks).length > 0
-          ? { rule: matchRule, rows: Object.entries(picks).map(([row, p]) => ({ row: Number(row), leadId: p.leadId ?? null, use: p.use })) }
-          : undefined,
+        matchRule === 'fill' ? undefined : { rule: matchRule },
       );
       setDone(batch);
       toast.success('File imported.');
@@ -260,14 +227,10 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   };
 
   const reset = () => {
-    touched.current = false;
-    lastKinds.current = new Map();
     setFile(null);
     setSheet(null);
     setPreview(null);
     setChoices({});
-    setSelected(new Set());
-    setPicks({});
     setMatchRule('fill');
     setError(null);
     setFailed(null);
@@ -280,41 +243,24 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
   const retryable = stale && failed === mappingKey(columns);
   const multiSheet = (preview?.file.sheets.length ?? 0) > 1;
 
-  /** The rows as importing will treat them: a possible duplicate the owner merged is no longer a new lead. */
-  const rows = useMemo(
-    () =>
-      (preview?.rows ?? []).map((r) => {
-        const id = picks[r.rowNumber]?.leadId;
-        const into = id ? r.possibleMatches?.find((m) => m.leadId === id) : undefined;
-        return into ? { ...r, mergeInto: into.name } : r;
-      }),
-    [preview, picks],
-  );
+  /** The rows as importing will treat them: with "add as new leads", a row that is already a lead is a new lead to check. */
+  const rows = useMemo(() => applyRule(preview?.rows ?? [], matchRule), [preview, matchRule]);
   /** What importing does with the rows: they add up to the file's rows, with its empty rows. */
   const tally = useMemo(() => {
     const t: Record<RowKind, number> = { ready: 0, check: 0, existing: 0, repeat: 0, skipped: 0 };
     for (const r of rows) t[rowKind(r)] += 1;
     return t;
   }, [rows]);
-  const pick = (row: number, p: RowPick) => {
-    setPicks((cur) => ({ ...cur, [row]: p }));
-    // Merged into a lead it is no new lead, so nothing to approve on import: its tick goes.
-    if (p.leadId)
-      setSelected((cur) => {
-        if (!cur.has(row)) return cur;
-        const next = new Set(cur);
-        next.delete(row);
-        return next;
-      });
-  };
   const newCount = tally.ready + tally.check;
-  // Only new leads can be ticked, so every tick is a lead approved on import.
-  const ticked = selected.size;
+  const reasons = useMemo(() => checkReasons(rows), [rows]);
+  /** New leads with nothing to check: approved as soon as they are imported. The ones to check wait in Import Review. */
+  const selected = useMemo(() => rows.filter((r) => rowKind(r) === 'ready').map((r) => r.rowNumber), [rows]);
+  const ticked = selected.length;
   const waiting = Math.max(0, newCount - ticked);
   // Nothing can be sent yet (no phone line, a refused key, the office on hold): "call now" would only
   // promise calls that wait, so it is not offered; a schedule or Save only still is. Same rule as approving.
   const noLine = useNoSendLine(Boolean(outreach));
-  /** A schedule that cannot be sent blocks the import; with nothing ticked it does not matter (but "ready only" still approves). */
+  /** A schedule that cannot be sent blocks the import; with nothing to approve it does not matter (but "ready only" still approves). */
   const launchBlock = outreach && launch ? (launchProblem(launch) ?? (noLine && launch.mode === 'now' ? NO_LINE_NOW : null)) : null;
 
   return (
@@ -369,19 +315,13 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
               <Outcome icon={<UserRound className="text-sky-400" />}>
                 {count(done.rows!.attached! - (done.rows!.repeated ?? 0), 'row matched a lead', 'rows matched leads')} you already have. We
                 filled in only the details {done.rows!.attached! - (done.rows!.repeated ?? 0) === 1 ? 'that lead was' : 'those leads were'}{' '}
-                missing{(done.rows?.leadsUpdated ?? 0) > 0 ? ', and used the file’s values where you chose them' : '; nothing they had was changed'}
+                missing{(done.rows?.leadsUpdated ?? 0) > 0 ? ', and used the file’s details where they differed' : '; nothing they had was changed'}
                 {(done.rows?.leadsUpdated ?? 0) === 0 && (done.rows?.phonesFixed ?? 0) > 0 ? ', except a phone we could not read' : ''}.
               </Outcome>
             )}
             {(done.rows?.leadsUpdated ?? 0) > 0 && (
               <Outcome icon={<CheckCircle2 className="text-emerald-400" />}>
                 Updated {count(done.rows!.leadsUpdated!, 'lead', 'leads')} with the file’s values. Each lead’s history says what changed.
-              </Outcome>
-            )}
-            {(done.rows?.mergedByChoice ?? 0) > 0 && (
-              <Outcome icon={<CheckCircle2 className="text-emerald-400" />}>
-                Merged {count(done.rows!.mergedByChoice!, 'row', 'rows')} into the {done.rows!.mergedByChoice === 1 ? 'lead' : 'leads'} you chose, so no
-                new {done.rows!.mergedByChoice === 1 ? 'lead was' : 'leads were'} made for {done.rows!.mergedByChoice === 1 ? 'it' : 'them'}.
               </Outcome>
             )}
             {(done.rows?.keptTaken ?? 0) > 0 && (
@@ -586,9 +526,11 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                     Every person in it is already one of your leads. Maybe this file was imported before. Importing it again makes no new
                     leads and contacts nobody. It only fills in details those leads are missing, and fixes a phone we could not read when
                     the file now has it with its country code.{' '}
-                    {rows.some((r) => r.match?.compare.some((c) => c.change === 'differs'))
-                      ? 'It changes details they already have only where you choose the file’s values in Matches with your leads below.'
-                      : 'The details in this file are the same as your leads already have, so there is nothing to compare or merge.'}
+                    {matchRule === 'file'
+                      ? 'You chose to update them, so where the file says something different, the file’s details are used.'
+                      : rows.some((r) => r.match?.compare.some((c) => c.change === 'differs'))
+                        ? 'Details they already have change only if you choose “Update my leads from the file” below.'
+                        : 'The details in this file are the same as your leads already have.'}
                   </div>
                 </div>
               )}
@@ -665,47 +607,9 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                 </ul>
               )}
 
-              <MatchesPanel
-                rows={rows.map((r) => ({
-                  rowNumber: r.rowNumber,
-                  name: [r.lead?.first_name, r.lead?.last_name].filter(Boolean).join(' ') || r.lead?.email || r.lead?.phone || `Row ${r.rowNumber}`,
-                  match: r.match,
-                  possibleMatches: r.possibleMatches,
-                }))}
-                rule={matchRule}
-                onRule={setMatchRule}
-                picks={picks}
-                onPick={pick}
-              />
+              <MatchesPanel rows={preview.rows} rule={matchRule} onRule={setMatchRule} disabled={busy !== null} />
 
-              {/* Rows: every row with what importing does with it; ticked rows are approved as they land */}
-              <div>
-                <div className="text-xs font-bold text-slate-200">Rows</div>
-                <div className="text-2xs text-slate-500">
-                  {newCount > 0
-                    ? 'Ticked new leads are approved as soon as they are imported. Unticked ones wait in Import Review for you.'
-                    : 'Each row in your file, and what happens to it.'}
-                </div>
-              </div>
-              <PreviewRowsTable
-                rows={rows}
-                selected={newCount > 0 ? selected : null}
-                onChange={(next) => {
-                  touched.current = true;
-                  setSelected(next);
-                }}
-                note={
-                  <>
-                    {newCount > 0 && (
-                      <span>
-                        {count(ticked, 'new lead', 'new leads')} ticked
-                        {tally.check > 0 ? '. Rows marked “check first” start unticked: read the reason before you tick one.' : ''}
-                      </span>
-                    )}
-                    {(busy === 'preview' || (stale && !retryable)) && <Loader2 className="w-3 h-3 animate-spin" />}
-                  </>
-                }
-              />
+              <NoCountryCodeNote rows={rows} />
 
               {/* Only when someone new could be called: a file of people already here has nothing to schedule. */}
               {outreach && launch && newCount > 0 && (
@@ -714,8 +618,8 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                   {noLine && <SendLineNote block={noLine} after="You can still schedule them or save them for later." onNavigate={onClose} />}
                   <p className="text-2xs text-slate-500">
                     {ticked > 0
-                      ? `Applies to the ${count(ticked, 'ticked new lead', 'ticked new leads')}.`
-                      : 'Nothing is ticked, so every new lead waits in Import Review. You choose when to call them when you approve them there.'}
+                      ? `Applies to the ${count(ticked, 'new lead that is', 'new leads that are')} ready.${tally.check > 0 ? ` The ${tally.check.toLocaleString('en-US')} to check first wait in Import Review.` : ''}`
+                      : 'Every new lead in this file needs a check first, so they all wait in Import Review. You choose when to call them when you approve them there.'}
                   </p>
                 </div>
               )}
@@ -747,14 +651,16 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                     )}
                     {waiting > 0 && (
                       <Outcome icon={<Clock className="text-amber-400" />}>
-                        {count(waiting, 'new lead waits', 'new leads wait')} in Import Review. Nobody is contacted until you approve them.
+                        {count(waiting, 'new lead needs', 'new leads need')} a check first{reasons.length > 0 ? `: ${reasons.join(', ')}` : ''}.{' '}
+                        {waiting === 1 ? 'It waits' : 'They wait'} in Import Review, where you see why. Nobody is contacted until you approve {waiting === 1 ? 'it' : 'them'}.
                       </Outcome>
                     )}
                     {tally.existing > 0 && (
                       <Outcome icon={<UserRound className="text-sky-400" />}>
-                        {count(tally.existing, 'row is', 'rows are')} added to leads you already have. We only fill in details they are
-                        missing, and fix a phone we could not read. No new leads, and nobody is contacted by this import. A saved-only lead is started from
-                        Leads → Saved only.
+                        {matchRule === 'file'
+                          ? `${count(tally.existing, 'lead you already have is', 'leads you already have are')} updated with the file’s details. Status, agent, consent and outreach stay as they are.`
+                          : `${count(tally.existing, 'row is a person', 'rows are people')} already in your leads. Their details stay as they are; we only fill in what is blank, and fix a phone we could not read.`}{' '}
+                        No new leads, and nobody is contacted by this import. A saved-only lead is started from Leads → Saved only.
                       </Outcome>
                     )}
                     {tally.repeat > 0 && (
@@ -794,7 +700,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                 className={secondary}
                 onClick={() => void run('clean')}
                 disabled={!canImport || stale || (ticked > 0 && launchBlock !== null)}
-                title={`Imports the ${tally.ready.toLocaleString('en-US')} ready new leads (the ticked ones are approved, the others wait in Import Review). The ${tally.check.toLocaleString('en-US')} to check are left out of this import.`}
+                title={`Imports and approves the ${tally.ready.toLocaleString('en-US')} ready new leads. The ${tally.check.toLocaleString('en-US')} to check are left out of this import.`}
               >
                 {busy === 'import' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 Import only the {tally.ready.toLocaleString('en-US')} ready
@@ -811,7 +717,7 @@ export const FileImportModal: React.FC<{ onClose: () => void; onImported: (batch
                 ? 'Import'
                 : newCount > 0
                   ? `Import ${count(newCount, 'new lead', 'new leads')}${ticked > 0 && launch?.mode === 'save' ? ' (save only)' : ''}`
-                  : `Add to ${count(tally.existing, 'existing lead', 'existing leads')}`}
+                  : `${matchRule === 'file' ? 'Update' : 'Add to'} ${count(tally.existing, 'existing lead', 'existing leads')}`}
             </button>
           </div>
         </div>

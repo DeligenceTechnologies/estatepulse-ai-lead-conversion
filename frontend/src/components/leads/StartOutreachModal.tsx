@@ -5,12 +5,15 @@ import { leadsApi, type StartPreview, type StartResult, type StartSelection } fr
 import { getOutreachConfig, startLabel, type OutreachConfig } from '../../utils/outreachApi';
 import { paceOf } from '../../utils/callPlanCopy';
 import { pathForView } from '../../context/AppContext';
+import { countryLabel, countryName } from '../../utils/phoneCountries';
 import { OutreachPicker, initialLaunch, launchChoice, launchProblem, type Launch } from '../imports/OutreachPicker';
 import { SheetError, SheetModal, errorText } from '../common/SheetModal';
 import { Button } from '../common/Button';
 
 const leads = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'lead' : 'leads'}`;
 const are = (n: number) => (n === 1 ? 'is' : 'are');
+/** "India", "India and Mexico", "India, Mexico and Spain". */
+const listed = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /** The toast after starting, in plain words. */
 export function startedMessage(r: StartResult, config: OutreachConfig | null): string {
@@ -21,7 +24,9 @@ export function startedMessage(r: StartResult, config: OutreachConfig | null): s
   else parts.push(`${leads(r.started)} started. Calls begin now.`);
   const kept = r.skipped.noPhone + r.skipped.agentTexting;
   if (kept > 0) parts.push(`${leads(kept)} ${kept === 1 ? 'stays' : 'stay'} in Saved only (no phone, or texting with an agent).`);
-  if (r.heldForCountry > 0) parts.push(`${leads(r.heldForCountry)} moved to Needs review: the number is in a country your office does not call.`);
+  if (r.heldForCountry > 0) parts.push(
+      `${leads(r.heldForCountry)} ${r.heldForCountry === 1 ? 'was' : 'were'} not started and moved to Needs review: the phone number is from a country your office is not set to call. Add the country in Call Assistant → Outreach → Countries the AI Contacts to call ${r.heldForCountry === 1 ? 'it' : 'them'}.`,
+    );
   if (r.skipped.gone > 0) parts.push(`${leads(r.skipped.gone)} had already been started or changed.`);
   return parts.join(' ');
 }
@@ -88,6 +93,12 @@ export const StartOutreachModal: React.FC<{
     }
   };
 
+  // Named, so "a country your office does not call" is never left for the person to work out.
+  const refused = preview?.countries?.refused ?? [];
+  const refusedIn = refused.length ? listed(refused.map(countryLabel)) : null;
+  const contactedIn = preview?.countries?.contacted.length ? listed(preview.countries.contacted.map(countryName)) : null;
+  const addWhat = refused.length === 1 ? countryName(refused[0]) : refused.length > 1 ? 'those countries' : 'the country';
+
   const line = (icon: React.ReactNode, text: React.ReactNode) => (
     <li className="flex items-start gap-2">
       <span className="mt-0.5 shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5">{icon}</span>
@@ -98,7 +109,16 @@ export const StartOutreachModal: React.FC<{
   return (
     <SheetModal
       title={`Start outreach for ${leads(count)}`}
-      subtitle={count === 1 ? 'Nobody has called this lead yet. Choose when the AI starts.' : 'Nobody has called these leads yet. Choose when the AI starts.'}
+      subtitle={
+        // With nobody to call there is nothing to choose: the reasons below are the whole message.
+        preview !== null && preview.ready === 0
+          ? count === 1
+            ? 'This lead is saved and has not been contacted yet.'
+            : 'These leads are saved and have not been contacted yet.'
+          : count === 1
+            ? 'This lead is saved and has not been contacted yet. Choose when the AI should start calling it.'
+            : 'These leads are saved and have not been contacted yet. Choose when the AI should start calling them.'
+      }
       onClose={busy ? () => undefined : onClose}
     >
       {loadError ? (
@@ -140,7 +160,22 @@ export const StartOutreachModal: React.FC<{
               {preview.heldForCountry > 0 &&
                 line(
                   <Globe2 className="text-amber-400" />,
-                  `${leads(preview.heldForCountry)} ${preview.heldForCountry === 1 ? 'has a number' : 'have numbers'} in a country your office does not call. They move to Needs review.`,
+                  <>
+                    {count === 1
+                      ? `This lead's phone number is from ${refusedIn ?? 'another country'}.`
+                      : `${leads(preview.heldForCountry)} ${preview.heldForCountry === 1 ? 'has a phone number' : 'have phone numbers'} from ${refusedIn ?? 'other countries'}.`}{' '}
+                    {contactedIn ? `Your office is set to call and text numbers in ${contactedIn} only` : 'Your office is not set to call that country'}, so the AI
+                    will not call {count === 1 ? 'it' : preview.heldForCountry === 1 ? 'that lead' : 'those leads'}.
+                    <span className="block mt-1 text-slate-400">
+                      To call {count === 1 ? 'this lead' : preview.heldForCountry === 1 ? 'it' : 'them'}: add {addWhat} in{' '}
+                      <Link to={{ pathname: pathForView('ai_settings'), hash: 'contact-countries' }} className="underline underline-offset-2 text-slate-200" onClick={onClose}>
+                        Call Assistant → Outreach → Countries the AI Contacts
+                      </Link>
+                      , then start {count === 1 ? 'this lead' : preview.heldForCountry === 1 ? 'it' : 'them'} again.
+                      {preview.ready > 0 &&
+                        ` If you start now, ${preview.heldForCountry === 1 ? 'that lead moves' : 'those leads move'} to Leads → Needs review with this reason.`}
+                    </span>
+                  </>,
                 )}
               {preview.skipped.gone > 0 &&
                 line(<Ban className="text-slate-500" />, `${leads(preview.skipped.gone)} ${are(preview.skipped.gone)} no longer waiting (started or changed meanwhile).`)}

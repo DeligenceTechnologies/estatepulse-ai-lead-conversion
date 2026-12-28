@@ -42,7 +42,7 @@ export class CommitUploadDto {
   @MaxLength(1024)
   outreach?: string;
 
-  /** JSON MatchPlanInput: which file values replace a lead's, and possible duplicates merged into a chosen lead. */
+  /** JSON MatchPlanInput: the one choice for rows that are already leads (fill, file or new). */
   @IsOptional()
   @IsString()
   @MaxLength(1024 * 1024)

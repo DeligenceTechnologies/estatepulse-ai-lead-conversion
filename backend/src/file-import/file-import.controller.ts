@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
@@ -8,6 +8,7 @@ import { AppError } from '@/common/errors/app-error';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { OutreachChoiceDto } from '@/outreach/outreach.dto';
 import { PERMISSIONS } from '@/role/permissions';
+import { UpdateLeadDto } from '@/lead/dto/update-lead.dto';
 import { ApproveOnImportDto, ApproveRowsDto, ColumnMappingDto, ReviewQueryDto, RowIdsDto } from './dto/review.dto';
 import { CommitUploadDto, PreviewUploadDto } from './dto/upload.dto';
 import { FileImportEnabledGuard } from './file-import-enabled.guard';
@@ -129,6 +130,13 @@ export class ImportReviewController {
   @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
   approve(@CurrentAuth() auth: AuthContext, @Body() body: ApproveRowsDto) {
     return this.reviews.approve({ organizationId: auth.organizationId, userId: auth.userId }, body.rowIds, body.outreach);
+  }
+
+  /** Corrects a waiting lead's details; only the fields sent change. Answers the row as the list shows it. */
+  @Patch(':rowId')
+  @RequirePermissions(PERMISSIONS.IMPORT_APPROVE)
+  edit(@CurrentAuth() auth: AuthContext, @Param('rowId', ParseUUIDPipe) rowId: string, @Body() body: UpdateLeadDto) {
+    return this.reviews.edit(auth, rowId, body);
   }
 
   @Post('reject')

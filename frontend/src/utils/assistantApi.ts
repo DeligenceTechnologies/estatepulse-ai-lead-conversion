@@ -302,7 +302,8 @@ export const lookupOwnedNumbers = (apiKey?: string) =>
 export const buyNumber = (phone_number: string) =>
   apiFetch<any>('/telnyx/numbers/buy', { method: 'POST', body: { phone_number }, auth: true });
 export const assignNumber = (phone_number: string) =>
-  apiFetch<{ status: TelnyxStatus }>('/telnyx/numbers/assign', { method: 'POST', body: { phone_number }, auth: true });
+  // textingWarning: connected for calls, but its texting profile could not be set (said in full, to show as it is).
+  apiFetch<{ status: TelnyxStatus; textingWarning?: string | null }>('/telnyx/numbers/assign', { method: 'POST', body: { phone_number }, auth: true });
 export const unassignNumber = (phone_number: string) =>
   apiFetch<{ status: TelnyxStatus }>('/telnyx/numbers/unassign', { method: 'POST', body: { phone_number }, auth: true });
 

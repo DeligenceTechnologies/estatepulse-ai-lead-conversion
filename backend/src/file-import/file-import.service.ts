@@ -27,7 +27,7 @@ import {
 import { FileParseError, detectKind, parseFile, type FileKind, type ParsedFile } from './file-parsers';
 import { resolveBareNumbers } from '@/lead/duplicates/bare-numbers';
 import { DuplicateScannerService } from '@/lead/duplicates/duplicate-scanner.service';
-import { type MatchPlanInput, findMatches, resolveMatchPlan } from './import-matches';
+import { type MatchPlanInput, findMatches, matchPlan } from './import-matches';
 
 export interface UploadedFileLike {
   originalname: string;
@@ -86,7 +86,7 @@ export class FileImportService {
   async preview(orgId: string, file: UploadedFileLike | undefined, columns: ColumnMapping[] | null, sheet: string | null) {
     const a = await this.analyze(orgId, file, columns, sheet);
     const dup = await contactFlags(this.prisma, orgId, a.candidates);
-    // Who each row already is, or may be, with what importing would change: "Matches with your leads".
+    // Who each row already is, or may be, with what importing would change: "Already in your leads".
     const matches = await findMatches(this.prisma, orgId, a.candidates, dup);
     return {
       file: { name: file!.originalname, size: file!.size, kind: a.kind, rows: a.dataRows, sheets: a.sheets, sheet: a.sheet },
@@ -116,7 +116,7 @@ export class FileImportService {
         sameAsRow: dup.sameAsRow.get(built.rowNumber) ?? null,
         /** The lead it is already, and what importing would change on it (fill, fix, or a value to choose). */
         match: matches.existing.get(built.rowNumber) ?? null,
-        /** Leads it may already be: importing makes it new unless the person merges it into one of these. */
+        /** Leads it may already be: importing makes it a new lead, listed in Duplicates. */
         possibleMatches: matches.possible.get(built.rowNumber) ?? [],
         lead: built.lead
           ? {
@@ -147,7 +147,7 @@ export class FileImportService {
     approveRows: number[] | null,
     onlyClean = false,
     choice?: OutreachChoice,
-    /** "Matches with your leads": which file values replace a lead's, and possible duplicates merged. */
+    /** "Already in your leads": keep the lead's details, take the file's, or add those rows as new leads. */
     matchInput: MatchPlanInput | null = null,
   ) {
     const orgId = who.organizationId;
@@ -159,18 +159,15 @@ export class FileImportService {
 
     let toImport = a.candidates;
     let flaggedLeftOut = 0;
-    const flags = matchInput || onlyClean ? await contactFlags(this.prisma, orgId, a.candidates) : null;
-    const plan = matchInput && flags ? await resolveMatchPlan(this.prisma, orgId, a.candidates, flags, matchInput) : null;
+    const plan = matchPlan(matchInput);
     if (onlyClean) {
-      const dup = flags!;
+      const dup = await contactFlags(this.prisma, orgId, a.candidates, plan?.addAsNew);
       // A row that is already a lead is not a problem (it only adds to that lead), so it is not in `reasons`.
       // A row repeating an earlier one goes where that row goes: left out with it, so it never becomes a lead of its own.
       const kept = new Set<number>();
       for (const b of a.candidates) {
         const earlier = dup.sameAsRow.get(b.rowNumber);
-        // A possible duplicate the owner merged into a lead is settled: its duplicate flag no longer holds it back.
-        const settled = Boolean(plan?.mergeInto(b.rowNumber));
-        const clean = b.reviewReasons.length === 0 && (settled || (dup.reasons.get(b.rowNumber) ?? []).length === 0);
+        const clean = b.reviewReasons.length === 0 && (dup.reasons.get(b.rowNumber) ?? []).length === 0;
         if (clean && (earlier === undefined || kept.has(earlier))) kept.add(b.rowNumber);
       }
       toImport = a.candidates.filter((b) => kept.has(b.rowNumber));
@@ -254,7 +251,6 @@ export class FileImportService {
             repeated: stats.repeated,
             phonesFixed: stats.phonesFixed,
             leadsUpdated: stats.leadsUpdated,
-            mergedByChoice: stats.mergedByChoice,
             keptTaken: stats.keptTaken,
             dncInherited: stats.dncInherited,
           },

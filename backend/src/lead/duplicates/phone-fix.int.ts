@@ -36,7 +36,7 @@ const intake = new LeadIntakeService(prisma, state);
 const scanner = new DuplicateScannerService(prisma);
 vi.spyOn(scanner, 'scanOrgSoon').mockImplementation(() => undefined);
 const config = { get: (k: string) => (k === 'FILE_IMPORT_MAX_BYTES' ? 5_000_000 : false) } as unknown as ConfigService;
-const reviews = new ImportReviewService(prisma, audit, config as never);
+const reviews = new ImportReviewService(prisma, audit, config as never, null as never);
 const files = new FileImportService(prisma, new ImportEngineService(prisma, audit, intake), reviews, { publish: vi.fn() } as never, audit, config as never, scanner);
 const webhookLeads = new CustomWebhookLeadsService(prisma, intake);
 const importer = new LeadImporterService(prisma, intake);

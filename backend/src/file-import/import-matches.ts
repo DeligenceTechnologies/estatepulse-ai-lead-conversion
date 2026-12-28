@@ -6,10 +6,10 @@ import type { ContactFlags } from './import-engine.service';
 import type { BuiltRow, LeadFields } from './import-rows';
 
 /**
- * "Matches with your leads" on an upload: for a row that is already a lead, which of the file's values
- * replace the lead's; for a row that may be a lead already (its phone is one lead's and its email
- * another's, or the same number under another country code), whether it is merged into one of them
- * instead of becoming a new lead. Chosen in the upload dialog, checked again here on commit.
+ * "Already in your leads" on an upload: which rows are people already in your leads (or may be), and
+ * the one choice made for the whole file: keep the lead's details, take the file's, or add those rows
+ * as new leads. Rows that only may be a lead (phone one lead's and email another's, or the same number
+ * under another country code) always become new leads, listed in Duplicates.
  */
 
 /** What importing does with one field of a lead a row matches. */
@@ -36,18 +36,21 @@ export interface PossibleMatch extends MatchLead {
   why: 'phone' | 'email' | 'other_code';
 }
 
-/** The person's choices, as sent with the upload. */
+/** The choice for the whole file, as sent with the upload. */
 export interface MatchPlanInput {
-  /** fill: keep what the lead says, fill only blanks (the default). file: the file's value wins. */
-  rule: 'fill' | 'file';
-  rows: { row: number; leadId?: string | null; use?: Partial<Record<OverwritableField, 'file' | 'lead'>> }[];
+  /**
+   * fill: keep what the lead says, fill only blanks (the default). file: the file's value wins.
+   * new: a row that is already a lead becomes a second lead, held for review and listed in Duplicates.
+   */
+  rule: 'fill' | 'file' | 'new';
 }
 
-/** The choices, checked: what each row overwrites, and which lead a possible duplicate is merged into. */
+/** What the choice means for the import. */
 export interface MatchPlan {
-  overwrite(row: number): OverwritableField[];
-  mergeInto(row: number): { leadId: string; by: 'phone' | 'email' } | null;
-  readonly merges: number;
+  /** The fields where the file's value replaces the value of a lead the row already is. */
+  readonly overwrite: OverwritableField[];
+  /** Rows that are already a lead are made new leads (flagged as possible duplicates), not added to that lead. */
+  readonly addAsNew: boolean;
 }
 
 const LEAD_SELECT = {
@@ -82,8 +85,6 @@ type LeadRow = {
 };
 
 const CHUNK = 500;
-const MAX_PLAN_ROWS = 20_000;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A row's values under the lead's own field names, as attaching reads them. */
 export function rowValues(l: LeadFields): FillableValues {
@@ -208,61 +209,17 @@ export async function findMatches(
   return { existing, possible };
 }
 
-/** Reads the choices sent with an upload (a JSON form field). Throws a validation error a person can act on. */
+/** Reads the choice sent with an upload (a JSON form field). Throws a validation error a person can act on. */
 export function parseMatchPlan(json: unknown): MatchPlanInput | null {
   if (json === null || json === undefined) return null;
   const bad = (message: string) => new AppError('VALIDATION_ERROR', 'Invalid matches', [{ path: 'matches', message }]);
   if (typeof json !== 'object' || Array.isArray(json)) throw bad('The matches must be an object');
-  const { rule, rows } = json as { rule?: unknown; rows?: unknown };
-  if (rule !== 'fill' && rule !== 'file') throw bad('The rule must be "fill" or "file"');
-  if (rows !== undefined && (!Array.isArray(rows) || rows.length > MAX_PLAN_ROWS)) throw bad(`The rows must be a list of at most ${MAX_PLAN_ROWS}`);
-  const out: MatchPlanInput['rows'] = [];
-  for (const r of (rows as unknown[] | undefined) ?? []) {
-    if (!r || typeof r !== 'object') throw bad('Each row must be an object');
-    const { row, leadId, use } = r as { row?: unknown; leadId?: unknown; use?: unknown };
-    if (!Number.isInteger(row) || (row as number) < 1) throw bad('Each row needs its row number');
-    if (leadId !== undefined && leadId !== null && (typeof leadId !== 'string' || !UUID.test(leadId))) throw bad('A lead id is not valid');
-    const choice: Partial<Record<OverwritableField, 'file' | 'lead'>> = {};
-    if (use !== undefined) {
-      if (!use || typeof use !== 'object' || Array.isArray(use)) throw bad('A row’s fields must be an object');
-      for (const [k, v] of Object.entries(use)) {
-        if (!(OVERWRITABLE_FIELDS as readonly string[]).includes(k)) throw bad(`The field "${k}" cannot be taken from a file`);
-        if (v !== 'file' && v !== 'lead') throw bad(`The field "${k}" must be "file" or "lead"`);
-        choice[k as OverwritableField] = v;
-      }
-    }
-    out.push({ row: row as number, leadId: (leadId as string | null | undefined) ?? null, use: choice });
-  }
-  return { rule, rows: out };
+  const { rule } = json as { rule?: unknown };
+  if (rule !== 'fill' && rule !== 'file' && rule !== 'new') throw bad('The rule must be "fill", "file" or "new"');
+  return { rule };
 }
 
-/**
- * The choices, checked against the file as it is now: a merge only into a lead the row may really be
- * (one of its possible matches), so a stale or forged id never moves a row onto someone else.
- */
-export async function resolveMatchPlan(
-  prisma: PrismaService,
-  orgId: string,
-  candidates: BuiltRow[],
-  flags: ContactFlags,
-  input: MatchPlanInput | null,
-): Promise<MatchPlan | null> {
+export function matchPlan(input: MatchPlanInput | null): MatchPlan | null {
   if (!input) return null;
-  const byRow = new Map(input.rows.map((r) => [r.row, r]));
-  const wantsMerge = input.rows.some((r) => r.leadId);
-  const possible = wantsMerge ? (await findMatches(prisma, orgId, candidates, flags)).possible : new Map<number, PossibleMatch[]>();
-  const merges = new Map<number, { leadId: string; by: 'phone' | 'email' }>();
-  for (const r of input.rows) {
-    if (!r.leadId) continue;
-    const target = possible.get(r.row)?.find((p) => p.leadId === r.leadId);
-    if (target) merges.set(r.row, { leadId: target.leadId, by: target.why === 'email' ? 'email' : 'phone' });
-  }
-  return {
-    overwrite: (row) => {
-      const use = byRow.get(row)?.use ?? {};
-      return OVERWRITABLE_FIELDS.filter((f) => (use[f] ?? (input.rule === 'file' ? 'file' : 'lead')) === 'file');
-    },
-    mergeInto: (row) => merges.get(row) ?? null,
-    merges: merges.size,
-  };
+  return { overwrite: input.rule === 'file' ? [...OVERWRITABLE_FIELDS] : [], addAsNew: input.rule === 'new' };
 }

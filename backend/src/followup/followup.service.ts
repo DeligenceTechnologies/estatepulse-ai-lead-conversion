@@ -929,6 +929,7 @@ export class FollowupService {
             : `"${existing.name}" already uses that code.`,
         );
       }
+      await this.assertNameFree(tx, orgId, input.name);
       if (status === SequenceStatus.active) {
         if (input.steps.length === 0) throw new AppError('VALIDATION_ERROR', LIVE_NEEDS_A_STEP, [{ path: 'steps', message: LIVE_NEEDS_A_STEP }]);
         await this.assertTriggersFree(tx, orgId, triggers);
@@ -959,6 +960,8 @@ export class FollowupService {
       const status = input.status ?? current.status;
       const triggers = input.enrollTriggers ?? current.triggers;
       assertNoNewHotTrigger(triggers, current.triggers);
+      // Only a rename is checked: a sequence that shared a name before this rule can still be saved.
+      if (input.name !== undefined && input.name !== current.name) await this.assertNameFree(tx, orgId, input.name, id);
       if (status === SequenceStatus.active) {
         if (stepsOf(current).length === 0) throw new AppError('VALIDATION_ERROR', LIVE_NEEDS_A_STEP, [{ path: 'status', message: LIVE_NEEDS_A_STEP }]);
         // "Move it here": the categories asked for leave the other live sequences first, in this transaction.
@@ -1469,6 +1472,27 @@ export class FollowupService {
     const row = await db.sequence.findFirst({ where: { id, orgId } });
     if (!row) throw new AppError('NOT_FOUND', 'No such sequence');
     return row;
+  }
+
+  /**
+   * One name, one sequence: two with the same name cannot be told apart in the list or on a lead.
+   * Letter case and outer spaces do not make a name different; a deleted (archived) sequence frees its
+   * name. Runs under the organization lock, so two saves cannot both take one name.
+   */
+  private async assertNameFree(tx: Prisma.TransactionClient, orgId: string, name: string, exceptId?: string) {
+    const taken = await tx.sequence.findFirst({
+      where: {
+        orgId,
+        status: { not: SequenceStatus.archived },
+        name: { equals: name.trim(), mode: 'insensitive' },
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+      select: { name: true },
+    });
+    if (taken) {
+      const message = `You already have a sequence named “${taken.name}”. Give this one a different name.`;
+      throw new AppError('VALIDATION_ERROR', message, [{ path: 'name', message }]);
+    }
   }
 
   /** Runs under the organization lock, so two saves cannot both claim one condition. */

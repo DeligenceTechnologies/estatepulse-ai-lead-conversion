@@ -68,8 +68,8 @@ export interface LeadEditResult {
  *
  * A changed phone is parsed like a manual lead's and re-checked against the do-not-contact list,
  * and so is a changed email; an edit can make a lead do-not-contact, never the reverse. A lead
- * still in import review is not edited here: an import refresh would overwrite it, and the
- * review screen is where it is corrected.
+ * still in Import Review is edited only from that screen (`scope: 'import_review'`), by whoever may
+ * approve there: it is in no lead list yet, and the edit never releases or approves it.
  */
 @Injectable()
 export class LeadEditService {
@@ -84,16 +84,22 @@ export class LeadEditService {
     private readonly scanner: DuplicateScannerService,
   ) {}
 
-  async update(auth: AuthContext, leadId: string, input: UpdateLeadDto): Promise<LeadEditResult> {
+  async update(auth: AuthContext, leadId: string, input: UpdateLeadDto, scope: 'leads' | 'import_review' = 'leads'): Promise<LeadEditResult> {
     const { organizationId: orgId, userId } = auth;
+    const where: Prisma.LeadWhereInput =
+      scope === 'import_review'
+        ? { id: leadId, orgId, mergedIntoId: null, importRows: { some: { reviewState: 'pending' } } }
+        : { id: leadId, ...visibleLeads(auth), ...OUTSIDE_CONSENT_REVIEW };
 
     const result = await this.prisma.$transaction(async (tx) => {
       // Only a lead the user may see: an assigned-only agent edits their own leads alone.
-      const lead = await tx.lead.findFirst({
-        where: { id: leadId, ...visibleLeads(auth), ...OUTSIDE_CONSENT_REVIEW },
-        select: CURRENT,
-      });
-      if (!lead) throw new AppError('NOT_FOUND', 'No such lead, or it is still waiting in Import Review.');
+      const lead = await tx.lead.findFirst({ where, select: CURRENT });
+      if (!lead) {
+        throw new AppError(
+          'NOT_FOUND',
+          scope === 'import_review' ? 'This lead is no longer waiting in Import Review.' : 'No such lead, or it is still waiting in Import Review.',
+        );
+      }
 
       const next = this.desired(lead, input);
       const changed = this.diff(lead, next);
@@ -175,7 +181,7 @@ export class LeadEditService {
       type: 'lead_edited',
       source: 'agent',
       actor: { type: 'user', id: userId },
-      reason: `Edited by hand: ${fields.join(', ')}${becameDoNotContact ? ' — now do-not-contact' : ''}`,
+      reason: `${scope === 'import_review' ? 'Edited in Import Review' : 'Edited by hand'}: ${fields.join(', ')}${becameDoNotContact ? ' — now do-not-contact' : ''}`,
       payload: { changed, becameDoNotContact } as Prisma.InputJsonValue,
     });
     // The zone is worked out from the phone: queued calls and texts are measured against the new one now.

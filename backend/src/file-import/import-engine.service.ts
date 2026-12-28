@@ -7,7 +7,7 @@ import { suppressedPhones } from '@/lead/contact-suppression';
 import { DUPLICATE_REASON } from '@/lead/duplicates/duplicate-reasons';
 import { canonicalEmail, nationalNumber } from '@/lead/duplicates/identity';
 import { DUPLICATE_REASON_PREFIX, type OverwritableField } from '@/lead/duplicates/merge-rules';
-import { LeadIntakeService, decideMatch } from '@/lead/duplicates/lead-intake.service';
+import { type ExactMatch, LeadIntakeService, decideMatch } from '@/lead/duplicates/lead-intake.service';
 import { withSurvivors } from '@/lead/duplicates/merged-redirect';
 import type { OutreachRequest } from '@/outreach/schedule';
 import { approveImportRows } from './approval';
@@ -46,10 +46,8 @@ export class RunStats {
   repeated = 0;
   /** Of those, leads whose phone nobody could dial (no country code) and that this file gave a dialable one. */
   phonesFixed = 0;
-  /** Of those, leads where the file's values replaced theirs, as chosen in "Matches with your leads". */
+  /** Of those, leads where the file's values replaced theirs ("Update my leads from the file"). */
   leadsUpdated = 0;
-  /** Rows that may have been a lead already and were merged into the lead the person chose, not made new. */
-  mergedByChoice = 0;
   /** Chosen phone or email changes not made: that number or address is another lead's. */
   keptTaken = 0;
   autoApproved = 0;
@@ -137,7 +135,7 @@ export class ImportEngineService {
     stats: RunStats,
     importReason: string,
     approve: Approval | null,
-    /** What the person chose for rows that are, or may be, leads already. Null: fill blanks only, nothing merged. */
+    /** What the person chose for rows that are leads already. Null: fill blanks only. */
     plan: MatchPlan | null = null,
   ): Promise<void> {
     const tracked = await this.prisma.importRow.findMany({ where: { orgId, leadSourceId: sourceId }, select: TRACKED_FIELDS });
@@ -237,7 +235,7 @@ export class ImportEngineService {
     const toApprove: string[] = [];
     // One lead per person: a new row whose phone or email is already a lead's is tracked against that
     // lead (decided, so it neither hides nor closes it) and folded into it after the batch commits.
-    const attach: { row: BuiltRow; trackingId: string; leadId: string; by: 'phone' | 'email'; overwrite: OverwritableField[]; chosen: boolean }[] = [];
+    const attach: { row: BuiltRow; trackingId: string; leadId: string; by: 'phone' | 'email'; overwrite: OverwritableField[] }[] = [];
     const conflicts: { leadId: string; others: string[] }[] = [];
     let dncCount = 0;
     let dupCount = 0;
@@ -249,9 +247,9 @@ export class ImportEngineService {
       // email joins that row's lead (folded in after the batch commits, when the lead exists), whether
       // the earlier row was in this batch or an earlier one.
       let match = decideMatch(p, e, [...run.leads, ...contacts]);
-      // May be a lead already, and the person chose which: merged into that lead instead of made new.
-      const into = match.kind === 'match' ? null : (plan?.mergeInto(b.rowNumber) ?? null);
-      if (into) match = { kind: 'match', leadId: into.leadId, by: into.by };
+      // "Add them as new leads": a row that is a lead already (one here before this import) is made a
+      // second lead, flagged and paired with that lead in Duplicates. A row repeating an earlier row still joins it.
+      if (plan?.addAsNew && match.kind === 'match' && !run.created.has(match.leadId)) match = { kind: 'conflict', leadIds: [match.leadId] };
       if (match.kind === 'match') {
         if (p) runPhones.add(p);
         if (e) runEmails.add(e);
@@ -266,8 +264,8 @@ export class ImportEngineService {
         const trackingId = existing ?? randomUUID();
         // The file's values replace a lead's only on a lead that was here before this import, as chosen;
         // a row repeating an earlier row of the file only fills what that row left blank.
-        const overwrite = run.created.has(match.leadId) ? [] : (plan?.overwrite(b.rowNumber) ?? []);
-        attach.push({ row: b, trackingId, leadId: match.leadId, by: match.by, overwrite, chosen: Boolean(into) });
+        const overwrite = run.created.has(match.leadId) ? [] : (plan?.overwrite ?? []);
+        attach.push({ row: b, trackingId, leadId: match.leadId, by: match.by, overwrite });
         if (existing) {
           attachRelinks.push(Prisma.sql`(${existing}::uuid, ${match.leadId}::uuid, ${b.hash!}::varchar, ${b.rowNumber}::int)`);
         } else {
@@ -425,7 +423,6 @@ export class ImportEngineService {
         if (done.phoneFixed) stats.phonesFixed += 1;
         if (done.overwritten.length) stats.leadsUpdated += 1;
         if (done.kept.length) stats.keptTaken += 1;
-        if (a.chosen) stats.mergedByChoice += 1;
       } catch (error) {
         // The row is tracked against the lead either way; only the fill-in and history line are missing.
         this.logger.warn(`row ${a.trackingId}: could not attach to lead ${a.leadId}: ${(error as Error).message}`);
@@ -474,7 +471,13 @@ export interface ContactFlags {
  *   a +tag, same number under another country code): a new lead, flagged as a possible duplicate;
  * - opted out before: flagged.
  */
-export async function contactFlags(prisma: PrismaService, orgId: string, candidates: BuiltRow[]): Promise<ContactFlags> {
+export async function contactFlags(
+  prisma: PrismaService,
+  orgId: string,
+  candidates: BuiltRow[],
+  /** "Add them as new leads": a row that is already a lead is a new lead, flagged as a possible duplicate. */
+  addAsNew = false,
+): Promise<ContactFlags> {
   const phones = [...new Set(candidates.map((b) => b.lead!.normalized_phone).filter((p): p is string => !!p))];
   const emails = [...new Set(candidates.map((b) => b.lead!.normalized_email).filter((e): e is string => !!e))];
   const select = { id: true, normalizedPhone: true, normalizedEmail: true, dncStatus: true } as const;
@@ -519,7 +522,9 @@ export async function contactFlags(prisma: PrismaService, orgId: string, candida
     const e = b.lead!.normalized_email;
     const why: string[] = [];
     let dnc = Boolean(p && suppressed.has(p));
-    const match = decideMatch(p, e, [...run, ...known]);
+    const found = decideMatch(p, e, [...run, ...known]);
+    const forced = addAsNew && found.kind === 'match' && !found.leadId.startsWith('row:');
+    const match: ExactMatch = forced ? { kind: 'conflict', leadIds: [found.leadId] } : found;
     if (match.kind === 'match') {
       if (match.leadId.startsWith('row:')) {
         out.sameAsRow.set(b.rowNumber, Number(match.leadId.slice(4)));
@@ -534,7 +539,7 @@ export async function contactFlags(prisma: PrismaService, orgId: string, candida
       run.unshift({ id: match.leadId, normalizedPhone: p, normalizedEmail: e });
     } else {
       if (match.kind === 'conflict') {
-        why.push(SPLIT_CONTACT);
+        why.push(forced ? DUPLICATE_REASON : SPLIT_CONTACT);
         // Only leads already here: a split with a row of this file is settled by that row.
         const here = match.leadIds.filter((id) => !id.startsWith('row:'));
         if (here.length) out.conflictOf.set(b.rowNumber, [...new Set(here)]);

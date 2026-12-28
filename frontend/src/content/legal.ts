@@ -8,7 +8,7 @@
 export const LEGAL_ENTITY = {
   productName: 'RealtyVA',
   companyName: 'Deligence Technologies Inc',
-  contactEmail: 'sales@deligence.com',
+  contactEmail: 'support@realtyva.ai',
   postalAddress: '1 King Street West, Suite 4800, Toronto, Ontario M5H 1A1, Canada',
   lastUpdated: 'December 23, 2026',
 } as const;

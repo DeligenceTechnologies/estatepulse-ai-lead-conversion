@@ -24,7 +24,7 @@ describe('Contact us form', () => {
     expect(html).toContain('id="contact"');
     expect(html).toContain('Book a demo');
     expect(html).toContain('Send message');
-    expect(html).toContain('sales@deligence.com');
+    expect(html).toContain('support@realtyva.ai');
   });
 
   it('labels every field it shows', () => {

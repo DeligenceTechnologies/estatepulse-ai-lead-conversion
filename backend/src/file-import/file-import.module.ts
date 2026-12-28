@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { LeadModule } from '@/lead/lead.module';
 import { FileImportController, ImportReviewController } from './file-import.controller';
 import { FileImportService } from './file-import.service';
 import { ImportEngineService } from './import-engine.service';
@@ -11,6 +12,7 @@ import { ImportReviewService } from './import-review.service';
  * ServiceProviderModule; EventsBus from the global EventsModule.
  */
 @Module({
+  imports: [LeadModule],
   controllers: [FileImportController, ImportReviewController],
   providers: [FileImportService, ImportEngineService, ImportReviewService],
 })
