@@ -367,7 +367,8 @@ export const LeadDetailModal: React.FC = () => {
                 </span>
 
                 <span className="text-xs uppercase font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                  {lead.status.replace('_', ' ')}
+                  {/* The status read when this window opened: the cached lead can be a step behind the list (QA M-6). */}
+                  {(flow?.leadStatus ?? lead.status).replace(/_/g, ' ')}
                 </span>
               </div>
 
@@ -515,8 +516,9 @@ export const LeadDetailModal: React.FC = () => {
             )}
 
             {flow.phase === 'exited' && (
-              <span className="text-rose-300 break-words" title={flow.reason ?? undefined}>
-                Left the strategy{flow.reason ? `: ${flow.reason.replace(/\s+/g, ' ').slice(0, 80)}` : ''}
+              // Not an error, so not red; the whole reason, never cut mid-word; without the score prefix ("COLD — 10.").
+              <span className="text-slate-300 break-words basis-full">
+                Outreach ended{flow.reason ? `: ${flow.reason.replace(/\s+/g, ' ').replace(/^(HOT|WARM|COLD)\s*[—–-]\s*\d+\.?\s*/i, '')}` : ''}
               </span>
             )}
             {flow.phase === 'not_started' && (

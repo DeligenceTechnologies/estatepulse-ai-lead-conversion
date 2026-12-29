@@ -57,7 +57,7 @@ export interface OutreachState {
   canPause: boolean;
   /** Resuming would restart something (a strategy, a sequence, a promised text or callback). */
   canResume: boolean;
-  /** Why neither applies, in words for the lead's page ("No outreach is running to pause: the lead is appointment booked."). */
+  /** Why neither applies, in words for the lead's page ("Nothing to pause: the lead is appointment booked."). */
   note: string | null;
   /** Leads → Saved only (saved without calling, a cancelled schedule, paused before its first call): the page offers Start outreach. */
   notCalledYet: boolean;
@@ -170,8 +170,8 @@ export class OutreachControlService {
       ...(ahead(lead.callbackAt) ? [`The callback the AI promised for ${spoken(lead.callbackAt, zone)}, unless resumed before it`] : []),
     ];
     if (lines.length === 0) {
-      const why = OUTCOME_STATUSES.includes(lead.status) ? `the lead is ${lead.status.replace(/_/g, ' ')}` : 'its strategy has ended and it is in no sequence';
-      throw new AppError('CONFLICT', `No outreach is running to pause: ${why}.`);
+      const why = OUTCOME_STATUSES.includes(lead.status) ? `the lead is ${lead.status.replace(/_/g, ' ')}` : 'its outreach has ended and it is in no follow-up sequence';
+      throw new AppError('CONFLICT', `Nothing to pause: ${why}.`);
     }
     return { lead, lines, notes: ['If the lead texts, the AI still answers.'] };
   }
