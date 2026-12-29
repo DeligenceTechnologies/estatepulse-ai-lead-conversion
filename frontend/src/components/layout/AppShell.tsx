@@ -107,6 +107,7 @@ export const AppShell: React.FC<AppShellProps> = ({ groups, activeId, onNavigate
                 type="button"
                 onClick={() => assistant.setDockOpen((o) => !o)}
                 aria-expanded={assistant.dockOpen}
+                aria-label="Ask RealtyVA"
                 className="cursor-pointer mr-1.5 inline-flex items-center gap-2 h-9 rounded-full border border-slate-700 bg-slate-800/70 px-3 sm:px-4 text-sm font-semibold text-slate-200 hover:border-emerald-500/50 hover:text-white transition-colors"
               >
                 <Sparkles className="w-4 h-4 text-emerald-400" aria-hidden />
