@@ -116,8 +116,8 @@ export const StartOutreachModal: React.FC<{
             ? 'This lead is saved and has not been contacted yet.'
             : 'These leads are saved and have not been contacted yet.'
           : count === 1
-            ? 'This lead is saved and has not been contacted yet. Choose when the AI should start calling it.'
-            : 'These leads are saved and have not been contacted yet. Choose when the AI should start calling them.'
+            ? 'This lead is saved and has not been contacted yet. Choose when its outreach (texts and AI calls) starts.'
+            : 'These leads are saved and have not been contacted yet. Choose when their outreach (texts and AI calls) starts.'
       }
       onClose={busy ? () => undefined : onClose}
     >
@@ -141,7 +141,7 @@ export const StartOutreachModal: React.FC<{
             <div className="text-xs font-bold text-slate-200 mb-1.5">Before you start</div>
             <ul className="text-2xs text-slate-300 space-y-1.5 list-none">
               {preview.ready > 0
-                ? line(<CheckCircle2 className="text-emerald-400" />, `${leads(preview.ready)} will be called.`)
+                ? line(<CheckCircle2 className="text-emerald-400" />, `${leads(preview.ready)} will be contacted.`)
                 : line(<Ban className="text-rose-400" />, count === 1 ? 'This lead cannot be called yet:' : 'None of these leads can be called yet:')}
               {preview.skipped.noPhone > 0 &&
                 line(
@@ -243,7 +243,7 @@ export const StartOutreachModal: React.FC<{
                   Cancel
                 </Button>
                 <Button disabled={!canStart} loading={busy} onClick={() => void start()}>
-                  {mode === 'scheduled' ? `Schedule ${leads(preview.ready)}` : mode === 'now' ? `Call ${leads(preview.ready)} now` : 'Start outreach'}
+                  {mode === 'scheduled' ? `Schedule ${leads(preview.ready)}` : mode === 'now' ? `Start ${leads(preview.ready)} now` : 'Start outreach'}
                 </Button>
               </div>
             </div>

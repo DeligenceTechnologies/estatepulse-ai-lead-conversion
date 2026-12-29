@@ -285,7 +285,7 @@ function readinessOf(f: ProviderFacts, nangoConfigured: boolean, envKeys = false
   // The .env's OAuth app is written to Nango when someone clicks Connect.
   if (envKeys) return { readiness: 'ready', message: null };
   if (!f.integration) {
-    return { readiness: 'configuration_required', message: `${f.adapter.displayName} has not been set up in Nango yet. Ask your administrator to add it.` };
+    return { readiness: 'configuration_required', message: `${f.adapter.displayName} is not available yet. We are still setting it up; it will show a Connect button here once it is ready.` };
   }
   if (f.integration.missing_fields?.length) {
     return { readiness: 'configuration_required', message: `${f.adapter.displayName} is missing configuration in Nango (${f.integration.missing_fields.join(', ')}).` };

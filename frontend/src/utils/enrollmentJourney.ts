@@ -61,7 +61,7 @@ export function stepStatus(
       return { label: s.outcome ?? 'Not sent', tone: 'muted', when: null, detail: s.detail ?? 'The sequence ended before this step.' };
     case 'upcoming': {
       // Behind a call still going: due at a known time, but it waits for the call to end.
-      if (s.at && !s.estimated) return { label: 'Coming up', tone: 'upcoming', when: `Due ${at(s.at)} · ${relative(s.at, now)}`, detail: 'Goes after the call before it ends.' };
+      if (s.at && !s.estimated) return { label: 'Coming up', tone: 'upcoming', when: `Due ${at(s.at)} · ${relative(s.at, now)}`, detail: 'Sent once the call before it has ended.' };
       return { label: 'Coming up', tone: 'upcoming', when: s.at ? `About ${formatDate(s.at, { weekday: 'short', month: 'short', day: 'numeric' })}` : null, detail: null };
     }
     case 'current': {

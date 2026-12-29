@@ -37,7 +37,7 @@ export function sourceOf(source: OutreachBatch['source']): { title: string; via:
     case 'needs_review':
       return { title: 'Leads → Needs review', via: 'Approved in Needs review', icon: ClipboardCheck };
     case 'saved':
-      return { title: 'Leads → Saved only', via: 'Started from Saved only', icon: Users };
+      return { title: 'Leads → Saved only', via: 'From Saved only', icon: Users };
     default:
       return { title: 'Bulk outreach', via: 'Launched before launches were named', icon: Rocket };
   }
@@ -190,7 +190,7 @@ export const LaunchCard: React.FC<{ batch: OutreachBatch; canChange: boolean; on
               loading={busy === 'cancel'}
               title="Leads not called yet are not called, and go back to Leads → Saved only"
             >
-              {armed ? 'Click again to cancel' : 'Cancel'}
+              {armed ? 'Yes, cancel this launch' : 'Cancel'}
             </Button>
           </div>
         )}

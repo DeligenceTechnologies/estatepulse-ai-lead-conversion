@@ -80,7 +80,7 @@ describe('step card', () => {
     expect(out).toContain('Anything special for the AI on this call? (optional)');
     expect(out).toContain('If voicemail picks up');
     expect(out).toContain('+ Text them if they don’t pick up');
-    expect(out).toContain('What the AI does Calls Sam using your script, plus: Second try.');
+    expect(out).toContain('What the AI does Calls Sam using your Call Assistant instructions, plus: Second try.');
     expect(text(renderToString(<StepCard {...props(call, { open: true, canAddMissed: false })} />))).not.toContain('Text them if they don’t pick up');
   });
 

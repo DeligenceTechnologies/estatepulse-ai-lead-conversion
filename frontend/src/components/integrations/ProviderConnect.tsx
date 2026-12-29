@@ -850,7 +850,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
               </Button>
             )}
             <p className="text-2xs text-slate-400 min-w-0 flex-1 truncate">
-              {missing.length > 0 ? `Still needed: ${missing.join(', ')}` : 'All set. Save to apply.'}
+              {missing.length > 0 ? `Still needed: ${missing.join(', ')}` : status.connected ? 'All set. Click Save changes.' : 'All set. Click Connect.'}
             </p>
             <Button
               disabled={(busy !== null && busy !== 'save') || missing.length > 0}

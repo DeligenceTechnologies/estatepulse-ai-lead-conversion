@@ -80,7 +80,7 @@ export const LaunchDialog: React.FC<{
           Launch “{p.name}”?
         </h3>
         <p className="text-sm text-slate-400 mt-2.5 leading-relaxed">
-          <strong className="text-white font-semibold">{p.audience}</strong> leads get <strong className="text-white font-semibold">{p.plan}</strong>. It stops as soon
+          Leads in <strong className="text-white font-semibold">{p.audience}</strong> get <strong className="text-white font-semibold">{p.plan}</strong>. It stops as soon
           as they talk on a call, book a meeting, say no or ask for an agent.
         </p>
         {p.notice && <p className="mt-2.5 text-xs text-amber-300 leading-relaxed">{p.notice}</p>}

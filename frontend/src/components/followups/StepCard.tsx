@@ -125,8 +125,8 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
           <div className="min-w-0 space-y-3.5">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <label className="flex items-center gap-2 text-sm text-slate-300">
-                Send on Day
-                <DayInput value={step.day} label={`${what}: send on day`} onChange={p.onDay} />
+                {call ? 'Call on Day' : 'Send on Day'}
+                <DayInput value={step.day} label={`${what}: ${call ? 'call' : 'send'} on day`} onChange={p.onDay} />
               </label>
               {!call && (step.missed || step.parentKey) && (
                 <label className="flex items-start gap-2 text-sm text-slate-300 cursor-pointer">
@@ -213,7 +213,7 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
               {call ? (
                 <>
                   {step.voicePrompt.trim()
-                    ? `Calls ${SAMPLE_NAME} using your script, plus: ${step.voicePrompt.trim()}`
+                    ? `Calls ${SAMPLE_NAME} using your Call Assistant instructions, plus: ${step.voicePrompt.trim()}`
                     : `Calls ${SAMPLE_NAME} using your AI agent script.`}
                   {voicemailSentence(step.voicemail, p.voicemail) && <span className="block text-xs text-slate-500 mt-1.5">{voicemailSentence(step.voicemail, p.voicemail)}</span>}
                 </>

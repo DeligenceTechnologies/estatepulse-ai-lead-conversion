@@ -65,7 +65,7 @@ export const OutreachView: React.FC = () => {
           <p className="text-sm text-slate-300">Nothing started yet.</p>
           <p className="text-xs text-slate-500 max-w-lg mx-auto">
             When you import a file, approve leads in bulk, or start leads from <Link to="/leads?tab=saved" className="text-emerald-400 hover:underline">Leads → Saved only</Link>,
-            choose Start now or Schedule and the batch shows up here with every call's result.
+            choose Start now or Schedule. Each start shows up here with its results.
           </p>
         </div>
       ) : (

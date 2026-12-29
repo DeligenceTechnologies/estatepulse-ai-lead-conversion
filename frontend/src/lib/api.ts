@@ -218,7 +218,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   FORBIDDEN: 'You do not have permission to do that.',
   NOT_FOUND: 'That page or resource does not exist.',
   CONFLICT: 'That conflicts with something that already exists.',
-  RATE_LIMITED: 'Too many attempts. Please wait a minute and try again.',
+  RATE_LIMITED: 'Too many attempts in a short time. Please wait a few minutes and try again.',
   UPSTREAM_ERROR: 'A connected service (Telnyx, Calendly or your CRM) did not respond in time. Please try again in a moment.',
   PASSWORD_RESET_INVALID: 'This password reset link is invalid or has expired. Request a new one.',
   PASSWORD_RESET_UNAVAILABLE: 'Password reset by email is not available. Ask your administrator to reset your password.',

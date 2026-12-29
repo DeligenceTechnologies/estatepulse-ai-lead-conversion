@@ -343,7 +343,7 @@ describe('lib/api friendly', () => {
     const raw = decodeError(429, { statusCode: 429, message: 'ThrottlerException: Too Many Requests' });
     const error = await friendly(Promise.reject(raw)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).message).toBe('Too many attempts. Please wait a minute and try again.');
+    expect((error as ApiError).message).toBe('Too many attempts in a short time. Please wait a few minutes and try again.');
     expect((error as ApiError).code).toBe('RATE_LIMITED');
     expect((error as ApiError).status).toBe(429);
     // Wording it twice changes nothing.

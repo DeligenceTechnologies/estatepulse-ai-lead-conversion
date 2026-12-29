@@ -404,7 +404,7 @@ const Builder: React.FC<{
       const ok = st.savable && (await save());
       if (!ok) {
         const why = errorRef.current ?? firstStepIssue(st.steps)?.message;
-        if (!(await confirmToast(`Your last changes aren’t saved${why ? `: ${why}` : ''}. Leave anyway?`, 'Leave'))) return;
+        if (!(await confirmToast(`Your last changes aren’t saved${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}. Leave anyway?`, 'Leave'))) return;
       }
     }
     finish();

@@ -57,7 +57,7 @@ describe('a step in the panel', () => {
     expect(stepStatus(step({ state: 'upcoming', estimated: true }), running, NOW).when).toMatch(/^About /);
     expect(stepStatus(step({ state: 'upcoming', at: null }), running, NOW).when).toBeNull();
     // Due already, but behind a call still going.
-    expect(stepStatus(step({ state: 'upcoming', estimated: false }), running, NOW)).toMatchObject({ detail: 'Goes after the call before it ends.' });
+    expect(stepStatus(step({ state: 'upcoming', estimated: false }), running, NOW)).toMatchObject({ detail: 'Sent once the call before it has ended.' });
   });
 
   it('the wait after the last step says how long, and what then', () => {
