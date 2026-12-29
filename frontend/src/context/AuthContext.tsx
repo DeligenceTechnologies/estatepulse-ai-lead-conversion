@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import {
   ApiError,
   NETWORK_MESSAGE,
+  ACCESS_REFUSED_EVENT,
   SESSION_ENDED_EVENT,
   api,
   clearToken,
@@ -75,6 +76,13 @@ interface AuthContextType {
   changePassword: (input: ChangePasswordInput) => Promise<void>;
   retryRestore: () => void;
 }
+
+/** How often, at most, an open tab re-reads who the user is and what they may do. */
+const ACCESS_RECHECK_MS = 15_000;
+
+/** Whether two answers of /auth/me grant the same access: the same roles and the same permissions. */
+const sameAccess = (a: MeResponse, b: MeResponse): boolean =>
+  JSON.stringify([[...a.permissions].sort(), a.roles]) === JSON.stringify([[...b.permissions].sort(), b.roles]);
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -217,6 +225,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshSession: AuthContextType['refreshSession'] = async () => {
     applySession(await api.me());
   };
+
+  /**
+   * An Owner may change this person's roles or permissions while their tab is open. The server applies
+   * that on the very next request, but the sidebar and the pages come from /auth/me, read at sign-in.
+   * So it is read again when the tab comes back into view and when the server refuses something, at
+   * most once every ACCESS_RECHECK_MS, and the app follows without a reload.
+   */
+  useEffect(() => {
+    if (status !== 'authed') return;
+    let last = Date.now();
+    let busy = false;
+    const recheck = (): void => {
+      if (busy || Date.now() - last < ACCESS_RECHECK_MS) return;
+      busy = true;
+      last = Date.now();
+      api
+        .me()
+        .then((data) => setMe((prev) => (prev && sameAccess(prev, data) ? prev : data)))
+        // A dead session ends itself in the fetch wrapper; anything else waits for the next recheck.
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false;
+        });
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') recheck();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener(ACCESS_REFUSED_EVENT, recheck);
+    return () => {
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener(ACCESS_REFUSED_EVENT, recheck);
+    };
+  }, [status]);
 
   const endSession = useCallback((reason: Parameters<typeof clearToken>[0] = null): void => {
     // Revoke server-side with the token captured now, before clearToken drops

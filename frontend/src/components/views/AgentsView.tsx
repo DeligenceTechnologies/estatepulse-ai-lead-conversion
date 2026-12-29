@@ -234,7 +234,7 @@ export const AgentsView: React.FC = () => {
   const handleDelete = async (member: TeamMember): Promise<void> => {
     if (
       !(await confirmToast(
-        `Delete ${displayName(member)}? Their account is removed and they are signed out immediately. This cannot be undone.`,
+        `Delete ${displayName(member)}? Their account is removed and they are signed out immediately. Leads assigned to them stay, with nobody assigned. This cannot be undone.`,
         'Delete',
       ))
     ) {
@@ -242,9 +242,13 @@ export const AgentsView: React.FC = () => {
     }
     setDeletingId(member.id);
     try {
-      await deleteMember(member.id);
+      const { unassignedLeads = 0 } = await deleteMember(member.id);
       setOpenId(null);
-      toast.success(`${displayName(member)} deleted.`);
+      if (unassignedLeads > 0) {
+        toast.warn(`${displayName(member)} deleted. ${unassignedLeads} lead${unassignedLeads === 1 ? ' is' : 's are'} now unassigned: assign ${unassignedLeads === 1 ? 'it' : 'them'} from Leads.`);
+      } else {
+        toast.success(`${displayName(member)} deleted.`);
+      }
       await load();
     } catch (e) {
       toast.error(messageFor(e));

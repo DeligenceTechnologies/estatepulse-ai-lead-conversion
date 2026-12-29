@@ -513,6 +513,8 @@ const reasonFor = (code?: string): SessionEndReason =>
 
 /** Fired when the server refuses a change because the free trial ended; AccessNotice shows the lock screen. */
 export const ACCESS_ENDED_EVENT = 'ep:access-ended';
+/** Fired when the server refuses a request for lack of a permission (403 FORBIDDEN). */
+export const ACCESS_REFUSED_EVENT = 'ep:access-refused';
 
 /**
  * The one place a dead session is recognised, for every fetch wrapper in the
@@ -531,6 +533,11 @@ export function endSessionIfUnauthenticated(status: number, code?: string): bool
   // Every fetch wrapper passes its failures through here, so this is also where a refused change is noticed.
   if (status === 403 && code === 'ACCESS_ENDED') {
     window.dispatchEvent(new Event(ACCESS_ENDED_EVENT));
+    return false;
+  }
+  // A plain refusal: this person's roles or permissions may have changed since the page loaded (AuthContext re-reads them).
+  if (status === 403) {
+    window.dispatchEvent(new Event(ACCESS_REFUSED_EVENT));
     return false;
   }
   if (status !== 401) return false;

@@ -42,23 +42,7 @@ export class JwtAuthGuard implements CanActivate {
 
     const payload = this.tokens.verifyAccessToken(token);
 
-    const session = await this.prisma.userSession.findUnique({
-      where: { id: payload.sid },
-      select: {
-        userId: true,
-        expiresAt: true,
-        revokedAt: true,
-        lastSeenAt: true,
-        user: {
-          select: {
-            status: true,
-            organization: { select: { status: true } },
-            extraPermissions: true,
-            roles: { select: { role: { select: { id: true, isSystem: true, permissions: true } } } },
-          },
-        },
-      },
-    });
+    const session = await this.readSession(payload.sid);
 
     if (!session || session.userId !== payload.sub || session.revokedAt) {
       throw authError(
@@ -74,7 +58,7 @@ export class JwtAuthGuard implements CanActivate {
         AuthErrorCode.SESSION_EXPIRED,
       );
     }
-    if (session.user.status !== 'active' || session.user.organization.status !== 'active') {
+    if (session.userStatus !== 'active' || session.orgStatus !== 'active') {
       throw authError(HttpStatus.FORBIDDEN, 'This account is inactive.', AuthErrorCode.ACCOUNT_INACTIVE);
     }
 
@@ -89,15 +73,54 @@ export class JwtAuthGuard implements CanActivate {
       userId: payload.sub,
       organizationId: payload.orgId,
       sessionId: payload.sid,
-      roleIds: session.user.roles.map(({ role }) => role.id),
-      permissions: effectivePermissions(
-        session.user.roles.map(({ role }) => role),
-        session.user.extraPermissions,
-      ),
+      roleIds: session.roles.map((role) => role.id),
+      permissions: effectivePermissions(session.roles, session.extraPermissions),
     };
     return true;
   }
+
+  /**
+   * The session with its member, their organization and their roles, in one query: this runs on every
+   * request, and read through the relations it is five queries, one after another.
+   */
+  private async readSession(sessionId: string): Promise<SessionRow | undefined> {
+    if (!UUID.test(sessionId ?? '')) return undefined;
+    const rows = await this.prisma.$queryRaw<SessionRow[]>`
+      SELECT s.user_id            AS "userId",
+             s.expires_at         AS "expiresAt",
+             s.revoked_at         AS "revokedAt",
+             s.last_seen_at       AS "lastSeenAt",
+             u.status::text       AS "userStatus",
+             o.status::text       AS "orgStatus",
+             u.extra_permissions  AS "extraPermissions",
+             COALESCE(
+               (SELECT json_agg(json_build_object('id', r.id, 'isSystem', r.is_system, 'permissions', r.permissions))
+                  FROM user_roles AS ur
+                  JOIN roles AS r ON r.id = ur.role_id
+                 WHERE ur.user_id = u.id),
+               '[]'::json
+             )                    AS "roles"
+        FROM user_sessions AS s
+        JOIN users AS u ON u.id = s.user_id
+        JOIN organizations AS o ON o.id = u.organization_id
+       WHERE s.id = ${sessionId}::uuid`;
+    return rows[0];
+  }
 }
+
+interface SessionRow {
+  userId: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  lastSeenAt: Date;
+  userStatus: string;
+  orgStatus: string;
+  extraPermissions: string[];
+  roles: { id: string; isSystem: boolean; permissions: string[] }[];
+}
+
+/** A session id that is not a UUID names no session, and must not reach the ::uuid cast. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function extractBearerToken(request: Request): string | undefined {
   const [scheme, token] = request.headers.authorization?.split(' ') ?? [];

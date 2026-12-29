@@ -178,8 +178,9 @@ export type MemberUpdate = Partial<Omit<NewMemberInput, 'orgId'>> & {
 export const updateMember = (id: string, input: MemberUpdate): Promise<TeamMember> =>
   apiFetch<TeamMember>(`/user/${id}`, { method: 'PATCH', body: input, auth: true });
 
-export const deleteMember = (id: string): Promise<TeamMember> =>
-  apiFetch<TeamMember>(`/user/${id}`, { method: 'DELETE', auth: true });
+/** `unassignedLeads`: how many leads were assigned to them, and now have nobody. */
+export const deleteMember = (id: string): Promise<TeamMember & { unassignedLeads?: number }> =>
+  apiFetch<TeamMember & { unassignedLeads?: number }>(`/user/${id}`, { method: 'DELETE', auth: true });
 
 /** Every role of the organization, for pickers and filters (Owner first). */
 export const listRoles = async (): Promise<Role[]> =>

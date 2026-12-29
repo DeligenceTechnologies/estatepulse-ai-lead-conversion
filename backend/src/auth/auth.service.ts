@@ -17,7 +17,8 @@ import { DEFAULT_ROLES, effectivePermissions } from '@/role/permissions';
 import { TrialService } from '@/trial/trial.service';
 import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
 
-const OMIT_PASSWORD = { password: true } as const;
+/** Never sent to a browser: the password hash, and the hash of the sign-up tab's one-time claim. */
+const OMIT_PASSWORD = { password: true, signupClaimHash: true, signupClaimExpiresAt: true } as const;
 
 /** A new organization's (and its owner's) zone when sign-up sends none: North America, where the leads are called. */
 export const DEFAULT_TIMEZONE = 'America/New_York';
@@ -329,7 +330,7 @@ export class AuthService {
       keepSignedIn,
     };
     if (firstSignIn) void this.welcomeWorkspaceOwner(user);
-    const { password: _password, ...safeUser } = user;
+    const { password: _password, signupClaimHash: _claimHash, signupClaimExpiresAt: _claimExpiresAt, ...safeUser } = user;
     return { ...tokens, user: safeUser };
   }
 

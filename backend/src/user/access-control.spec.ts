@@ -51,6 +51,8 @@ function fakePrisma() {
     throw new Error('WROTE');
   };
   return {
+    // Removing a member counts the leads left with nobody on them.
+    lead: { count: vi.fn(async () => 0) },
     role: {
       count: vi.fn(async ({ where }: any) => (where.id.in as string[]).filter((id) => BY_ID[id]?.isSystem).length),
       findMany: vi.fn(async ({ where }: any) => (where.id.in as string[]).map((id) => BY_ID[id]).filter(Boolean)),
@@ -143,6 +145,13 @@ describe('a member with a custom role cannot take over the organization', () => 
       await expect(service.update('u-manager', ORG, { firstName: 'X' }, manager)).rejects.toThrow('WROTE');
     });
 
+    it('nobody sets their own password here, where no current password is asked', async () => {
+      const { service, prisma } = users();
+      await expect(service.update('u-manager', ORG, { password: 'New-password-1' }, manager)).rejects.toThrow(/use Change password/);
+      await expect(service.update('u-owner', ORG, { password: 'New-password-1' }, owner)).rejects.toThrow(/use Change password/);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
     it("an Owner can still reset anyone's password", async () => {
       const { service } = users();
       await expect(service.update('u-manager', ORG, { password: 'New-password-1' }, owner)).rejects.toThrow('WROTE');
@@ -159,6 +168,13 @@ describe('a member with a custom role cannot take over the organization', () => 
     it('can remove a member with less access', async () => {
       const { service } = users();
       await expect(service.remove('u-reader', ORG, manager)).rejects.toThrow('WROTE');
+    });
+
+    it('nobody removes their own account, an Owner included', async () => {
+      const { service, prisma } = users();
+      await expect(service.remove('u-manager', ORG, manager)).rejects.toThrow(/can't remove your own account/);
+      await expect(service.remove('u-owner', ORG, owner)).rejects.toThrow(/can't remove your own account/);
+      expect(prisma.user.delete).not.toHaveBeenCalled();
     });
   });
 

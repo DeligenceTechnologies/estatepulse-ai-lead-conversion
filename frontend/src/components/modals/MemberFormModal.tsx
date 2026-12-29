@@ -512,7 +512,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   isSelf={isSelf}
                 />
               )}
-              {editing ? (
+              {editing && isSelf ? (
+                <p className="text-slate-500">To change your own password, use Change password in your profile menu.</p>
+              ) : editing ? (
                 <div>
                   <label className={label} htmlFor="member-password">
                     New password (optional)

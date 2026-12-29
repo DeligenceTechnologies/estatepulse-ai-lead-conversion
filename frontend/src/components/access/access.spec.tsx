@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ACCESS_ENDED_EVENT, decodeError, endSessionIfUnauthenticated, messageFor } from '../../lib/api';
+import { ACCESS_ENDED_EVENT, ACCESS_REFUSED_EVENT, decodeError, endSessionIfUnauthenticated, messageFor } from '../../lib/api';
 import { accessBanner, type OrgAccess } from '../../utils/accessApi';
 
 const access = (over: Partial<OrgAccess>): OrgAccess => ({ state: 'trial', endsAt: '2030-01-01T00:00:00.000Z', daysLeft: 20, locked: false, ...over });
@@ -48,6 +48,9 @@ describe('a change refused because the trial ended', () => {
     const dispatchEvent = vi.fn();
     vi.stubGlobal('window', { dispatchEvent });
     endSessionIfUnauthenticated(403, 'FORBIDDEN');
-    expect(dispatchEvent).not.toHaveBeenCalled();
+    // It asks for the person's permissions to be read again, and never says the trial ended.
+    const fired = dispatchEvent.mock.calls.map(([event]) => (event as Event).type);
+    expect(fired).toEqual([ACCESS_REFUSED_EVENT]);
+    expect(fired).not.toContain(ACCESS_ENDED_EVENT);
   });
 });

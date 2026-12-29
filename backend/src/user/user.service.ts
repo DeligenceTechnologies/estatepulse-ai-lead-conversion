@@ -30,7 +30,8 @@ import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
 /** A new member; phone and areas may be missing only for one imported from a calendar. */
 export type NewMember = Omit<CreateUserDto, 'phone' | 'serviceAreas'> & Partial<Pick<CreateUserDto, 'phone' | 'serviceAreas'>>;
 
-const OMIT_PASSWORD = { password: true } as const;
+/** Never sent to a browser: the password hash, and the hash of the sign-up tab's one-time claim. */
+const OMIT_PASSWORD = { password: true, signupClaimHash: true, signupClaimExpiresAt: true } as const;
 /** How long the welcome email's set-your-password link works. After that, Forgot password sends a new one. */
 export const INVITE_LINK_DAYS = 7;
 const WITH_ROLES = {
@@ -229,6 +230,11 @@ export class UserService {
       },
     });
     if (!current) throw new NotFoundException('User not found');
+    // A new password set here needs no current one: right for an administrator resetting someone else's,
+    // never for one's own, where a session left open would be enough to take the account.
+    if (password !== undefined && actor.userId === id) {
+      throw new BadRequestException('To change your own password, use Change password in your profile menu. It asks for your current password.');
+    }
     // Their email, password, roles or status: an Owner's only by an Owner, anyone's only by someone
     // holding all of their access, and new roles never beyond the editor's own.
     const by = await this.actor(actor);
@@ -346,6 +352,8 @@ export class UserService {
   }
 
   async remove(id: string, orgId: string, actor: AuthContext) {
+    // Nobody removes their own account: one slip would lock them out for good. Another member with the access does it.
+    if (id === actor.userId) throw new ConflictException("You can't remove your own account. Ask another team member who manages the team.");
     const current = await this.prisma.user.findFirst({
       where: { id, orgId },
       select: {
@@ -362,7 +370,10 @@ export class UserService {
     }
 
     try {
-      return await this.prisma.user.delete({ where: { id }, omit: OMIT_PASSWORD });
+      // Their leads stay, with nobody on them: the answer says how many, so whoever removed them can hand those out.
+      const unassignedLeads = await this.prisma.lead.count({ where: { orgId, assignedToId: id, mergedIntoId: null } });
+      const removed = await this.prisma.user.delete({ where: { id }, omit: OMIT_PASSWORD });
+      return { ...removed, unassignedLeads };
     } catch (error) {
       rethrowPrismaError(error, 'User');
     }
@@ -423,6 +434,10 @@ function rethrowUserError(error: unknown): never {
     const target = ([] as string[]).concat((error.meta?.target as string[] | string | undefined) ?? []).join(',');
     if (target.includes('phone')) throw new ConflictException(PHONE_TAKEN);
     if (target.includes('email')) throw new ConflictException('This email is already used by another account.');
+  }
+  // Several saves of the same member at once queue behind one another; one that waited too long is told so, not "Internal server error".
+  if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2028' || error.code === 'P2034')) {
+    throw new ConflictException('This member is being changed by someone else right now. Please try again.');
   }
   rethrowPrismaError(error, 'User');
 }

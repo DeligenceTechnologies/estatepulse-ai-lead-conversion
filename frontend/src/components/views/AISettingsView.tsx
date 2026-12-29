@@ -146,6 +146,8 @@ const TabIntro: React.FC<{ tab: TabId }> = ({ tab }) => {
 
 export const AISettingsView: React.FC = () => {
   const { can } = useAuth();
+  /** Without call_assistant.edit the page is for reading: the server refuses every save. */
+  const canEdit = can('call_assistant.edit');
   /** Telnyx is connected and managed right here, in the same dialog Settings used to open. */
   const [telnyxOpen, setTelnyxOpen] = useState(false);
   const openTelnyxSettings = () => setTelnyxOpen(true);
@@ -689,6 +691,13 @@ export const AISettingsView: React.FC = () => {
 
       </div>
 
+      {!canEdit && (
+        <div role="note" className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex items-center gap-2 text-xs text-amber-200">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          View only. Changes need the Call Assistant › Edit permission.
+        </div>
+      )}
+
       {/* Connecting Telnyx happens here: the button below opens the connect dialog over this page. */}
       {telnyxOpen && status && (
         <TelnyxConnectModal status={status} onClose={() => setTelnyxOpen(false)} onChange={refreshStatus} />
@@ -811,6 +820,8 @@ export const AISettingsView: React.FC = () => {
           </div>
         </div>
 
+        {/* Every field and button of the tabs at once: off without call_assistant.edit. The tab buttons above stay on. */}
+        <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
         <section role="tabpanel" aria-label={TAB_LABEL.agent} className={tab === 'agent' ? 'space-y-6' : 'hidden'}>
           <TabIntro tab="agent" />
         {/* Buying a number costs money: only with integration.phone_numbers. */}
@@ -1564,11 +1575,12 @@ export const AISettingsView: React.FC = () => {
           </div>
         </div>
         </section>
+        </fieldset>
 
         {/* In reach on the tabs it saves (BAR_TABS), and on any tab while their edits are unsaved. */}
         {/* Flush with the window bottom even though the page keeps --dock-space free under its
             content for the assistant button; the right padding keeps Save clear of that button and the hint under it. */}
-        {(BAR_TABS.has(tab) || dirty) && (
+        {canEdit && (BAR_TABS.has(tab) || dirty) && (
         <div className="sticky bottom-[calc(var(--dock-space,0px)_*_-1)] z-20 -mx-6 pl-6 pr-[calc(1.5rem_+_var(--dock-space,0px)_*_2)] py-3 bg-slate-950/90 backdrop-blur border-t border-slate-800/80 flex flex-wrap items-center gap-3">
           <p className="text-2xs text-slate-400 flex-1 min-w-[200px] leading-relaxed">
             Saves the {TAB_LABEL.agent}, {TAB_LABEL.voice} and {TAB_LABEL.data} tabs to your live agent. Cards with their own
