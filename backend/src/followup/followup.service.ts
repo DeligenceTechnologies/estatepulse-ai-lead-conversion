@@ -1014,6 +1014,16 @@ export class FollowupService {
       if (input.name !== undefined && input.name !== current.name) await this.assertNameFree(tx, orgId, input.name, id);
       if (status === SequenceStatus.active) {
         if (stepsOf(current).length === 0) throw new AppError('VALIDATION_ERROR', LIVE_NEEDS_A_STEP, [{ path: 'status', message: LIVE_NEEDS_A_STEP }]);
+        // Switching it on: a text saved before saving refused unknown placeholders is caught here (QA M-8).
+        // Not on other edits of a live sequence: a rename must not be refused for its texts.
+        if (input.status === SequenceStatus.active && current.status !== SequenceStatus.active) {
+          stepsOf(current).forEach((step, i) => {
+            const bad = step.actionType === 'sms' ? badPlaceholders(step.messageTemplate ?? '') : [];
+            if (!bad.length) return;
+            const message = badPlaceholderMessage(i + 1, bad);
+            throw new AppError('VALIDATION_ERROR', message, [{ path: `steps.${i}.messageTemplate`, message }]);
+          });
+        }
         // "Move it here": the categories asked for leave the other live sequences first, in this transaction.
         const take = (input.takeTriggers ?? []).filter((t) => triggers.includes(t));
         if (take.length) await this.releaseTriggers(tx, orgId, take, id);

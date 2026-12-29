@@ -18,7 +18,7 @@ import { CallQueue } from '@/telnyx/calls/call.queue';
 import { SmsConversationService } from '@/telnyx/sms/sms-conversation.service';
 import { fillTemplate } from '@/telnyx/template';
 import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, COUNTRY_STOPPED_REVIEW, FollowupService, NOT_REACHED_REVIEW, PROVIDER_RETRY_MS, RESUME_WITHIN_MS, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW, stepsOf, type SequenceStep } from './followup.service';
-import { conditionCheck, unmetCondition, type JourneyFacts } from './journey';
+import { conditionCheck, unfillablePlaceholders, unfillableSkipReason, unmetCondition, type JourneyFacts } from './journey';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { originOf, smsConsentFor } from '@/lead/consent-records';
@@ -615,7 +615,23 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       this.activity.leadVariables(row.organization_id, row.lead_id),
     ]);
     // The lead's name as leadVariables cleaned it, never the raw field: a form may hold anything there.
-    const text = fillTemplate(String(step.messageTemplate ?? ''), { ...variables, brokerage: org?.name ?? 'our team' });
+    const given = { ...variables, brokerage: org?.name ?? 'our team' };
+    // A text saved before saving refused unknown placeholders: it never goes out with one in it (QA M-8).
+    const bad = unfillablePlaceholders(String(step.messageTemplate ?? ''), given);
+    if (bad.length) {
+      this.logger.warn(`enrolment ${row.id}: step ${row.current_step} not sent, its text has placeholders that cannot be filled in (${bad.join(', ')})`);
+      this.state.quietly({
+        orgId: row.organization_id,
+        leadId: row.lead_id,
+        source: 'followup',
+        channel: 'sms',
+        type: 'step_skipped',
+        reason: unfillableSkipReason(bad),
+        payload: stepPayload(ctx),
+      });
+      return null;
+    }
+    const text = fillTemplate(String(step.messageTemplate ?? ''), given);
     if (text) return { text };
     this.state.quietly({
       orgId: row.organization_id,

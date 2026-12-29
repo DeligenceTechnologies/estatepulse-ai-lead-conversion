@@ -172,6 +172,19 @@ describe('EngineService strategy', () => {
     expect(s.prisma.lead.update).not.toHaveBeenCalled();
   });
 
+  it.each(['Hi {Foo}', 'Hi {{nope}}, this is {{brokerage}}'])('a first text saved with a placeholder that cannot be filled in is never sent: "%s" (QA M-8)', async (message) => {
+    const s = setup([sms('s1', 0, message), sms('s2', 5, 'Hi {{firstName}}, a second text')]);
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    const skipped = (s.prisma.leadEvent.create.mock.calls as any[]).filter((c) => c[0].data.type === 'step_skipped');
+    expect(skipped.map((c) => c[0].data.reason)).toEqual([expect.stringContaining('cannot be filled in')]);
+    // The run goes on: the next text, which is fine, is still sent.
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(s.texts()).toHaveLength(1);
+    expect(s.texts()[0]).not.toMatch(/[{}]/);
+  });
+
   it('an office that texts only with consent on record: a lead without it gets no text, says why, and a person is asked once', async () => {
     const s = setup(SCREENSHOT, { consent: { sms: 'recorded', voice: 'any' } });
     s.prisma.lead.findUnique.mockResolvedValue({ ...s.lead, consentStatus: 'pending' });

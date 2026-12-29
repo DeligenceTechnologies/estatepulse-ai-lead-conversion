@@ -635,6 +635,13 @@ describe('FollowupRunner switched off, edited, or run by two servers', () => {
     expect(claim.idempotencyKey).toBe('followup:enr-1:step-a:1');
   });
 
+  it.each(['Hi {Foo}, still looking?', 'Hi {{nope}}, still looking?', 'Hi {{first_name}}!'])('a text saved with a placeholder that cannot be filled in is never sent: "%s" (QA M-8)', async (template) => {
+    const s = setup([smsStep(template), smsStep('two')], 1);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(s.events().some((e: any) => e.type === 'step_skipped' && /cannot be filled in/.test(e.reason))).toBe(true));
+  });
+
   it('a text that comes out empty is logged as skipped, not passed over in silence', async () => {
     const s = setup([smsStep('{{lastName}}'), smsStep('two')], 1);
     await s.execute();

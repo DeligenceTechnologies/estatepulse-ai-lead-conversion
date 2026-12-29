@@ -81,6 +81,18 @@ describe('drafts and launching', () => {
     expect(s.tx.sequence.update).not.toHaveBeenCalled();
   });
 
+  it('a draft saved with an unknown placeholder before saving refused them cannot be launched, and the step is named (QA M-8)', async () => {
+    const old = { id: 'st-1', stepOrder: 1, delayMinutes: 0, actionType: 'sms', messageTemplate: 'Hi {Foo}, still looking?' } as unknown as SequenceStep;
+    const s = setup({ status: SequenceStatus.inactive, steps: [old] });
+    const error = await s.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.active }).catch((e) => e);
+    expect(error.message).toContain('Step 1');
+    expect(error.message).toContain('{Foo}');
+    expect(s.tx.sequence.update).not.toHaveBeenCalled();
+    // It can still be renamed while it is off, so the owner is not locked out of it.
+    await s.svc.updateSequence('org-1', 'seq-1', { description: 'x' });
+    expect(s.tx.sequence.update).toHaveBeenCalledOnce();
+  });
+
   it('a draft may lose its last step; a live sequence may not', async () => {
     const draft = setup({ status: SequenceStatus.inactive, steps: [text] });
     await draft.svc.replaceSteps('org-1', 'seq-1', { steps: [] });

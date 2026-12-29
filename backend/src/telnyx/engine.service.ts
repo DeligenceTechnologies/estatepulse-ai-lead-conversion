@@ -5,7 +5,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
 import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService, NO_SEQUENCE_REVIEW } from '@/followup/followup.service';
-import { skipDaysOf, unmetCondition } from '@/followup/journey';
+import { skipDaysOf, unfillablePlaceholders, unfillableSkipReason, unmetCondition } from '@/followup/journey';
 import { consentPolicyOf, consentRequired } from '@/compliance/outbound-gate';
 import { leadOrigin } from '@/compliance/consent-standing';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_WITHDRAWN, mayContact } from '@/lead/consent';
@@ -746,6 +746,8 @@ export class EngineService implements OnModuleDestroy {
     }
 
     let blocked: { reason: string; review: string } | null = null;
+    let unfillable: string[] = [];
+    let variables: Record<string, string> | undefined;
     if (call.talked) {
       this.logger.log(`lead ${e.leadId}: step ${step.id} skipped — the lead already talked on the last call`);
       this.state.quietly({ ...event, type: 'step_skipped', reason: 'The lead already talked on the last call' });
@@ -759,8 +761,12 @@ export class EngineService implements OnModuleDestroy {
       e.sent.delete(step.id);
       this.state.quietly({ ...event, type: 'step_skipped', reason: blocked.reason });
       await this.followup.flagForPerson(e.leadId, blocked.review);
+    } else if (step.channel === 'sms' && (unfillable = unfillablePlaceholders(step.message ?? '', { ...(variables = await this.activity.leadVariables(e.orgId, e.leadId)), brokerage: office.brokerage })).length) {
+      // Saved before saving refused unknown placeholders: the text never goes out with one in it (QA M-8).
+      this.logger.warn(`lead ${e.leadId}: step ${step.id} not sent, its text has placeholders that cannot be filled in (${unfillable.join(', ')})`);
+      this.state.quietly({ ...event, type: 'step_skipped', reason: unfillableSkipReason(unfillable) });
     } else if (step.channel === 'sms') {
-      const variables = await this.activity.leadVariables(e.orgId, e.leadId);
+      variables ??= await this.activity.leadVariables(e.orgId, e.leadId);
       const text = fillTemplate(step.message ?? '', { ...variables, brokerage: office.brokerage });
       try {
         // One key per step of this run of the strategy (its start, firstContactAt, survives a restart): a step
