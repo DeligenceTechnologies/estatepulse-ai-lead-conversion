@@ -21,6 +21,10 @@ export interface ReviewFacts {
  */
 export const PHONE_NO_CODE_REASON = 'Phone has no country code (e.g. +1) — it cannot be dialed';
 export const PHONE_UNREADABLE_REASON = 'Phone number cannot be read — it cannot be dialed';
+/** Too few digits to be anyone's number ("12345"): a country code would not help, so it is not asked for (QA L-13). */
+export const PHONE_TOO_SHORT_REASON = 'Phone number is too short to be a real number — correct it before it can be dialed';
+/** The shortest national number that can be dialed with a country code put in front. */
+const MIN_PHONE_DIGITS = 7;
 
 /**
  * Left on a lead held for review when an agent corrects its phone and that was the only reason
@@ -60,6 +64,8 @@ export const liveReviewReasons = (lead: ReviewFacts): string[] => {
   // Which of the two it is: what the validator said, or failing that the number itself — no
   // leading "+" is the missing-code case, the same test the import makes (transforms.ts).
   const noCode = phone.some((r) => r.includes('no country code')) || !lead.phone?.trim().startsWith('+');
-  const one = noCode ? PHONE_NO_CODE_REASON : PHONE_UNREADABLE_REASON;
+  const digits = (lead.phone ?? '').replace(/\D/g, '').length;
+  const tooShort = digits > 0 && digits < MIN_PHONE_DIGITS;
+  const one = tooShort ? PHONE_TOO_SHORT_REASON : noCode ? PHONE_NO_CODE_REASON : PHONE_UNREADABLE_REASON;
   return live.flatMap((r) => (!aboutPhone(r) ? [r] : r === phone[0] ? [one] : []));
 };

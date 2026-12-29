@@ -34,8 +34,8 @@ describe('warnings a lead has outgrown', () => {
   });
 
   test('a number with a code that still cannot be read says so instead', () => {
-    const reasons = ['Phone: "+91 123" is not a phone number we can read', PHONE_UNPARSED_REASON];
-    expect(liveReviewReasons(lead({ phone: '+91 123', reviewReasons: reasons }))).toEqual([PHONE_UNREADABLE_REASON]);
+    const reasons = ['Phone: "+91 00000 00000" is not a phone number we can read', PHONE_UNPARSED_REASON];
+    expect(liveReviewReasons(lead({ phone: '+91 00000 00000', reviewReasons: reasons }))).toEqual([PHONE_UNREADABLE_REASON]);
   });
 
   test('the no-name warning goes once a name arrives', () => {
@@ -59,5 +59,17 @@ describe('warnings a lead has outgrown', () => {
 
   test('a number added without its country code: the lead says that, never nothing', () => {
     expect(liveReviewReasons(lead({ phone: '9024848980', reviewReasons: [NO_PHONE_REASON] }))).toEqual([PHONE_NO_CODE_REASON]);
+  });
+});
+
+/** QA L-13: "12345" was said to have "no country code". No code makes five digits a phone number. */
+describe('a phone too short to be a number', () => {
+  test('says it is too short, not that the country code is missing', async () => {
+    const { PHONE_TOO_SHORT_REASON } = await import('./review-reasons');
+    expect(liveReviewReasons(lead({ phone: '12345' }))).toEqual([PHONE_TOO_SHORT_REASON]);
+    expect(liveReviewReasons(lead({ phone: '+1 23' }))).toEqual([PHONE_TOO_SHORT_REASON]);
+  });
+  test('a full number with no code still asks for the country code', () => {
+    expect(liveReviewReasons(lead({ phone: '9024848980' }))).toEqual([PHONE_NO_CODE_REASON]);
   });
 });
