@@ -27,6 +27,16 @@ export function unknownVariables(text: string): string[] {
   return [...new Set([...text.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]))].filter((name) => !known.has(name));
 }
 
+/**
+ * Every placeholder in a text that would not be filled in, as typed, each once: an unknown {{name}}
+ * (dropped from the text) and a single-brace {Name} (sent as typed). badPlaceholders in backend/src/followup/journey.ts.
+ */
+export function badPlaceholders(text: string): string[] {
+  const double = unknownVariables(text).map((name) => `{{${name}}}`);
+  const single = [...text.matchAll(/(^|[^{])(\{[^{}\n]*\})(?!\})/g)].map((m) => m[2]);
+  return [...new Set([...double, ...single])];
+}
+
 /** What is wrong with one step, in words for the person editing it; null when it is fine. */
 export function stepProblem(step: StepDraft): string | null {
   const delay = step.delayMinutes;

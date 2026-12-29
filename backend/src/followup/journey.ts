@@ -45,6 +45,23 @@ export function unknownMessageVariables(text: string): string[] {
   return [...new Set([...text.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]))].filter((name) => !known.has(name));
 }
 
+/**
+ * Every placeholder in a text that would not be filled in, as it was typed, each once (QA M-8):
+ * a {{name}} we do not know is dropped from the text without a word, and a single-brace {Name}
+ * goes out to the lead exactly as typed. Saving a text with one is refused, and the caller names it.
+ */
+export function badPlaceholders(text: string): string[] {
+  const double = unknownMessageVariables(text).map((name) => `{{${name}}}`);
+  const single = [...text.matchAll(/(^|[^{])(\{[^{}\n]*\})(?!\})/g)].map((m) => m[2]);
+  return [...new Set([...double, ...single])];
+}
+
+/** The refusal for a text with placeholders we cannot fill in, in words for the person who wrote it. */
+export function badPlaceholderMessage(stepNumber: number, bad: string[]): string {
+  const known = MESSAGE_VARIABLES.map((v) => `{{${v}}}`).join(', ');
+  return `Step ${stepNumber}: ${bad.join(', ')} ${bad.length === 1 ? 'is not a detail' : 'are not details'} we can fill in, so the lead would not get the text as you mean it. Remove ${bad.length === 1 ? 'it' : 'them'} or use one of: ${known}.`;
+}
+
 /** What the AI is told about why it is calling, at most this long. */
 export const CALL_CONTEXT_MAX_CHARS = 500;
 

@@ -38,7 +38,8 @@ import {
   limitSlot,
   limitsOf,
   skipDaysOf,
-  unknownMessageVariables,
+  badPlaceholderMessage,
+  badPlaceholders,
   type ContactLimits,
   type StepConditions,
   type StepVoicemail,
@@ -1606,10 +1607,10 @@ function toSteps(steps: ReplaceStepsDto['steps']): SequenceStep[] {
   const ids = new Set<string>();
   return steps.map((s, i) => {
     const onlyIf = fitConditions(s.onlyIf, steps[i - 1]?.actionType);
-    // A typo like {{first_name}} would be dropped from the text without a word, so it is refused here.
-    const unknown = s.actionType === 'sms' ? unknownMessageVariables(s.messageTemplate ?? '') : [];
+    // A typo like {{first_name}} would be dropped from the text without a word, and {First name} sent as typed: refused here.
+    const unknown = s.actionType === 'sms' ? badPlaceholders(s.messageTemplate ?? '') : [];
     if (unknown.length) {
-      const message = `Step ${i + 1}: ${unknown.map((v) => `{{${v}}}`).join(', ')} ${unknown.length === 1 ? 'is not a detail' : 'are not details'} we can fill in. Use the buttons under the message to add one.`;
+      const message = badPlaceholderMessage(i + 1, unknown);
       throw new AppError('VALIDATION_ERROR', message, [{ path: `steps.${i}.messageTemplate`, message }]);
     }
     // A copy that kept the id of the step it was copied from is a new step.

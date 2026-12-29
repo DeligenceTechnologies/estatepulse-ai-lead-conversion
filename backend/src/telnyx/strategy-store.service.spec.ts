@@ -29,6 +29,23 @@ describe('StrategyStoreService', () => {
     expect(saved.guardrails.quietHours).toEqual({ start: '21:00', end: '08:00' });
   });
 
+  it('refuses a text with a placeholder we cannot fill in, names it and the step, and saves nothing (QA M-8)', async () => {
+    for (const [message, named] of [['Hi {{nope}}', '{{nope}}'], ['Hi {Foo}, {{brokerage}} here', '{Foo}']] as const) {
+      const { service, prisma } = store(defaultStrategy());
+      const steps = [STEPS[0], { id: 's2', channel: 'sms', after: { value: 1, unit: 'days' }, message }];
+      const error = await service.saveStrategy('org-1', { steps } as any).catch((e) => e);
+      expect(error.code).toBe('VALIDATION_ERROR');
+      expect(error.message).toContain(`Step 2: ${named} is not a detail we can fill in`);
+      expect(prisma.organizationSetting.upsert).not.toHaveBeenCalled();
+    }
+  });
+
+  it('the default outreach saves as it is: its own placeholders are all ones we fill in', async () => {
+    const { service, prisma } = store(defaultStrategy());
+    await service.saveStrategy('org-1', { steps: defaultStrategy().steps });
+    expect(prisma.organizationSetting.upsert).toHaveBeenCalledOnce();
+  });
+
   it('refuses quiet hours that are not HH:MM, so a bad value can never mean "never quiet" (FU-01)', async () => {
     for (const quietHours of [{ start: 'x', end: 'y' }, { start: '25:00', end: '08:00' }, { start: '9:00', end: '08:00' }, null, '21:00']) {
       const { service, prisma } = store(defaultStrategy());
