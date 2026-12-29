@@ -15,9 +15,11 @@ export interface CheckEmailState {
 }
 
 /** How often the sign-up tab asks whether the link was opened: often at first, then gently. */
-const POLL_FAST_MS = 3_000;
+// 12 a minute for the first two minutes (most people open the link within them), then 3 a minute.
+// The server allows this poll 30 a minute (SIGNUP_CLAIM_PER_MINUTE); coming back to the tab asks at once anyway.
+const POLL_FAST_MS = 5_000;
 const POLL_SLOW_MS = 20_000;
-const FAST_FOR_MS = 15 * 60_000;
+const FAST_FOR_MS = 2 * 60_000;
 
 /** Matches the server's per-account cooldown, so the button never offers a resend it would drop. */
 const RESEND_COOLDOWN_SECONDS = 60;
