@@ -31,6 +31,7 @@ import { toast } from 'react-toastify';
 import { confirmToast } from '../../lib/toast';
 import { TelnyxConnectModal } from '../integrations/TelnyxCard';
 import { ProviderConnect } from '../integrations/ProviderConnect';
+import { MessagingWebhookNotice } from '../integrations/MessagingWebhookNotice';
 
 /** The tone added to the prompt on save; read back from the live agent's instructions. */
 type Tone = 'Conversational' | 'Professional' | 'Friendly' | 'Concise';
@@ -714,6 +715,10 @@ export const AISettingsView: React.FC = () => {
       {/* Not set up yet: the Telnyx connection form right here, no extra click. Once the account and its
           assistant are in, it gives way to the agent settings below. */}
       {status && !(status.connected && status.hasAssistant) && <ProviderConnect status={status} onChange={refreshStatus} />}
+      {/* Not only behind Manage: an office that connected months ago has to see that replies and STOP are lost. */}
+      {status?.connected && status.hasAssistant && status.hasMessaging && (
+        <MessagingWebhookNotice watch={`${status.accountId}:${status.fromNumber}:${status.messagingProfileId}`} />
+      )}
 
       {/* Not a <form>: the cards on these tabs save on their own, and Enter in any of their
           fields must not deploy the whole agent. Save changes is the only way to deploy. */}

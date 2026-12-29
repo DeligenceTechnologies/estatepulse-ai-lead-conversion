@@ -30,6 +30,7 @@ import { SmsConversationController } from './sms/sms-conversation.controller';
 import { SmsConversationService } from './sms/sms-conversation.service';
 import { SmsIntentService } from './sms/sms-intent.service';
 import { StrategyStoreService } from './strategy-store.service';
+import { MessagingWebhookService } from './messaging-webhook.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { TelnyxWebhookController } from './telnyx-webhook.controller';
 import { WebhookInboxService } from './webhook-inbox.service';
@@ -71,6 +72,7 @@ import { VoicemailService } from './voicemail/voicemail.service';
     WebhookInboxService,
     OutreachControlService,
     VoiceCatalogService,
+    MessagingWebhookService,
     TelnyxCredentialsService,
     ActivityService,
     AssistantService,

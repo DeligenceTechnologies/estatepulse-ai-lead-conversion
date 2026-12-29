@@ -87,6 +87,7 @@ describe('connecting a number another office uses (the Connect button)', () => {
       {} as any,
       { ownsNumber: async () => true } as any,
       { pushToTelnyx: async () => undefined } as any,
+      {} as any,
     );
     await expect(controller.saveCredentials({ organizationId: 'org-1' } as any, { fromNumber: '+12895550100' } as any)).rejects.toMatchObject({ message: NUMBER_TAKEN });
     expect(resolveMessagingProfile).not.toHaveBeenCalled();

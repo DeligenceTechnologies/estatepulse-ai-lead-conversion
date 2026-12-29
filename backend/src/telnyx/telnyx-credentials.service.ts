@@ -292,13 +292,13 @@ export class TelnyxCredentialsService {
   }
 
   /** The messaging profiles on the account behind a key. Empty when Telnyx cannot be asked. */
-  async listMessagingProfiles(apiKey: string): Promise<{ id: string; name: string }[]> {
+  async listMessagingProfiles(apiKey: string): Promise<{ id: string; name: string; webhookUrl: string }[]> {
     if (!apiKey) return [];
     try {
       const res = await fetch(`${TELNYX_API}/messaging_profiles?page[size]=50`, { headers: { Authorization: `Bearer ${apiKey}` } });
       if (!res.ok) return [];
-      const profiles = ((await res.json()) as { data?: { id?: string; name?: string }[] }).data ?? [];
-      return profiles.filter((p) => p.id).map((p) => ({ id: String(p.id), name: String(p.name ?? '') }));
+      const profiles = ((await res.json()) as { data?: { id?: string; name?: string; webhook_url?: string | null }[] }).data ?? [];
+      return profiles.filter((p) => p.id).map((p) => ({ id: String(p.id), name: String(p.name ?? ''), webhookUrl: String(p.webhook_url ?? '') }));
     } catch {
       return [];
     }
@@ -331,7 +331,7 @@ export class TelnyxCredentialsService {
     const numberId = number?.numberId ?? '';
     if (chosen) {
       if (profiles.length && !profiles.some((p) => p.id === chosen)) {
-        throw new AppError('VALIDATION_ERROR', 'That messaging profile ID is not on this Telnyx account. Copy the ID from Telnyx → Messaging → Messaging Profiles.');
+        throw new AppError('VALIDATION_ERROR', 'That messaging profile is not on this Telnyx account. Open Advanced settings and choose one from the list.');
       }
       return { id: chosen, numberId, move: chosen !== current };
     }
@@ -341,7 +341,7 @@ export class TelnyxCredentialsService {
       const names = profiles.map((p) => `${p.name || 'Unnamed'} (${p.id})`).join(', ');
       throw new AppError(
         'VALIDATION_ERROR',
-        `This number is not on a messaging profile yet and your Telnyx account has ${profiles.length}. Open Advanced settings and paste the ID of the one this number should text from: ${names}.`,
+        `This number is not on a messaging profile yet and your Telnyx account has ${profiles.length}. Open Advanced settings and choose the one this number should text from: ${names}.`,
       );
     }
     return { id: '', numberId, move: false };

@@ -21,6 +21,7 @@ const controller = (saved: Record<string, unknown>[]) =>
     {} as any,
     { ownsNumber: async (_key: string, number: string) => number === OUR_NUMBER } as any,
     { pushToTelnyx: async () => undefined } as any,
+    {} as any,
   );
 
 const connect = (fromNumber: string, saved: Record<string, unknown>[] = []) =>
