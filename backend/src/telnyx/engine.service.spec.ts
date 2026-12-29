@@ -672,6 +672,25 @@ describe('EngineService safety and recovery', () => {
     expect(s.engine.isRunning(LEAD)).toBe(false);
   });
 
+  it('a lead put in Needs review while its outreach runs gets nothing more until it is approved (M-9)', async () => {
+    const s = setup([sms('s1', 0)]);
+    s.prisma.lead.findUnique.mockResolvedValueOnce({ ...s.lead }).mockResolvedValueOnce({ ...s.lead, needsReview: true } as never);
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    expect(s.queue.enqueue).not.toHaveBeenCalled();
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+  });
+
+  it('outreach never starts on a lead waiting in Needs review (M-9)', async () => {
+    const s = setup([sms('s1', 0)]);
+    Object.assign(s.lead, { needsReview: true });
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+  });
+
   it('a lead moved out of the strategy by something that could not stop this timer (another server, a direct write) gets nothing more', async () => {
     const s = setup();
     await s.engine.enroll(ORG, LEAD);

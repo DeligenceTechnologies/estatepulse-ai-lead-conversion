@@ -1056,6 +1056,16 @@ describe('FollowupRunner execution safety', () => {
     });
   });
 
+  it('a lead waiting in Needs review gets nothing: its step waits and is looked at again, the sequence is not stopped (M-9)', async () => {
+    const s = setup([smsStep('one'), smsStep('two')], 1);
+    s.prisma.lead.findUnique.mockResolvedValue({ firstName: 'Ana', phone: '+12895550100', normalizedPhone: '+12895550100', timezone: 'UTC', status: 'follow_up', dncStatus: false, consentStatus: 'granted', automationPaused: false, needsReview: true } as any);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.followup.holdOnce).toHaveBeenCalledWith('org-1', 'lead-1', expect.stringContaining('Needs review'), 'followup');
+    expect(s.write).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'stopped' }) }));
+    expect(s.write).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ nextActionAt: expect.any(Date) }) }));
+  });
+
   it('a lead who opted out on another record (the phone is suppressed) gets nothing, and the sequence ends', async () => {
     const s = setup([smsStep('one'), smsStep('two')], 1);
     s.prisma.contactSuppression.findMany.mockResolvedValue([{ normalizedPhone: '+12895550100' }]);

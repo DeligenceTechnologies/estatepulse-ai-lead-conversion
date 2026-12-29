@@ -66,7 +66,7 @@ export class LeadWatcherService implements OnModuleInit, OnModuleDestroy {
         // Never a lead who withdrew consent (one typed in by hand without consent is already paused for consent review).
         // Test mode (CONTACT_ONLY_NUMBERS): only leads on the test numbers; every other lead is left as it is.
         const only = contactOnly();
-        const workable = { orgId, automationPaused: false, dncStatus: false, ...MAY_CONTACT, ...(only ? { normalizedPhone: { in: only.numbers } } : {}) };
+        const workable = { orgId, automationPaused: false, needsReview: false, dncStatus: false, ...MAY_CONTACT, ...(only ? { normalizedPhone: { in: only.numbers } } : {}) };
         // Every poll, not only the first: a lead whose start failed after its claim is claimed but not
         // running. resume() skips the steps already logged and leads that left the strategy.
         const inFlight = await this.prisma.lead.findMany({

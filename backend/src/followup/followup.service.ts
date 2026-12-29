@@ -102,7 +102,7 @@ export interface EnrollSkip {
    * number_not_allowed: a country the office does not contact, or a premium-rate number (destinations.ts).
    * no_phone: nothing to call or text.
    */
-  reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked' | 'outcome_status' | 'number_not_allowed' | 'no_phone';
+  reason: 'dnc' | 'already_enrolled' | 'not_found' | 'in_strategy' | 'consent_revoked' | 'outcome_status' | 'number_not_allowed' | 'no_phone' | 'needs_review';
 }
 
 /** A live sequence a lead could be added to, for the lead's page and Follow-ups → Not in a sequence. */
@@ -304,6 +304,8 @@ export function matchingWhere(orgId: string, triggers: SequenceTrigger[], sequen
     consentStatus: { not: ConsentStatus.revoked },
     // Nothing to text or call without one (enrollLeads skips it), so it is not counted as starting.
     phone: { not: null },
+    // Waiting in Needs review: not contacted until approved, so not counted as starting.
+    needsReview: false,
     // A copy merged into another lead is hidden: the person is counted, and started, once (S5).
     mergedIntoId: null,
     AND: [
@@ -494,11 +496,16 @@ export class FollowupService {
   async enroll(orgId: string, leadId: string, code: string, opts: { resume?: StoppedPlace[]; actor?: Actor } = {}): Promise<boolean> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, orgId },
-      select: { dncStatus: true, status: true, firstContactAt: true, automationPaused: true, callbackAt: true, consentStatus: true, phone: true },
+      select: { dncStatus: true, status: true, firstContactAt: true, automationPaused: true, needsReview: true, callbackAt: true, consentStatus: true, phone: true },
     });
     // Withdrawn consent: never enrolled. Pending consent does not hold a lead back (lead/consent.ts): a
     // lead typed in by hand without it is paused by consent review, and the runner pauses its steps.
     if (!lead || lead.dncStatus || lead.consentStatus === ConsentStatus.revoked || isInStrategy(lead)) return false;
+    // Needs review means no contact: it joins when someone approves it (rejoinAfterReview runs after the flag is cleared).
+    if (lead.needsReview) {
+      this.logger.log(`lead ${leadId} not enrolled into ${code}: it is waiting in Needs review`);
+      return false;
+    }
     // A result was reached (booked, hot, not interested, closed...): no sales sequence starts on it by itself.
     if (OUTCOME_STATUSES.includes(lead.status)) {
       this.logger.log(`lead ${leadId} not enrolled into ${code}: its status is ${lead.status}`);
@@ -1189,7 +1196,7 @@ export class FollowupService {
         where,
         orderBy: { createdAt: 'desc' },
         take: MAX_ENROLL_PER_CALL,
-        select: { id: true, firstName: true, lastName: true, dncStatus: true, status: true, firstContactAt: true, automationPaused: true, consentStatus: true, phone: true, callbackAt: true },
+        select: { id: true, firstName: true, lastName: true, dncStatus: true, status: true, firstContactAt: true, automationPaused: true, needsReview: true, consentStatus: true, phone: true, callbackAt: true },
       }),
       this.prisma.lead.count({ where }),
     ]);
@@ -1204,6 +1211,8 @@ export class FollowupService {
       if (lead.dncStatus) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'dnc' });
       else if (lead.consentStatus === ConsentStatus.revoked) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'consent_revoked' });
       else if (isInStrategy(lead)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'in_strategy' });
+      // Needs review means no contact until someone approves the lead.
+      else if (lead.needsReview) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'needs_review' });
       // Booked, hot, not interested, closed...: the runner would end it before its first step, so it is not added.
       else if (OUTCOME_STATUSES.includes(lead.status)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'outcome_status' });
       // Nothing to text or call: it would only wait for a time zone it can never get.

@@ -375,6 +375,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
         status: true,
         dncStatus: true,
         automationPaused: true,
+        needsReview: true,
         textBackAt: true,
         callbackAt: true,
         consentStatus: true,
@@ -400,7 +401,11 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     );
     if (verdict.ok) return lead;
     if (verdict.action === 'pause') await this.pause(row, 'outreach_paused');
-    else if (verdict.action === 'hold') await this.holdForConsent(row, verdict.reason);
+    else if (verdict.code === 'needs_review') {
+      // Not paused: looked at again, so the step goes once someone approves the lead.
+      await this.followup.holdOnce(row.organization_id, row.lead_id, verdict.reason, 'followup');
+      await this.deferTo(row, new Date(Date.now() + TZ_RECHECK_MS));
+    } else if (verdict.action === 'hold') await this.holdForConsent(row, verdict.reason);
     else {
       // A meeting on the calendar ends the sequence whatever the status says, and the status follows it.
       if (verdict.code === 'appointment_booked') {

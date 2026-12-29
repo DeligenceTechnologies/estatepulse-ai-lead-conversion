@@ -105,6 +105,19 @@ describe('outbound gate', () => {
     expect(outboundGate(lead({ meetingAhead: true }), seq)).toMatchObject({ ok: false, action: 'end', code: 'appointment_booked' });
   });
 
+  it('a lead waiting in Needs review is held for outreach and sequences on both channels, and let go once approved (M-9)', () => {
+    for (const purpose of ['sequence', 'strategy'] as const) {
+      for (const channel of ['sms', 'voice'] as const) {
+        expect(outboundGate(lead({ needsReview: true }), { channel, purpose })).toMatchObject({ ok: false, action: 'hold', code: 'needs_review' });
+      }
+    }
+    expect(outboundGate(lead({ needsReview: false }), seq)).toEqual({ ok: true });
+    // The lead chose the hour of a callback: a flag does not take it away.
+    expect(outboundGate(lead({ needsReview: true, status: 'interested' }), { channel: 'voice', purpose: 'callback' })).toEqual({ ok: true });
+    // An opt-out still wins over the review hold.
+    expect(outboundGate(lead({ needsReview: true, dncStatus: true }), seq)).toMatchObject({ action: 'end', code: 'opted_out' });
+  });
+
   it('outreach paused for the lead pauses, last of all', () => {
     expect(outboundGate(lead({ automationPaused: true }), seq)).toMatchObject({ ok: false, action: 'pause', code: 'paused' });
     expect(outboundGate(lead({ automationPaused: true, meetingAhead: true }), seq)).toMatchObject({ code: 'appointment_booked' });

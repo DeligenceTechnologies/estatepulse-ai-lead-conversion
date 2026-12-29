@@ -211,7 +211,7 @@ export class EngineService implements OnModuleDestroy {
     if (this.isRunning(leadId)) return;
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId } });
     // A lead who withdrew consent is never started.
-    if (!lead || lead.dncStatus || lead.automationPaused || !mayContact(lead)) return;
+    if (!lead || lead.dncStatus || lead.automationPaused || lead.needsReview || !mayContact(lead)) return;
     // Not claimed and not moved to "contacting": nobody has been contacted. The
     // watcher offers the lead again on every poll, so it starts by itself once a
     // number is connected.
@@ -302,9 +302,9 @@ export class EngineService implements OnModuleDestroy {
   private async resumeClaimed(orgId: string, leadId: string): Promise<boolean> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, orgId },
-      select: { firstContactAt: true, status: true, dncStatus: true, automationPaused: true, callbackAt: true, consentStatus: true },
+      select: { firstContactAt: true, status: true, dncStatus: true, automationPaused: true, needsReview: true, callbackAt: true, consentStatus: true },
     });
-    if (!lead?.firstContactAt || lead.dncStatus || lead.automationPaused || !mayContact(lead) || !IN_STRATEGY_STATUSES.includes(lead.status)) return false;
+    if (!lead?.firstContactAt || lead.dncStatus || lead.automationPaused || lead.needsReview || !mayContact(lead) || !IN_STRATEGY_STATUSES.includes(lead.status)) return false;
     if (callbackPending(lead)) return false;
 
     const since = lead.firstContactAt;
@@ -595,7 +595,8 @@ export class EngineService implements OnModuleDestroy {
     // Tried again after an error once its text or call had gone out: move on, never send it twice.
     if (e.sent.has(step.id)) return this.next(e, Date.now() + (e.queue[0] ? offsetMs(e.queue[0].after) : 0), office, guardrails);
     const lead = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
-    if (!lead || lead.dncStatus || lead.automationPaused || OUTCOME_STATUSES.includes(lead.status)) return this.stop(e);
+    // Needs review means no contact: the outreach stops here and starts again once the lead is approved.
+    if (!lead || lead.dncStatus || lead.automationPaused || lead.needsReview || OUTCOME_STATUSES.includes(lead.status)) return this.stop(e);
     // Moved out of the strategy (to a follow-up, say) by something that could not stop this timer: a
     // person on another server, or a status written straight to the database. Its call is dropped the
     // same way (CallWorker.stillEnrolled).
@@ -736,7 +737,7 @@ export class EngineService implements OnModuleDestroy {
       // pause may have come in while the step was being decided.
       const fresh = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
       if (e.stopped) return;
-      if (!fresh || fresh.dncStatus || fresh.automationPaused || !mayContact(fresh) || OUTCOME_STATUSES.includes(fresh.status) || callbackPending(fresh)) return this.stop(e);
+      if (!fresh || fresh.dncStatus || fresh.automationPaused || fresh.needsReview || !mayContact(fresh) || OUTCOME_STATUSES.includes(fresh.status) || callbackPending(fresh)) return this.stop(e);
       if (textBackPending(fresh)) return this.fireStep(e, step, office, guardrails, heldSince);
       if (step.channel === 'sms' && (await this.chatState(e)).replied) return this.fireStep(e, step, office, guardrails, heldSince);
       phone = fresh.phone;
