@@ -1,14 +1,25 @@
 import { toast } from 'react-toastify';
 import { Button } from '../components/common/Button';
 
+/** The questions on screen now, by their text. */
+const asking = new Set<string>();
+
 /**
  * A yes/no question asked as a toast, in place of window.confirm.
  *
  * Stays open until a button is pressed; resolves false if the toast goes away
  * any other way, so a caller awaiting it is never left hanging.
  */
-export const confirmToast = (message: string, confirmLabel = 'OK'): Promise<boolean> =>
-  new Promise((resolve) => {
+export const confirmToast = (message: string, confirmLabel = 'OK'): Promise<boolean> => {
+  // The same question is on screen already (a second click on Delete): no second box is stacked on it,
+  // and the extra click does nothing. The open box still answers the first click (QA L-14).
+  if (asking.has(message)) return Promise.resolve(false);
+  asking.add(message);
+  return new Promise<boolean>((done) => {
+    const resolve = (ok: boolean) => {
+      asking.delete(message);
+      done(ok);
+    };
     let answered = false;
     const answer = (closeToast: () => void, ok: boolean) => {
       answered = true;
@@ -41,3 +52,4 @@ export const confirmToast = (message: string, confirmLabel = 'OK'): Promise<bool
       },
     );
   });
+};
