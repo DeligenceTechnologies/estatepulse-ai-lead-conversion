@@ -1169,10 +1169,24 @@ export class FollowupService {
       }),
     );
     const totalWhere = query.triggers?.length ? matchingWhere(orgId, query.triggers, query.sequenceId, now) : null;
+    // The launch dialog names them so a person can check, and untick, who is contacted (QA M-10).
+    // The same leads in the same order as "start the matching leads" takes them (enrollLeads).
+    const leads =
+      query.withLeads && totalWhere
+        ? (
+            await this.prisma.lead.findMany({
+              where: { AND: [totalWhere, scope] },
+              orderBy: { createdAt: 'desc' },
+              take: MAX_ENROLL_PER_CALL,
+              select: { id: true, firstName: true, lastName: true, phone: true },
+            })
+          ).map((l) => ({ id: l.id, name: fullName(l.firstName, l.lastName, 'Unknown lead'), phone: l.phone }))
+        : undefined;
     return {
       byTrigger: Object.fromEntries(counts) as Record<SequenceTrigger, number>,
       total: totalWhere ? await this.prisma.lead.count({ where: { AND: [totalWhere, scope] } }) : 0,
       cap: MAX_ENROLL_PER_CALL,
+      ...(leads ? { leads } : {}),
     };
   }
 
@@ -1186,7 +1200,10 @@ export class FollowupService {
 
     if (input.matching && !matchingWhere(orgId, sequence.triggers, sequence.id)) return { matched: 0, enrolled: 0, skipped: [], dryRun: !!input.dryRun };
     const picked: Prisma.LeadWhereInput = input.matching
-      ? matchingWhere(orgId, sequence.triggers, sequence.id)!
+      ? // With a list from the launch dialog, only the leads left ticked there start (and only if they still match).
+        input.onlyLeadIds
+        ? { AND: [matchingWhere(orgId, sequence.triggers, sequence.id)!, { id: { in: input.onlyLeadIds } }] }
+        : matchingWhere(orgId, sequence.triggers, sequence.id)!
       : input.filter
         ? this.leadWhere(orgId, input.filter)
         : { orgId, id: { in: input.leadIds ?? [] } };

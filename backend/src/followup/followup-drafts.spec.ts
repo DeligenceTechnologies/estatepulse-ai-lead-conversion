@@ -219,6 +219,44 @@ describe('leads that match now', () => {
     });
   });
 
+  it('names the leads behind the total when the launch dialog asks, in the order they would start (QA M-10)', async () => {
+    const findMany = vi.fn(async () => [
+      { id: 'l1', firstName: 'Sam', lastName: 'Lee', phone: '+13125550100' },
+      { id: 'l2', firstName: null, lastName: null, phone: null },
+    ]);
+    const svc = new FollowupService({ lead: { count: vi.fn(async () => 2), findMany } } as any, {} as any, {} as any);
+    const plain = await svc.matchingLeads('org-1', { triggers: [SequenceTrigger.qualified_warm] });
+    expect(plain).not.toHaveProperty('leads');
+    expect(findMany).not.toHaveBeenCalled();
+    const named = await svc.matchingLeads('org-1', { triggers: [SequenceTrigger.qualified_warm], withLeads: true }, { assignedToUserId: 'me' } as never);
+    expect(named.leads).toEqual([
+      { id: 'l1', name: 'Sam Lee', phone: '+13125550100' },
+      { id: 'l2', name: 'Unknown lead', phone: null },
+    ]);
+    const args = (findMany.mock.calls[0] as unknown as [{ where: { AND: object[] }; orderBy: object; take: number }])[0];
+    // Only what the caller may see, newest first, at most the cap: the same pick as enrollLeads.
+    expect(args.where.AND[1]).toEqual({ assignedToUserId: 'me' });
+    expect(args.orderBy).toEqual({ createdAt: 'desc' });
+    expect(args.take).toBe(500);
+  });
+
+  it('with the dialog\'s list, only the leads left ticked start, and only if they still match (QA M-10)', async () => {
+    const prisma = {
+      sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [SequenceTrigger.qualified_warm], steps: [text] })) },
+      lead: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    };
+    const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    await svc.enrollLeads('org-1', 'seq-1', { matching: true, onlyLeadIds: ['l1'], dryRun: true }, 'user-1');
+    const picked = (prisma.lead.findMany.mock.calls[0] as unknown as [{ where: { AND: [{ AND: [{ AND: object[] }, object] }, object] } }])[0].where.AND[0];
+    expect(picked.AND[0].AND[1]).toEqual({ OR: [{ followUpReason: 'not_ready', temperature: 'warm' }] });
+    expect(picked.AND[1]).toEqual({ id: { in: ['l1'] } });
+    expect(errorsOf(EnrollLeadsDto, { matching: true, onlyLeadIds: ['3f0c1c1e-8a53-4d0e-9d0a-0d2b1a8c7e11'] })).toHaveLength(0);
+    expect(errorsOf(EnrollLeadsDto, { matching: true, onlyLeadIds: ['not-an-id'] }).length).toBeGreaterThan(0);
+    const q = plainToInstance(MatchingLeadsQueryDto, { triggers: 'qualified_warm', withLeads: 'true' });
+    expect(validateSync(q)).toHaveLength(0);
+    expect(q.withLeads).toBe(true);
+  });
+
   it('does not add a lead that already reached a result (booked, hot, not interested...), and says so', async () => {
     const prisma = {
       sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [SequenceTrigger.qualified_warm], steps: [text] })) },

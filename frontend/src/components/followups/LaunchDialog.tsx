@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { MatchingLeads } from '../../utils/sequencesApi';
+import type { MatchingLead, MatchingLeads } from '../../utils/sequencesApi';
 import { Button } from '../common/Button';
 
 /** "Also start the 14 leads that match today", with the count, or why it can't. */
@@ -28,10 +28,34 @@ export const LaunchDialog: React.FC<{
   /** The office cannot send yet (no phone number, no AI assistant...): leads will wait, said before launching. */
   notice?: string | null;
   launching: boolean;
+  /** Names the leads behind "the leads that match today", so they can be checked and unticked. */
+  loadLeads?: () => Promise<MatchingLead[]>;
   onCancel: () => void;
-  onLaunch: (includeToday: boolean) => void;
+  /** `onlyLeadIds`: the leads left ticked on the list; undefined when the list was not shown (every matching lead starts). */
+  onLaunch: (includeToday: boolean, onlyLeadIds?: string[]) => void;
 }> = (p) => {
   const [includeToday, setIncludeToday] = useState(false);
+  // null: still loading. The list is asked for once, when "Also start…" is first picked.
+  const [leads, setLeads] = useState<MatchingLead[] | null>(null);
+  const [leadsError, setLeadsError] = useState(false);
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const asked = useRef(false);
+  const { loadLeads } = p;
+  useEffect(() => {
+    if (!includeToday || asked.current || !loadLeads) return;
+    asked.current = true;
+    loadLeads()
+      .then(setLeads)
+      .catch(() => setLeadsError(true));
+  }, [includeToday, loadLeads]);
+  const toggle = (id: string) =>
+    setOff((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const picked = leads ? leads.length - off.size : null;
   const launchRef = useRef<HTMLButtonElement>(null);
   const today = startTodayLabel(p.matching);
 
@@ -87,13 +111,50 @@ export const LaunchDialog: React.FC<{
             />
             {today.text}
           </label>
+          {includeToday && today.available && p.loadLeads && (
+            <div className="ml-7 rounded-lg border border-slate-800 bg-slate-950/40" data-testid="launch-leads">
+              {leadsError ? (
+                <p className="p-3 text-xs text-amber-300">The list of leads could not be loaded. You can still launch: every matching lead starts. To check them first, cancel and try again.</p>
+              ) : !leads ? (
+                <p className="p-3 text-xs text-slate-400">Loading the leads…</p>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-slate-800 text-xs text-slate-400">
+                    <span>
+                      {picked} of {leads.length} will start. Untick anyone you don’t want contacted.
+                    </span>
+                    <button type="button" className="text-emerald-400 hover:text-emerald-300 shrink-0" onClick={() => setOff(off.size ? new Set() : new Set(leads.map((l) => l.id)))}>
+                      {off.size ? 'Tick all' : 'Untick all'}
+                    </button>
+                  </div>
+                  <ul className="max-h-48 overflow-y-auto py-1">
+                    {leads.map((l) => (
+                      <li key={l.id}>
+                        <label className="flex items-center gap-2.5 px-3 py-1.5 text-sm text-slate-200 cursor-pointer hover:bg-slate-800/50">
+                          <input type="checkbox" checked={!off.has(l.id)} onChange={() => toggle(l.id)} className="w-4 h-4 accent-emerald-500 cursor-pointer" />
+                          <span className="truncate">{l.name}</span>
+                          <span className="ml-auto text-xs text-slate-500 shrink-0">{l.phone || 'No phone number'}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
         </fieldset>
 
         <div className="flex justify-end gap-2.5 mt-6">
           <Button variant="secondary" onClick={p.onCancel} disabled={p.launching}>
             Cancel
           </Button>
-          <Button ref={launchRef} onClick={() => p.onLaunch(includeToday && today.available)} loading={p.launching}>
+          <Button
+            ref={launchRef}
+            // With every lead unticked nobody starts today: the same as "New leads from now on".
+            onClick={() => p.onLaunch(includeToday && today.available && picked !== 0, leads ? leads.filter((l) => !off.has(l.id)).map((l) => l.id) : undefined)}
+            loading={p.launching}
+            disabled={includeToday && today.available && !!p.loadLeads && !leads && !leadsError}
+          >
             Launch
           </Button>
         </div>
