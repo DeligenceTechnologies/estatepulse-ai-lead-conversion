@@ -30,6 +30,10 @@ const PAGE = 25;
 const RESULT_ROWS = (orgId: string) => Prisma.sql`
   SELECT i.batch_id, i.lead_id, i.state, i.skip_reason, l.first_name, l.last_name, l.phone, l.status AS lead_status,
          coalesce(c.calls, 0)::int AS calls, c.last_call_at,
+         -- Its new-lead outreach still has steps to come (isInStrategy in followup.service.ts): a text went,
+         -- or a call was missed, and the next step is on its way.
+         (i.state = 'released' AND NOT l.automation_paused AND l.first_contact_at IS NOT NULL
+            AND l.status IN ('new', 'contacting', 'engaged')) AS in_strategy,
          CASE
            WHEN i.state = 'queued' THEN 'waiting'
            WHEN i.state = 'skipped' THEN 'skipped'
@@ -65,6 +69,7 @@ interface Counts {
   failed: number;
   waiting: number;
   texted: number;
+  in_progress: number;
   skipped: number;
   cancelled: number;
   booked: number;
@@ -146,6 +151,7 @@ export class OutreachService {
              count(*) FILTER (WHERE result = 'failed')::int AS failed,
              count(*) FILTER (WHERE result IN ('waiting', 'calling'))::int AS waiting,
              count(*) FILTER (WHERE result = 'texted')::int AS texted,
+             count(*) FILTER (WHERE in_strategy AND result NOT IN ('waiting', 'calling'))::int AS in_progress,
              count(*) FILTER (WHERE result = 'skipped')::int AS skipped,
              count(*) FILTER (WHERE result = 'cancelled')::int AS cancelled,
              count(*) FILTER (WHERE lead_status = 'appointment_booked')::int AS booked,
@@ -166,6 +172,9 @@ export class OutreachService {
             failed: p?.failed ?? 0,
             texted: p?.texted ?? 0,
             waiting: p?.waiting ?? 0,
+            // Already texted or called once, with more steps of the outreach still to come: the launch is not
+            // over for them (QA M-5: the badge said Finished one minute before the AI call). Overlaps the counts above.
+            inProgress: p?.in_progress ?? 0,
             skipped: p?.skipped ?? 0,
             // Approved in the same decision but never queued (do-not-contact, no dialable phone): not in the
             // launch's lead list, so counted apart.

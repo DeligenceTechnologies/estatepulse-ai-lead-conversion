@@ -60,7 +60,8 @@ beforeAll(async () => {
     noAnswer: await lead('Noanswer', 3),
     failed: await lead('Failed', 4),
     calling: await lead('Calling', 5),
-    texted: await lead('Texted', 6, { firstContactAt: new Date(), status: 'contacting' }),
+    // Texted, its outreach still running: the call is yet to come.
+    texted: await lead('Texted', 6, { firstContactAt: new Date(), status: 'contacting', automationPaused: false }),
     queued: await lead('Queued', 7),
     skipped: await lead('Skipped', 8),
     booked: await lead('Booked', 9, { status: 'appointment_booked', firstContactAt: new Date() }),
@@ -101,6 +102,7 @@ describe('the Outreach page', () => {
       failed: 2, // a connected call from before this launch does not count for it
       texted: 1,
       waiting: 2, // still queued, and one on a call now
+      inProgress: 1, // texted, and its outreach still has a call to make (M-5)
       skipped: 1, // at release
       held: 2, // approved with it but never added (do not contact, no phone)
       cancelled: 0,
