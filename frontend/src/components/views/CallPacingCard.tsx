@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { errorText } from '../../lib/api';
 import { Gauge, Loader2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { getOrgSettings, updateOrgSettings } from '../../utils/orgSettingsApi';
@@ -44,7 +45,7 @@ export const CallPacingCard: React.FC<{ limit?: number }> = ({ limit: saved }) =
       setReserved((await updateOrgSettings({ reservedCallSlots: reserved })).reservedCallSlots);
       toast.success('Call pacing saved.');
     } catch (e: any) {
-      toast.error(e?.message || 'Could not save your call pacing.');
+      toast.error(errorText(e, 'Could not save your call pacing.'));
     } finally {
       setSaving(false);
     }

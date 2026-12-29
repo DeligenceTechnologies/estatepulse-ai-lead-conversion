@@ -82,7 +82,7 @@ import { PageLoader } from '../common/PageLoader';
 import { formatDate } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
 import { toE164 } from '../../lib/validation';
-import { messageFor } from '../../lib/api';
+import { messageFor, errorText } from '../../lib/api';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useAuth } from '../../context/AuthContext';
 import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
@@ -189,7 +189,7 @@ export const AISettingsView: React.FC = () => {
     attachAssistant(id)
       .then(refreshStatus)
       .catch((e: any) => {
-        toast.error(e?.message || 'Could not switch the AI agent.');
+        toast.error(errorText(e, 'Could not switch the AI agent.'));
         return refreshStatus();
       })
       .finally(() => setSwitching(false));
@@ -381,7 +381,7 @@ export const AISettingsView: React.FC = () => {
       syncSection(SMS_SECTION, true);
       toast.success(s.enabled ? 'The agent now answers texts from leads.' : 'Texts from leads now go to a person.');
     } catch (e: any) {
-      toast.error(e?.message || 'Could not change who answers texts.');
+      toast.error(errorText(e, 'Could not change who answers texts.'));
     } finally {
       setSmsBusy(false);
     }
@@ -527,7 +527,7 @@ export const AISettingsView: React.FC = () => {
       setSavedRest({ ...sentRest, ...(smsEnabled ? {} : { dynamicVarsWebhook: variablesUrl }) });
       toast.success('Call Assistant settings saved');
     } catch (err: any) {
-      toast.error(err.message || "Couldn't save your Call Assistant settings. Please try again.");
+      toast.error(errorText(err, "Couldn't save your Call Assistant settings."));
     } finally {
       setDeploying(false);
     }
@@ -573,7 +573,7 @@ export const AISettingsView: React.FC = () => {
       setTools(a.tools || []);
       toast.success('Tool removed.');
     } catch (e: any) {
-      toast.error(e?.message || 'Could not remove the tool.');
+      toast.error(errorText(e, 'Could not remove the tool.'));
     } finally {
       setToolBusy(false);
     }

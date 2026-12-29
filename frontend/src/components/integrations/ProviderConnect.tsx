@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { errorText } from '../../lib/api';
 import {
   AlertTriangle,
   Sparkles,
@@ -257,7 +258,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
       refresh();
       if (done) toast.success(done);
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -323,7 +324,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
     } catch (e: any) {
       // Show what is really attached, not the choice that failed.
       setAssistantPick(status.assistantId || '');
-      toast.error(e?.message || 'Could not attach that assistant.');
+      toast.error(errorText(e, 'Could not attach that assistant.'));
     } finally {
       setBusy(null);
     }

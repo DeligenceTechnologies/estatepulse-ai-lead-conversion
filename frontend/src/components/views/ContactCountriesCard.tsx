@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { errorText } from '../../lib/api';
 import { Globe2, Loader2, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
@@ -47,7 +48,7 @@ export const ContactCountriesCard: React.FC = () => {
       setCountries(next);
       toast.success('Countries saved.');
     } catch (e: any) {
-      toast.error(e?.message || 'Couldn’t save the countries. Please try again.');
+      toast.error(errorText(e, 'Couldn’t save the countries.'));
     } finally {
       setSaving(false);
     }

@@ -287,6 +287,22 @@ export function messageFor(err: unknown): string {
 }
 
 /**
+ * What a toast says for a failed action on pages whose server errors are already written for people
+ * (the phone line, numbers, Call Assistant): the server's own sentence, which says what is wrong and
+ * what to do. A crash ("Internal server error"), a dropped connection or an error with no words gets
+ * our clear line, or `fallback` when the page has a more exact one ("Could not save the tool.").
+ */
+export function errorText(err: unknown, fallback?: string): string {
+  if (err instanceof ApiError) {
+    if (err.code === 'NETWORK' || err.code === 'RATE_LIMITED') return MESSAGES[err.code];
+    const crash = err.code === 'INTERNAL' || /^internal server error$/i.test(err.message ?? '');
+    if (err.message && !crash) return err.message;
+    return fallback ? `${fallback.replace(/[.\s]+$/, '')}. ${MESSAGES.INTERNAL}` : MESSAGES.INTERNAL;
+  }
+  return fallback ?? MESSAGES.INTERNAL;
+}
+
+/**
  * A failure that may well pass if tried again as it is: no connection, a server error or a rate
  * limit. Anything else is the server saying the request itself cannot succeed (a used link, a
  * missing permission), which retrying will not change.
