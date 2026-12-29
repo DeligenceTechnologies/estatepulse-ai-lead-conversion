@@ -142,7 +142,7 @@ export const StartOutreachModal: React.FC<{
             <ul className="text-2xs text-slate-300 space-y-1.5 list-none">
               {preview.ready > 0
                 ? line(<CheckCircle2 className="text-emerald-400" />, `${leads(preview.ready)} will be contacted.`)
-                : line(<Ban className="text-rose-400" />, count === 1 ? 'This lead cannot be called yet:' : 'None of these leads can be called yet:')}
+                : line(<Ban className="text-rose-400" />, count === 1 ? 'This lead cannot be contacted yet:' : 'None of these leads can be contacted yet:')}
               {preview.skipped.noPhone > 0 &&
                 line(
                   <Ban className="text-slate-400" />,
@@ -200,7 +200,8 @@ export const StartOutreachModal: React.FC<{
                 <Link to={pathForView('ai_settings')} className="underline underline-offset-2" onClick={onClose}>
                   Call Assistant
                 </Link>
-                {config ? ', or schedule the start for after it is connected.' : '.'}
+                {/* Only when there is someone to schedule: with nobody to start, the dialog has just Close (QA L-19). */}
+                {config && preview.ready > 0 ? ', or schedule the start for after it is connected.' : '.'}
               </span>
             </div>
           )}
