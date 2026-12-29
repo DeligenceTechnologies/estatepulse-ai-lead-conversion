@@ -70,6 +70,9 @@ const newSecret = (): string => randomBytes(32).toString('base64url');
  * webhook's name everywhere a source is shown. The organization always comes
  * from the session: an id from another organization is simply not found.
  */
+/** How long the answer to Resume or Switch on waits for the held deliveries to be processed. */
+export const RELEASE_WAIT_MS = 5_000;
+
 @Injectable()
 export class CustomWebhookService {
   private readonly logger = new Logger(CustomWebhookService.name);
@@ -286,6 +289,7 @@ export class CustomWebhookService {
     if (parseMapping(row.mapping).length === 0) throw new AppError('CONFLICT', 'Save a mapping before switching the webhook on');
     if (row.status === CustomWebhookStatus.active) return { ...(await this.view(row)), released: 0 };
     const held = await this.setStatus(who, row, CustomWebhookStatus.active, 'custom_webhook.activated');
+    await this.settleRelease(row.id);
     return { ...(await this.get(who.organizationId, row.id)), released: held };
   }
 
@@ -301,6 +305,7 @@ export class CustomWebhookService {
     const row = await this.row(who.organizationId, id);
     if (row.status !== CustomWebhookStatus.paused) throw new AppError('CONFLICT', 'This webhook is not paused');
     const held = await this.setStatus(who, row, CustomWebhookStatus.active, 'custom_webhook.resumed');
+    await this.settleRelease(row.id);
     return { ...(await this.get(who.organizationId, row.id)), released: held };
   }
 
@@ -405,9 +410,30 @@ export class CustomWebhookService {
   }
 
   private releaseInBackground(webhookId: string): void {
-    void this.ingest.releaseHeld(webhookId).catch((error) => {
-      this.logger.error(`Custom webhook ${webhookId}: releasing held deliveries failed: ${error instanceof Error ? error.message : String(error)}`);
-    });
+    const release = this.ingest.releaseHeld(webhookId).then(
+      () => undefined,
+      (error) => {
+        this.logger.error(`Custom webhook ${webhookId}: releasing held deliveries failed: ${error instanceof Error ? error.message : String(error)}`);
+      },
+    );
+    this.releases.set(webhookId, release);
+    void release.finally(() => this.releases.get(webhookId) === release && this.releases.delete(webhookId));
+  }
+
+  /** The release a status change just started, by webhook, so the answer to Resume can wait a moment for it. */
+  private readonly releases = new Map<string, Promise<void>>();
+
+  /**
+   * Gives a release just started a few seconds to finish before the webhook is read back, so the page that
+   * resumed it shows what is true ("0 waiting") and not the count from before (QA Q9: it looked as if Resume
+   * had released nothing). A long backlog goes on in the background as before.
+   */
+  private async settleRelease(webhookId: string): Promise<void> {
+    const release = this.releases.get(webhookId);
+    if (!release) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([release, new Promise<void>((resolve) => (timer = setTimeout(resolve, RELEASE_WAIT_MS)))]);
+    clearTimeout(timer);
   }
 
   private record(who: Identity, webhookId: string, action: string, payload: Prisma.InputJsonObject): Promise<void> {
