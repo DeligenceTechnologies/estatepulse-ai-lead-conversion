@@ -715,6 +715,22 @@ export const AISettingsView: React.FC = () => {
       {/* Not set up yet: the Telnyx connection form right here, no extra click. Once the account and its
           assistant are in, it gives way to the agent settings below. */}
       {status && !(status.connected && status.hasAssistant) && <ProviderConnect status={status} onChange={refreshStatus} />}
+      {/* A line saved before the public key was required: every incoming text is ignored as unverified (QA Q1). */}
+      {status?.connected && !status.hasPublicKey && (
+        <div role="alert" data-testid="public-key-missing" className="bg-amber-500/10 border border-amber-500/40 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 shrink-0" /> Replies and STOP texts are being ignored
+            </p>
+            <p className="text-2xs text-slate-300 leading-relaxed mt-0.5">
+              This phone line has no Telnyx public key saved, so RealtyVA cannot check that an incoming text really comes from Telnyx and drops it. Copy the key from Telnyx → Account Settings → API Keys → Public Key and save it here.
+            </p>
+          </div>
+          <Button size="sm" onClick={() => setTelnyxOpen(true)}>
+            Add the public key
+          </Button>
+        </div>
+      )}
       {/* Not only behind Manage: an office that connected months ago has to see that replies and STOP are lost. */}
       {status?.connected && status.hasAssistant && status.hasMessaging && (
         <MessagingWebhookNotice watch={`${status.accountId}:${status.fromNumber}:${status.messagingProfileId}`} />
