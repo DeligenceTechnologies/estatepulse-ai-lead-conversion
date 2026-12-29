@@ -120,7 +120,7 @@ export class BillingRepository {
   findPayment(stripeInvoiceId: string) {
     return this.prisma.payment.findUnique({ where: { stripeInvoiceId } });
   }
-
+    
   upsertPayment(stripeInvoiceId: string, data: Omit<Prisma.PaymentUncheckedCreateInput, 'stripeInvoiceId'>) {
     const { orgId: _orgId, ...update } = data;
     return this.prisma.payment.upsert({ where: { stripeInvoiceId }, create: { ...data, stripeInvoiceId }, update });
