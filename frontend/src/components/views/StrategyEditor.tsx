@@ -11,6 +11,7 @@ import { confirmToast } from '../../lib/toast';
 import { messageFor } from '../../lib/api';
 import { Select } from '../common/Select';
 import { Button } from '../common/Button';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { MESSAGE_VARIABLES, badPlaceholders } from '../../utils/sequenceSteps';
 
 /** A step's condition depends on the step before it, so every change refits them all. */
@@ -64,10 +65,18 @@ export const StrategyEditor: React.FC = () => {
   const [details, setDetails] = useState<BusinessDetailsView | null>(null);
   const setSteps = (next: (ss: StrategyStep[]) => StrategyStep[]) => setStepsRaw((ss) => fit(next(ss)));
 
+  // What the server holds, to tell when the steps on screen differ from it (QA M-7: edits were lost without a word).
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const keyOf = (ss: StrategyStep[], calls: number) => JSON.stringify([ss, calls]);
+  const dirty = savedKey !== null && keyOf(steps, maxCalls) !== savedKey;
+  useUnsavedChanges(dirty, 'Your changes to New-lead outreach are not saved. Leave without saving them?');
+
   const apply = (s: Strategy) => {
-    setStepsRaw(fit(s.steps || []));
+    const fitted = fit(s.steps || []);
+    setStepsRaw(fitted);
     const attempts = s.guardrails?.maxVoiceAttempts;
     setMaxCalls(typeof attempts === 'number' ? attempts : MAX_CALLS.default);
+    setSavedKey(keyOf(fitted, typeof attempts === 'number' ? attempts : MAX_CALLS.default));
     setLimits({ ...DEFAULT_LIMITS, ...(s.guardrails?.limits ?? {}) });
   };
 
@@ -286,7 +295,8 @@ export const StrategyEditor: React.FC = () => {
       )}
 
 
-      <div className="flex items-center justify-end pt-1">
+      <div className="flex items-center justify-end gap-3 pt-1">
+        {dirty && !saving && <span className="text-xs text-amber-300">Unsaved changes</span>}
         <Button size="sm" onClick={() => void save()} loading={saving} icon={<Save />}>
           {saving ? 'Saving…' : 'Save outreach'}
         </Button>
