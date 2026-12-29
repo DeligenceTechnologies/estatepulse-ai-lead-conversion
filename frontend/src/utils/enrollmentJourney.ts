@@ -69,7 +69,7 @@ export function stepStatus(
       if (s.outcome) return { label: s.outcome, tone: 'current', when: at(s.at), detail: s.detail };
       const due = s.at ? `Due ${at(s.at)} · ${relative(s.at, now)}` : null;
       if (e.status === 'paused') return { label: 'Paused', tone: 'waiting', when: due, detail: "Outreach is paused for this lead: this step goes once it's resumed." };
-      if (sequenceOff) return { label: 'On hold', tone: 'waiting', when: due, detail: 'The sequence is switched off: this step goes once it is back on.' };
+      if (sequenceOff) return { label: 'On hold', tone: 'waiting', when: due, detail: 'The sequence is paused: this step goes once it is live again.' };
       if (e.phase === 'blocked') return { label: 'Blocked', tone: 'waiting', when: due, detail: e.blockedReason || "This step can't go out yet." };
       if (e.phase === 'executing') return { label: 'Sending now', tone: 'current', when: null, detail: null };
       if (e.phase === 'conversation_active') return { label: 'Waiting', tone: 'waiting', when: due, detail: 'The lead is texting: this step waits until the chat goes quiet.' };

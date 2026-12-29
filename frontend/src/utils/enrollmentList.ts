@@ -140,7 +140,8 @@ export const statusLine = (
   }
   // Paused means outreach is paused for the lead, not that the sequence is off.
   if (e.status === 'paused') return { label, tone, detail: 'Outreach is paused for this lead' };
-  if (sequenceOff) return { label: 'On hold', tone: 'paused', detail: 'The sequence is switched off' };
+  // One word for a sequence that is off, the same as on its card: paused (QA L-32).
+  if (sequenceOff) return { label: 'On hold', tone: 'paused', detail: 'The sequence is paused' };
   const when = relative(e.nextActionAt, now);
   const title = e.nextActionAt ? new Date(e.nextActionAt).toLocaleString() : undefined;
   if (e.phase === 'executing') return { label, tone, detail: 'Sending now' };

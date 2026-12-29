@@ -177,7 +177,7 @@ describe('phone and sequence', () => {
 
   it('a running row of a sequence that is switched off reads On hold, not due', () => {
     const line = statusLine({ status: 'active', currentStep: 2, awaitingReply: false, nextActionAt: '2026-01-01T00:00:00Z', stoppedReason: null, lastError: null }, Date.parse('2026-01-02T00:00:00Z'), true);
-    expect(line).toEqual({ label: 'On hold', tone: 'paused', detail: 'The sequence is switched off' });
+    expect(line).toEqual({ label: 'On hold', tone: 'paused', detail: 'The sequence is paused' });
   });
 });
 
