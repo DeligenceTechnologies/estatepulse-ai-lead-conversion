@@ -121,6 +121,8 @@ export class NumbersService {
    */
   async assignNumber(orgId: string, phoneNumber: string) {
     const c = await this.requireCreds(orgId);
+    // Checked first: re-pointing a number another office uses would take its calls away from them (M-1).
+    await this.creds.assertNumberFree(orgId, phoneNumber);
     let id: string | null = null;
     for (let i = 0; i < 5 && !id; i += 1) {
       id = await this.findNumberId(c.apiKey, phoneNumber);

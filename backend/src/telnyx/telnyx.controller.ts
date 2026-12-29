@@ -32,7 +32,7 @@ export class TelnyxController {
   @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async saveCredentials(@CurrentAuth() auth: AuthContext, @Body() body: TelnyxCredentialsDto) {
     const current = await this.creds.getCreds(auth.organizationId);
-    await this.creds.saveCreds(auth.organizationId, await this.validated(body, current));
+    await this.creds.saveCreds(auth.organizationId, await this.validated(auth.organizationId, body, current));
     void this.capacity.pushToTelnyx(auth.organizationId);
     return this.creds.publicStatus(auth.organizationId);
   }
@@ -55,7 +55,7 @@ export class TelnyxController {
   @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async addAccount(@CurrentAuth() auth: AuthContext, @Body() body: TelnyxCredentialsDto) {
     if (!body.apiKey) throw new AppError('VALIDATION_ERROR', 'A Telnyx API key is required to add an account.');
-    await this.creds.createAccount(auth.organizationId, await this.validated(body, null));
+    await this.creds.createAccount(auth.organizationId, await this.validated(auth.organizationId, body, null));
     void this.capacity.pushToTelnyx(auth.organizationId);
     return this.creds.publicStatus(auth.organizationId);
   }
@@ -197,7 +197,7 @@ export class TelnyxController {
   }
 
   /** Checks what calls need before saving: a key, the webhook public key, an E.164 from-number and a Call Control application. */
-  private async validated(body: TelnyxCredentialsDto, current: TelnyxCreds | null): Promise<Partial<TelnyxCreds>> {
+  private async validated(orgId: string, body: TelnyxCredentialsDto, current: TelnyxCreds | null): Promise<Partial<TelnyxCreds>> {
     const apiKey = body.apiKey || current?.apiKey || '';
     if (!apiKey) throw new AppError('VALIDATION_ERROR', 'A Telnyx API key is required.');
     // Without it every webhook that account sends is unverifiable, and unverified events are dropped.
@@ -217,6 +217,8 @@ export class TelnyxController {
     if (!(await this.numbers.ownsNumber(apiKey, fromNumber))) {
       throw new AppError('VALIDATION_ERROR', 'That number is not on the Telnyx account this API key belongs to. Pick one of your own numbers, or buy it in Telnyx first.');
     }
+    // Before anything is changed at Telnyx: a number another office uses is refused outright (M-1).
+    await this.creds.assertNumberFree(orgId, fromNumber);
     const connectionId = body.connectionId || (await this.creds.findCallControlApp(apiKey));
     if (!connectionId) {
       throw new AppError(

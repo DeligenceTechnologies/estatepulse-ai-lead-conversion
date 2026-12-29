@@ -22,7 +22,7 @@ function setup(messagingStatus = 200, onNumber = '') {
   );
   const saveCreds = vi.fn(async () => undefined);
   const numberMessaging = async () => ({ numberId: 'num-9', profileId: onNumber });
-  const svc = new NumbersService({ getCreds: async () => creds, saveCreds, numberMessaging } as never);
+  const svc = new NumbersService({ getCreds: async () => creds, saveCreds, numberMessaging, assertNumberFree: async () => undefined } as never);
   return { svc, calls, saveCreds };
 }
 

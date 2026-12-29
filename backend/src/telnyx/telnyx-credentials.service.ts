@@ -164,25 +164,46 @@ export class TelnyxCredentialsService {
     return (rows.find((r) => r.status === IntegrationStatus.active) ?? rows[0])?.orgId ?? null;
   }
 
+  /**
+   * A phone number serves one office: its texts and calls come back to the office that holds it.
+   * Refuses a number another office has in use, before anything is changed at Telnyx or saved
+   * (QA M-1: this used to surface as a 500 from the unique index). Never names the other office.
+   */
+  async assertNumberFree(orgId: string, fromNumber: string): Promise<void> {
+    const phoneNumber = normalizePhone(fromNumber);
+    if (!phoneNumber) return;
+    const other = await this.prisma.integration.findFirst({
+      where: { provider: PROVIDER, phoneNumber, status: IntegrationStatus.active, NOT: { orgId } },
+      select: { id: true },
+    });
+    if (other) throw new AppError('CONFLICT', NUMBER_TAKEN);
+  }
+
   /** Updates the account in use (or the most recent one), creating it on first save. */
   async saveCreds(orgId: string, patch: Partial<TelnyxCreds>): Promise<TelnyxCreds> {
     const existing = (await this.activeRow(orgId)) ?? (await this.latestRow(orgId));
     const current = existing ? this.fromRow(existing) : null;
     const next = { ...(current ?? emptyCreds()), ...patch };
-    return this.prisma.$transaction(async (tx) => {
-      await this.deactivateAll(tx, orgId, existing?.id);
-      const row = existing
-        ? await tx.integration.update({ where: { id: existing.id }, data: { ...this.columns(orgId, existing.id, next), status: IntegrationStatus.active } })
-        : await this.insert(tx, orgId, next);
-      return this.fromRow(row);
-    });
+    await this.assertNumberFree(orgId, next.fromNumber);
+    return this.prisma
+      .$transaction(async (tx) => {
+        await this.deactivateAll(tx, orgId, existing?.id);
+        const row = existing
+          ? await tx.integration.update({ where: { id: existing.id }, data: { ...this.columns(orgId, existing.id, next), status: IntegrationStatus.active } })
+          : await this.insert(tx, orgId, next);
+        return this.fromRow(row);
+      })
+      .catch(numberTaken);
   }
 
   async createAccount(orgId: string, creds: Partial<TelnyxCreds>): Promise<string> {
-    return this.prisma.$transaction(async (tx) => {
-      await this.deactivateAll(tx, orgId);
-      return (await this.insert(tx, orgId, { ...emptyCreds(), ...creds })).id;
-    });
+    await this.assertNumberFree(orgId, creds.fromNumber ?? '');
+    return this.prisma
+      .$transaction(async (tx) => {
+        await this.deactivateAll(tx, orgId);
+        return (await this.insert(tx, orgId, { ...emptyCreds(), ...creds })).id;
+      })
+      .catch(numberTaken);
   }
 
   async listAccounts(orgId: string): Promise<TelnyxAccount[]> {
@@ -208,11 +229,14 @@ export class TelnyxCredentialsService {
   }
 
   async activateAccount(orgId: string, id: string): Promise<void> {
-    await this.ownedRow(orgId, id);
-    await this.prisma.$transaction(async (tx) => {
-      await this.deactivateAll(tx, orgId, id);
-      await tx.integration.update({ where: { id }, data: { status: IntegrationStatus.active } });
-    });
+    const row = await this.ownedRow(orgId, id);
+    await this.assertNumberFree(orgId, row.phoneNumber ?? '');
+    await this.prisma
+      .$transaction(async (tx) => {
+        await this.deactivateAll(tx, orgId, id);
+        await tx.integration.update({ where: { id }, data: { status: IntegrationStatus.active } });
+      })
+      .catch(numberTaken);
   }
 
   async renameAccount(orgId: string, id: string, label: string): Promise<void> {
@@ -434,6 +458,18 @@ export class TelnyxCredentialsService {
       keyRejected: row.lastErrorCode === KEY_REJECTED,
     };
   }
+}
+
+/** Said when a phone number is already connected to another office. Never names that office. */
+export const NUMBER_TAKEN = 'This phone number is already connected to another RealtyVA office. Pick a different number, or disconnect it from the other office first.';
+
+/** Backstop for two offices saving the same number at the same moment: the unique index answers with this, not a 500. */
+function numberTaken(error: unknown): never {
+  // Only the number's own index: the "one active account per office" index is a different fault.
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && /phone|number/i.test(JSON.stringify(error.meta ?? {}))) {
+    throw new AppError('CONFLICT', NUMBER_TAKEN);
+  }
+  throw error;
 }
 
 function emptyCreds(): TelnyxCreds {
