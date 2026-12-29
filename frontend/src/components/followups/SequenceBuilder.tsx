@@ -738,6 +738,7 @@ const Builder: React.FC<{
                     const card = (
                       <StepCard
                         step={s}
+                        number={i + 1}
                         prev={ordered[i - 1]}
                         open={open === s.key}
                         problem={checked || touched.has(s.key) || open === s.key ? stepIssueShown(ordered, i, touched.has(s.key) || checked) : null}

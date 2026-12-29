@@ -63,6 +63,8 @@ const checkbox = 'mt-0.5 w-4 h-4 rounded border-slate-600 bg-slate-950 accent-em
 
 export interface StepCardProps {
   step: EditorStep;
+  /** Its place in the list, from 1: the number "Fix step 5 to launch" speaks of (QA L-26). */
+  number?: number;
   /** The step that runs right before it. */
   prev?: EditorStep;
   open: boolean;
@@ -110,7 +112,10 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
           {call ? 'Call' : 'Text'}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-white">{what}</span>
+          <span className="block text-sm font-semibold text-white">
+            {p.number ? <span className="font-normal text-slate-400">Step {p.number} · </span> : null}
+            {what}
+          </span>
           <span className={`block text-xs truncate ${!call && !step.messageTemplate.trim() ? 'text-slate-500 italic' : 'text-slate-400'}`}>{summary}</span>
           {!p.open && p.problem && <span className="block text-xs text-rose-300 mt-0.5 truncate">{p.problem}</span>}
         </span>
