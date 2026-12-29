@@ -1,3 +1,4 @@
+import { reviewHolds } from '../lead/review-hold';
 import { ConsentStatus, LeadStatus } from '@prisma/client';
 import { OUTCOME_STATUSES } from '@/lead/lead-status';
 import { DEFAULT_CASL_POLICY, caslPolicyOf, type CaslPolicy, type LeadOrigin } from './consent-standing';
@@ -67,6 +68,8 @@ export interface OutboundFacts {
   automationPaused: boolean;
   /** The lead is waiting in Needs review: nothing automated contacts it until a person approves it. */
   needsReview?: boolean;
+  /** With needsReview: a lead listed only with notes (review-hold.ts) is not held. */
+  reviewReasons?: readonly string[] | null;
   mergedIntoId: string | null;
   /** The phone is on the office's suppression list (it opted out on another lead's record). */
   suppressed: boolean;
@@ -115,6 +118,6 @@ export function outboundGate(lead: OutboundFacts, opts: { channel: OutboundChann
   if (lead.automationPaused) return no('pause', 'paused', 'Outreach is paused for this lead');
   // Needs review means no contact (product decision 2026-12-29, QA M-9): held, and looked at again, so an
   // approval lets it go. A callback the lead asked for is theirs to get and is not held by a flag.
-  if (lead.needsReview && opts.purpose !== 'callback') return no('hold', 'needs_review', NEEDS_REVIEW_HOLD);
+  if (reviewHolds(lead) && opts.purpose !== 'callback') return no('hold', 'needs_review', NEEDS_REVIEW_HOLD);
   return { ok: true };
 }

@@ -1,3 +1,4 @@
+import { reviewHeadline, reviewHolds } from '../../utils/reviewHold';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -271,7 +272,7 @@ export const LeadDetailModal: React.FC = () => {
   // In Follow-up with nothing running (its sequence was deleted, it was removed, or none fits what it said):
   // a person puts it in one. Not while it waits for review: Approve there decides.
   const offerAddToSequence =
-    isLive && canAddToSequence && lead?.status === 'follow_up' && !!place && !place.live && !place.blocked && !(lead.needsReview && !reviewed);
+    isLive && canAddToSequence && lead?.status === 'follow_up' && !!place && !place.live && !place.blocked && !(reviewHolds(lead) && !reviewed);
 
   // While this lead is open, "this lead" in Ask RealtyVA means it.
   useAssistantOpenLead(isLive && lead ? { id: lead.id, name: `${lead.firstName} ${lead.lastName}`.trim() || 'this lead' } : null);
@@ -586,7 +587,7 @@ export const LeadDetailModal: React.FC = () => {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-xs text-amber-300 mb-1">
                       <AlertTriangle className="w-4 h-4" />
-                      <span>Waiting for review — not called or texted until approved</span>
+                      <span>{reviewHeadline(lead)}</span>
                     </div>
                     <ul className="text-2xs text-slate-300 list-disc pl-4 space-y-0.5">
                       {(lead.reviewReasons ?? []).map((r) => <li key={r}>{r}</li>)}

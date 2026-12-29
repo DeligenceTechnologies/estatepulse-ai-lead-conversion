@@ -32,6 +32,7 @@ import { originOf } from '@/lead/consent-records';
 import { stepBlocker } from './step-blocker';
 import { journeySteps, stepMinutes } from './enrollment-journey';
 import { leadEventRows } from '@/lead/lead-event-rows';
+import { NOTHING_RUNNING_NOTES, NO_SEQUENCE_REVIEW, NOT_REACHED_REVIEW, REVIEW_NOTES, SEQUENCE_DELETED_REVIEW, reviewHolds } from '../lead/review-hold';
 import type { CreateSequenceDto, EnrollLeadsDto, LeadFilterDto, MatchingLeadsQueryDto, ReplaceStepsDto, UpdateSequenceDto } from './dto/sequence.dto';
 import {
   fitConditions,
@@ -158,7 +159,6 @@ const LIVE: EnrollmentStatus[] = [EnrollmentStatus.active, EnrollmentStatus.paus
  * Review flags a sequence leaves on a lead when it ends without anything deciding what comes next,
  * so a person sees it in the lead list instead of the lead sitting there with nothing running.
  */
-export const NOT_REACHED_REVIEW = 'Follow-up never reached them: no text was delivered and no call went through';
 export const ANSWERED_REVIEW = 'Answered during follow-up, but nothing was booked: an agent should reach out';
 export const CALL_UNSCORED_REVIEW = 'Talked on a follow-up call that could not be analysed: an agent should decide what is next';
 /** A sequence whose steps kept failing (the database or a provider kept erroring) was stopped. */
@@ -174,10 +174,9 @@ export const STEP_UNCERTAIN_REVIEW = 'A follow-up step may not have gone out (th
 
 /** A lead who replied by text when no sequence was running for them, and the chat booked nothing. */
 export const CHAT_ANSWERED_REVIEW = 'Replied by text, but nothing was booked and no follow-up is running: an agent should reach out';
-/** Its sequence was deleted while it ran: nothing else will reach out unless a person decides to. */
-export const SEQUENCE_DELETED_REVIEW = 'Its follow-up sequence was deleted while it ran: an agent should decide what is next';
-/** It talked (on a call), its sequence ended for that, and no live sequence is for what it said: nothing else will reach out. */
-export const NO_SEQUENCE_REVIEW = 'Talked, but no live follow-up sequence is for what they said: add them to a sequence or reach out';
+// NO_SEQUENCE_REVIEW, NOT_REACHED_REVIEW and SEQUENCE_DELETED_REVIEW live in lead/review-hold.ts: they are
+// notes ("nothing is running"), not holds, and a lead listed only with them may still join a sequence.
+export { NO_SEQUENCE_REVIEW, NOT_REACHED_REVIEW, SEQUENCE_DELETED_REVIEW };
 /** The runner ended its sequence because the office does not contact its number's country (or it is premium-rate). */
 export const COUNTRY_STOPPED_REVIEW =
   "Its follow-up stopped: the AI doesn't contact this number's country. Add it in Call Assistant → Countries the AI Contacts, then approve to carry on";
@@ -295,7 +294,14 @@ export function joinBlock(
  * sequence (a lead is in one at a time). With `sequenceId`, leads that already had that sequence,
  * in any state, are left out: starting it again would send them the first steps twice.
  */
-export function matchingWhere(orgId: string, triggers: SequenceTrigger[], sequenceId?: string, now = new Date()): Prisma.LeadWhereInput | null {
+export function matchingWhere(
+  orgId: string,
+  triggers: SequenceTrigger[],
+  sequenceId?: string,
+  now = new Date(),
+  /** Leads listed in Needs review only with notes (FollowupService.noteOnlyLeadIds): they may start too. */
+  noteOnly: readonly string[] = [],
+): Prisma.LeadWhereInput | null {
   const situations = triggers.map(situationWhere).filter((w): w is Prisma.LeadWhereInput => w !== null);
   if (situations.length === 0) return null;
   return {
@@ -305,14 +311,16 @@ export function matchingWhere(orgId: string, triggers: SequenceTrigger[], sequen
     consentStatus: { not: ConsentStatus.revoked },
     // Nothing to text or call without one (enrollLeads skips it), so it is not counted as starting.
     phone: { not: null },
-    // Waiting in Needs review: not contacted until approved, so not counted as starting.
-    needsReview: false,
+    // Waiting in Needs review for a person's decision: not contacted until approved, so not counted as
+    // starting. One listed there only with notes ("nothing is running") may start.
+    ...(noteOnly.length ? {} : { needsReview: false }),
     // A copy merged into another lead is hidden: the person is counted, and started, once (S5).
     mergedIntoId: null,
     AND: [
       { OR: [{ callbackAt: null }, { callbackAt: { lte: now } }] },
       { OR: situations },
       { enrollments: { none: sequenceId ? { OR: [{ status: { in: LIVE } }, { sequenceId }] } : { status: { in: LIVE } } } },
+      ...(noteOnly.length ? [{ OR: [{ needsReview: false }, { id: { in: [...noteOnly] } }] }] : []),
     ],
   };
 }
@@ -497,13 +505,14 @@ export class FollowupService {
   async enroll(orgId: string, leadId: string, code: string, opts: { resume?: StoppedPlace[]; actor?: Actor } = {}): Promise<boolean> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, orgId },
-      select: { dncStatus: true, status: true, firstContactAt: true, automationPaused: true, needsReview: true, callbackAt: true, consentStatus: true, phone: true },
+      select: { dncStatus: true, status: true, firstContactAt: true, automationPaused: true, needsReview: true, reviewReasons: true, callbackAt: true, consentStatus: true, phone: true },
     });
     // Withdrawn consent: never enrolled. Pending consent does not hold a lead back (lead/consent.ts): a
     // lead typed in by hand without it is paused by consent review, and the runner pauses its steps.
     if (!lead || lead.dncStatus || lead.consentStatus === ConsentStatus.revoked || isInStrategy(lead)) return false;
-    // Needs review means no contact: it joins when someone approves it (rejoinAfterReview runs after the flag is cleared).
-    if (lead.needsReview) {
+    // Waiting for a person's decision means no contact: it joins when someone approves it (rejoinAfterReview
+    // runs after the flag is cleared). Listed only with notes ("nothing is running"), it joins as usual.
+    if (reviewHolds(lead)) {
       this.logger.log(`lead ${leadId} not enrolled into ${code}: it is waiting in Needs review`);
       return false;
     }
@@ -544,6 +553,7 @@ export class FollowupService {
         });
         const why = status === EnrollmentStatus.paused ? 'joined_paused' : from > 1 ? 'resumed_where_it_left_off' : 'enrolled';
         await this.logMoves(tx, [created], 'enrolled', why, { to: status, actor: opts.actor, extra: { resumed: from > 1, dueAt: due.toISOString() } });
+        if ((lead.reviewReasons ?? []).some((r) => NOTHING_RUNNING_NOTES.includes(r))) await this.clearNothingRunningNotes(tx, [leadId]);
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false;
@@ -569,6 +579,36 @@ export class FollowupService {
       !!last.stoppedAt &&
       now - last.stoppedAt.getTime() < RESUME_WITHIN_MS;
     return resumable ? last.currentStep : null;
+  }
+
+  /**
+   * Leads in Follow-up that are listed in Needs review only with notes (review-hold.ts): nothing holds
+   * them, so they count as "matching today" and may start a sequence. The ones waiting for a person's
+   * decision are not returned.
+   */
+  private async noteOnlyLeadIds(orgId: string): Promise<string[]> {
+    const rows = await this.prisma.lead.findMany({
+      where: { orgId, status: LeadStatus.follow_up, needsReview: true, reviewReasons: { hasSome: [...REVIEW_NOTES] } },
+      select: { id: true, needsReview: true, reviewReasons: true },
+      take: 5000,
+    });
+    return rows.filter((l) => l.needsReview && !reviewHolds(l)).map((l) => l.id);
+  }
+
+  /**
+   * A lead that just joined a sequence is no longer one "nothing is running" for: those notes come off,
+   * and it leaves Needs review when no other reason is left. Otherwise the Leads page would list a lead
+   * as waiting while its sequence texts and calls it (QA M-9).
+   */
+  private async clearNothingRunningNotes(tx: Prisma.TransactionClient, leadIds: readonly string[]): Promise<void> {
+    if (leadIds.length === 0) return;
+    const notes = [...NOTHING_RUNNING_NOTES];
+    await tx.$executeRaw`
+      UPDATE leads AS l
+         SET review_reasons = ARRAY(SELECT r FROM unnest(l.review_reasons) AS r WHERE r <> ALL(${notes}::text[])),
+             needs_review = EXISTS (SELECT 1 FROM unnest(l.review_reasons) AS r WHERE r <> ALL(${notes}::text[])),
+             updated_at = now()
+       WHERE l.id = ANY(${[...leadIds]}::uuid[]) AND l.needs_review AND l.review_reasons && ${notes}::text[]`;
   }
 
   /** Puts a review flag on the lead (once), so a person sees why it needs them in the lead list. */
@@ -738,6 +778,7 @@ export class FollowupService {
           temperature: true,
           automationPaused: true,
           needsReview: true,
+          reviewReasons: true,
           enrollments: {
             orderBy: { enrolledAt: 'desc' },
             take: 1,
@@ -757,7 +798,8 @@ export class FollowupService {
         leadPhone: l.phone,
         situation: situationOf(l),
         paused: l.automationPaused,
-        needsReview: l.needsReview,
+        // Only a lead waiting for a decision is sent to its page to be approved; one listed with notes alone can be added here.
+        needsReview: reviewHolds(l),
         last: last
           ? { sequenceName: last.sequence?.name ?? null, status: last.status, reason: last.stoppedReason, at: (last.stoppedAt ?? last.completedAt)?.toISOString() ?? null }
           : null,
@@ -1162,13 +1204,14 @@ export class FollowupService {
   async matchingLeads(orgId: string, query: MatchingLeadsQueryDto, scope: Prisma.LeadWhereInput = {}) {
     const now = new Date();
     const all = Object.values(SequenceTrigger);
+    const noteOnly = await this.noteOnlyLeadIds(orgId);
     const counts = await Promise.all(
       all.map(async (t) => {
-        const where = matchingWhere(orgId, [t], query.sequenceId, now);
+        const where = matchingWhere(orgId, [t], query.sequenceId, now, noteOnly);
         return [t, where ? await this.prisma.lead.count({ where: { AND: [where, scope] } }) : 0] as const;
       }),
     );
-    const totalWhere = query.triggers?.length ? matchingWhere(orgId, query.triggers, query.sequenceId, now) : null;
+    const totalWhere = query.triggers?.length ? matchingWhere(orgId, query.triggers, query.sequenceId, now, noteOnly) : null;
     // The launch dialog names them so a person can check, and untick, who is contacted (QA M-10).
     // The same leads in the same order as "start the matching leads" takes them (enrollLeads).
     const leads =
@@ -1199,11 +1242,13 @@ export class FollowupService {
     if (!first) throw new AppError('VALIDATION_ERROR', 'That sequence has no steps yet.');
 
     if (input.matching && !matchingWhere(orgId, sequence.triggers, sequence.id)) return { matched: 0, enrolled: 0, skipped: [], dryRun: !!input.dryRun };
+    const noteOnly = input.matching ? await this.noteOnlyLeadIds(orgId) : [];
+    const matchNow = () => matchingWhere(orgId, sequence.triggers, sequence.id, new Date(), noteOnly)!;
     const picked: Prisma.LeadWhereInput = input.matching
       ? // With a list from the launch dialog, only the leads left ticked there start (and only if they still match).
         input.onlyLeadIds
-        ? { AND: [matchingWhere(orgId, sequence.triggers, sequence.id)!, { id: { in: input.onlyLeadIds } }] }
-        : matchingWhere(orgId, sequence.triggers, sequence.id)!
+        ? { AND: [matchNow(), { id: { in: input.onlyLeadIds } }] }
+        : matchNow()
       : input.filter
         ? this.leadWhere(orgId, input.filter)
         : { orgId, id: { in: input.leadIds ?? [] } };
@@ -1214,7 +1259,7 @@ export class FollowupService {
         where,
         orderBy: { createdAt: 'desc' },
         take: MAX_ENROLL_PER_CALL,
-        select: { id: true, firstName: true, lastName: true, dncStatus: true, status: true, firstContactAt: true, automationPaused: true, needsReview: true, consentStatus: true, phone: true, callbackAt: true },
+        select: { id: true, firstName: true, lastName: true, dncStatus: true, status: true, firstContactAt: true, automationPaused: true, needsReview: true, reviewReasons: true, consentStatus: true, phone: true, callbackAt: true },
       }),
       this.prisma.lead.count({ where }),
     ]);
@@ -1229,8 +1274,8 @@ export class FollowupService {
       if (lead.dncStatus) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'dnc' });
       else if (lead.consentStatus === ConsentStatus.revoked) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'consent_revoked' });
       else if (isInStrategy(lead)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'in_strategy' });
-      // Needs review means no contact until someone approves the lead.
-      else if (lead.needsReview) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'needs_review' });
+      // Waiting for a person's decision: no contact until someone approves the lead.
+      else if (reviewHolds(lead)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'needs_review' });
       // Booked, hot, not interested, closed...: the runner would end it before its first step, so it is not added.
       else if (OUTCOME_STATUSES.includes(lead.status)) skipped.push({ leadId: lead.id, leadName: nameOf(lead), reason: 'outcome_status' });
       // Nothing to text or call: it would only wait for a time zone it can never get.
@@ -1273,6 +1318,8 @@ export class FollowupService {
             skipDuplicates: true,
             select: { ...MOVED, status: true, nextActionAt: true },
           });
+          const noted = new Set(eligible.filter((l) => (l.reviewReasons ?? []).some((r) => NOTHING_RUNNING_NOTES.includes(r))).map((l) => l.id));
+          await this.clearNothingRunningNotes(tx, rows.map((r) => r.leadId).filter((id) => noted.has(id)));
           const actor = { type: userId ? ('user' as const) : ('system' as const), id: userId };
           const running = rows.filter((r) => r.status === EnrollmentStatus.active);
           const paused = rows.filter((r) => r.status === EnrollmentStatus.paused);

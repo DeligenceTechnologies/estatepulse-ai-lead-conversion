@@ -376,6 +376,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
         dncStatus: true,
         automationPaused: true,
         needsReview: true,
+        reviewReasons: true,
         textBackAt: true,
         callbackAt: true,
         consentStatus: true,

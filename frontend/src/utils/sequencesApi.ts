@@ -445,7 +445,7 @@ const SKIP_TEXT: Record<EnrollSkipReason, string> = {
   outcome_status: 'they already have a result (booked, hot, closed…)',
   number_not_allowed: "the AI doesn't contact their number's country. Add it in Call Assistant → Countries the AI Contacts, then try again",
   no_phone: 'they have no phone number',
-  needs_review: 'they are waiting in Leads → Needs review. Approve them there first',
+  needs_review: 'they are waiting for a decision in Leads → Needs review. Approve them there first',
 };
 
 /** The toast after adding one lead to a sequence by hand, in plain words. */

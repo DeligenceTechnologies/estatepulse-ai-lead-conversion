@@ -165,6 +165,7 @@ describe('leads that match now', () => {
   it('counts each category, and the asked ones together once each', async () => {
     const count = vi.fn(async () => 3);
     const svc = new FollowupService({ lead: { count } } as any, {} as any, {} as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     const result = await svc.matchingLeads('org-1', { triggers: [SequenceTrigger.qualified_warm, SequenceTrigger.qualified_cold] });
     expect(result.byTrigger.qualified_warm).toBe(3);
     expect(result.byTrigger.qualified_hot).toBe(0);
@@ -204,6 +205,7 @@ describe('leads that match now', () => {
     };
     const state = { moveMany: vi.fn(async () => undefined) };
     const svc = new FollowupService(prisma as any, {} as any, state as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
     const result = await svc.enrollLeads('org-1', 'seq-1', { matching: true }, 'user-1');
     expect(result.enrolled).toBe(1);
@@ -225,6 +227,7 @@ describe('leads that match now', () => {
       { id: 'l2', firstName: null, lastName: null, phone: null },
     ]);
     const svc = new FollowupService({ lead: { count: vi.fn(async () => 2), findMany } } as any, {} as any, {} as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     const plain = await svc.matchingLeads('org-1', { triggers: [SequenceTrigger.qualified_warm] });
     expect(plain).not.toHaveProperty('leads');
     expect(findMany).not.toHaveBeenCalled();
@@ -246,6 +249,7 @@ describe('leads that match now', () => {
       lead: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     };
     const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     await svc.enrollLeads('org-1', 'seq-1', { matching: true, onlyLeadIds: ['l1'], dryRun: true }, 'user-1');
     const picked = (prisma.lead.findMany.mock.calls[0] as unknown as [{ where: { AND: [{ AND: [{ AND: object[] }, object] }, object] } }])[0].where.AND[0];
     expect(picked.AND[0].AND[1]).toEqual({ OR: [{ followUpReason: 'not_ready', temperature: 'warm' }] });
@@ -267,6 +271,7 @@ describe('leads that match now', () => {
       sequenceEnrollment: { createManyAndReturn: vi.fn() },
     };
     const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
     const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
     expect(result.enrolled).toBe(0);
@@ -295,6 +300,7 @@ describe('leads that match now', () => {
       $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma)),
     };
     const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     vi.spyOn(svc, 'dueAt').mockResolvedValue(due);
     const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
     expect(result).toMatchObject({ enrolled: 1, paused: 1 });
@@ -313,6 +319,7 @@ describe('leads that match now', () => {
       sequenceEnrollment: { createManyAndReturn: vi.fn() },
     };
     const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
     const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
     expect(result.enrolled).toBe(0);
