@@ -57,7 +57,7 @@ export function defaultStrategy(): Strategy {
         channel: 'sms',
         action: 'send_sms',
         message:
-          "Hi {{firstName}}, thanks for reaching out to {{brokerage}}! Are you looking to buy in the next few months? Reply anytime, or I'll give you a quick call.",
+          "Hi {{firstName}}, this is {{brokerage}}. Are you looking to buy in the next few months? Reply anytime, or I'll give you a quick call.",
       },
       { id: 's2', after: { value: 1, unit: 'minutes' }, channel: 'voice', action: 'ai_call' },
       {

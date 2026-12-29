@@ -46,6 +46,12 @@ describe('StrategyStoreService', () => {
     expect(prisma.organizationSetting.upsert).toHaveBeenCalledOnce();
   });
 
+  it('the default first text is neutral: it does not thank a lead who never reached out (imported or added by hand, QA Q4)', () => {
+    const first = defaultStrategy().steps[0].message ?? '';
+    expect(first).not.toMatch(/thanks for reaching out/i);
+    expect(first).toContain('{{brokerage}}');
+  });
+
   it('refuses quiet hours that are not HH:MM, so a bad value can never mean "never quiet" (FU-01)', async () => {
     for (const quietHours of [{ start: 'x', end: 'y' }, { start: '25:00', end: '08:00' }, { start: '9:00', end: '08:00' }, null, '21:00']) {
       const { service, prisma } = store(defaultStrategy());
