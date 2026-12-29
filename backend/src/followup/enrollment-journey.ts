@@ -68,6 +68,8 @@ interface JourneyInput {
   log: JourneyLogEntry[];
   /** The lead's calls while it was in the sequence, oldest first. */
   calls: FlowCall[];
+  /** The lead's and the office's names, put into each text step's wording. Left out: the wording stays as written. */
+  names?: Record<string, string>;
 }
 
 /** The log entries that say how a step went; a step's latest one decides it. */
@@ -78,6 +80,20 @@ const fieldOf = (entry: JourneyLogEntry, key: string): unknown =>
   entry.payload && typeof entry.payload === 'object' ? (entry.payload as Record<string, unknown>)[key] : undefined;
 
 const LIVE: EnrollmentStatus[] = [EnrollmentStatus.active, EnrollmentStatus.paused];
+
+/**
+ * A text step as this lead reads it: the lead's name and the office's name put in, the way the
+ * sender does it (QA L-30: a sent step showed "Hi {First name}" although "Hi Ana" went out).
+ * Other details are left as placeholders; the page shows them as their labels.
+ */
+export function withNames(template: string, names?: Record<string, string>): string {
+  if (!names) return template;
+  return template
+    .replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, key: string) => (key in names ? names[key] : whole))
+    .replace(/[ \t]+/g, ' ')
+    .replace(/[ \t]+([,.!?])/g, '$1')
+    .trim();
+}
 
 export function journeySteps(input: JourneyInput): { steps: JourneyStep[]; closeOut: JourneyCloseOut } {
   const { steps, enrollment: e, log, calls } = input;
@@ -102,7 +118,7 @@ export function journeySteps(input: JourneyInput): { steps: JourneyStep[]; close
       channel: s.actionType,
       minute: minutes[i],
       onlyIf: s.onlyIf ?? null,
-      text: (s.actionType === 'sms' ? s.messageTemplate : s.voicePrompt)?.trim() || null,
+      text: (s.actionType === 'sms' ? withNames(s.messageTemplate ?? '', input.names) : s.voicePrompt)?.trim() || null,
       estimated: false,
     };
     const entries = ofStep(s, index);

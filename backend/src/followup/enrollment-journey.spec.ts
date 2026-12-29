@@ -155,3 +155,21 @@ describe('journeySteps: one lead\'s way through its sequence', () => {
     expect(steps[3].state).toBe('upcoming');
   });
 });
+
+/** QA L-30: a sent step showed the raw wording "Hi {First name}" although the lead got "Hi Ana". */
+describe('a text step as the lead reads it', () => {
+  it('puts in the lead and office names, the way the sender does', async () => {
+    const { withNames } = await import('./enrollment-journey');
+    const names = { firstName: 'Ana', lastName: '', fullName: 'Ana', brokerage: 'Maple Realty' };
+    expect(withNames('Hi {{firstName}} {{lastName}}, this is {{brokerage}}.', names)).toBe('Hi Ana, this is Maple Realty.');
+    // Other details stay placeholders: the page shows them by their label.
+    expect(withNames('Still looking around {{location}}?', names)).toBe('Still looking around {{location}}?');
+    expect(withNames('Hi {{firstName}}')).toBe('Hi {{firstName}}');
+  });
+
+  it('the step list carries the filled-in wording', () => {
+    const steps = [{ id: 's1', actionType: 'sms', delayMinutes: 0, messageTemplate: 'Hi {{firstName}}, still looking?' }] as never;
+    const out = journeySteps({ steps, enrollment: { id: 'e1', status: 'active', currentStep: 1, nextActionAt: null, completedAt: null } as never, closeOutHours: 48, closeOutUnresponsive: true, log: [], calls: [], names: { firstName: 'Ana' } });
+    expect(out.steps[0].text).toBe('Hi Ana, still looking?');
+  });
+});

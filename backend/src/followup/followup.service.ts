@@ -1,3 +1,4 @@
+import { safeName } from '../telnyx/lead-data';
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
@@ -1529,6 +1530,14 @@ export class FollowupService {
       this.prisma.leadEvent.findMany({ where: { orgId, leadId: e.leadId, createdAt: window }, orderBy: { createdAt: 'asc' }, take: 500 }),
       this.prisma.call.findMany({ where: { orgId, leadId: e.leadId, createdAt: window }, orderBy: { createdAt: 'asc' }, select: { status: true, disposition: true, createdAt: true } }),
     ]);
+    // The names as the sender puts them in (ActivityService.leadVariables), so a step reads as the lead got it.
+    const [who, office] = await Promise.all([
+      this.prisma.lead.findFirst({ where: { id: e.leadId, orgId }, select: { firstName: true, lastName: true } }),
+      this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
+    ]);
+    const first = safeName(who?.firstName);
+    const last = safeName(who?.lastName);
+    const names = { firstName: first || 'there', lastName: last, fullName: fullName(first || null, last || null), brokerage: office?.name ?? 'our team' };
     const { steps, closeOut } = journeySteps({
       steps: stepsOf(e.sequence),
       enrollment: { id, status: e.status, currentStep: e.currentStep, nextActionAt: e.nextActionAt, completedAt: e.completedAt },
@@ -1536,6 +1545,7 @@ export class FollowupService {
       closeOutUnresponsive: e.sequence.closeOutUnresponsive,
       log,
       calls,
+      names,
     });
     return {
       enrollment: row,
