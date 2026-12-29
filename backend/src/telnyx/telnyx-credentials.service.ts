@@ -267,24 +267,83 @@ export class TelnyxCredentialsService {
     return apiKey ? pickCallControlApp(await this.listCallControlApps(apiKey)) : '';
   }
 
-  async findMessagingProfile(apiKey: string, fromNumber: string): Promise<string> {
-    if (!apiKey) return '';
+  /** The messaging profiles on the account behind a key. Empty when Telnyx cannot be asked. */
+  async listMessagingProfiles(apiKey: string): Promise<{ id: string; name: string }[]> {
+    if (!apiKey) return [];
     try {
-      if (fromNumber) {
-        const res = await fetch(`${TELNYX_API}/phone_numbers?filter[phone_number]=${encodeURIComponent(fromNumber)}`, {
-          headers: { Authorization: `Bearer ${apiKey}` },
-        });
-        const id = res.ok ? ((await res.json()) as { data?: { messaging_profile_id?: string }[] }).data?.[0]?.messaging_profile_id : null;
-        if (id) return String(id);
-      }
       const res = await fetch(`${TELNYX_API}/messaging_profiles?page[size]=50`, { headers: { Authorization: `Bearer ${apiKey}` } });
-      if (!res.ok) return '';
-      const profiles = ((await res.json()) as { data?: { id?: string; enabled?: boolean }[] }).data ?? [];
-      const pick = profiles.find((p) => p.enabled) ?? profiles[0];
-      return pick?.id ? String(pick.id) : '';
+      if (!res.ok) return [];
+      const profiles = ((await res.json()) as { data?: { id?: string; name?: string }[] }).data ?? [];
+      return profiles.filter((p) => p.id).map((p) => ({ id: String(p.id), name: String(p.name ?? '') }));
     } catch {
-      return '';
+      return [];
     }
+  }
+
+  /** The number as Telnyx has it: its id and the messaging profile it sits on ('' when none). */
+  async numberMessaging(apiKey: string, fromNumber: string): Promise<{ numberId: string; profileId: string } | null> {
+    if (!apiKey || !fromNumber) return null;
+    try {
+      const res = await fetch(`${TELNYX_API}/phone_numbers?filter[phone_number]=${encodeURIComponent(fromNumber)}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (!res.ok) return null;
+      const n = ((await res.json()) as { data?: { id?: string; messaging_profile_id?: string | null }[] }).data?.[0];
+      return n?.id ? { numberId: String(n.id), profileId: n.messaging_profile_id ? String(n.messaging_profile_id) : '' } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The messaging profile a connection texts through, and whether the number has to be put on it.
+   * A number is never moved off the profile it already sits on unless the user named another one:
+   * moving it sends replies and STOPs to that profile's webhook, which may be someone else's server.
+   * With no profile on the number and more than one on the account, the user has to choose.
+   */
+  async resolveMessagingProfile(apiKey: string, fromNumber: string, chosen?: string): Promise<{ id: string; numberId: string; move: boolean }> {
+    const [profiles, number] = await Promise.all([this.listMessagingProfiles(apiKey), this.numberMessaging(apiKey, fromNumber)]);
+    const current = number?.profileId ?? '';
+    const numberId = number?.numberId ?? '';
+    if (chosen) {
+      if (profiles.length && !profiles.some((p) => p.id === chosen)) {
+        throw new AppError('VALIDATION_ERROR', 'That messaging profile ID is not on this Telnyx account. Copy the ID from Telnyx → Messaging → Messaging Profiles.');
+      }
+      return { id: chosen, numberId, move: chosen !== current };
+    }
+    if (current) return { id: current, numberId, move: false };
+    if (profiles.length === 1) return { id: profiles[0].id, numberId, move: true };
+    if (profiles.length > 1) {
+      const names = profiles.map((p) => `${p.name || 'Unnamed'} (${p.id})`).join(', ');
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `This number is not on a messaging profile yet and your Telnyx account has ${profiles.length}. Open Advanced settings and paste the ID of the one this number should text from: ${names}.`,
+      );
+    }
+    return { id: '', numberId, move: false };
+  }
+
+  /**
+   * Puts the number on a messaging profile and asks Telnyx again to make sure it is there.
+   * Throws with what to do when Telnyx refuses or the number is still elsewhere.
+   */
+  async applyMessagingProfile(apiKey: string, fromNumber: string, numberId: string, profileId: string): Promise<void> {
+    const fail = (why: string) =>
+      new AppError('UPSTREAM_ERROR', `Texting was not set up: ${fromNumber} could not be put on that messaging profile. ${why} Nothing was saved.`);
+    if (!numberId) throw fail('Telnyx did not return the number.');
+    let res: Response;
+    try {
+      res = await fetch(`${TELNYX_API}/phone_numbers/${numberId}/messaging`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_profile_id: profileId }),
+      });
+    } catch {
+      throw fail('Telnyx could not be reached. Try again.');
+    }
+    if (!res.ok) throw fail(`Telnyx refused the change (${res.status}). Check that this number can send SMS in your Telnyx account.`);
+    const after = await this.numberMessaging(apiKey, fromNumber);
+    if (after?.profileId !== profileId) throw fail('Telnyx still shows the number on a different profile. Try again, or move it in Telnyx → Numbers.');
   }
 
   /** The stored connection id, re-discovered when Telnyx no longer has it. */

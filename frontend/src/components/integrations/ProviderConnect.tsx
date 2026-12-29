@@ -579,7 +579,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
               {advanced && (
                 <div className="mt-3 space-y-3">
                   <p className="text-2xs text-slate-400 leading-relaxed">
-                    Found automatically from your API key. Fill in only to use a specific Voice app or messaging profile.
+                    Texts use the messaging profile your number is already on in Telnyx. Fill in a messaging profile ID only to move the number to another one: replies and STOP messages then go to that profile.
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <Field
@@ -602,7 +602,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                       label="Messaging profile ID"
                       hint={
                         <span>
-                          The profile your texts are sent from.{' '}
+                          The profile your texts are sent from{status.messagingProfileId ? ` (now ${status.messagingProfileId})` : ''}.{' '}
                           <TelnyxLink href={TELNYX.messagingProfiles}>Learn more</TelnyxLink>
                         </span>
                       }
@@ -610,7 +610,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                       <input
                         value={messagingProfileId}
                         onChange={(e) => setMessagingProfileId(e.target.value)}
-                        placeholder={status.messagingProfileId || 'Auto-detected if left blank'}
+                        placeholder="Leave blank to keep the number's own profile"
                         className={`${input} font-mono`}
                       />
                     </Field>

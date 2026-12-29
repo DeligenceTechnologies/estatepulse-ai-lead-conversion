@@ -37,6 +37,14 @@ export class TelnyxController {
     return this.creds.publicStatus(auth.organizationId);
   }
 
+  /** The account's messaging profiles, for choosing one by name when a number has none. */
+  @Get('messaging-profiles')
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
+  async messagingProfiles(@CurrentAuth() auth: AuthContext) {
+    const current = await this.creds.getCreds(auth.organizationId);
+    return { profiles: current?.apiKey ? await this.creds.listMessagingProfiles(current.apiKey) : [] };
+  }
+
   @Get('accounts')
   @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
   async listAccounts(@CurrentAuth() auth: AuthContext) {
@@ -216,10 +224,13 @@ export class TelnyxController {
         'No Call Control Application found on your Telnyx account. Create one in Telnyx → Voice → Call Control → Applications (with a webhook URL), then connect again.',
       );
     }
+    // Never silently moved to another profile: replies and STOPs follow the profile's webhook.
+    const messaging = await this.creds.resolveMessagingProfile(apiKey, fromNumber, body.messagingProfileId || undefined);
+    if (messaging.id && messaging.move) await this.creds.applyMessagingProfile(apiKey, fromNumber, messaging.numberId, messaging.id);
     return {
       connectionId,
       fromNumber,
-      messagingProfileId: body.messagingProfileId || (await this.creds.findMessagingProfile(apiKey, fromNumber)),
+      messagingProfileId: messaging.id,
       ...(body.apiKey ? { apiKey: body.apiKey } : {}),
       publicKey,
       ...(body.label !== undefined ? { label: body.label } : {}),
