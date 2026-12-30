@@ -1585,18 +1585,18 @@ export const AISettingsView: React.FC = () => {
               </p>
             )}
             {dynamicVars.map((v, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={i} className="flex flex-wrap items-center gap-2">
                 <input
                   value={v.key}
                   onChange={(e) => setVar(i, { key: e.target.value })}
                   placeholder="company_name"
-                  className="w-48 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white font-mono focus:outline-none focus:border-emerald-500"
+                  className="w-28 sm:w-48 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white font-mono focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   value={v.value}
                   onChange={(e) => setVar(i, { value: e.target.value })}
                   placeholder="Austin Home Advisors"
-                  className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white focus:outline-none focus:border-emerald-500"
+                  className="flex-1 min-w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white focus:outline-none focus:border-emerald-500"
                 />
                 <IconButton size="sm" className="hover:text-rose-300!" onClick={() => removeVar(i)} aria-label="Remove variable" icon={<X />} />
                 {LEAD_VARIABLES.some((l) => l.name === v.key.trim()) && (
