@@ -86,7 +86,7 @@ import { toE164 } from '../../lib/validation';
 import { messageFor, errorText } from '../../lib/api';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useAuth } from '../../context/AuthContext';
-import { switchAiQuestion } from '../../utils/callAssistantCopy';
+import { prettyNumber, switchAiQuestion } from '../../utils/callAssistantCopy';
 import { APP_TOOL_MANAGED_BY, appToolOwner, removeToolQuestion } from '../../utils/appTools';
 import { HowThisWorks } from '../common/HowThisWorks';
 import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
@@ -152,7 +152,9 @@ const TabIntro: React.FC<{ tab: TabId }> = ({ tab }) => {
 };
 
 export const AISettingsView: React.FC = () => {
-  const { can } = useAuth();
+  const { can, organization } = useAuth();
+  /** The office's own name, as the AI says it on a call. */
+  const officeName = organization?.name?.trim() || 'your business';
   /** Telnyx is connected and managed right here, in the same dialog Settings used to open. */
   const [telnyxOpen, setTelnyxOpen] = useState(false);
   const openTelnyxSettings = () => setTelnyxOpen(true);
@@ -774,33 +776,35 @@ export const AISettingsView: React.FC = () => {
               <PhoneCall className="w-4 h-4" />
             </div>
             <div className="min-w-0">
+              {/* The number leads see comes first; the name typed for the Telnyx account is the small line (H1). */}
               <p className="text-sm font-bold text-white flex items-center gap-1.5 truncate">
-                {status.label || 'Telnyx connected'}
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                {status.fromNumber ? `Your number: ${prettyNumber(status.fromNumber)}` : 'No number chosen yet'}
+                {status.fromNumber && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
               </p>
               <p className="text-2xs text-slate-500 truncate">
+                Telnyx account{status.label ? `: ${status.label}` : ''}
                 {status.connectedAt
-                  ? `Connected ${formatDate(status.connectedAt, { day: 'numeric', month: 'short', year: 'numeric' })}`
-                  : 'Connected'}
-                {status.accountCount > 1 && ` · active one of ${status.accountCount} accounts`}
+                  ? ` · connected ${formatDate(status.connectedAt, { day: 'numeric', month: 'short', year: 'numeric' })}`
+                  : ' · connected'}
+                {status.accountCount > 1 && ` · one of ${status.accountCount} accounts`}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 text-2xs font-semibold">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
-              <CheckCircle2 className="w-3 h-3" /> Calls
+              <CheckCircle2 className="w-3 h-3" /> Calls on
             </span>
             {status.hasMessaging ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
-                <CheckCircle2 className="w-3 h-3" /> SMS
+                <CheckCircle2 className="w-3 h-3" /> Texts on
               </span>
             ) : (
               <span
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25"
-                title="Assign your number to a Telnyx Messaging Profile to enable texting."
+                title="This number cannot text yet. Open Phone line settings to fix it."
               >
-                <AlertTriangle className="w-3 h-3" /> SMS off
+                <AlertTriangle className="w-3 h-3" /> Texts off
               </span>
             )}
           </div>
@@ -823,7 +827,7 @@ export const AISettingsView: React.FC = () => {
               </label>
             )}
             <Button variant="outline" size="sm" onClick={openTelnyxSettings}>
-              Manage
+              Phone line settings
             </Button>
           </div>
         </div>
@@ -867,58 +871,71 @@ export const AISettingsView: React.FC = () => {
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
-              AI Voice Persona
+              Greeting and instructions
             </h3>
             <div className="flex items-center gap-2 text-xs">
               {agentLoading ? (
-                <span className="flex items-center gap-1 text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading live agent…</span>
+                <span className="flex items-center gap-1 text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading the AI…</span>
               ) : agentError ? (
                 <span className="flex items-center gap-1 text-amber-400" title={agentError}>
-                  <AlertTriangle className="w-3.5 h-3.5" /> Couldn’t load your agent. Reload to try again.
+                  <AlertTriangle className="w-3.5 h-3.5" /> Couldn’t load the AI. Reload to try again.
                 </span>
               ) : (
                 <span className="flex items-center gap-1 text-emerald-400">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" /> Live: {assistantName}
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" /> AI in use: {assistantName}
                 </span>
               )}
-              <IconButton size="sm" onClick={() => void reloadAgent()} aria-label="Reload from agent" icon={<RefreshCw />} />
+              {/* A button with words: it drops what was typed and reads the saved settings again (A2). */}
+              <Button variant="outline" size="sm" onClick={() => void reloadAgent()} icon={<RefreshCw />}>
+                Undo my edits
+              </Button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            {/* The greeting first and across the card: a normal greeting is two lines long (A4). */}
+            <div className="md:col-span-2">
+              <label htmlFor="ai-greeting" className="block text-slate-300 font-semibold mb-1">Greeting</label>
+              <textarea
+                id="ai-greeting"
+                rows={2}
+                value={greeting}
+                onChange={(e) => setGreeting(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white leading-relaxed focus:outline-none focus:border-emerald-500 resize-y"
+              />
+              {identityAdded ? (
+                <span className="text-xs text-amber-300 mt-1 block">
+                  Leads hear this before your greeting: “This is an AI assistant calling on behalf of {officeName}.” We add it because your saved greeting
+                  does not say that an AI is calling for {officeName}.
+                </span>
+              ) : (
+                <span className="text-xs text-slate-500 mt-1 block">
+                  The first thing the AI says on a call. It must say that an AI is calling for your business. If it does not, we add that sentence before it.
+                </span>
+              )}
+              {recordCalls && (
+                <span className="text-xs text-slate-500 mt-1 block">
+                  With Record Calls on, leads first hear: “Just so you know, this call is recorded for quality and training.”
+                </span>
+              )}
+            </div>
+
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Conversational Tone</label>
+              <label className="block text-slate-300 font-semibold mb-1">Tone</label>
               <select
                 value={tone}
                 onChange={(e) => setTone(e.target.value as Tone)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500"
               >
-                <option value="Conversational">Conversational (Natural, Warm, Human-like)</option>
-                <option value="Professional">Professional (Polished, Consultative, Corporate)</option>
-                <option value="Friendly">Friendly (Casual, Enthusiastic)</option>
-                <option value="Concise">Concise (Fast, Direct, Low-word count)</option>
+                <option value="Conversational">Natural and warm</option>
+                <option value="Professional">Polished and professional</option>
+                <option value="Friendly">Casual and upbeat</option>
+                <option value="Concise">Short and direct</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Greeting</label>
-              <input
-                type="text"
-                value={greeting}
-                onChange={(e) => setGreeting(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500"
-              />
-              {identityAdded ? (
-                <span className="text-xs text-amber-300 mt-1 block">
-                  Your saved greeting doesn’t say it’s an AI calling for your business, so every call starts with “This is an AI assistant calling on behalf of …” before it.
-                </span>
-              ) : (
-                <span className="text-xs text-slate-500 mt-1 block">First line the agent speaks on a call. It must say it’s an AI calling for your business; if it doesn’t, that sentence is said first.</span>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">Language Model</label>
+              <label className="block text-slate-300 font-semibold mb-1">AI model</label>
               <select
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
@@ -929,16 +946,18 @@ export const AISettingsView: React.FC = () => {
                   <option key={m} value={m}>{m}</option>
                 ))}
               </select>
-              <span className="text-xs text-slate-500 mt-1 block">The LLM powering the conversation</span>
+              <span className="text-xs text-slate-500 mt-1 block">The AI model that runs your calls and texts. Change it only if support asks you to.</span>
             </div>
           </div>
 
           <div>
             <label className="block text-slate-300 font-semibold mb-1 flex items-center gap-1.5">
               <Wand2 className="w-3.5 h-3.5 text-emerald-400" />
-              AI System Prompt
-              <span className="text-xs text-slate-500 font-normal">— deployed live to your AI voice agent on save</span>
+              Instructions
             </label>
+            <span className="text-xs text-slate-500 mb-1.5 block">
+              What the AI must do and say on every call and text. Changes apply from the next call after you click Save changes.
+            </span>
             {/* The app's own parts sit in the same box (A8). Each is written again on every save, and a part
                 with a damaged marker line is no longer found, so it is left behind next to a new copy. */}
             {/\[(RealtyVA|EstatePulse): /.test(systemPrompt) && (
@@ -956,11 +975,11 @@ export const AISettingsView: React.FC = () => {
               onChange={(e) => setSystemPrompt(e.target.value)}
               rows={9}
               spellCheck={false}
-              placeholder="Describe how the AI agent should behave and what it must collect…"
+              placeholder="Describe how the AI should behave and what it must find out…"
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white text-xs leading-relaxed font-mono focus:outline-none focus:border-emerald-500 resize-y"
             />
             <span className="text-xs text-slate-500 mt-1 block">
-              The selected <span className="text-slate-300">Conversational Tone</span> is appended to this prompt automatically when deployed.
+              Your tone choice is added to the end of these instructions when you save.
             </span>
 
             {/* Variable picker. Every name here is one the backend really sends
@@ -1690,7 +1709,7 @@ export const AISettingsView: React.FC = () => {
             title={agentReady ? undefined : agentLoading ? 'Loading your agent…' : 'Your agent did not load. Reload it first.'}
             icon={<Save />}
           >
-            {deploying ? 'Deploying…' : 'Save changes'}
+            {deploying ? 'Saving…' : 'Save changes'}
           </Button>
         </div>
         )}
