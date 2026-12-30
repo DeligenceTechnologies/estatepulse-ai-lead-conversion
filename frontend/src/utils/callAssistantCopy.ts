@@ -45,7 +45,7 @@ export const TEXTS_HEALTH = {
  */
 export const TEXTS_REPLACE_OWN_URL =
   'Let the AI answer texts from leads?\n\n' +
-  'This replaces the web address you set under "For developers: get lead details from your own web address". Turning texts off later does not bring it back. Copy it now if you still need it:';
+  'This AI has its own web address for lead details, set earlier. Turning this on replaces it. Turning texts off later does not bring it back. Copy it now if you still need it:';
 
 const named = (name: string | null | undefined, fallback: string) => (name?.trim() ? `"${name.trim()}"` : fallback);
 

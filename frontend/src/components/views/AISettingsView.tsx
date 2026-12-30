@@ -255,6 +255,9 @@ export const AISettingsView: React.FC = () => {
   const [disableDtmf, setDisableDtmf] = useState(false);
   const [disableGreetingInterruption, setDisableGreetingInterruption] = useState(false);
   const [interruptThreshold, setInterruptThreshold] = useState<number | null>(null);
+  // The assistant's web address for lead details. No field on the page any more (it was a developer
+  // setting nobody here used): the value is only read, and sent back as it is, so an address set
+  // earlier or in Telnyx is never wiped by Save changes. Texting sets RealtyVA's own while it is on.
   const [dynamicVarsWebhook, setDynamicVarsWebhook] = useState('');
   const [smsEnabled, setSmsEnabled] = useState(false);
   // False until read: the save leaves the SMS section alone while the switch is unknown.
@@ -467,8 +470,6 @@ export const AISettingsView: React.FC = () => {
       userIdleReplySecs,
       userIdleSecs,
       eotTimeoutMs,
-      dynamicVarsWebhook,
-      smsEnabled,
     });
     if (problem) {
       if (problem.field === AGENT_FIELD.fallback) setFallbackTouched(true);
@@ -1440,12 +1441,6 @@ export const AISettingsView: React.FC = () => {
                   // Checked in inbound-sms.service.ts: with it off the text is stored, the lead's outreach and
                   // follow-ups pause, and the only notice is the Slack reply alert.
                   hint: 'On: the AI replies to a lead’s text right away. Off: the text is saved in Chat History, outreach to that lead pauses, and nobody replies until a person does.',
-                  more: (
-                    <HowThisWorks>
-                      <p>With this off, your office is told about a reply only in Slack, and only if Slack is connected with its reply alert on. Otherwise check Chat History.</p>
-                      <p>A lead who texts STOP, or asks to stop in their own words, is taken off outreach either way.</p>
-                    </HowThisWorks>
-                  ),
                 },
                 {
                   id: undefined,
@@ -1455,50 +1450,31 @@ export const AISettingsView: React.FC = () => {
                   set: setDataRetention,
                   disabled: false,
                   hint: 'On: Telnyx keeps the record of each call and text chat. Leave it on unless support asks you to turn it off. Saved with Save changes.',
-                  more: null,
                 },
-              ].map(({ id, label, instant, on, set, disabled, hint, more }) => (
+              ].map(({ id, label, instant, on, set, disabled, hint }) => (
                 <div key={id ?? label} id={id} className="space-y-1 rounded-lg scroll-mt-24 transition-shadow">
-                  <button
-                    type="button"
-                    onClick={() => set(!on)}
-                    disabled={disabled}
-                    role="switch"
-                    aria-checked={on}
-                    className="flex items-center gap-2 text-slate-300 text-left cursor-pointer disabled:opacity-60 disabled:cursor-wait"
-                  >
-                    <span className={`w-9 h-5 rounded-full transition-colors relative shrink-0 ${on ? 'bg-emerald-600' : 'bg-slate-700'}`}>
-                      <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
-                    </span>
-                    <span className="font-semibold">{label}</span>
-                  </button>
-                  {instant && <SavesRightAway className="ml-2" />}
+                  {/* The note sits beside its switch, not on a line of its own under it. */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <button
+                      type="button"
+                      onClick={() => set(!on)}
+                      disabled={disabled}
+                      role="switch"
+                      aria-checked={on}
+                      className="flex items-center gap-2 text-slate-300 text-left cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                    >
+                      <span className={`w-9 h-5 rounded-full transition-colors relative shrink-0 ${on ? 'bg-emerald-600' : 'bg-slate-700'}`}>
+                        <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+                      </span>
+                      <span className="font-semibold">{label}</span>
+                    </button>
+                    {instant && <SavesRightAway />}
+                  </div>
                   {hint && <p className="text-slate-500 leading-relaxed">{hint}</p>}
-                  {more}
                 </div>
               ))}
             </div>
 
-            <div>
-              <label htmlFor={AGENT_FIELD.variablesUrl} className="block text-slate-300 font-semibold mb-1">
-                For developers: get lead details from your own web address
-                <span className="text-slate-500 font-normal ml-1">— optional</span>
-              </label>
-              <input
-                id={AGENT_FIELD.variablesUrl}
-                type="url"
-                value={dynamicVarsWebhook}
-                onChange={(e) => setDynamicVarsWebhook(e.target.value)}
-                disabled={smsEnabled}
-                placeholder="https://your-portal.com/api/assistant/context"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white font-mono focus:outline-none focus:border-emerald-500 disabled:opacity-60"
-              />
-              <span className="text-xs text-slate-500 mt-1 block">
-                {smsEnabled
-                  ? 'RealtyVA uses this while the AI answers texts: it gives the AI the lead’s details and the text they are replying to. It cannot be changed while the AI answers texts.'
-                  : 'Called as each conversation starts, to pull the newest details rather than whatever was true when the call was scheduled. The lead’s own fields are already sent without this.'}
-              </span>
-            </div>
           </div>
         </div>
 

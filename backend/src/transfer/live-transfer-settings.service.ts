@@ -46,7 +46,7 @@ export class LiveTransferSettingsService {
     if (!problem && s.enabled) {
       if (!tools.enabled) problem = 'Turn on "Callbacks and outcomes" above first.';
       else if (!withPhone) problem = 'No agent takes live transfers yet. On the Team page, tick "Takes live transfers" for an agent with a phone number.';
-      else if (!s.onHotLead && !s.onRequest) problem = 'Choose when to transfer: hot leads, leads who ask for a person, or both.';
+      else if (!s.onHotLead && !s.onRequest) problem = 'Choose when to transfer: leads who are ready to move forward, leads who ask for a person, or both.';
     }
     return { ...s, defaultHoldMessage: DEFAULT_HOLD_MESSAGE, agents: { optedIn: agents.length, withPhone }, problem };
   }
