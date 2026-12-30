@@ -99,7 +99,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['ai name', 'agent name', 'greeting', 'first line', 'prompt', 'system prompt', 'tone', 'persona', 'language model', 'ai settings'],
     who: 'Owners. Saving needs Call Assistant › Edit (call_assistant.edit).',
     where: 'Call Assistant > Agent & prompt',
-    body: 'Open Call Assistant and the Agent & prompt tab. In the AI Voice Persona card edit AI Assistant Name, Conversational Tone, Greeting (the first line spoken on a call), Language Model and AI System Prompt. Insert lead details adds placeholders like {{firstName}} at the cursor. Click Save changes at the bottom to deploy to your live agent. If you have several assistants, choose which one in Editing at the top. The tabs only appear once Telnyx is connected with an AI assistant.',
+    body: 'Open Call Assistant and the Agent & prompt tab. In the Greeting and instructions card edit AI Assistant Name, Tone, Greeting (the first line spoken on a call), AI model and Instructions. Insert lead details adds placeholders like {{firstName}} at the cursor. Click Save changes at the bottom to deploy to your live agent. If you have several assistants, choose which one in AI in use at the top. The tabs only appear once Telnyx is connected with an AI assistant.',
   },
   {
     id: 'ai-agent-voice',
@@ -107,7 +107,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['voice', 'change voice', 'voice picker', 'male voice', 'female voice', 'speaking pace', 'speed', 'custom voice', 'elevenlabs'],
     who: 'Owners; Call Assistant › Edit (call_assistant.edit) to save.',
     where: 'Call Assistant > Voice & calls > Voice & Call Behavior',
-    body: 'Open Call Assistant > Voice & calls. Under Voice & Call Behavior, click the Voice box (Choose a voice). In Select voice, filter by Gender, press play to hear a sample, pick one and click Save. Then click Save changes at the bottom of the page to deploy it. The same card has Speaking Pace, Background Sound, Max Call Length (minutes), Record Calls and Allow Interruptions. A voice ID of your own goes in Advanced voice & transcription > Custom voice ID.',
+    body: 'Open Call Assistant > Voice & calls. Under Voice & Call Behavior, click the Voice box (Choose a voice). In Select voice, filter by Gender, press play to hear a sample, pick one and click Use this voice. Then click Save changes at the bottom of the page to deploy it. The same card has Speaking Pace, Background Sound, Max Call Length (minutes), Record calls and Let the lead interrupt the AI. A voice ID of your own goes in Advanced voice & transcription > Custom voice ID.',
   },
   {
     id: 'voicemail-settings',
@@ -149,8 +149,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     title: 'How do I change how many AI calls run at the same time?',
     keywords: ['concurrent calls', 'call capacity', 'parallel calls', 'call pacing', 'calls at once', 'call slots'],
     who: 'Owners; Call Assistant › Edit (call_assistant.edit) to save.',
-    where: 'Call Assistant > Outreach > Call Capacity',
-    body: 'Open Call Assistant > Outreach. In Call Capacity set Max concurrent AI calls and click Save limit; extra calls wait in a queue. The same limit is set on your Telnyx account, and Telnyx itself allows 2 on an unverified account and 10 on a verified one by default.',
+    where: 'Call Assistant > Outreach > Calls at the same time',
+    body: 'Open Call Assistant > Outreach. In Calls at the same time set Most AI calls at the same time and click Save limit; extra calls wait in a queue. The same limit is set on your Telnyx account, and Telnyx itself allows 2 on an unverified account and 10 on a verified one by default.',
   },
   {
     id: 'qualification-questions',
@@ -205,8 +205,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     title: "How do I turn the AI's replies to texts on or off?",
     keywords: ['sms ai', 'text replies', 'answer texts', 'ai texting', 'sms chat', 'turn off ai texts'],
     who: 'Owners.',
-    where: 'Call Assistant > Tools & data > Channels & Data',
-    body: "Open Call Assistant > Tools & data. In Channels & Data, the switch Let the AI answer texts from leads turns the AI's text replies on or off. When it is off and a lead texts back, automation pauses for that lead so a person can answer. Texting also needs your number on a Telnyx Messaging Profile; the page shows SMS off when it is not.",
+    where: 'Call Assistant > Tools & data > Texting',
+    body: "Open Call Assistant > Tools & data. In Texting, the switch Let the AI answer texts from leads turns the AI's text replies on or off. When it is off and a lead texts back, automation pauses for that lead so a person can answer. Texting also needs your number on a Telnyx Messaging Profile; the page shows Texts off when it is not.",
   },
   {
     id: 'why-ai-did-not-contact-lead',
@@ -359,8 +359,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     title: 'How do I connect Telnyx and a phone number so the AI can call and text?',
     keywords: ['telnyx', 'phone number', 'connect telnyx', 'api key', 'buy number', 'from number', 'ai assistant', 'calling setup'],
     who: 'Owners; needs Integrations › Connect (integration.connect); buying a number needs Phone numbers (integration.phone_numbers).',
-    where: 'Call Assistant (top of the page); Call Assistant > Agent & prompt > Phone Number',
-    body: 'Open Call Assistant (under Build in the sidebar) and click Connect Telnyx at the top of the page. In Connect account enter your API key and Verify, choose the From number, add the Public key, and click Connect Telnyx. Then in the AI assistant step attach an existing assistant or Create a new one. Numbers can also be bought or picked in Call Assistant > Agent & prompt > Phone Number (Search & buy, My numbers). Without a number, outreach steps wait instead of being used up.',
+    where: 'Call Assistant (top of the page); Call Assistant > Agent & prompt > Phone number',
+    body: 'Open Call Assistant (under Build in the sidebar) and click Connect Telnyx at the top of the page. In Connect account enter your API key and Verify, choose the From number, add the Public key, and click Connect Telnyx. Then in the AI assistant step attach an existing assistant or Create a new one. Numbers can also be bought or picked in Call Assistant > Agent & prompt > Phone number (Buy a number, My numbers). Without a number, outreach steps wait instead of being used up.',
   },
   {
     id: 'my-availability',
