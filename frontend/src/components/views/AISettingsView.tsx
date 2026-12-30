@@ -104,7 +104,7 @@ type TabId = AgentTab;
 
 const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }>; title: string; blurb: string }> = [
   { id: 'agent', label: 'Agent & prompt', icon: Bot, title: 'Who your agent is', blurb: 'The number it uses, its name, tone, greeting and the instructions it follows.' },
-  { id: 'outreach', label: 'Outreach', icon: Megaphone, title: 'How it reaches new leads', blurb: 'The texts and calls every new lead gets, your contact rules, and how many calls run at once.' },
+  { id: 'outreach', label: 'Outreach', icon: Megaphone, title: 'How it reaches new leads', blurb: 'The texts and calls a new lead gets, your contact rules, and how many calls run at once.' },
   { id: 'voice', label: 'Voice & calls', icon: Mic, title: 'How it sounds on a call', blurb: 'Voice, pace, recording, call quality, voicemail and fine-tuning.' },
   { id: 'qualify', label: 'Qualification', icon: Target, title: 'What it asks and how it scores', blurb: 'Questions, lead scoring, in-call booking, callbacks and outcomes.' },
   { id: 'data', label: 'Tools & data', icon: Database, title: 'What it can do and know', blurb: 'Texting, tools it can run during a call, fixed variables and agent takeover.' },
