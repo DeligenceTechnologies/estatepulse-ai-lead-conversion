@@ -161,6 +161,19 @@ describe('the contact window cannot be switched off or broken (FU-01)', () => {
     expect(nextLeadContactAt(mumbai, { quiet: { start: '20:00', end: '10:00' }, skipDays: [] }, sevenFortyFive).allowedAt).toEqual(new Date('2026-11-05T04:30:00.000Z'));
   });
 
+  it('hours saved wider than 8 AM to 9 PM (before the server refused them) are still cut to the legal hours when sending', () => {
+    const tooWide = { quiet: { start: '23:00', end: '06:00' }, skipDays: [] as number[] }; // "contact 6 AM to 11 PM"
+    // A lead no law is modelled for: the 08:00–21:00 floor holds on both ends.
+    expect(nextLeadContactAt(mumbai, tooWide, new Date('2026-11-05T01:00:00.000Z')).allowedAt).toEqual(new Date('2026-11-05T02:30:00.000Z')); // 06:30 → 08:00
+    expect(nextLeadContactAt(mumbai, tooWide, new Date('2026-11-05T16:30:00.000Z')).allowedAt).toEqual(new Date('2026-11-06T02:30:00.000Z')); // 22:00 → next 08:00
+    const noon = new Date('2026-11-05T06:30:00.000Z');
+    expect(nextLeadContactAt(mumbai, tooWide, noon).allowedAt).toEqual(noon);
+    // A US lead: the state's own hours hold (Texas opens at 09:00 on a weekday).
+    const dallas = leadZone({ timezone: null, normalizedPhone: '+12145550123' });
+    expect(nextLeadContactAt(dallas, tooWide, new Date('2026-11-05T12:30:00.000Z')).allowedAt).toEqual(new Date('2026-11-05T15:00:00.000Z')); // Thu 06:30 → 09:00
+    expect(nextLeadContactAt(dallas, tooWide, new Date('2026-11-06T04:00:00.000Z')).allowedAt).toEqual(new Date('2026-11-06T15:00:00.000Z')); // Thu 22:00 → Fri 09:00
+  });
+
   it('reads quiet hours only when they are switched on and well formed', () => {
     expect(quietHoursOf({ quietHours: { start: '21:00', end: '08:00' } })).toEqual({ start: '21:00', end: '08:00' });
     expect(quietHoursOf({ respectQuietHours: false, quietHours: { start: '21:00', end: '08:00' } })).toBeUndefined();

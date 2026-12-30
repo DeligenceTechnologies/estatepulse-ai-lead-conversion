@@ -63,6 +63,36 @@ describe('StrategyStoreService', () => {
     expect((prisma.organizationSetting.upsert.mock.calls[0] as any)[0].update.outreachStrategy.guardrails.quietHours).toEqual({ start: '20:00', end: '09:30' });
   });
 
+  it('refuses contact hours outside 8 AM to 9 PM, and saves nothing (the page allows the same range)', async () => {
+    // Stored as quiet hours: contact runs from `end` to `start`.
+    const tooWide = [
+      { start: '21:00', end: '07:59' }, // starts before 8 AM
+      { start: '21:01', end: '08:00' }, // ends after 9 PM
+      { start: '23:00', end: '06:00' }, // both
+      { start: '08:00', end: '21:00' }, // turned around: contact from 9 PM to 8 AM
+      { start: '12:00', end: '12:00' }, // no time at all
+    ];
+    for (const quietHours of tooWide) {
+      const { service, prisma } = store(defaultStrategy());
+      await expect(service.saveStrategy('org-1', { guardrails: { quietHours } } as any), JSON.stringify(quietHours)).rejects.toThrow(/8 AM or later.*9 PM or earlier/);
+      expect(prisma.organizationSetting.upsert).not.toHaveBeenCalled();
+    }
+  });
+
+  it('accepts the widest hours allowed and any narrower ones', async () => {
+    for (const quietHours of [{ start: '21:00', end: '08:00' }, { start: '17:30', end: '09:00' }, { start: '20:59', end: '08:01' }]) {
+      const { service } = store(defaultStrategy());
+      await expect(service.saveStrategy('org-1', { guardrails: { quietHours } } as any)).resolves.toBeTruthy();
+    }
+  });
+
+  it('a save that does not touch the hours goes through even when hours saved earlier are too wide (saved data is left alone)', async () => {
+    const { service } = store({ ...defaultStrategy(), guardrails: { ...defaultStrategy().guardrails, quietHours: { start: '23:00', end: '06:00' } } });
+    const saved = await service.saveStrategy('org-1', { guardrails: { maxVoiceAttempts: 4 } } as any);
+    expect(saved.guardrails.quietHours).toEqual({ start: '23:00', end: '06:00' });
+    expect(saved.guardrails.maxVoiceAttempts).toBe(4);
+  });
+
   it('refuses max AI call attempts that are not a whole number from 1 to 10, since 0 would stop every call', async () => {
     for (const maxVoiceAttempts of [0, 2.5, 50, null, '3']) {
       const { service, prisma } = store(defaultStrategy());

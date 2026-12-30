@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { isQuietHours } from '@/common/utils/quiet-hours';
+import { isQuietHours, type QuietHours } from '@/common/utils/quiet-hours';
 import { DEFAULT_LIMITS, badPlaceholderMessage, badPlaceholders, fitConditions, limitsOf, skipDaysOf, type StepConditions, type StepVoicemail } from '@/followup/journey';
 import { DEFAULT_CONSENT_POLICY, consentPolicyOf } from '@/compliance/outbound-gate';
 
@@ -20,6 +20,9 @@ export interface StrategyStep {
   /** A call step: why the AI is calling, given to it as {{call_context}}. */
   context?: string;
 }
+
+/** The widest contact hours an office may save: the same 8 AM to 9 PM the Contact rules card allows. */
+export const CONTACT_HOURS_LIMIT = { from: '08:00', to: '21:00' } as const;
 
 const UNIT_MS: Record<string, number> = { seconds: 1_000, minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
 
@@ -108,6 +111,15 @@ export class StrategyStoreService {
       // Quiet hours only narrow the legal window, so a value that cannot be read is refused rather than stored as "never quiet".
       if ('quietHours' in set.guardrails && !isQuietHours(set.guardrails.quietHours)) {
         throw new AppError('VALIDATION_ERROR', 'Quiet hours need a start and an end as HH:MM, 00:00 to 23:59.');
+      }
+      // The hours an office may choose are 08:00 to 21:00, as on the page: stored as the quiet hours, so
+      // contact runs from `end` to `start`. Sending keeps to the legal hours whatever is stored; this
+      // stops a wider window from being saved (and shown) at all. Rows saved earlier are left as they are.
+      if ('quietHours' in set.guardrails) {
+        const { start: until, end: from } = set.guardrails.quietHours as QuietHours;
+        if (from < CONTACT_HOURS_LIMIT.from || until > CONTACT_HOURS_LIMIT.to || from >= until) {
+          throw new AppError('VALIDATION_ERROR', 'Contact hours must start at 8 AM or later, end at 9 PM or earlier, and start before they end.');
+        }
       }
       if ('respectQuietHours' in set.guardrails && typeof set.guardrails.respectQuietHours !== 'boolean') {
         throw new AppError('VALIDATION_ERROR', 'respectQuietHours must be true or false.');
