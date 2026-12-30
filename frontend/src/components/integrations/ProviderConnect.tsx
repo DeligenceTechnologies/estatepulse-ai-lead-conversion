@@ -926,7 +926,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
         ) : (
           <>
             <p className="text-2xs text-slate-400 min-w-0 flex-1">
-              {status.hasAssistant ? 'Instructions, voice and tone are edited on the Agent & prompt and Voice & calls tabs.' : 'Choose or create an AI so it can take calls.'}
+              {status.hasAssistant ? 'Instructions, voice and tone are edited on the Assistant & prompt and Voice & calls tabs.' : 'Choose or create an AI so it can take calls.'}
             </p>
             {onClose && (
               <Button variant="secondary" onClick={onClose}>

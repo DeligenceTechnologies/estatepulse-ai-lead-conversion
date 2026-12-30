@@ -303,8 +303,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         />
         <Fig
           name="05b-telnyx-manage"
-          alt="The Telnyx window opened from Phone line settings, with the saved API key, the from number and a button to add another Telnyx account"
-          caption={<>Once you are connected, click <b>Phone line settings</b> on the bar at the top of Call Assistant to change the number, swap the key, add another Telnyx account or pick another AI.</>}
+          alt="The Telnyx window opened from the Manage button, with the saved API key, the from number and a button to add another Telnyx account"
+          caption={<>Once you are connected, click <b>Manage</b> on the bar at the top of Call Assistant to change the number, swap the key, add another Telnyx account or pick another AI.</>}
         />
         <Note>
           <p>
@@ -316,7 +316,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <h3>Need a phone number?</h3>
         <p>
           Once Telnyx is connected and an AI assistant is attached, go to{' '}
-          <strong>Call Assistant → Agent &amp; prompt → Phone Number</strong>, search by area code and click{' '}
+          <strong>Call Assistant → Assistant &amp; prompt → Phone Number</strong>, search by area code and click{' '}
           <strong>Buy and use</strong> on the number you want. Telnyx charges your account only after you confirm
           the price.
         </p>
@@ -334,10 +334,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           prompt, voice, call and data settings. Cards that have their own Save button, such as the strategy,
           contact hours and questions, save on their own.
         </p>
-        <h3>Agent &amp; prompt</h3>
+        <h3>Assistant &amp; prompt</h3>
         <Fig
           name="06-ai-prompt"
-          alt="Call Assistant, Agent and prompt tab, with the phone number and the voice persona"
+          alt="Call Assistant, Assistant and prompt tab, with the phone number and the voice persona"
           caption={<>The phone number the AI uses, and its persona: tone, greeting, language model and instructions.</>}
         />
         <p>

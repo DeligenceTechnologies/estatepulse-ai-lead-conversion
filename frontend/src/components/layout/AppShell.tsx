@@ -12,8 +12,8 @@ import { useAssistant } from '../assistant/AssistantProvider';
 
 const COLLAPSED_KEY = 'ep_sidebar_collapsed';
 
-/** Pages that fill the screen with a Save bar at the bottom, where the assistant's corner button would cover it. */
-const NO_CORNER_BUTTON = new Set(['roles']);
+/** Pages with a Save bar at the bottom, where the assistant's corner button would cover it or push Save off the end. */
+const NO_CORNER_BUTTON = new Set(['roles', 'ai_settings']);
 
 function readCollapsed(): boolean {
   try {

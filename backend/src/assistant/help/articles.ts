@@ -98,8 +98,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     title: "How do I change the AI agent's name, greeting or prompt?",
     keywords: ['ai name', 'agent name', 'greeting', 'first line', 'prompt', 'system prompt', 'tone', 'persona', 'language model', 'ai settings'],
     who: 'Owners. Saving needs Call Assistant › Edit (call_assistant.edit).',
-    where: 'Call Assistant > Agent & prompt',
-    body: 'Open Call Assistant and the Agent & prompt tab. In the Greeting and instructions card edit AI Assistant Name, Tone, Greeting (the first line spoken on a call), AI model and Instructions. Insert lead details adds placeholders like {{firstName}} at the cursor. Click Save changes at the bottom to deploy to your live agent. If you have several assistants, choose which one in AI in use at the top. The tabs only appear once Telnyx is connected with an AI assistant.',
+    where: 'Call Assistant > Assistant & prompt',
+    body: 'Open Call Assistant and the Assistant & prompt tab. In the Greeting and instructions card edit AI Assistant Name, Tone, Greeting (the first line spoken on a call), AI model and Instructions. Insert lead details adds placeholders like {{firstName}} at the cursor. Click Save changes at the bottom to deploy to your live agent. If you have several assistants, choose which one in AI in use at the top. The tabs only appear once Telnyx is connected with an AI assistant.',
   },
   {
     id: 'ai-agent-voice',
@@ -359,8 +359,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     title: 'How do I connect Telnyx and a phone number so the AI can call and text?',
     keywords: ['telnyx', 'phone number', 'connect telnyx', 'api key', 'buy number', 'from number', 'ai assistant', 'calling setup'],
     who: 'Owners; needs Integrations › Connect (integration.connect); buying a number needs Phone numbers (integration.phone_numbers).',
-    where: 'Call Assistant (top of the page); Call Assistant > Agent & prompt > Phone number',
-    body: 'Open Call Assistant (under Build in the sidebar) and click Connect Telnyx at the top of the page. In Connect account enter your API key and Verify, choose the From number, add the Public key, and click Connect Telnyx. Then in the AI assistant step attach an existing assistant or Create a new one. Numbers can also be bought or picked in Call Assistant > Agent & prompt > Phone number (Buy a number, My numbers). Without a number, outreach steps wait instead of being used up.',
+    where: 'Call Assistant (top of the page); Call Assistant > Assistant & prompt > Phone number',
+    body: 'Open Call Assistant (under Build in the sidebar) and click Connect Telnyx at the top of the page. In Connect account enter your API key and Verify, choose the From number, add the Public key, and click Connect Telnyx. Then in the AI assistant step attach an existing assistant or Create a new one. Numbers can also be bought or picked in Call Assistant > Assistant & prompt > Phone number (Buy a number, My numbers). Without a number, outreach steps wait instead of being used up.',
   },
   {
     id: 'my-availability',

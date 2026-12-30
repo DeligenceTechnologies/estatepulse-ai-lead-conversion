@@ -106,7 +106,7 @@ import {
 type TabId = AgentTab;
 
 const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }>; title: string; blurb: string }> = [
-  { id: 'agent', label: 'Agent & prompt', icon: Bot, title: 'Who your agent is', blurb: 'The number it uses, its name, tone, greeting and the instructions it follows.' },
+  { id: 'agent', label: 'Assistant & prompt', icon: Bot, title: 'Who your AI assistant is', blurb: 'The number it uses, its name, tone, greeting and the instructions it follows.' },
   { id: 'outreach', label: 'Outreach', icon: Megaphone, title: 'How it reaches new leads', blurb: 'The texts and calls a new lead gets, your contact rules, and how many calls run at once.' },
   { id: 'voice', label: 'Voice & calls', icon: Mic, title: 'How it sounds on a call', blurb: 'Voice, pace, recording, call quality, voicemail and fine-tuning.' },
   { id: 'qualify', label: 'Qualification', icon: Target, title: 'What it asks and how it scores', blurb: 'Questions, lead scoring, in-call booking, callbacks and outcomes.' },
@@ -442,7 +442,7 @@ export const AISettingsView: React.FC = () => {
 
   /** The reload button: it replaces every field with what the agent has, so unsaved edits are asked about first. */
   const reloadAgent = async () => {
-    if (await confirmDiscard('You have unsaved changes to this agent. Reload it and discard them?')) loadAgent();
+    if (await confirmDiscard('You have unsaved changes to this AI assistant. Reload it and discard them?')) loadAgent();
   };
 
   /** Opens the tab (and Advanced) holding the field and puts the cursor in it. */
@@ -715,7 +715,7 @@ export const AISettingsView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-white tracking-tight">Call Assistant</h2>
           <p className="text-xs text-slate-400">
-            How your AI agent talks, sounds and reaches out to leads.
+            How your AI assistant talks, sounds and reaches out to leads.
           </p>
         </div>
 
@@ -808,7 +808,7 @@ export const AISettingsView: React.FC = () => {
             ) : (
               <span
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25"
-                title="This number cannot text yet. Open Phone line settings to fix it."
+                title="This number cannot text yet. Click Manage to fix it."
               >
                 <AlertTriangle className="w-3 h-3" /> Texts off
               </span>
@@ -833,7 +833,7 @@ export const AISettingsView: React.FC = () => {
               </label>
             )}
             <Button variant="outline" size="sm" onClick={openTelnyxSettings}>
-              Phone line settings
+              Manage
             </Button>
           </div>
         </div>
@@ -1709,36 +1709,39 @@ export const AISettingsView: React.FC = () => {
             <p>
               Your starting instructions tell the AI: never give legal advice, never guarantee mortgage approval, and hand
               over to a person when unsure. They exist only in your instructions. If you edit the instructions on the
-              Agent &amp; prompt tab, keep these lines.
+              Assistant &amp; prompt tab, keep these lines.
             </p>
           </div>
         </div>
         </section>
 
         {/* In reach on the tabs it saves (BAR_TABS), and on any tab while their edits are unsaved. */}
-        {/* Flush with the window bottom even though the page keeps --dock-space free under its
-            content for the assistant button; the right padding keeps Save clear of that button and the hint under it. */}
+        {/* Flush with the window bottom. The note starts the bar and Save ends it, in line with the cards
+            above: this page has no assistant button in the corner (AppShell NO_CORNER_BUTTON), so nothing sits on Save. */}
         {(BAR_TABS.has(tab) || dirty) && (
-        <div className="sticky bottom-[calc(var(--dock-space,0px)_*_-1)] z-20 -mx-6 pl-6 pr-[calc(1.5rem_+_var(--dock-space,0px)_*_2)] py-3 bg-slate-950/90 backdrop-blur border-t border-slate-800/80 flex flex-wrap items-center gap-3">
+        <div className="sticky bottom-0 z-20 -mx-6 px-6 py-3 bg-slate-950/90 backdrop-blur border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
           <p className="text-2xs text-slate-400 flex-1 min-w-[200px] leading-relaxed">
-            Saves the {TAB_LABEL.agent}, {TAB_LABEL.voice} and {TAB_LABEL.data} tabs to your live agent. Cards with their own
+            Saves the {TAB_LABEL.agent}, {TAB_LABEL.voice} and {TAB_LABEL.data} tabs to your live AI assistant. Cards with their own
             Save button save on their own.
           </p>
-          {dirty && !deploying && (
-            <span className="text-2xs font-semibold text-amber-300 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" /> Unsaved changes
-            </span>
-          )}
-          <Button
-            size="lg"
-            onClick={() => void handleSave()}
-            loading={deploying}
-            disabled={!agentReady}
-            title={agentReady ? undefined : agentLoading ? 'Loading your agent…' : 'Your agent did not load. Reload it first.'}
-            icon={<Save />}
-          >
-            {deploying ? 'Saving…' : 'Save changes'}
-          </Button>
+          {/* One group, so Save ends the bar on a phone too, where the note takes a line of its own. */}
+          <div className="ml-auto flex items-center gap-3">
+            {dirty && !deploying && (
+              <span className="text-2xs font-semibold text-amber-300 flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" /> Unsaved changes
+              </span>
+            )}
+            <Button
+              size="lg"
+              onClick={() => void handleSave()}
+              loading={deploying}
+              disabled={!agentReady}
+              title={agentReady ? undefined : agentLoading ? 'Loading your AI assistant…' : 'Your AI assistant did not load. Reload it first.'}
+              icon={<Save />}
+            >
+              {deploying ? 'Saving…' : 'Save changes'}
+            </Button>
+          </div>
         </div>
         )}
 
