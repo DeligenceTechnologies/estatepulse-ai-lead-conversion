@@ -291,6 +291,22 @@ describe('EngineService strategy', () => {
     expect(s.texts()).toEqual(['text s1', 'just tried you with a call']);
   });
 
+  // Call Assistant review, bug 17: confirmed, NOT fixed (it needs a decision). `it.fails` passes while
+  // the bug is there and turns red once it is fixed: then change it to `it`.
+  // With "Detect answering machines" off, any pick-up of 20 seconds or more is stored as "connected",
+  // a voicemail greeting included. The step after it waits 10 minutes for the call analysis; when
+  // none comes (recording off, or the analysis failed), the pick-up still counts as a conversation
+  // and every later step is skipped as "The lead already talked on the last call".
+  it.fails('bug 17: a pick-up that is never analysed is not taken for a conversation, so the next step still runs', async () => {
+    const s = setup();
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    s.dial('completed', 40, 'connected');
+    // Past the 10 minutes the step waits for the analysis, which never arrives.
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    expect(s.texts()).toEqual(['text s1', 'just tried you with a call']);
+  });
+
   it('does not close the strategy while its last call is live', async () => {
     const s = setup([sms('s1', 0), voice('s2', 1)]);
     await s.engine.enroll(ORG, LEAD);
