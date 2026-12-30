@@ -12,7 +12,7 @@ import { missingIdentity } from './call-disclosure';
 import { fillTemplate } from './template';
 import { withSmsSection, withoutSmsSection } from './sms/sms-prompt';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
-import { callToolsSettings, withCallToolsSection } from './tools/call-tools';
+import { callToolsSettings, transferTriggersOf, withCallToolsSection } from './tools/call-tools';
 import { DEFAULT_VOICE_ID } from './voices/voice-catalog';
 import { phoneE164 } from '@/common/validation/contact-rules';
 
@@ -236,11 +236,15 @@ export class AssistantService {
     return j.data ?? j;
   }
 
-  /** While the call-outcome tools are on the assistant, a form save keeps their prompt section. */
+  /**
+   * While the call-outcome tools are on the assistant, a form save keeps their prompt section,
+   * with the live-transfer lines the transfer tool was put on with: without them the tool is
+   * still on the assistant and nothing tells it when to transfer.
+   */
   private async keepCallToolsSection(orgId: string, instructions: string): Promise<string> {
     const row = await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { callTools: true } }).catch(() => null);
     const tools = callToolsSettings(row?.callTools);
-    return tools.telnyx ? withCallToolsSection(instructions, tools.enabled) : instructions;
+    return tools.telnyx ? withCallToolsSection(instructions, tools.enabled, transferTriggersOf(tools.telnyx.transfer)) : instructions;
   }
 
   /**

@@ -60,6 +60,13 @@ export interface TransferTriggers {
 /** The triggers as stored with what was provisioned; '' when the transfer tool is off. */
 export const transferKey = (t: TransferTriggers | null): string => (t ? [t.onHotLead ? 'hot' : '', t.onRequest ? 'request' : ''].filter(Boolean).join(',') : '');
 
+/** The triggers a stored key stands for; null when the transfer tool is not on the assistant. */
+export const transferTriggersOf = (key: string | null | undefined): TransferTriggers | null => {
+  const parts = (key ?? '').split(',');
+  const t = { onHotLead: parts.includes('hot'), onRequest: parts.includes('request') };
+  return t.onHotLead || t.onRequest ? t : null;
+};
+
 /** Bump when callToolDefinitions or the prompt section changes, so every assistant gets the new ones. */
 export const CALL_TOOLS_VERSION = 9;
 
