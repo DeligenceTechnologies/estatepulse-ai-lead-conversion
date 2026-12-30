@@ -18,7 +18,6 @@ import { MESSAGE_VARIABLES, badPlaceholders } from '../../utils/sequenceSteps';
 const fit = (steps: StrategyStep[]) => fitSteps(steps, (s) => s.channel);
 
 /** The most AI calls the outreach may place to one lead; the server takes 1 to 10. */
-const MAX_CALLS = { min: 1, max: 10, default: 3 } as const;
 
 /**
  * A wait as the step card shows it. A step saved in seconds (the old editor
@@ -60,7 +59,6 @@ export const StrategyEditor: React.FC<{
   onShowTextingSwitch?: () => void;
 }> = ({ aiAnswersTexts = null, onShowTextingSwitch }) => {
   const [steps, setStepsRaw] = useState<StrategyStep[]>([]);
-  const [maxCalls, setMaxCalls] = useState<number>(MAX_CALLS.default);
   // The daily limits from Contact rules, to warn when the steps plan more on one day.
   const [limits, setLimits] = useState<ContactLimits>(DEFAULT_LIMITS);
   const [loading, setLoading] = useState(true);
@@ -72,16 +70,14 @@ export const StrategyEditor: React.FC<{
 
   // What the server holds, to tell when the steps on screen differ from it (QA M-7: edits were lost without a word).
   const [savedKey, setSavedKey] = useState<string | null>(null);
-  const keyOf = (ss: StrategyStep[], calls: number) => JSON.stringify([ss, calls]);
-  const dirty = savedKey !== null && keyOf(steps, maxCalls) !== savedKey;
+  const keyOf = (ss: StrategyStep[]) => JSON.stringify(ss);
+  const dirty = savedKey !== null && keyOf(steps) !== savedKey;
   useUnsavedChanges(dirty, 'Your changes to New-lead outreach are not saved. Leave without saving them?');
 
   const apply = (s: Strategy) => {
     const fitted = fit(s.steps || []);
     setStepsRaw(fitted);
-    const attempts = s.guardrails?.maxVoiceAttempts;
-    setMaxCalls(typeof attempts === 'number' ? attempts : MAX_CALLS.default);
-    setSavedKey(keyOf(fitted, typeof attempts === 'number' ? attempts : MAX_CALLS.default));
+    setSavedKey(keyOf(fitted));
     setLimits({ ...DEFAULT_LIMITS, ...(s.guardrails?.limits ?? {}) });
   };
 
@@ -130,8 +126,6 @@ export const StrategyEditor: React.FC<{
     setSteps(() => preset.steps());
   };
 
-  const callSteps = steps.filter((s) => s.channel === 'voice').length;
-  const maxCallsValid = Number.isInteger(maxCalls) && maxCalls >= MAX_CALLS.min && maxCalls <= MAX_CALLS.max;
 
   const save = async () => {
     if (steps.length === 0) {
@@ -144,15 +138,11 @@ export const StrategyEditor: React.FC<{
       toast.error(`Step ${bad + 1}: ${problemOf(steps[bad])}`);
       return;
     }
-    if (!maxCallsValid) {
-      toast.error(`Most AI calls must be a whole number from ${MAX_CALLS.min} to ${MAX_CALLS.max}.`);
-      return;
-    }
     setSaving(true);
     try {
-      // Seconds are shown and saved as whole minutes; the server only merges the guardrail key sent.
+      // Seconds are shown and saved as whole minutes. Only the steps are sent: the contact rules are another card's.
       const clean = steps.map((s) => (s.after.unit === 'seconds' ? { ...s, after: waitOf(s) } : s));
-      apply(await saveStrategy({ steps: clean, guardrails: { maxVoiceAttempts: maxCalls } }));
+      apply(await saveStrategy({ steps: clean }));
       setChecked(false);
       toast.success('New-lead outreach saved.');
     } catch (e) {
@@ -285,39 +275,15 @@ export const StrategyEditor: React.FC<{
       {clash && (
         <p className="flex items-start gap-2 text-2xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg px-3 py-2">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-          <span>{clash} Spread the steps out, or change the limit in Contact rules below.</span>
+          <span>
+            {clash} It is not skipped, and the steps after it move with it. Spread the steps out, or{' '}
+            <a href="#contact-window" className="underline hover:text-amber-200">
+              change the limit in Contact rules
+            </a>
+            .
+          </span>
         </p>
       )}
-
-      {callSteps > 0 && (
-        <div className="bg-slate-950/40 border border-slate-800 rounded-xl px-3.5 py-2.5 space-y-1">
-          <div className="flex items-center gap-2 flex-wrap text-xs text-slate-300">
-            <span className="font-semibold text-slate-200">Safety limit:</span>
-            <span>stop after</span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={MAX_CALLS.min}
-              max={MAX_CALLS.max}
-              step={1}
-              value={Number.isFinite(maxCalls) ? maxCalls : ''}
-              onChange={(e) => setMaxCalls(e.target.value === '' ? NaN : Number(e.target.value))}
-              aria-label="Most AI calls to one new lead"
-              aria-invalid={!maxCallsValid || undefined}
-              className={`bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white w-16 text-center focus:outline-none focus:border-emerald-600 ${maxCallsValid ? '' : '!border-rose-500/70'}`}
-            />
-            <span>AI calls to the same new lead</span>
-          </div>
-          <p className={`text-2xs ${maxCallsValid ? 'text-slate-500' : 'text-rose-300 font-semibold'}`}>
-            {!maxCallsValid
-              ? `Use a whole number from ${MAX_CALLS.min} to ${MAX_CALLS.max}.`
-              : callSteps > maxCalls
-                ? `Your steps have ${callSteps} calls, so the last ${callSteps - maxCalls} will be skipped. Raise this or remove a call.`
-                : 'Call steps past this number are skipped. Follow-up sequences don’t count toward it.'}
-          </p>
-        </div>
-      )}
-
 
       <div className="flex items-center justify-end gap-3 pt-1 flex-wrap">
         {/* A lead already in outreach keeps the steps it started with (O13). */}

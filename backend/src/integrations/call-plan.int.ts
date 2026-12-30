@@ -72,6 +72,8 @@ async function lead(connectionId: string, name: string, phone: string, reasons: 
 beforeAll(async () => {
   orgId = (await prisma.organization.create({ data: { name: `call-plan-int ${randomUUID().slice(0, 8)}` } })).id;
   userId = (await prisma.user.create({ data: { orgId, firstName: 'Owner', lastName: 'Test', email: `call-plan-${randomUUID()}@example.test`, password: 'not-a-real-hash' } })).id;
+  // The office picked its countries: a lead abroad is held (every country is contacted until an office picks).
+  await prisma.organizationSetting.upsert({ where: { orgId }, create: { orgId, contactCountries: ['US', 'CA'] }, update: { contactCountries: ['US', 'CA'] } });
   hubspot = await connection('hubspot', { propertyMap: { minBudget: 'budget_min' } });
   other = await connection('hubspot');
   tally = await connection('tally', { formId: 'abc123' });

@@ -1,4 +1,4 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsTimeZone, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsTimeZone, Matches, Max, MaxLength, Min } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { IsWeeklySchedule, type WorkingDayDto } from '@/common/utils/working-hours';
 import { MAX_CONTACT_COUNTRIES } from '@/telnyx/destinations';
@@ -26,10 +26,9 @@ export class UpdateOrgSettingDto {
   @IsBoolean()
   dailySummaryEnabled?: boolean;
 
-  /** The countries whose numbers the AI calls and texts, as ISO codes ("US", "CA"); the service checks each is a real one. */
+  /** The countries whose numbers the AI calls and texts, as ISO codes ("US", "CA"); the service checks each is a real one. Empty: every country. */
   @IsOptional()
   @IsArray()
-  @ArrayMinSize(1, { message: 'Pick at least one country the AI may contact.' })
   @ArrayMaxSize(MAX_CONTACT_COUNTRIES, { message: `Pick at most ${MAX_CONTACT_COUNTRIES} countries.` })
   @IsString({ each: true })
   @MaxLength(2, { each: true, message: 'Countries are two-letter codes, like US or CA.' })

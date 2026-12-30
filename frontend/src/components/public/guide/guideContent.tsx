@@ -373,14 +373,14 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             These rules apply to new-lead outreach and to every follow-up sequence. A step's wait says when it is due;
             if that falls outside the rules, the step waits; nothing is skipped. If your steps plan more calls or texts
             on one day than the limit, the step editor tells you. Legal calling hours and the do-not-contact list
-            always apply, whatever you set here. Under the steps, a safety limit stops the outreach after 3 AI calls
-            to the same lead.
+            always apply, whatever you set here. A call or text over the daily limit is not lost: it waits and goes
+            out the next day. Whenever a call or text waits, is skipped or fails, the lead's history says why.
           </li>
           <li>
-            <strong>Countries the AI contacts.</strong> The United States and Canada by default.
+            <strong>Countries the AI contacts.</strong> Every country by default; you can limit it to the countries you choose.
           </li>
           <li>
-            <strong>Call capacity.</strong> How many AI calls can run at the same time. The default is 5.
+            <strong>Call capacity.</strong> How many AI calls can run at the same time. The default is 5, and it cannot go above what your Telnyx account allows (2 on a new account, 5 on a paid account, 10 on a verified account).
           </li>
         </ul>
         <h3>When outreach stops</h3>

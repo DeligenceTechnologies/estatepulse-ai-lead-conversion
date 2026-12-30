@@ -47,7 +47,6 @@ export function defaultStrategy(): Strategy {
     guardrails: {
       respectQuietHours: true,
       quietHours: { start: '21:00', end: '08:00' },
-      maxVoiceAttempts: 3,
       stopOn: ['appointment_booked', 'human_takeover', 'dnc', 'qualified'],
       limits: { ...DEFAULT_LIMITS },
       skipDays: [],
@@ -75,6 +74,13 @@ export function defaultStrategy(): Strategy {
   };
 }
 
+/** The step without a condition: the first step, which has nothing before it to check. */
+function alwaysRuns(step: StrategyStep): StrategyStep {
+  if (!step.onlyIf) return step;
+  const { onlyIf: _dropped, ...rest } = step;
+  return rest;
+}
+
 /** A step as stored: only the condition its place allows, and the call options only on a call step. */
 function cleanStep(step: StrategyStep, previous: StrategyStep | undefined): StrategyStep {
   const { onlyIf, voicemail, context, ...rest } = step;
@@ -99,7 +105,10 @@ export class StrategyStoreService {
     const saved = settings?.outreachStrategy as unknown as Partial<Strategy> | null;
     const base = defaultStrategy();
     if (!saved) return base;
-    return { ...base, ...saved, guardrails: { ...base.guardrails, ...(saved.guardrails ?? {}) } };
+    const strategy = { ...base, ...saved, guardrails: { ...base.guardrails, ...(saved.guardrails ?? {}) } };
+    // A condition is about the step before, so the first step never has one and always runs. Saving
+    // already drops it; this holds the same for a first step stored before saving did.
+    return { ...strategy, steps: (strategy.steps ?? []).map((step, i) => (i === 0 ? alwaysRuns(step) : step)) };
   }
 
   /** Only the fields the patch sets are changed: a validated DTO carries every optional field, unset ones as undefined. */
@@ -124,12 +133,9 @@ export class StrategyStoreService {
       if ('respectQuietHours' in set.guardrails && typeof set.guardrails.respectQuietHours !== 'boolean') {
         throw new AppError('VALIDATION_ERROR', 'respectQuietHours must be true or false.');
       }
-      // 0 or a blank stops every AI call without a word; the page offers 1 to 10.
-      const attempts = set.guardrails.maxVoiceAttempts;
-      if ('maxVoiceAttempts' in set.guardrails && !(Number.isInteger(attempts) && (attempts as number) >= 1 && (attempts as number) <= 10)) {
-        throw new AppError('VALIDATION_ERROR', 'Max AI call attempts must be a whole number from 1 to 10.');
-      }
-      const g = { ...current.guardrails, ...set.guardrails };
+      // The old "safety limit" (maxVoiceAttempts) is gone: the call steps are the count. A value an
+      // older page still sends, or one stored before, is dropped here and never read by the engine.
+      const { maxVoiceAttempts: _gone, ...g } = { ...current.guardrails, ...set.guardrails } as Record<string, unknown>;
       next.guardrails = { ...g, limits: limitsOf(g.limits), skipDays: skipDaysOf(g.skipDays), consent: consentPolicyOf(g.consent) };
     }
     if (set.steps) {

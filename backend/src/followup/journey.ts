@@ -205,7 +205,7 @@ export function limitSlot(input: {
   const limit = channel === 'voice' ? limits.callsPerDay : limits.smsPerDay;
   const noun = channel === 'voice' ? 'calls' : 'texts';
   const counted = channel === 'voice' ? (limit === 1 ? 'AI call' : 'AI calls') : limit === 1 ? 'text' : 'texts';
-  if (limit > 0 && sentToday >= limit) return { at: tomorrow, reason: `Daily limit of ${limit} ${counted} reached` };
+  if (limit > 0 && sentToday >= limit) return { at: tomorrow, reason: `Daily limit of ${limit} ${counted} per lead reached. It goes out on the next contact day (set in Contact rules)` };
   const gapMs = DUPLICATE_GAP_MINUTES * 60_000;
   if (otherLeadAt && otherLeadAt.getTime() + gapMs > now.getTime()) {
     return { at: new Date(otherLeadAt.getTime() + gapMs), reason: `Another lead with this number was sent one of our ${noun} less than ${DUPLICATE_GAP_MINUTES} min ago` };

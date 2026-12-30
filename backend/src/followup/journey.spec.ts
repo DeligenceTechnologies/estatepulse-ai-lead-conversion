@@ -87,8 +87,8 @@ describe('contact limits', () => {
   });
 
   it('the day\'s limit used: the next day\'s contact window', () => {
-    expect(slot({ sentToday: 2 })).toEqual({ at: TOMORROW, reason: 'Daily limit of 2 AI calls reached' });
-    expect(slot({ channel: 'sms', sentToday: 3 })).toEqual({ at: TOMORROW, reason: 'Daily limit of 3 texts reached' });
+    expect(slot({ sentToday: 2 })).toEqual({ at: TOMORROW, reason: 'Daily limit of 2 AI calls per lead reached. It goes out on the next contact day (set in Contact rules)' });
+    expect(slot({ channel: 'sms', sentToday: 3 })).toEqual({ at: TOMORROW, reason: 'Daily limit of 3 texts per lead reached. It goes out on the next contact day (set in Contact rules)' });
   });
 
   it('the same number on another lead reached minutes ago: waits for the duplicate gap', () => {

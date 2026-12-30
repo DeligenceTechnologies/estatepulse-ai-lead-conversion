@@ -120,10 +120,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   {
     id: 'outreach-sequence',
     title: 'How do I change the call and text sequence the AI runs for new leads?',
-    keywords: ['strategy', 'sequence', 'outreach steps', 'call then text', 'sms step', 'call step', 'outbound strategy', 'new-lead outreach', 'template', 'cadence', 'max call attempts', 'safety limit'],
+    keywords: ['strategy', 'sequence', 'outreach steps', 'call then text', 'sms step', 'call step', 'outbound strategy', 'new-lead outreach', 'template', 'cadence', 'max call attempts', 'daily limit'],
     who: 'Owners; Call Assistant › Edit (call_assistant.edit) to save.',
     where: 'Call Assistant > Outreach > New-lead outreach',
-    body: "Open Call Assistant > Outreach > New-lead outreach. Pick Start from a template… or edit the steps. Each step is a Text message or an AI call with a Wait (a number plus minutes, hours or days) after the step before; 0 means right away, and each step shows when it lands (Day 2). From step 2, Send is Every time, or only if they didn't pick up / haven't texted back. Call steps have an optional reason and If voicemail picks up. The Safety limit stops after N AI calls to one lead. Click Save outreach (it saves on its own).",
+    body: "Open Call Assistant > Outreach > New-lead outreach. Pick Start from a template… or edit the steps. Each step is a Text message or an AI call with a Wait (a number plus minutes, hours or days) after the step before; 0 means right away, and each step shows when it lands (Day 2). From step 2, Send is Every time, or only if they didn't pick up / haven't texted back. Call steps have an optional reason and If voicemail picks up. Every call step is placed; one over the daily limit in Contact rules waits for the next day, it is not skipped. Click Save outreach (it saves on its own).",
   },
   {
     id: 'outreach-hours',
@@ -150,7 +150,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['concurrent calls', 'call capacity', 'parallel calls', 'call pacing', 'calls at once', 'call slots'],
     who: 'Owners; Call Assistant › Edit (call_assistant.edit) to save.',
     where: 'Call Assistant > Outreach > Calls at the same time',
-    body: 'Open Call Assistant > Outreach. In Calls at the same time set Most AI calls at the same time and click Save limit; extra calls wait in a queue. The same limit is set on your Telnyx account, and Telnyx itself allows 2 on an unverified account and 10 on a verified one by default.',
+    body: 'Open Call Assistant > Outreach. In Calls at the same time set Most AI calls at the same time and click Save limit; extra calls wait in a queue. The number cannot go above what your Telnyx account allows: 2 on a new account, 5 on a paid account and 10 on a verified account. If you enter more, Save says so and nothing changes. To go above 10, ask Telnyx support to raise your account’s limit and set the new number on your Outbound Voice Profile in Telnyx.',
   },
   {
     id: 'qualification-questions',
@@ -214,7 +214,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['not called', 'not texted', 'no outreach', "ai didn't call", 'lead not contacted', 'stuck', 'waiting', 'held', 'why no call'],
     who: 'Anyone who can open the lead from Leads.',
     where: 'Leads > Leads > (open the lead) > Flow bar and Overview',
-    body: "Open the lead and check: Waiting for review (approve it); Time zone shows Needs review or Unknown, or there is no usable phone; a Paused badge in the Flow bar; do-not-contact or withdrawn consent (never contacted); an agent took over the chat; the lead texted back while the AI's text replies are off; a meeting or a callback is booked; no Telnyx number is connected; quiet hours, days off or daily limits (the step waits, it is not dropped); or the Safety limit on AI calls in New-lead outreach was reached. Hover a Waiting or Skipped step chip for the reason.",
+    body: "Open the lead and check: Waiting for review (approve it); Time zone shows Needs review or Unknown, or there is no usable phone; a Paused badge in the Flow bar; do-not-contact or withdrawn consent (never contacted); an agent took over the chat; the lead texted back while the AI's text replies are off; a meeting or a callback is booked; no Telnyx number is connected; or quiet hours, days off or daily limits (the step waits, it is not dropped). Hover a Waiting or Skipped step chip, or open the lead's History, for the reason.",
   },
   {
     id: 'flow-bar',

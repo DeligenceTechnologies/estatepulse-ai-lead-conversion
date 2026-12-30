@@ -99,7 +99,8 @@ describe("the lead's contact window", () => {
     const sunday = local(VAN, '2026-11-08', '10:00'); // Sun 10:00 Vancouver, when the Canadian weekend window opens
     const mondayMorning = local(VAN, '2026-11-09', '09:00');
     const rules = { quiet: QUIET, skipDays: [0] };
-    expect(nextLeadContactAt(vancouver, rules, sunday)).toEqual({ allowedAt: mondayMorning, reason: 'Legal calling hours (CA)' });
+    // The reason names the rule in the way now (the skipped Sunday), not Monday's opening hour.
+    expect(nextLeadContactAt(vancouver, rules, sunday)).toEqual({ allowedAt: mondayMorning, reason: 'A day you do not contact leads (Contact rules)' });
     expect(nextLeadContactAt(vancouver, rules, sunday, { callback: true })).toEqual({ allowedAt: sunday, reason: null });
     // Sunday night: Sunday's window ends at 18:00, but Monday's own rules open the morning at 09:00, not at Sunday's 10:00.
     const sundayNight = local(VAN, '2026-11-08', '21:30');
@@ -110,7 +111,7 @@ describe("the lead's contact window", () => {
 
   it('a day the law closes moves to the next open day', () => {
     const sunday = new Date('2026-11-08T17:00:00.000Z'); // Sun 12:00 EST, Rhode Island
-    expect(nextLeadContactAt(providence, ORG, sunday)).toEqual({ allowedAt: new Date('2026-11-09T14:00:00.000Z'), reason: 'Legal calling hours (US-RI)' }); // Mon 09:00 EST
+    expect(nextLeadContactAt(providence, ORG, sunday)).toEqual({ allowedAt: new Date('2026-11-09T14:00:00.000Z'), reason: 'No calls on this day (US-RI)' }); // Mon 09:00 EST
   });
 
   it('an unknown or disputed zone has no callable time', () => {

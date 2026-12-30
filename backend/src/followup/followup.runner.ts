@@ -4,7 +4,7 @@ import { CallDisposition, CallStatus, DeliveryStatus, EnrollmentStatus, LeadStat
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
-import { orgHold } from '@/common/utils/org-suspension';
+import { HOLD_REASON, orgHold } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt } from '@/common/utils/quiet-hours';
 import { LeadStateService } from '@/lead/lead-state.service';
@@ -99,6 +99,7 @@ export const CALL_QUEUE_HOLD_MAX_MS = 24 * 3_600_000;
 /** A callback the lead asked for holds the sequence until this long after its time (time for the call to be made). */
 export const CALLBACK_HOLD_AFTER_MS = 30 * 60_000;
 const CALLBACK_HOLD = 'Step held — a callback the lead asked for comes first';
+const TEXT_BACK_HOLD = 'Step held — the text the lead asked for comes first';
 
 /** What became of a step: done (sent, failed for good, or its call queued), due again at a time, or the enrolment ended with it. */
 type StepOutcome = { kind: 'done' } | { kind: 'retry'; at: Date } | { kind: 'stopped' };
@@ -221,7 +222,10 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     try {
       if (!(await this.stillMine(row))) return;
       // Suspended by RealtyVA staff, or its trial ended: the step waits, unspent, and is looked at again every half hour.
-      if (await orgHold(this.prisma, row.organization_id)) {
+      const onHold = await orgHold(this.prisma, row.organization_id);
+      if (onHold) {
+        // Said once a day in the lead's history, so a step that did not go out is never a mystery.
+        await this.followup.holdOnce(row.organization_id, row.lead_id, `${SENDER_HOLD} ${HOLD_REASON[onHold]}`, 'followup');
         return void (await this.deferTo(row, new Date(Date.now() + SUSPENDED_RECHECK_MS)));
       }
       const lead = await this.liveLead(row);
@@ -269,6 +273,8 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       }
       if (window.allowedAt > now) {
         this.logger.log(gateLine(row.organization_id, row.lead_id, zone, window, 'deferred'));
+        // The same words the new-lead outreach uses for it (engine.service.ts), once a day per reason.
+        await this.followup.holdOnce(row.organization_id, row.lead_id, `Waiting for the lead's contact window: ${window.reason ?? 'outside contact hours'}`, 'followup', step.actionType);
         return void (await this.deferTo(row, window.allowedAt));
       }
 
@@ -306,8 +312,10 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       // The call step before this one did not go through on the provider's side (not the lead's doing):
       // it is placed once more before anything that depends on how it went.
       if (await this.retryFailedCall(ctx, steps, journey)) return;
-      const unmet = unmetCondition(step.onlyIf, journey);
-      const condition = conditionCheck(step.onlyIf, journey);
+      // A condition is about the step before: the first step has none and always runs, whatever an old row stores.
+      const onlyIf = row.current_step === 1 ? undefined : step.onlyIf;
+      const unmet = unmetCondition(onlyIf, journey);
+      const condition = conditionCheck(onlyIf, journey);
       if (unmet) {
         this.state.quietly({ ...event, type: 'step_skipped', reason: unmet, payload: stepPayload(ctx, { condition }) });
         return void (await this.advance(row, steps, closeOutMs));
@@ -452,6 +460,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     if (!lead.textBackAt) return false;
     const until = lead.textBackAt.getTime() + Math.max(chatQuietMs, AFTER_TEXT_BACK_MS);
     if (until <= Date.now()) return false;
+    await this.followup.holdOnce(row.organization_id, row.lead_id, TEXT_BACK_HOLD, 'followup');
     await this.deferTo(row, new Date(Math.min(until, Date.now() + TEXT_BACK_RECHECK_MS)));
     return true;
   }
@@ -477,6 +486,12 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     });
     const chatQuietAt = lastReply ? lastReply.createdAt.getTime() + quietMs : 0;
     if (chatQuietAt <= Date.now()) return false;
+    await this.followup.holdOnce(
+      row.organization_id,
+      row.lead_id,
+      `Step waits — the lead is texting. It goes out once the chat has been quiet for ${Math.round(quietMs / 60_000)} min (set in Contact rules)`,
+      'followup',
+    );
     await this.deferTo(row, new Date(chatQuietAt));
     return true;
   }

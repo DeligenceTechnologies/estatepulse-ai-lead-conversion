@@ -182,7 +182,7 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
     setSaving(true);
     try {
       // Read-modify-write: guardrails holds keys this card does not show
-      // (maxVoiceAttempts, stopOn, anything added later), and a blind PUT would drop them.
+      // (stopOn, anything added later), and a blind PUT would drop them.
       const current = await getStrategy();
       const limits: ContactLimits = {
         ...DEFAULT_LIMITS,

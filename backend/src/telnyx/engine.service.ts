@@ -114,7 +114,6 @@ export interface CallState {
 interface Guardrails {
   respectQuietHours?: boolean;
   quietHours?: QuietHours;
-  maxVoiceAttempts?: number;
   skipDays?: unknown;
   /** The office's consent policy (ConsentPolicy); read with consentPolicyOf. */
   consent?: unknown;
@@ -155,6 +154,21 @@ interface Enrollment {
  * so only one instance ever runs a lead; in-flight leads are resumed after a
  * restart by LeadWatcherService.
  */
+/**
+ * Why the new-lead outreach is over for this lead, in the words its history shows; null while it
+ * goes on. Each of these stops the steps that are left, so each is said: a step that never went
+ * out must never be a mystery to the office.
+ */
+export function endedWhy(lead: { dncStatus: boolean; automationPaused: boolean; needsReview?: boolean | null; reviewReasons?: readonly string[] | null; status: LeadStatus }): string | null {
+  if (lead.dncStatus) return 'The lead is on do-not-contact, so the steps left were not sent';
+  if (lead.automationPaused) return 'Outreach is paused for this lead, so the steps left were not sent';
+  if (reviewHolds(lead)) return 'The lead is waiting in Needs review, so the steps left were not sent. Outreach starts again once it is approved';
+  if (OUTCOME_STATUSES.includes(lead.status) || !IN_STRATEGY_STATUSES.includes(lead.status)) {
+    return `The lead's status is now ${lead.status.replace(/_/g, ' ')}, so the steps left were not sent`;
+  }
+  return null;
+}
+
 @Injectable()
 export class EngineService implements OnModuleDestroy {
   private readonly logger = new Logger('Engine');
@@ -597,11 +611,16 @@ export class EngineService implements OnModuleDestroy {
     if (e.sent.has(step.id)) return this.next(e, Date.now() + (e.queue[0] ? offsetMs(e.queue[0].after) : 0), office, guardrails);
     const lead = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
     // Needs review means no contact: the outreach stops here and starts again once the lead is approved.
-    if (!lead || lead.dncStatus || lead.automationPaused || reviewHolds(lead) || OUTCOME_STATUSES.includes(lead.status)) return this.stop(e);
     // Moved out of the strategy (to a follow-up, say) by something that could not stop this timer: a
     // person on another server, or a status written straight to the database. Its call is dropped the
     // same way (CallWorker.stillEnrolled).
-    if (!IN_STRATEGY_STATUSES.includes(lead.status)) return this.stop(e);
+    if (!lead) return this.stop(e);
+    const over = endedWhy(lead);
+    if (over) {
+      // Said in the lead's history: the steps left are not sent, and nobody should have to guess why.
+      this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: over });
+      return this.stop(e);
+    }
     if (!mayContact(lead)) {
       // Withdrawn consent ends the strategy for this lead.
       this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: CONSENT_WITHDRAWN });
@@ -723,8 +742,10 @@ export class EngineService implements OnModuleDestroy {
     }
 
     const unmet = call.talked ? null : unmetCondition(step.onlyIf, { lastCall: call.lastCall, replied: chat.replied, previousSkipped: e.previousSkipped });
-    const capped = !call.talked && !unmet && step.channel === 'voice' && (guardrails?.maxVoiceAttempts ?? 99) <= e.voiceAttempts;
-    const sending = !call.talked && !unmet && !capped;
+    // No cap on the calls of one run: its call steps are the count (the old "safety limit" could only
+    // skip calls the office had planned, and a value stored for it is ignored). The daily limit below
+    // is what spaces them out, and it makes a call wait, never drops it.
+    const sending = !call.talked && !unmet;
     let phone = lead.phone;
     if (sending) {
       // The day's limit or the gap since our last touch on this channel: the step waits, it is not dropped.
@@ -738,7 +759,11 @@ export class EngineService implements OnModuleDestroy {
       // pause may have come in while the step was being decided.
       const fresh = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
       if (e.stopped) return;
-      if (!fresh || fresh.dncStatus || fresh.automationPaused || reviewHolds(fresh) || !mayContact(fresh) || OUTCOME_STATUSES.includes(fresh.status) || callbackPending(fresh)) return this.stop(e);
+      const changed = !fresh ? null : (endedWhy(fresh) ?? (!mayContact(fresh) ? CONSENT_WITHDRAWN : callbackPending(fresh) ? 'A callback the lead asked for is due' : null));
+      if (!fresh || changed) {
+        if (changed) this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: changed });
+        return this.stop(e);
+      }
       if (textBackPending(fresh)) return this.fireStep(e, step, office, guardrails, heldSince);
       if (step.channel === 'sms' && (await this.chatState(e)).replied) return this.fireStep(e, step, office, guardrails, heldSince);
       phone = fresh.phone;
@@ -799,7 +824,7 @@ export class EngineService implements OnModuleDestroy {
         await this.activity.recordSms(e.orgId, e.leadId, text, false, reason);
         this.state.quietly({ ...event, type: 'step_failed', reason });
       }
-    } else if (step.channel === 'voice' && !capped) {
+    } else if (step.channel === 'voice') {
       e.voiceAttempts += 1;
       try {
         await this.calls.enqueue(
@@ -817,10 +842,8 @@ export class EngineService implements OnModuleDestroy {
         await this.activity.recordCallFailed(e.orgId, e.leadId, (error as Error).message);
         this.state.quietly({ ...event, type: 'step_failed', reason: (error as Error).message });
       }
-    } else if (step.channel === 'voice') {
-      this.state.quietly({ ...event, type: 'step_skipped', reason: `Call limit of ${guardrails?.maxVoiceAttempts} reached` });
     }
-    e.previousSkipped = call.talked || !!unmet || capped;
+    e.previousSkipped = call.talked || !!unmet;
     const following = e.queue[0];
     this.next(e, Date.now() + (following ? offsetMs(following.after) : 0), office, guardrails);
   }

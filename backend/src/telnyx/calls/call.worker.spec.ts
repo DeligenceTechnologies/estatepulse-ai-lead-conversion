@@ -4,7 +4,7 @@ import { callIntent } from './call.types';
 import { DEFAULT_LIMITS } from '@/followup/journey';
 import { CALLBACK_NEEDS_CONSENT_REVIEW, CALLBACK_NOT_PLACED_REVIEW } from '@/followup/followup.service';
 import { NumberNotAllowedError } from '../destinations';
-import { CallWorker, SEQUENCE_OFF_RECHECK_MS, isAmbiguousDialError, isCapacityError, isInvalidNumberError, isTransientDialError } from './call.worker';
+import { CallWorker, SEQUENCE_OFF_RECHECK_MS, TELNYX_BUSY_HOLD, WEBHOOK_DOWN_HOLD, isAmbiguousDialError, isCapacityError, isInvalidNumberError, isTransientDialError } from './call.worker';
 import { NO_ASSISTANT_HOLD, SETUP_RECHECK_MS } from '@/telnyx/sender-readiness';
 
 const ORG = 'org-1';
@@ -216,10 +216,12 @@ describe('CallWorker', () => {
     it('waits 30 minutes after the lead declined or was busy', async () => {
       for (const disposition of ['busy', 'rejected']) {
         const endedAt = new Date(Date.now() - 5 * 60_000);
-        const { worker, job, voice } = setup({ lastCall: { disposition, endedAt } });
+        const { worker, job, voice, followup } = setup({ lastCall: { disposition, endedAt } });
         await expect(worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
         expect(job.moveToDelayed).toHaveBeenCalledWith(endedAt.getTime() + 30 * 60_000, 'tok');
         expect(voice.placeCall).not.toHaveBeenCalled();
+        // Said in the lead's history, with the office's own number and where it is set.
+        expect(followup.holdOnce).toHaveBeenCalledWith(ORG, LEAD, expect.stringMatching(/declined the last call or was busy.*30 min \(set in Contact rules\)/), 'call_worker', 'voice');
       }
     });
 
@@ -507,6 +509,7 @@ describe('CallWorker', () => {
       expect(busy.voice.placeCall).not.toHaveBeenCalled();
       const [until] = busy.job.moveToDelayed.mock.calls[0] as unknown as [number];
       expect(Math.abs(until - (texted.getTime() + 30 * 60_000))).toBeLessThan(1000);
+      expect(busy.followup.holdOnce).toHaveBeenCalledWith(ORG, LEAD, expect.stringMatching(/the lead is texting.*quiet for 30 min/), 'call_worker', 'voice');
 
       const quiet = setup({ lead, lastText: new Date(Date.now() - 31 * 60_000) });
       await quiet.worker.process({ ...quiet.job, data: { ...quiet.job.data, source: 'followup', sequenceId: 'seq-1' } } as any, 'tok');
@@ -528,6 +531,7 @@ describe('CallWorker', () => {
       expect(off.voice.placeCall).not.toHaveBeenCalled();
       const [until] = off.job.moveToDelayed.mock.calls[0] as unknown as [number];
       expect(Math.abs(until - (Date.now() + SEQUENCE_OFF_RECHECK_MS))).toBeLessThan(1000);
+      expect(off.followup.holdOnce).toHaveBeenCalledWith(ORG, LEAD, expect.stringContaining('its follow-up sequence is switched off'), 'call_worker', 'voice');
     });
 
     it('drops any call while a meeting with the lead is on the calendar, whatever the status says', async () => {
@@ -595,10 +599,11 @@ describe('CallWorker', () => {
 
   it('waits without dialing or recording a failure while our webhook URL is unreachable', async () => {
     const down = () => Promise.reject(new Error('Webhook unreachable: https://x.trycloudflare.com answered 530'));
-    const { worker, job, slots, activity } = setup({ placeCall: down });
+    const { worker, job, slots, activity, followup } = setup({ placeCall: down });
     await expect(worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
     expect(slots.release).toHaveBeenCalledWith(ORG, 'job-1');
     expect(job.moveToDelayed).toHaveBeenCalled();
+    expect(followup.holdOnce).toHaveBeenCalledWith(ORG, LEAD, WEBHOOK_DOWN_HOLD, 'call_worker', 'voice');
     expect(job.updateData).not.toHaveBeenCalledWith(expect.objectContaining({ dialRetried: true }));
     // Nothing was dialed: the mark is taken off, so the next run dials normally.
     expect(job.updateData).toHaveBeenLastCalledWith(expect.not.objectContaining({ dialing: expect.anything() }));
@@ -614,10 +619,12 @@ describe('CallWorker', () => {
   });
 
   it('frees the slot and waits when Telnyx is at capacity', async () => {
-    const { worker, job, slots, activity } = setup({ placeCall: () => Promise.reject(new Error('Telnyx POST /calls failed 429: too many requests')) });
+    const { worker, job, slots, activity, followup } = setup({ placeCall: () => Promise.reject(new Error('Telnyx POST /calls failed 429: too many requests')) });
     await expect(worker.process(job as any, 'tok')).rejects.toBeInstanceOf(DelayedError);
     expect(slots.release).toHaveBeenCalledWith(ORG, 'job-1');
     expect(activity.recordCallFailed).not.toHaveBeenCalled();
+    // Not lost and not silent: the history says the account had no free line and that it is tried again.
+    expect(followup.holdOnce).toHaveBeenCalledWith(ORG, LEAD, TELNYX_BUSY_HOLD, 'call_worker', 'voice');
   });
 });
 
