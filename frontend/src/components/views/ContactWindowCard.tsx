@@ -224,12 +224,13 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
           <h3 className="text-sm font-bold text-white">Contact rules</h3>
           <p className="text-xs text-slate-400 mt-0.5">{blurb}</p>
         </div>
-        {/* Save sits up here, not at the foot of the card, where the floating assistant button covers it. */}
+        {/* Save is up here and again at the foot of the card (R2): the card is long, and at the foot alone
+            the floating assistant button can cover it. */}
         {!loading && !loadError && (
           <div className="flex items-center gap-2 shrink-0">
             {dirty && <span className="text-2xs text-amber-300 hidden sm:inline">Unsaved changes</span>}
             <Button size="sm" onClick={() => void save()} disabled={!valid || !dirty} loading={saving}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? 'Saving…' : 'Save contact rules'}
             </Button>
           </div>
         )}
@@ -412,6 +413,13 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
               a state or province requires them), and never to anyone who asked not to be contacted.
             </span>
           </p>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+            {dirty && <span className="text-2xs text-amber-300">Unsaved changes</span>}
+            <Button size="sm" onClick={() => void save()} disabled={!valid || !dirty} loading={saving}>
+              {saving ? 'Saving…' : 'Save contact rules'}
+            </Button>
+          </div>
         </>
       )}
     </div>

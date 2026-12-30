@@ -3,7 +3,7 @@ import { Loader2, AlertTriangle, LayoutTemplate, Plus, Save } from 'lucide-react
 import { toast } from 'react-toastify';
 import { CALL_CONTEXT_MAX_CHARS, DEFAULT_LIMITS, STRATEGY_PRESETS, dailyLimitClash, fitSteps, type ContactLimits, type StepChannel } from '../../utils/journey';
 import { CONTACT_RULES_SAVED, Strategy, StrategyStep, getStrategy, saveStrategy, emptyStep } from '../../utils/strategiesApi';
-import { landsAt, runningTotals, toMinutes, type DurationUnit } from '../../utils/duration';
+import { describeMinutes, landsAt, runningTotals, toMinutes, type DurationUnit } from '../../utils/duration';
 import { StepCard } from '../journey/StepCard';
 import { SmsPreview } from '../journey/SmsPreview';
 import { BUSINESS_DETAILS_SAVED, getBusinessDetails, type BusinessDetailsView } from '../../utils/smsConversationApi';
@@ -251,7 +251,8 @@ export const StrategyEditor: React.FC<{
               waitInvalid={!Number.isInteger(waitOf(step).value) || waitOf(step).value < 0}
               onWait={(value, unit) => setStep(i, { after: { value, unit } })}
               startLabel="the lead comes in"
-              lands={landsAt(totals[i] ?? 0)}
+              // The pill counts from the lead's arrival, the Wait box from the step before: the pill says so (O3).
+              lands={(totals[i] ?? 0) > 0 && (totals[i] ?? 0) < 1440 ? `${describeMinutes(totals[i] ?? 0)} after the lead comes in` : landsAt(totals[i] ?? 0)}
               previous={steps[i - 1]?.channel}
               onlyIf={step.onlyIf}
               onOnlyIf={(onlyIf) => setStep(i, { onlyIf })}
@@ -318,7 +319,9 @@ export const StrategyEditor: React.FC<{
       )}
 
 
-      <div className="flex items-center justify-end gap-3 pt-1">
+      <div className="flex items-center justify-end gap-3 pt-1 flex-wrap">
+        {/* A lead already in outreach keeps the steps it started with (O13). */}
+        <span className="text-2xs text-slate-500 mr-auto">Changes apply to leads that come in after you save.</span>
         {dirty && !saving && <span className="text-xs text-amber-300">Unsaved changes</span>}
         <Button size="sm" onClick={() => void save()} loading={saving} icon={<Save />}>
           {saving ? 'Saving…' : 'Save outreach'}

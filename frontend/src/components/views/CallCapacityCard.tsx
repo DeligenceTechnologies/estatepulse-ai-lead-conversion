@@ -50,7 +50,7 @@ export const CallCapacityCard: React.FC<{ onSaved?: (limit: number) => void }> =
       <div>
         <h3 className="text-sm font-bold text-white flex items-center gap-2">
           <PhoneCall className="w-4 h-4 text-emerald-400" />
-          Call Capacity
+          Calls at the same time
         </h3>
         <p className="text-xs text-slate-400 mt-1">
           How many AI calls may run at the same time. Extra calls wait in a queue and dial as soon as a line frees up. The
@@ -71,7 +71,7 @@ export const CallCapacityCard: React.FC<{ onSaved?: (limit: number) => void }> =
         <>
           <div className="flex flex-wrap items-end gap-6 text-xs">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Max concurrent AI calls</label>
+              <label className="block text-slate-300 font-semibold mb-1">Most AI calls at the same time</label>
               <input
                 type="number"
                 min={1}
@@ -94,7 +94,7 @@ export const CallCapacityCard: React.FC<{ onSaved?: (limit: number) => void }> =
           <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-800">
             <p className="text-xs text-slate-500 min-w-0">
               {valid
-                ? 'Telnyx allows 2 concurrent calls on a free (unverified) account and 10 on a verified account by default. To go higher, ask Telnyx support to raise your account limit first.'
+                ? 'Telnyx allows 2 calls at the same time on a new account and 10 on a verified account. To go higher, ask Telnyx support first.'
                 : `Enter a whole number from 1 to ${MAX}.`}
             </p>
             <Button size="sm" onClick={() => void save()} disabled={!valid || !status?.connected} loading={saving}>
@@ -121,7 +121,7 @@ const SyncBadge: React.FC<{ status: CallCapacity }> = ({ status }) => {
     return (
       <p className="flex items-center gap-1 text-emerald-400">
         <CheckCircle2 className="w-3.5 h-3.5" />
-        Synced with Telnyx{status.profileName ? ` (${status.profileName})` : ''}
+        Same as on your Telnyx account
       </p>
     );
   }
