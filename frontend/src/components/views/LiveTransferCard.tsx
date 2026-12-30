@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, PhoneCall } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../lib/api';
+import { HowThisWorks } from '../common/HowThisWorks';
+import { SavesRightAway } from '../common/SavesRightAway';
 import { Button } from '../common/Button';
 import {
   LIVE_TRANSFER_LIMITS as L,
@@ -95,12 +97,25 @@ export const LiveTransferCard: React.FC = () => {
         </h3>
         <p className="text-[11px] text-slate-400 mt-1">
           When a lead on an AI call is ready to move (&ldquo;I&apos;m pre-approved for 600k, can I see it Saturday?&rdquo;) or asks
-          for a person, the AI puts them on hold and rings an available agent: one who takes live transfers, covers the
-          lead&apos;s area, is inside their working hours, not in a meeting and not on another call, taking turns so leads are
-          shared fairly. As soon as the agent picks up, the lead is put straight through; a voicemail never gets the lead. If
-          they don&apos;t answer, are busy or reject the call, the next agent is rung. If nobody takes it, the AI comes back and books a
-          time with an agent through your calendar, or sets a callback when booking isn&apos;t available.
+          for a person, the AI puts them on hold and rings an agent. As soon as the agent picks up, the lead is put straight
+          through.
         </p>
+        <HowThisWorks label="Who is rung, and what happens if nobody answers" className="mt-1">
+          <p>An agent is rung when all of this is true:</p>
+          <ul className="list-disc pl-4 space-y-0.5">
+            <li>&ldquo;Takes live transfers&rdquo; is ticked for them on the Team page, and they have a phone number</li>
+            <li>they cover the lead&apos;s area</li>
+            <li>it is inside their working hours (an agent with no working hours set is never rung)</li>
+            <li>they are not in a meeting and not on another transferred call</li>
+            <li>they have not reached their lead limit</li>
+            <li>they have a role that takes leads (an owner with no other role is not rung)</li>
+          </ul>
+          <p>
+            Agents take turns, so leads are shared fairly. If the agent does not answer, is busy or rejects the call, the next
+            one is rung. If nobody takes it, the AI comes back and books a time with an agent through your calendar, or sets a
+            callback when booking is not available. A voicemail never gets the lead.
+          </p>
+        </HowThisWorks>
         <p className="text-[11px] text-slate-500 mt-1">
           An agent takes transfers once &ldquo;Takes live transfers&rdquo; is ticked for them on the Team page, with their phone
           number and the ZIP codes or cities they cover. &ldquo;Callbacks and outcomes&rdquo; above must be on.
@@ -141,10 +156,13 @@ export const LiveTransferCard: React.FC = () => {
               className="accent-emerald-500"
             />
             Put ready leads through to an agent during the call
+            <SavesRightAway className="ml-1" />
           </label>
 
           <div className="text-xs space-y-1.5">
-            <span className="block text-slate-300 font-semibold">Transfer when</span>
+            <span className="block text-slate-300 font-semibold">
+              Transfer when <SavesRightAway className="ml-1" />
+            </span>
             <label className="flex items-center gap-2 text-slate-300 cursor-pointer w-fit">
               <input
                 type="checkbox"
@@ -199,7 +217,7 @@ export const LiveTransferCard: React.FC = () => {
                 onClick={() => void save(timing, 'Ringing saved.')}
                 disabled={busy || !on || !timingChanged || !timingValid}
               >
-                Save
+                Save ringing
               </Button>
             </div>
             {timingValid ? (
@@ -225,7 +243,7 @@ export const LiveTransferCard: React.FC = () => {
             />
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={() => void save({ holdMessage: holdDraft.trim() }, 'Hold message saved.')} disabled={busy || !on || !holdChanged}>
-                Save
+                Save hold message
               </Button>
               {holdDraft.trim() !== status.defaultHoldMessage && (
                 <Button variant="outline" size="sm" onClick={() => void save({ holdMessage: '' }, 'Default hold message restored.')} disabled={busy || !on}>

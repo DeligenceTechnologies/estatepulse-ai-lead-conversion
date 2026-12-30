@@ -154,12 +154,14 @@ export const QualificationQuestionsCard: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <input
+                {/* Two lines, so a normal question is not cut off on a phone (LS6). Still one line of text: Enter adds a space. */}
+                <textarea
+                  rows={2}
                   value={q.question}
-                  onChange={(e) => patch(i, { question: e.target.value })}
+                  onChange={(e) => patch(i, { question: e.target.value.replace(/\r?\n/g, ' ') })}
                   placeholder="What the AI asks, e.g. Are you looking for a house or a condo?"
                   maxLength={300}
-                  className={inputClass}
+                  className={`${inputClass} resize-none leading-snug`}
                 />
                 {q.type === 'choice' && !q.builtin && (
                   <input

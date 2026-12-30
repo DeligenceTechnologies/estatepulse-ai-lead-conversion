@@ -83,14 +83,11 @@ export const InCallBookingCard: React.FC<{
           In-call booking
         </h3>
         <p className="text-[11px] text-slate-400 mt-1">
-          When a caller asks for a meeting, the AI offers real open times and books it during the call. Calendly&apos;s
-          round robin picks the agent; the lead is assigned to them and the meeting appears on their dashboard
-          immediately.
+          When a lead asks for a meeting, the AI offers real open times and books it during the call or chat. Calendly
+          chooses the agent (round robin). The lead is assigned to that agent and the meeting shows on Appointments.
         </p>
         <p className="text-[11px] text-slate-500 mt-1">
-          Turning it on adds a marked &ldquo;appointment booking&rdquo; section to the end of your AI prompt, telling
-          the AI when and how to book; turning it off removes just that section. The rest of your prompt is never
-          changed.
+          Turning this on adds booking steps to the end of your instructions. Turning it off removes only those steps.
         </p>
       </div>
 
