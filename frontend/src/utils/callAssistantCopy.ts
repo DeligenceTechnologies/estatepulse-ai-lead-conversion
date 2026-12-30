@@ -15,7 +15,7 @@ export function prettyNumber(raw: string | null | undefined): string {
 
 /** What a switch to another AI does not carry over. The same three things whichever screen asks. */
 const NOT_MOVED = (current: string) =>
-  `Not moved: texts (if the AI answers texts, ${current} keeps answering them until you turn "Let the AI answer texts" off and on again), ` +
+  `Not moved: texts (if the AI answers texts, ${current} keeps answering them until you turn "Let the AI answer texts from leads" off and on again), ` +
   'in-call booking (turn it off and on again) and documents or websites added under Knowledge (add them again).';
 
 const named = (name: string | null | undefined, fallback: string) => (name?.trim() ? `"${name.trim()}"` : fallback);

@@ -53,7 +53,12 @@ function placeholderProblem(step: StrategyStep): string | null {
  * first minutes and days. Built from the same step card as a follow-up
  * sequence, so the two read the same way.
  */
-export const StrategyEditor: React.FC = () => {
+export const StrategyEditor: React.FC<{
+  /** Whether the AI answers texts from leads; null while that is not known yet. */
+  aiAnswersTexts?: boolean | null;
+  /** Opens the "Let the AI answer texts from leads" switch, which sits on another tab. */
+  onShowTextingSwitch?: () => void;
+}> = ({ aiAnswersTexts = null, onShowTextingSwitch }) => {
   const [steps, setStepsRaw] = useState<StrategyStep[]>([]);
   const [maxCalls, setMaxCalls] = useState<number>(MAX_CALLS.default);
   // The daily limits from Contact rules, to warn when the steps plan more on one day.
@@ -211,6 +216,23 @@ export const StrategyEditor: React.FC = () => {
               Business details for texts
             </a>
             . Texts still go out.
+          </span>
+        </div>
+      )}
+
+      {/* T2: a text step invites a reply. With the AI not answering texts, that reply waits for a person
+          and pauses the lead's outreach (backend: inbound-sms.service.ts, onHumanReply). */}
+      {aiAnswersTexts === false && steps.some((s) => s.channel === 'sms') && (
+        <div role="status" className="flex items-start gap-1.5 text-2xs text-amber-200 bg-amber-950/30 border border-amber-800/40 rounded-lg px-3 py-1.5">
+          <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />
+          <span>
+            Your outreach sends a text, but the AI does not answer texts. A lead who replies gets no answer until a person
+            replies, and outreach to that lead pauses.{' '}
+            {onShowTextingSwitch && (
+              <button type="button" onClick={onShowTextingSwitch} className="underline font-semibold hover:text-amber-100 cursor-pointer">
+                Let the AI answer texts
+              </button>
+            )}
           </span>
         </div>
       )}

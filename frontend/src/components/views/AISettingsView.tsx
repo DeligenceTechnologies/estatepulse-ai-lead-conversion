@@ -88,6 +88,7 @@ import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useAuth } from '../../context/AuthContext';
 import { switchAiQuestion } from '../../utils/callAssistantCopy';
 import { APP_TOOL_MANAGED_BY, appToolOwner, removeToolQuestion } from '../../utils/appTools';
+import { HowThisWorks } from '../common/HowThisWorks';
 import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
 import {
   BOOKING_SECTION,
@@ -128,6 +129,9 @@ const HASH_TAB: Record<string, TabId> = {
   'qualification-questions': 'qualify',
   voicemail: 'voice',
   knowledge: 'data',
+  texting: 'data',
+  // The outreach editor's "mailing address is missing" warning links here; the card is on another tab.
+  'business-details': 'compliance',
 };
 
 /** A tab's heading: what this section is for, in one line. */
@@ -386,7 +390,7 @@ export const AISettingsView: React.FC = () => {
       setSmsEnabled(s.enabled);
       setSmsKnown(true);
       syncSection(SMS_SECTION, true);
-      toast.success(s.enabled ? 'The agent now answers texts from leads.' : 'Texts from leads now go to a person.');
+      toast.success(s.enabled ? 'The AI now answers texts from leads.' : 'The AI no longer answers texts. A person has to reply.');
     } catch (e: any) {
       toast.error(errorText(e, 'Could not change who answers texts.'));
     } finally {
@@ -629,6 +633,19 @@ export const AISettingsView: React.FC = () => {
       const el = document.getElementById('custom-voice-id');
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       el?.focus();
+    });
+  };
+  /** Opens the tab with the "Let the AI answer texts" switch and points it out (the Outreach tab's warning links here). */
+  const showTextingSwitch = () => {
+    setTab('data');
+    requestAnimationFrame(() => {
+      const el = document.getElementById('texting');
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const mark = ['ring-2', 'ring-emerald-500/70'];
+      el.classList.add(...mark);
+      setTimeout(() => el.classList.remove(...mark), 2000);
+      el.querySelector('button')?.focus({ preventScroll: true });
     });
   };
   /** Switching tabs starts the new one from the top, under the sticky tab bar. */
@@ -990,7 +1007,7 @@ export const AISettingsView: React.FC = () => {
               moves to Follow-up and can join a follow-up sequence.
             </p>
           </div>
-          <StrategyEditor />
+          <StrategyEditor aiAnswersTexts={smsKnown ? smsEnabled : null} onShowTextingSwitch={showTextingSwitch} />
         </div>
 
         {/* The real org-wide guardrails, read by BOTH schedulers. The card
@@ -1358,33 +1375,51 @@ export const AISettingsView: React.FC = () => {
           </h3>
 
           <div className="space-y-4 text-xs">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="space-y-3">
               {[
                 {
-                  label: smsBusy ? 'Updating…' : 'Let this agent answer texts from leads',
+                  id: 'texting',
+                  label: smsBusy ? 'Updating…' : 'Let the AI answer texts from leads',
                   on: smsEnabled,
                   set: (next: boolean) => void toggleSms(next),
                   disabled: smsBusy,
+                  // Checked in inbound-sms.service.ts: with it off the text is stored, the lead's outreach and
+                  // follow-ups pause, and the only notice is the Slack reply alert.
+                  hint: 'On: the AI replies to a lead’s text right away. Off: the text is saved in Chat History, outreach to that lead pauses, and nobody replies until a person does.',
+                  more: (
+                    <HowThisWorks>
+                      <p>With this off, your office is told about a reply only in Slack, and only if Slack is connected with its reply alert on. Otherwise check Chat History.</p>
+                      <p>A lead who texts STOP, or asks to stop in their own words, is taken off outreach either way.</p>
+                    </HowThisWorks>
+                  ),
                 },
                 {
+                  id: undefined,
                   label: 'Keep conversation history at the provider',
                   on: dataRetention,
                   set: setDataRetention,
                   disabled: false,
+                  hint: null,
+                  more: null,
                 },
-              ].map(({ label, on, set, disabled }) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => set(!on)}
-                  disabled={disabled}
-                  className="flex items-center gap-2 text-slate-300 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
-                >
-                  <span className={`w-9 h-5 rounded-full transition-colors relative shrink-0 ${on ? 'bg-emerald-600' : 'bg-slate-700'}`}>
-                    <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
-                  </span>
-                  <span className="font-semibold">{label}</span>
-                </button>
+              ].map(({ id, label, on, set, disabled, hint, more }) => (
+                <div key={id ?? label} id={id} className="space-y-1 rounded-lg scroll-mt-24 transition-shadow">
+                  <button
+                    type="button"
+                    onClick={() => set(!on)}
+                    disabled={disabled}
+                    role="switch"
+                    aria-checked={on}
+                    className="flex items-center gap-2 text-slate-300 text-left cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                  >
+                    <span className={`w-9 h-5 rounded-full transition-colors relative shrink-0 ${on ? 'bg-emerald-600' : 'bg-slate-700'}`}>
+                      <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+                    </span>
+                    <span className="font-semibold">{label}</span>
+                  </button>
+                  {hint && <p className="text-slate-500 leading-relaxed">{hint}</p>}
+                  {more}
+                </div>
               ))}
             </div>
 
