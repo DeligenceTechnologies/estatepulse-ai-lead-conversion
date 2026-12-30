@@ -201,8 +201,8 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
         <div className="space-y-1.5">
           {busy === 'owned' && <p className="text-xs text-slate-400 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading your numbers…</p>}
           {owned && owned.length === 0 && <p className="text-xs text-slate-500">No numbers on your Telnyx account yet. Buy one under "Buy a number".</p>}
-          {/* The number in use always has a row with its stop button, also when Telnyx does not list it. */}
-          {owned && status.fromNumber && !owned.some((n) => n.phone_number === status.fromNumber) && (
+          {/* The number in use always has a row with its stop button, also when Telnyx does not list it or the list did not load. */}
+          {status.fromNumber && busy !== 'owned' && !(owned ?? []).some((n) => n.phone_number === status.fromNumber) && (
             <div className="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2 text-xs">
               <span className="font-mono text-white">{prettyNumber(status.fromNumber)}</span>
               <Button variant="danger-soft" size="sm" onClick={() => disconnect(status.fromNumber)} disabled={busy !== null && busy !== status.fromNumber} loading={busy === status.fromNumber}>

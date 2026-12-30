@@ -303,13 +303,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         />
         <Fig
           name="05b-telnyx-manage"
-          alt="The Telnyx window opened from Manage, with the saved API key, the from number and a button to add another Telnyx account"
-          caption={<>Once you are connected, click <b>Manage</b> on the bar at the top of Call Assistant to change the number, swap the key, add another Telnyx account or pick another AI assistant.</>}
+          alt="The Telnyx window opened from Phone line settings, with the saved API key, the from number and a button to add another Telnyx account"
+          caption={<>Once you are connected, click <b>Phone line settings</b> on the bar at the top of Call Assistant to change the number, swap the key, add another Telnyx account or pick another AI.</>}
         />
         <Note>
           <p>
             RealtyVA finds your Call Control Application and Messaging Profile from the API key, so you can leave{' '}
-            <strong>Advanced settings</strong> alone. If the bar shows <strong>SMS off</strong>, assign your number
+            <strong>Advanced settings</strong> alone. If the bar shows <strong>Texts off</strong>, assign your number
             to a Messaging Profile in Telnyx to turn texting on.
           </p>
         </Note>

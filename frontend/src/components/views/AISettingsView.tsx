@@ -901,7 +901,8 @@ export const AISettingsView: React.FC = () => {
                 id="ai-greeting"
                 rows={2}
                 value={greeting}
-                onChange={(e) => setGreeting(e.target.value)}
+                // Still one line of speech: Enter adds a space, not a line break.
+                onChange={(e) => setGreeting(e.target.value.replace(/\r?\n/g, ' '))}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white leading-relaxed focus:outline-none focus:border-emerald-500 resize-y"
               />
               {identityAdded ? (
