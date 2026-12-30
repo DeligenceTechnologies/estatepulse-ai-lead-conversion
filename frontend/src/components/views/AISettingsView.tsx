@@ -1003,9 +1003,17 @@ export const AISettingsView: React.FC = () => {
               New-lead outreach
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              The texts and AI calls every new lead gets in its first minutes and days. When it ends without a conversation, the lead
-              moves to Follow-up and can join a follow-up sequence.
+              The texts and AI calls a new lead gets in its first minutes and days. When the steps end with nothing booked or
+              decided, the lead’s status becomes Follow-up and it can join a follow-up sequence.
             </p>
+            {/* O1: not every new lead starts at once. Checked against lead-watcher.service.ts (who is picked up),
+                file-import/approval.ts and integrations/call-plan.service.ts (Start now, Schedule, Save only). */}
+            <HowThisWorks label="Which leads start, and when" className="mt-1.5">
+              <p>Leads from a form or webhook start right away.</p>
+              <p>Leads from a file upload start when you approve them, at the time you choose there. With Save only they do not start.</p>
+              <p>Leads from a connected app or sheet follow the choice made for that connection.</p>
+              <p>Leads you add by hand start only when the consent box is ticked.</p>
+            </HowThisWorks>
           </div>
           <StrategyEditor aiAnswersTexts={smsKnown ? smsEnabled : null} onShowTextingSwitch={showTextingSwitch} />
         </div>
@@ -1015,7 +1023,7 @@ export const AISettingsView: React.FC = () => {
             the contact hours changed nothing the engine ever saw. */}
         {/* The ids are link targets (OutreachPicker's "Change" links): /ai-settings#<id>. */}
         <div id="contact-window" className="scroll-mt-24 rounded-2xl transition-shadow">
-          <ContactWindowCard blurb="Every text and AI call in new-lead outreach and follow-up sequences keeps to these rules. A step’s wait says when it is due; a step that falls outside these rules waits, it is never skipped." />
+          <ContactWindowCard blurb="These rules apply to every text and AI call in new-lead outreach and follow-up sequences. A step that falls outside the hours, days or limits waits. It is not skipped." />
         </div>
 
         <div id="contact-countries" className="scroll-mt-24 rounded-2xl transition-shadow">
@@ -1048,6 +1056,7 @@ export const AISettingsView: React.FC = () => {
               <VoicePicker
                 voices={voices}
                 value={voice}
+                unsaved={savedRest !== null && savedRest.voice !== voice}
                 onChange={setVoice}
                 loading={voicesLoading}
                 onShowAdvanced={showCustomVoice}
@@ -1470,8 +1479,8 @@ export const AISettingsView: React.FC = () => {
           <div className="space-y-2 text-xs">
             {tools.length === 0 && (
               <p className="text-slate-500">
-                No tools yet. Without one the agent can only talk — it cannot transfer a call, hang up or tell
-                your portal what it learned.
+                No extra tools. The AI can already end a call, and it can book callbacks, book meetings and transfer calls when
+                those are turned on.
               </p>
             )}
             {tools.map((t, i) => {
@@ -1550,10 +1559,7 @@ export const AISettingsView: React.FC = () => {
           </div>
 
           <p className="text-xs text-slate-500">
-            Tools save as soon as you add or edit one — they are not part of the Save changes button.
-            The one worth adding first: a <span className="text-slate-300 font-mono">report_qualification</span> webhook to
-            <span className="text-slate-300 font-mono"> /api/leads/&#123;&#123;leadId&#125;&#125;/qualified</span>, so the agent reports
-            hot/warm/cold and hands the lead off by itself.
+            Tools are saved as soon as you add or change one. You do not need Save changes.
           </p>
         </div>
 

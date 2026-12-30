@@ -3,6 +3,7 @@ import { Voicemail } from 'lucide-react';
 import type { StepChannel, StepConditions, StepVoicemail } from '../../utils/journey';
 import { useVoicemailStatus } from '../../utils/voicemailApi';
 import { Select } from '../common/Select';
+import { stepConditionHint } from '../../utils/stepConditionHint';
 
 const select =
   'bg-slate-950 border border-slate-800 rounded-lg pl-2.5 pr-7 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed';
@@ -17,25 +18,31 @@ const select =
  * A pick-up needs no option of its own: when the lead talks to the AI, the
  * rest of the sequence is cancelled and the call's result decides what comes
  * next. The hint under the choice says so, because "what if they answer?" is
- * the first thing anyone building a sequence asks.
+ * the first thing anyone building a sequence asks. The hint also says what a
+ * reply by text does to this step, which differs for a text and a call
+ * (utils/stepConditionHint).
  */
 export const StepCondition: React.FC<{
+  /** This step: a text is "sent", a call is "placed", and a reply treats them differently. */
+  channel: StepChannel;
   previous: StepChannel;
   onlyIf?: StepConditions;
   onChange: (onlyIf: StepConditions | undefined) => void;
-}> = ({ previous, onlyIf, onChange }) => {
+  /** False when the office's AI does not answer texts: a reply then pauses the lead's outreach. */
+  aiAnswersTexts?: boolean | null;
+}> = ({ channel, previous, onlyIf, onChange, aiAnswersTexts }) => {
   const afterCall = previous === 'voice';
   const on = afterCall ? !!onlyIf?.lastCallMissed : !!onlyIf?.noReply;
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2 flex-wrap text-xs text-slate-300">
-        <span className="text-slate-400 w-12 shrink-0">Send</span>
+        <span className="text-slate-400 w-12 shrink-0">When</span>
         <Select
           value={on ? 'only' : 'always'}
           onChange={(e) =>
             onChange(e.target.value === 'only' ? (afterCall ? { lastCallMissed: true } : { noReply: true }) : undefined)
           }
-          aria-label="When this step is sent"
+          aria-label="When this step runs"
           className={select}
         >
           <option value="always">Every time</option>
@@ -43,13 +50,7 @@ export const StepCondition: React.FC<{
         </Select>
       </div>
       <p className="text-2xs text-slate-500 leading-relaxed sm:pl-14">
-        {afterCall
-          ? on
-            ? 'Sent only if they didn’t answer the call before.'
-            : 'If they answer, the AI talks to them and the steps stop there anyway.'
-          : on
-            ? 'Skipped if they replied to a text.'
-            : 'Sent even if they replied.'}
+        {stepConditionHint({ channel, previous, only: on, aiAnswersTexts })}
       </p>
     </div>
   );

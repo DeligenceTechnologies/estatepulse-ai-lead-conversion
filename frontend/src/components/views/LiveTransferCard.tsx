@@ -102,8 +102,8 @@ export const LiveTransferCard: React.FC = () => {
           time with an agent through your calendar, or sets a callback when booking isn&apos;t available.
         </p>
         <p className="text-[11px] text-slate-500 mt-1">
-          Agents opt in on Team (&ldquo;Live call transfers&rdquo;) with their phone number and the ZIP codes or cities they
-          cover. The transfer tool rides with &ldquo;Callbacks and outcomes&rdquo;, which must be on.
+          An agent takes transfers once &ldquo;Takes live transfers&rdquo; is ticked for them on the Team page, with their phone
+          number and the ZIP codes or cities they cover. &ldquo;Callbacks and outcomes&rdquo; above must be on.
         </p>
       </div>
 

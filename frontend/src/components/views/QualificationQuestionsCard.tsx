@@ -92,8 +92,7 @@ export const QualificationQuestionsCard: React.FC = () => {
         </h3>
         <p className="text-xs text-slate-400 mt-1">
           The AI asks these one at a time, in this order, on calls and in text chats. Answers are saved on the lead, so
-          the next call or chat only confirms what it already knows and asks what is still missing. Follow-up texts can
-          use {'{{nextQuestion}}'} for the first open question.
+          the next call or chat only confirms what it already knows and asks what is still missing.
         </p>
       </div>
 

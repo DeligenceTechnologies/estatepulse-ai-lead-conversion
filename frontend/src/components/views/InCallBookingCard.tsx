@@ -8,6 +8,7 @@ import {
   getInCallBooking,
   type InCallBookingStatus,
 } from '../../utils/inCallBookingApi';
+import { Link } from 'react-router-dom';
 import { Button } from '../common/Button';
 
 /**
@@ -54,12 +55,18 @@ export const InCallBookingCard: React.FC<{
   };
 
   // What must be true before it can be switched on, in the order to fix it.
-  const blocker = !status
+  // Calendly is connected, and reconnected, on the Integrations page (B1); Settings → Calendar only shows it.
+  const calendlyLink = (
+    <Link to="/integrations?integration=calendly" className="underline hover:text-amber-100">
+      Integrations page
+    </Link>
+  );
+  const blocker: React.ReactNode = !status
     ? null
     : !status.calendly.connected
-      ? 'Connect Calendly in Settings → Calendar first.'
+      ? <>Connect Calendly on the {calendlyLink} first.</>
       : !status.calendly.scopesOk
-        ? 'Calendly has not allowed booking for this office yet. Reconnect Calendly in Settings → Calendar; if this message stays, contact support.'
+        ? <>Calendly has not allowed booking for this office yet. Reconnect Calendly on the {calendlyLink}. If this message stays, contact support.</>
         : !status.telnyx.connected || !status.telnyx.hasAssistant
           ? 'Connect Telnyx and create your AI assistant first.'
           : status.eventTypes.length === 0
@@ -110,7 +117,7 @@ export const InCallBookingCard: React.FC<{
           {blocker ? (
             <p className="text-[11px] text-amber-300 flex items-start gap-1.5 leading-relaxed">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              {blocker}
+              <span>{blocker}</span>
             </p>
           ) : (
             <div className="text-xs">

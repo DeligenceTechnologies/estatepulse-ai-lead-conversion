@@ -234,8 +234,8 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
           Knowledge
         </h3>
         <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-          What your AI answers from, on calls and in texts. If a lead asks something that is not here, it says it will
-          check and have an agent confirm.
+          What the AI answers from, on calls and in texts. If a lead asks something that is not here, the AI says it will
+          check and have an agent confirm. Nobody is told about it, so look for open questions in the call summary or the chat.
         </p>
       </div>
 

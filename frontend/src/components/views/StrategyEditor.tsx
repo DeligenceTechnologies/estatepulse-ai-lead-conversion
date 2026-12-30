@@ -255,6 +255,7 @@ export const StrategyEditor: React.FC<{
               previous={steps[i - 1]?.channel}
               onlyIf={step.onlyIf}
               onOnlyIf={(onlyIf) => setStep(i, { onlyIf })}
+              aiAnswersTexts={aiAnswersTexts}
               voicemail={step.voicemail}
               onVoicemail={(voicemail) => setStep(i, { voicemail })}
               text={step.message || ''}
