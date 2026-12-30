@@ -6,11 +6,12 @@ import { BUSINESS_DETAILS_SAVED, getBusinessDetails, updateBusinessDetails, type
 import { displayNumber } from '../../utils/smsCompliance';
 import { Button } from '../common/Button';
 
+// Every grey example starts with "e.g." (C2): a bare address or email looked like a saved value.
 const FIELDS: { key: keyof BusinessDetails; label: string; placeholder: string; max: number; hint?: string }[] = [
-  { key: 'mailingAddress', label: 'Mailing address', placeholder: '100 King St W, Suite 500, Toronto ON M5X 1A9', max: 200, hint: 'A street address or PO box leads can write to.' },
-  { key: 'legalName', label: 'Legal business name', placeholder: 'Only if it differs from the name leads know', max: 120 },
-  { key: 'website', label: 'Website', placeholder: 'skylinerealty.ca', max: 120 },
-  { key: 'email', label: 'Email', placeholder: 'hello@skylinerealty.ca', max: 120 },
+  { key: 'mailingAddress', label: 'Mailing address', placeholder: 'e.g. 100 King St W, Suite 500, Toronto ON M5X 1A9', max: 200, hint: 'A street address or PO box leads can write to.' },
+  { key: 'legalName', label: 'Legal business name', placeholder: 'e.g. Your Company Realty Inc.', max: 120, hint: 'Only if it differs from the name leads know.' },
+  { key: 'website', label: 'Website', placeholder: 'e.g. yourcompany.com', max: 120 },
+  { key: 'email', label: 'Email', placeholder: 'e.g. hello@yourcompany.com', max: 120 },
 ];
 
 const EMPTY: BusinessDetails = { legalName: '', mailingAddress: '', email: '', website: '' };

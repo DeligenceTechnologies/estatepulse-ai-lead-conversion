@@ -140,7 +140,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
                 value={area}
                 onChange={(e) => setArea(e.target.value.replace(/\D/g, '').slice(0, 3))}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (busy === null) void search(); } }}
-                placeholder={NUMBER_COUNTRIES.find((c) => c.code === country)?.example}
+                placeholder={`e.g. ${NUMBER_COUNTRIES.find((c) => c.code === country)?.example ?? '416'}`}
                 className="w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white focus:outline-none focus:border-emerald-500"
               />
             </div>

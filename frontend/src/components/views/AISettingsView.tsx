@@ -1159,7 +1159,7 @@ export const AISettingsView: React.FC = () => {
                 type="tel"
                 value={fallbackDestination}
                 onChange={(e) => setFallbackDestination(e.target.value)}
-                placeholder="+15125550147"
+                placeholder="e.g. +1 512 555 0147"
                 onBlur={() => setFallbackTouched(true)}
                 aria-invalid={fallbackTouched && fallbackDestinationError(fallbackDestination) ? true : undefined}
                 className={`w-full bg-slate-950 border rounded-xl px-3.5 py-2 text-white font-mono focus:outline-none focus:border-emerald-500 ${
