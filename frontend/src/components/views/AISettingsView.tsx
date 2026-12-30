@@ -31,6 +31,7 @@ import { toast } from 'react-toastify';
 import { confirmToast } from '../../lib/toast';
 import { TelnyxConnectModal } from '../integrations/TelnyxCard';
 import { ProviderConnect } from '../integrations/ProviderConnect';
+import { MessagingWebhookNotice } from '../integrations/MessagingWebhookNotice';
 
 /** The tone added to the prompt on save; read back from the live agent's instructions. */
 type Tone = 'Conversational' | 'Professional' | 'Friendly' | 'Concise';
@@ -82,7 +83,7 @@ import { PageLoader } from '../common/PageLoader';
 import { formatDate } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
 import { toE164 } from '../../lib/validation';
-import { messageFor } from '../../lib/api';
+import { messageFor, errorText } from '../../lib/api';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useAuth } from '../../context/AuthContext';
 import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
@@ -189,7 +190,7 @@ export const AISettingsView: React.FC = () => {
     attachAssistant(id)
       .then(refreshStatus)
       .catch((e: any) => {
-        toast.error(e?.message || 'Could not switch the AI agent.');
+        toast.error(errorText(e, 'Could not switch the AI agent.'));
         return refreshStatus();
       })
       .finally(() => setSwitching(false));
@@ -381,7 +382,7 @@ export const AISettingsView: React.FC = () => {
       syncSection(SMS_SECTION, true);
       toast.success(s.enabled ? 'The agent now answers texts from leads.' : 'Texts from leads now go to a person.');
     } catch (e: any) {
-      toast.error(e?.message || 'Could not change who answers texts.');
+      toast.error(errorText(e, 'Could not change who answers texts.'));
     } finally {
       setSmsBusy(false);
     }
@@ -527,7 +528,7 @@ export const AISettingsView: React.FC = () => {
       setSavedRest({ ...sentRest, ...(smsEnabled ? {} : { dynamicVarsWebhook: variablesUrl }) });
       toast.success('Call Assistant settings saved');
     } catch (err: any) {
-      toast.error(err.message || "Couldn't save your Call Assistant settings. Please try again.");
+      toast.error(errorText(err, "Couldn't save your Call Assistant settings."));
     } finally {
       setDeploying(false);
     }
@@ -573,7 +574,7 @@ export const AISettingsView: React.FC = () => {
       setTools(a.tools || []);
       toast.success('Tool removed.');
     } catch (e: any) {
-      toast.error(e?.message || 'Could not remove the tool.');
+      toast.error(errorText(e, 'Could not remove the tool.'));
     } finally {
       setToolBusy(false);
     }
@@ -714,6 +715,26 @@ export const AISettingsView: React.FC = () => {
       {/* Not set up yet: the Telnyx connection form right here, no extra click. Once the account and its
           assistant are in, it gives way to the agent settings below. */}
       {status && !(status.connected && status.hasAssistant) && <ProviderConnect status={status} onChange={refreshStatus} />}
+      {/* A line saved before the public key was required: every incoming text is ignored as unverified (QA Q1). */}
+      {status?.connected && !status.hasPublicKey && (
+        <div role="alert" data-testid="public-key-missing" className="bg-amber-500/10 border border-amber-500/40 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 shrink-0" /> Replies and STOP texts are being ignored
+            </p>
+            <p className="text-2xs text-slate-300 leading-relaxed mt-0.5">
+              This phone line has no Telnyx public key saved, so RealtyVA cannot check that an incoming text really comes from Telnyx and drops it. Copy the key from Telnyx → Account Settings → API Keys → Public Key and save it here.
+            </p>
+          </div>
+          <Button size="sm" onClick={() => setTelnyxOpen(true)}>
+            Add the public key
+          </Button>
+        </div>
+      )}
+      {/* Not only behind Manage: an office that connected months ago has to see that replies and STOP are lost. */}
+      {status?.connected && status.hasAssistant && status.hasMessaging && (
+        <MessagingWebhookNotice watch={`${status.accountId}:${status.fromNumber}:${status.messagingProfileId}`} />
+      )}
 
       {/* Not a <form>: the cards on these tabs save on their own, and Enter in any of their
           fields must not deploy the whole agent. Save changes is the only way to deploy. */}

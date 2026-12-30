@@ -172,6 +172,19 @@ describe('EngineService strategy', () => {
     expect(s.prisma.lead.update).not.toHaveBeenCalled();
   });
 
+  it.each(['Hi {Foo}', 'Hi {{nope}}, this is {{brokerage}}'])('a first text saved with a placeholder that cannot be filled in is never sent: "%s" (QA M-8)', async (message) => {
+    const s = setup([sms('s1', 0, message), sms('s2', 5, 'Hi {{firstName}}, a second text')]);
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    const skipped = (s.prisma.leadEvent.create.mock.calls as any[]).filter((c) => c[0].data.type === 'step_skipped');
+    expect(skipped.map((c) => c[0].data.reason)).toEqual([expect.stringContaining('cannot be filled in')]);
+    // The run goes on: the next text, which is fine, is still sent.
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(s.texts()).toHaveLength(1);
+    expect(s.texts()[0]).not.toMatch(/[{}]/);
+  });
+
   it('an office that texts only with consent on record: a lead without it gets no text, says why, and a person is asked once', async () => {
     const s = setup(SCREENSHOT, { consent: { sms: 'recorded', voice: 'any' } });
     s.prisma.lead.findUnique.mockResolvedValue({ ...s.lead, consentStatus: 'pending' });
@@ -666,6 +679,25 @@ describe('EngineService safety and recovery', () => {
   it('looks at the lead once more right before sending: a pause that came in meanwhile stops the text', async () => {
     const s = setup([sms('s1', 0)]);
     s.prisma.lead.findUnique.mockResolvedValueOnce({ ...s.lead }).mockResolvedValueOnce({ ...s.lead, automationPaused: true });
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+  });
+
+  it('a lead put in Needs review while its outreach runs gets nothing more until it is approved (M-9)', async () => {
+    const s = setup([sms('s1', 0)]);
+    s.prisma.lead.findUnique.mockResolvedValueOnce({ ...s.lead }).mockResolvedValueOnce({ ...s.lead, needsReview: true } as never);
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    expect(s.queue.enqueue).not.toHaveBeenCalled();
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+  });
+
+  it('outreach never starts on a lead waiting in Needs review (M-9)', async () => {
+    const s = setup([sms('s1', 0)]);
+    Object.assign(s.lead, { needsReview: true });
     await s.engine.enroll(ORG, LEAD);
     await vi.advanceTimersByTimeAsync(0);
     expect(s.texts()).toEqual([]);

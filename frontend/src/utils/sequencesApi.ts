@@ -274,19 +274,28 @@ export interface MatchingLeads {
   total: number;
   /** At most this many start in one go. */
   cap: number;
+  /** Only when asked for (the launch dialog): the leads behind `total`, the first `cap` of them. */
+  leads?: MatchingLead[];
 }
 
-export const matchingLeads = (triggers: EnrollTrigger[], sequenceId?: string | null): Promise<MatchingLeads> => {
+export interface MatchingLead {
+  id: string;
+  name: string;
+  phone: string | null;
+}
+
+export const matchingLeads = (triggers: EnrollTrigger[], sequenceId?: string | null, withLeads = false): Promise<MatchingLeads> => {
   const q = new URLSearchParams();
   if (triggers.length) q.set('triggers', triggers.join(','));
   if (sequenceId) q.set('sequenceId', sequenceId);
+  if (withLeads) q.set('withLeads', 'true');
   const qs = q.toString();
   return apiFetch<MatchingLeads>(`/v1/sequences/matching${qs ? `?${qs}` : ''}`, { auth: true });
 };
 
 /** "Also start the leads that match today": every lead in the sequence's categories now, from its first step. */
-export const startMatchingLeads = (id: string): Promise<{ matched: number; enrolled: number }> =>
-  apiFetch(`/v1/sequences/${id}/enroll`, { method: 'POST', body: { matching: true }, auth: true });
+export const startMatchingLeads = (id: string, onlyLeadIds?: string[]): Promise<{ matched: number; enrolled: number }> =>
+  apiFetch(`/v1/sequences/${id}/enroll`, { method: 'POST', body: { matching: true, ...(onlyLeadIds ? { onlyLeadIds } : {}) }, auth: true });
 
 /** Leads already in a sequence whose next step moved to its new day when the steps were saved; `now` of them get it at the next allowed time, its new day having passed. */
 export interface Rescheduled {
@@ -411,7 +420,8 @@ export type EnrollSkipReason =
   | 'consent_revoked'
   | 'outcome_status'
   | 'number_not_allowed'
-  | 'no_phone';
+  | 'no_phone'
+  | 'needs_review';
 
 export interface EnrollResult {
   matched: number;
@@ -435,6 +445,7 @@ const SKIP_TEXT: Record<EnrollSkipReason, string> = {
   outcome_status: 'they already have a result (booked, hot, closed…)',
   number_not_allowed: "the AI doesn't contact their number's country. Add it in Call Assistant → Countries the AI Contacts, then try again",
   no_phone: 'they have no phone number',
+  needs_review: 'they are waiting for a decision in Leads → Needs review. Approve them there first',
 };
 
 /** The toast after adding one lead to a sequence by hand, in plain words. */

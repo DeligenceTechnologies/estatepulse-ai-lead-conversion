@@ -77,7 +77,11 @@ const Row: React.FC<{
   const resume = () =>
     run('resume', async () => {
       const r = await customWebhookApi.resume(w.id);
-      if (r.released > 0) toast.success(`Resumed. ${r.released} waiting deliver${r.released === 1 ? 'y is' : 'ies are'} being processed.`);
+      // The server waits a moment for the held deliveries, so most of the time they are already done here.
+      const many = r.released !== 1;
+      if (r.released > 0 && r.counts.held === 0) toast.success(`Resumed. The ${r.released} waiting deliver${many ? 'ies were' : 'y was'} processed.`);
+      else if (r.released > 0) toast.success(`Resumed. ${r.released} waiting deliver${many ? 'ies are' : 'y is'} being processed. This can take a minute.`);
+      else toast.success('Resumed. New deliveries are processed as they arrive.');
       onChanged(r);
     });
   const retry = () =>

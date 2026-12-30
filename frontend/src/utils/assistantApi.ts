@@ -487,3 +487,25 @@ export const pauseLeadOutreach = (id: string, reason?: string) =>
   apiFetch<{ paused: true; sequences: number }>(`/leads/${id}/outreach/pause`, { method: 'POST', auth: true, body: reason ? { reason } : {} });
 export const resumeLeadOutreach = (id: string) =>
   apiFetch<{ strategy: string; sequences: number; textBackRestored: boolean }>(`/leads/${id}/outreach/resume`, { method: 'POST', auth: true });
+
+// ---- Messaging profile: where the number's replies go (QA M-2) ----
+export type WebhookState = 'ours' | 'none' | 'elsewhere' | 'unknown';
+export interface MessagingProfileOption {
+  id: string;
+  name: string;
+  webhook: WebhookState;
+}
+export interface MessagingWebhookCheck {
+  state: WebhookState;
+  profileId: string;
+  profileName: string;
+  expectedUrl: string;
+  currentHost: string;
+}
+/** The account's messaging profiles, for a key that may not be saved yet, and the one the number is on. */
+export const lookupMessagingProfiles = (body: { apiKey?: string; fromNumber?: string }) =>
+  apiFetch<{ profiles: MessagingProfileOption[]; numberProfileId: string }>('/telnyx/messaging-profiles/lookup', { method: 'POST', body, auth: true });
+export const getMessagingWebhook = () => apiFetch<MessagingWebhookCheck>('/telnyx/messaging-webhook', { auth: true });
+/** `replace` = the user agreed to replace the address another system uses now. */
+export const pointMessagingWebhook = (replace: boolean) =>
+  apiFetch<MessagingWebhookCheck>('/telnyx/messaging-webhook', { method: 'POST', body: { replace }, auth: true });

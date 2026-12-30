@@ -116,8 +116,8 @@ export const StartOutreachModal: React.FC<{
             ? 'This lead is saved and has not been contacted yet.'
             : 'These leads are saved and have not been contacted yet.'
           : count === 1
-            ? 'This lead is saved and has not been contacted yet. Choose when the AI should start calling it.'
-            : 'These leads are saved and have not been contacted yet. Choose when the AI should start calling them.'
+            ? 'This lead is saved and has not been contacted yet. Choose when its outreach (texts and AI calls) starts.'
+            : 'These leads are saved and have not been contacted yet. Choose when their outreach (texts and AI calls) starts.'
       }
       onClose={busy ? () => undefined : onClose}
     >
@@ -141,8 +141,8 @@ export const StartOutreachModal: React.FC<{
             <div className="text-xs font-bold text-slate-200 mb-1.5">Before you start</div>
             <ul className="text-2xs text-slate-300 space-y-1.5 list-none">
               {preview.ready > 0
-                ? line(<CheckCircle2 className="text-emerald-400" />, `${leads(preview.ready)} will be called.`)
-                : line(<Ban className="text-rose-400" />, count === 1 ? 'This lead cannot be called yet:' : 'None of these leads can be called yet:')}
+                ? line(<CheckCircle2 className="text-emerald-400" />, `${leads(preview.ready)} will be contacted.`)
+                : line(<Ban className="text-rose-400" />, count === 1 ? 'This lead cannot be contacted yet:' : 'None of these leads can be contacted yet:')}
               {preview.skipped.noPhone > 0 &&
                 line(
                   <Ban className="text-slate-400" />,
@@ -200,7 +200,8 @@ export const StartOutreachModal: React.FC<{
                 <Link to={pathForView('ai_settings')} className="underline underline-offset-2" onClick={onClose}>
                   Call Assistant
                 </Link>
-                {config ? ', or schedule the start for after it is connected.' : '.'}
+                {/* Only when there is someone to schedule: with nobody to start, the dialog has just Close (QA L-19). */}
+                {config && preview.ready > 0 ? ', or schedule the start for after it is connected.' : '.'}
               </span>
             </div>
           )}
@@ -243,7 +244,7 @@ export const StartOutreachModal: React.FC<{
                   Cancel
                 </Button>
                 <Button disabled={!canStart} loading={busy} onClick={() => void start()}>
-                  {mode === 'scheduled' ? `Schedule ${leads(preview.ready)}` : mode === 'now' ? `Call ${leads(preview.ready)} now` : 'Start outreach'}
+                  {mode === 'scheduled' ? `Schedule ${leads(preview.ready)}` : mode === 'now' ? `Start ${leads(preview.ready)} now` : 'Start outreach'}
                 </Button>
               </div>
             </div>

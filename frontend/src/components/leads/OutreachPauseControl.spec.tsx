@@ -21,7 +21,7 @@ describe('OutreachPauseControl', () => {
   });
 
   it('offers no pause when nothing would hold, and says why instead', () => {
-    const html = render(state({ canPause: false, note: 'No outreach is running to pause: the lead is appointment booked.' }));
+    const html = render(state({ canPause: false, note: 'Nothing to pause: the lead is appointment booked.' }));
     expect(html).not.toContain('Pause outreach');
     expect(html).toContain('the lead is appointment booked');
   });

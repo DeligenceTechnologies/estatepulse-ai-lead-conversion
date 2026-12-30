@@ -5,7 +5,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
 import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService, NO_SEQUENCE_REVIEW } from '@/followup/followup.service';
-import { skipDaysOf, unmetCondition } from '@/followup/journey';
+import { skipDaysOf, unfillablePlaceholders, unfillableSkipReason, unmetCondition } from '@/followup/journey';
 import { consentPolicyOf, consentRequired } from '@/compliance/outbound-gate';
 import { leadOrigin } from '@/compliance/consent-standing';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_WITHDRAWN, mayContact } from '@/lead/consent';
@@ -24,6 +24,7 @@ import { SmsConversationService } from './sms/sms-conversation.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { NO_NUMBER_HOLD, senderReadiness, type SenderBlock } from './sender-readiness';
 import { fillTemplate } from './template';
+import { reviewHolds } from '../lead/review-hold';
 import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 
 
@@ -211,7 +212,7 @@ export class EngineService implements OnModuleDestroy {
     if (this.isRunning(leadId)) return;
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId } });
     // A lead who withdrew consent is never started.
-    if (!lead || lead.dncStatus || lead.automationPaused || !mayContact(lead)) return;
+    if (!lead || lead.dncStatus || lead.automationPaused || reviewHolds(lead) || !mayContact(lead)) return;
     // Not claimed and not moved to "contacting": nobody has been contacted. The
     // watcher offers the lead again on every poll, so it starts by itself once a
     // number is connected.
@@ -302,9 +303,9 @@ export class EngineService implements OnModuleDestroy {
   private async resumeClaimed(orgId: string, leadId: string): Promise<boolean> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, orgId },
-      select: { firstContactAt: true, status: true, dncStatus: true, automationPaused: true, callbackAt: true, consentStatus: true },
+      select: { firstContactAt: true, status: true, dncStatus: true, automationPaused: true, needsReview: true, reviewReasons: true, callbackAt: true, consentStatus: true },
     });
-    if (!lead?.firstContactAt || lead.dncStatus || lead.automationPaused || !mayContact(lead) || !IN_STRATEGY_STATUSES.includes(lead.status)) return false;
+    if (!lead?.firstContactAt || lead.dncStatus || lead.automationPaused || reviewHolds(lead) || !mayContact(lead) || !IN_STRATEGY_STATUSES.includes(lead.status)) return false;
     if (callbackPending(lead)) return false;
 
     const since = lead.firstContactAt;
@@ -595,7 +596,8 @@ export class EngineService implements OnModuleDestroy {
     // Tried again after an error once its text or call had gone out: move on, never send it twice.
     if (e.sent.has(step.id)) return this.next(e, Date.now() + (e.queue[0] ? offsetMs(e.queue[0].after) : 0), office, guardrails);
     const lead = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
-    if (!lead || lead.dncStatus || lead.automationPaused || OUTCOME_STATUSES.includes(lead.status)) return this.stop(e);
+    // Needs review means no contact: the outreach stops here and starts again once the lead is approved.
+    if (!lead || lead.dncStatus || lead.automationPaused || reviewHolds(lead) || OUTCOME_STATUSES.includes(lead.status)) return this.stop(e);
     // Moved out of the strategy (to a follow-up, say) by something that could not stop this timer: a
     // person on another server, or a status written straight to the database. Its call is dropped the
     // same way (CallWorker.stillEnrolled).
@@ -736,7 +738,7 @@ export class EngineService implements OnModuleDestroy {
       // pause may have come in while the step was being decided.
       const fresh = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
       if (e.stopped) return;
-      if (!fresh || fresh.dncStatus || fresh.automationPaused || !mayContact(fresh) || OUTCOME_STATUSES.includes(fresh.status) || callbackPending(fresh)) return this.stop(e);
+      if (!fresh || fresh.dncStatus || fresh.automationPaused || reviewHolds(fresh) || !mayContact(fresh) || OUTCOME_STATUSES.includes(fresh.status) || callbackPending(fresh)) return this.stop(e);
       if (textBackPending(fresh)) return this.fireStep(e, step, office, guardrails, heldSince);
       if (step.channel === 'sms' && (await this.chatState(e)).replied) return this.fireStep(e, step, office, guardrails, heldSince);
       phone = fresh.phone;
@@ -744,6 +746,8 @@ export class EngineService implements OnModuleDestroy {
     }
 
     let blocked: { reason: string; review: string } | null = null;
+    let unfillable: string[] = [];
+    let variables: Record<string, string> | undefined;
     if (call.talked) {
       this.logger.log(`lead ${e.leadId}: step ${step.id} skipped — the lead already talked on the last call`);
       this.state.quietly({ ...event, type: 'step_skipped', reason: 'The lead already talked on the last call' });
@@ -757,8 +761,12 @@ export class EngineService implements OnModuleDestroy {
       e.sent.delete(step.id);
       this.state.quietly({ ...event, type: 'step_skipped', reason: blocked.reason });
       await this.followup.flagForPerson(e.leadId, blocked.review);
+    } else if (step.channel === 'sms' && (unfillable = unfillablePlaceholders(step.message ?? '', { ...(variables = await this.activity.leadVariables(e.orgId, e.leadId)), brokerage: office.brokerage })).length) {
+      // Saved before saving refused unknown placeholders: the text never goes out with one in it (QA M-8).
+      this.logger.warn(`lead ${e.leadId}: step ${step.id} not sent, its text has placeholders that cannot be filled in (${unfillable.join(', ')})`);
+      this.state.quietly({ ...event, type: 'step_skipped', reason: unfillableSkipReason(unfillable) });
     } else if (step.channel === 'sms') {
-      const variables = await this.activity.leadVariables(e.orgId, e.leadId);
+      variables ??= await this.activity.leadVariables(e.orgId, e.leadId);
       const text = fillTemplate(step.message ?? '', { ...variables, brokerage: office.brokerage });
       try {
         // One key per step of this run of the strategy (its start, firstContactAt, survives a restart): a step

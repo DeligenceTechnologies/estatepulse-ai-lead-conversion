@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { isQuietHours } from '@/common/utils/quiet-hours';
-import { DEFAULT_LIMITS, fitConditions, limitsOf, skipDaysOf, type StepConditions, type StepVoicemail } from '@/followup/journey';
+import { DEFAULT_LIMITS, badPlaceholderMessage, badPlaceholders, fitConditions, limitsOf, skipDaysOf, type StepConditions, type StepVoicemail } from '@/followup/journey';
 import { DEFAULT_CONSENT_POLICY, consentPolicyOf } from '@/compliance/outbound-gate';
 
 export interface StrategyStep {
@@ -57,7 +57,7 @@ export function defaultStrategy(): Strategy {
         channel: 'sms',
         action: 'send_sms',
         message:
-          "Hi {{firstName}}, thanks for reaching out to {{brokerage}}! Are you looking to buy in the next few months? Reply anytime, or I'll give you a quick call.",
+          "Hi {{firstName}}, this is {{brokerage}}. Are you looking to buy in the next few months? Reply anytime, or I'll give you a quick call.",
       },
       { id: 's2', after: { value: 1, unit: 'minutes' }, channel: 'voice', action: 'ai_call' },
       {
@@ -120,7 +120,14 @@ export class StrategyStoreService {
       const g = { ...current.guardrails, ...set.guardrails };
       next.guardrails = { ...g, limits: limitsOf(g.limits), skipDays: skipDaysOf(g.skipDays), consent: consentPolicyOf(g.consent) };
     }
-    if (set.steps) next.steps = set.steps.map((step, i, all) => cleanStep(step, all[i - 1]));
+    if (set.steps) {
+      // A placeholder we cannot fill in is dropped from the text, or sent as typed: refused, and named (QA M-8).
+      set.steps.forEach((step, i) => {
+        const bad = step.channel === 'sms' ? badPlaceholders(step.message ?? '') : [];
+        if (bad.length) throw new AppError('VALIDATION_ERROR', badPlaceholderMessage(i + 1, bad));
+      });
+      next.steps = set.steps.map((step, i, all) => cleanStep(step, all[i - 1]));
+    }
     const outreachStrategy = next as unknown as Prisma.InputJsonObject;
     await this.prisma.organizationSetting.upsert({
       where: { orgId },

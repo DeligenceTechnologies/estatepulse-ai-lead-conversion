@@ -5,8 +5,9 @@ import { AppError } from '@/common/errors/app-error';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
 import { AssistantService } from './assistant.service';
-import { AttachAssistantDto, CallCapacityDto, CreateAssistantDto, NumbersLookupDto, PhoneNumberDto, ReconnectDto, RenameAccountDto, TelnyxCredentialsDto } from './dto/telnyx.dto';
+import { AttachAssistantDto, CallCapacityDto, CreateAssistantDto, MessagingProfilesLookupDto, NumbersLookupDto, PointMessagingWebhookDto, PhoneNumberDto, ReconnectDto, RenameAccountDto, TelnyxCredentialsDto } from './dto/telnyx.dto';
 import { CallCapacityService } from './calls/call-capacity.service';
+import { MessagingWebhookService } from './messaging-webhook.service';
 import { NumbersService } from './numbers.service';
 import { normalizePhone } from './phone';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
@@ -20,6 +21,7 @@ export class TelnyxController {
     private readonly assistant: AssistantService,
     private readonly numbers: NumbersService,
     private readonly capacity: CallCapacityService,
+    private readonly messagingWebhook: MessagingWebhookService,
   ) {}
 
   @Get('status')
@@ -32,9 +34,38 @@ export class TelnyxController {
   @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async saveCredentials(@CurrentAuth() auth: AuthContext, @Body() body: TelnyxCredentialsDto) {
     const current = await this.creds.getCreds(auth.organizationId);
-    await this.creds.saveCreds(auth.organizationId, await this.validated(body, current));
+    await this.creds.saveCreds(auth.organizationId, await this.validated(auth.organizationId, body, current));
     void this.capacity.pushToTelnyx(auth.organizationId);
     return this.creds.publicStatus(auth.organizationId);
+  }
+
+  /**
+   * The account's messaging profiles by name, for the list in Advanced settings. With a key that is
+   * not saved yet, the profiles of that key's account; the number tells which one it sits on.
+   */
+  @Post('messaging-profiles/lookup')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
+  async messagingProfiles(@CurrentAuth() auth: AuthContext, @Body() body: MessagingProfilesLookupDto) {
+    const current = await this.creds.getCreds(auth.organizationId);
+    const apiKey = body.apiKey || current?.apiKey || '';
+    const fromNumber = normalizePhone(body.fromNumber || current?.fromNumber || '');
+    return apiKey ? this.messagingWebhook.profiles(apiKey, fromNumber) : { profiles: [], numberProfileId: '' };
+  }
+
+  /** Whether replies and STOP texts to the connected number reach this app (QA M-2). Reads only. */
+  @Get('messaging-webhook')
+  @RequirePermissions(PERMISSIONS.INTEGRATION_VIEW)
+  messagingWebhookCheck(@CurrentAuth() auth: AuthContext) {
+    return this.messagingWebhook.check(auth.organizationId);
+  }
+
+  /** Sends the number's replies to this app. Another system's address is replaced only with `replace: true`. */
+  @Post('messaging-webhook')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
+  pointMessagingWebhook(@CurrentAuth() auth: AuthContext, @Body() body: PointMessagingWebhookDto) {
+    return this.messagingWebhook.pointHere(auth.organizationId, body.replace === true);
   }
 
   @Get('accounts')
@@ -47,7 +78,7 @@ export class TelnyxController {
   @RequirePermissions(PERMISSIONS.INTEGRATION_CONNECT)
   async addAccount(@CurrentAuth() auth: AuthContext, @Body() body: TelnyxCredentialsDto) {
     if (!body.apiKey) throw new AppError('VALIDATION_ERROR', 'A Telnyx API key is required to add an account.');
-    await this.creds.createAccount(auth.organizationId, await this.validated(body, null));
+    await this.creds.createAccount(auth.organizationId, await this.validated(auth.organizationId, body, null));
     void this.capacity.pushToTelnyx(auth.organizationId);
     return this.creds.publicStatus(auth.organizationId);
   }
@@ -189,7 +220,7 @@ export class TelnyxController {
   }
 
   /** Checks what calls need before saving: a key, the webhook public key, an E.164 from-number and a Call Control application. */
-  private async validated(body: TelnyxCredentialsDto, current: TelnyxCreds | null): Promise<Partial<TelnyxCreds>> {
+  private async validated(orgId: string, body: TelnyxCredentialsDto, current: TelnyxCreds | null): Promise<Partial<TelnyxCreds>> {
     const apiKey = body.apiKey || current?.apiKey || '';
     if (!apiKey) throw new AppError('VALIDATION_ERROR', 'A Telnyx API key is required.');
     // Without it every webhook that account sends is unverifiable, and unverified events are dropped.
@@ -209,6 +240,8 @@ export class TelnyxController {
     if (!(await this.numbers.ownsNumber(apiKey, fromNumber))) {
       throw new AppError('VALIDATION_ERROR', 'That number is not on the Telnyx account this API key belongs to. Pick one of your own numbers, or buy it in Telnyx first.');
     }
+    // Before anything is changed at Telnyx: a number another office uses is refused outright (M-1).
+    await this.creds.assertNumberFree(orgId, fromNumber);
     const connectionId = body.connectionId || (await this.creds.findCallControlApp(apiKey));
     if (!connectionId) {
       throw new AppError(
@@ -216,10 +249,13 @@ export class TelnyxController {
         'No Call Control Application found on your Telnyx account. Create one in Telnyx → Voice → Call Control → Applications (with a webhook URL), then connect again.',
       );
     }
+    // Never silently moved to another profile: replies and STOPs follow the profile's webhook.
+    const messaging = await this.creds.resolveMessagingProfile(apiKey, fromNumber, body.messagingProfileId || undefined);
+    if (messaging.id && messaging.move) await this.creds.applyMessagingProfile(apiKey, fromNumber, messaging.numberId, messaging.id);
     return {
       connectionId,
       fromNumber,
-      messagingProfileId: body.messagingProfileId || (await this.creds.findMessagingProfile(apiKey, fromNumber)),
+      messagingProfileId: messaging.id,
       ...(body.apiKey ? { apiKey: body.apiKey } : {}),
       publicKey,
       ...(body.label !== undefined ? { label: body.label } : {}),

@@ -175,7 +175,7 @@ export const STRATEGY_PRESETS: StrategyPreset[] = [
         channel: 'sms',
         action: 'send_sms',
         after: { value: 0, unit: 'minutes' },
-        message: "Hi {{firstName}}, thanks for reaching out to {{brokerage}}! Are you looking to buy in the next few months? Reply anytime, or I'll give you a quick call.",
+        message: "Hi {{firstName}}, this is {{brokerage}}. Are you looking to buy in the next few months? Reply anytime, or I'll give you a quick call.",
       },
       { id: id(), channel: 'voice', action: 'ai_call', after: { value: 5, unit: 'minutes' }, voicemail: 'skip' },
       {
@@ -232,7 +232,7 @@ export const STRATEGY_PRESETS: StrategyPreset[] = [
         channel: 'sms',
         action: 'send_sms',
         after: { value: 0, unit: 'minutes' },
-        message: 'Hi {{firstName}}, thanks for reaching out to {{brokerage}}! Are you looking to buy soon? Reply here anytime.',
+        message: 'Hi {{firstName}}, this is {{brokerage}}. Are you looking to buy soon? Reply here anytime.',
       },
       {
         id: id(),

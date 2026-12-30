@@ -81,6 +81,18 @@ describe('drafts and launching', () => {
     expect(s.tx.sequence.update).not.toHaveBeenCalled();
   });
 
+  it('a draft saved with an unknown placeholder before saving refused them cannot be launched, and the step is named (QA M-8)', async () => {
+    const old = { id: 'st-1', stepOrder: 1, delayMinutes: 0, actionType: 'sms', messageTemplate: 'Hi {Foo}, still looking?' } as unknown as SequenceStep;
+    const s = setup({ status: SequenceStatus.inactive, steps: [old] });
+    const error = await s.svc.updateSequence('org-1', 'seq-1', { status: SequenceStatus.active }).catch((e) => e);
+    expect(error.message).toContain('Step 1');
+    expect(error.message).toContain('{Foo}');
+    expect(s.tx.sequence.update).not.toHaveBeenCalled();
+    // It can still be renamed while it is off, so the owner is not locked out of it.
+    await s.svc.updateSequence('org-1', 'seq-1', { description: 'x' });
+    expect(s.tx.sequence.update).toHaveBeenCalledOnce();
+  });
+
   it('a draft may lose its last step; a live sequence may not', async () => {
     const draft = setup({ status: SequenceStatus.inactive, steps: [text] });
     await draft.svc.replaceSteps('org-1', 'seq-1', { steps: [] });
@@ -165,6 +177,7 @@ describe('leads that match now', () => {
   it('counts each category, and the asked ones together once each', async () => {
     const count = vi.fn(async () => 3);
     const svc = new FollowupService({ lead: { count } } as any, {} as any, {} as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     const result = await svc.matchingLeads('org-1', { triggers: [SequenceTrigger.qualified_warm, SequenceTrigger.qualified_cold] });
     expect(result.byTrigger.qualified_warm).toBe(3);
     expect(result.byTrigger.qualified_hot).toBe(0);
@@ -204,6 +217,7 @@ describe('leads that match now', () => {
     };
     const state = { moveMany: vi.fn(async () => undefined) };
     const svc = new FollowupService(prisma as any, {} as any, state as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
     const result = await svc.enrollLeads('org-1', 'seq-1', { matching: true }, 'user-1');
     expect(result.enrolled).toBe(1);
@@ -219,6 +233,46 @@ describe('leads that match now', () => {
     });
   });
 
+  it('names the leads behind the total when the launch dialog asks, in the order they would start (QA M-10)', async () => {
+    const findMany = vi.fn(async () => [
+      { id: 'l1', firstName: 'Sam', lastName: 'Lee', phone: '+13125550100' },
+      { id: 'l2', firstName: null, lastName: null, phone: null },
+    ]);
+    const svc = new FollowupService({ lead: { count: vi.fn(async () => 2), findMany } } as any, {} as any, {} as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
+    const plain = await svc.matchingLeads('org-1', { triggers: [SequenceTrigger.qualified_warm] });
+    expect(plain).not.toHaveProperty('leads');
+    expect(findMany).not.toHaveBeenCalled();
+    const named = await svc.matchingLeads('org-1', { triggers: [SequenceTrigger.qualified_warm], withLeads: true }, { assignedToUserId: 'me' } as never);
+    expect(named.leads).toEqual([
+      { id: 'l1', name: 'Sam Lee', phone: '+13125550100' },
+      { id: 'l2', name: 'Unknown lead', phone: null },
+    ]);
+    const args = (findMany.mock.calls[0] as unknown as [{ where: { AND: object[] }; orderBy: object; take: number }])[0];
+    // Only what the caller may see, newest first, at most the cap: the same pick as enrollLeads.
+    expect(args.where.AND[1]).toEqual({ assignedToUserId: 'me' });
+    expect(args.orderBy).toEqual({ createdAt: 'desc' });
+    expect(args.take).toBe(500);
+  });
+
+  it('with the dialog\'s list, only the leads left ticked start, and only if they still match (QA M-10)', async () => {
+    const prisma = {
+      sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [SequenceTrigger.qualified_warm], steps: [text] })) },
+      lead: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    };
+    const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
+    await svc.enrollLeads('org-1', 'seq-1', { matching: true, onlyLeadIds: ['l1'], dryRun: true }, 'user-1');
+    const picked = (prisma.lead.findMany.mock.calls[0] as unknown as [{ where: { AND: [{ AND: [{ AND: object[] }, object] }, object] } }])[0].where.AND[0];
+    expect(picked.AND[0].AND[1]).toEqual({ OR: [{ followUpReason: 'not_ready', temperature: 'warm' }] });
+    expect(picked.AND[1]).toEqual({ id: { in: ['l1'] } });
+    expect(errorsOf(EnrollLeadsDto, { matching: true, onlyLeadIds: ['3f0c1c1e-8a53-4d0e-9d0a-0d2b1a8c7e11'] })).toHaveLength(0);
+    expect(errorsOf(EnrollLeadsDto, { matching: true, onlyLeadIds: ['not-an-id'] }).length).toBeGreaterThan(0);
+    const q = plainToInstance(MatchingLeadsQueryDto, { triggers: 'qualified_warm', withLeads: 'true' });
+    expect(validateSync(q)).toHaveLength(0);
+    expect(q.withLeads).toBe(true);
+  });
+
   it('does not add a lead that already reached a result (booked, hot, not interested...), and says so', async () => {
     const prisma = {
       sequence: { findFirst: vi.fn(async () => ({ id: 'seq-1', code: 'WARM', status: 'active', triggers: [SequenceTrigger.qualified_warm], steps: [text] })) },
@@ -229,6 +283,7 @@ describe('leads that match now', () => {
       sequenceEnrollment: { createManyAndReturn: vi.fn() },
     };
     const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
     const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
     expect(result.enrolled).toBe(0);
@@ -257,6 +312,7 @@ describe('leads that match now', () => {
       $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(prisma)),
     };
     const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     vi.spyOn(svc, 'dueAt').mockResolvedValue(due);
     const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
     expect(result).toMatchObject({ enrolled: 1, paused: 1 });
@@ -275,6 +331,7 @@ describe('leads that match now', () => {
       sequenceEnrollment: { createManyAndReturn: vi.fn() },
     };
     const svc = new FollowupService(prisma as any, {} as any, { moveMany: vi.fn() } as any);
+    (svc as any).noteOnlyLeadIds = async () => [];
     vi.spyOn(svc, 'dueAt').mockResolvedValue(new Date());
     const result = await svc.enrollLeads('org-1', 'seq-1', { leadIds: ['l1'] }, 'user-1');
     expect(result.enrolled).toBe(0);

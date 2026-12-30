@@ -201,7 +201,7 @@ export const OutreachPauseControl: React.FC<Props> = ({ leadId, state, onChanged
 /** Shown in place of the button when pausing or resuming would change nothing. */
 export const OutreachIdleNote: React.FC<{ note: string | null }> = ({ note }) =>
   note ? (
-    <span className="self-center text-xs text-slate-500 max-w-[22rem] truncate" title={note}>
+    <span className="self-center text-xs text-slate-500 max-w-[22rem] break-words">
       {note}
     </span>
   ) : null;

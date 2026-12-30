@@ -1,3 +1,4 @@
+import { reviewHolds } from '../lead/review-hold';
 import { ConsentStatus, LeadStatus } from '@prisma/client';
 import { OUTCOME_STATUSES } from '@/lead/lead-status';
 import { DEFAULT_CASL_POLICY, caslPolicyOf, type CaslPolicy, type LeadOrigin } from './consent-standing';
@@ -65,6 +66,10 @@ export interface OutboundFacts {
   dncStatus: boolean;
   consentStatus: ConsentStatus;
   automationPaused: boolean;
+  /** The lead is waiting in Needs review: nothing automated contacts it until a person approves it. */
+  needsReview?: boolean;
+  /** With needsReview: a lead listed only with notes (review-hold.ts) is not held. */
+  reviewReasons?: readonly string[] | null;
   mergedIntoId: string | null;
   /** The phone is on the office's suppression list (it opted out on another lead's record). */
   suppressed: boolean;
@@ -83,12 +88,16 @@ export type GateCode =
   | 'consent_not_recorded'
   | 'appointment_booked'
   | 'paused'
+  | 'needs_review'
   | `lead_${LeadStatus}`;
 
 export type GateVerdict = { ok: true } | { ok: false; action: GateAction; code: GateCode; reason: string };
 
 /** Statuses a callback still goes ahead in: a hot lead (or one that asked for a meeting) was promised it. */
 const CALLBACK_KEEPS: LeadStatus[] = [LeadStatus.interested, LeadStatus.appointment_requested];
+
+/** Said in the lead's history while a step or call waits for the review. */
+export const NEEDS_REVIEW_HOLD = 'Waiting in Needs review: not texted or called until someone approves the lead';
 
 export function outboundGate(lead: OutboundFacts, opts: { channel: OutboundChannel; purpose: OutboundPurpose; policy?: ConsentPolicy }): GateVerdict {
   const no = (action: GateAction, code: GateCode, reason: string): GateVerdict => ({ ok: false, action, code, reason });
@@ -107,5 +116,8 @@ export function outboundGate(lead: OutboundFacts, opts: { channel: OutboundChann
   if (ended.includes(lead.status)) return no('end', `lead_${lead.status}`, `The lead's status is ${lead.status.replace(/_/g, ' ')}`);
   if (lead.meetingAhead) return no('end', 'appointment_booked', 'A meeting with the lead is on the calendar');
   if (lead.automationPaused) return no('pause', 'paused', 'Outreach is paused for this lead');
+  // Needs review means no contact (product decision 2026-12-29, QA M-9): held, and looked at again, so an
+  // approval lets it go. A callback the lead asked for is theirs to get and is not held by a flag.
+  if (reviewHolds(lead) && opts.purpose !== 'callback') return no('hold', 'needs_review', NEEDS_REVIEW_HOLD);
   return { ok: true };
 }

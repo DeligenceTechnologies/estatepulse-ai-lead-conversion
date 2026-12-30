@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'react-toastify';
 import { AlertTriangle, ArrowLeft, Pencil } from 'lucide-react';
@@ -404,7 +404,7 @@ const Builder: React.FC<{
       const ok = st.savable && (await save());
       if (!ok) {
         const why = errorRef.current ?? firstStepIssue(st.steps)?.message;
-        if (!(await confirmToast(`Your last changes aren’t saved${why ? `: ${why}` : ''}. Leave anyway?`, 'Leave'))) return;
+        if (!(await confirmToast(`Your last changes aren’t saved${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}. Leave anyway?`, 'Leave'))) return;
       }
     }
     finish();
@@ -505,7 +505,9 @@ const Builder: React.FC<{
   };
 
   // ------------------------------------------------------------ launching
-  const launch = async (includeToday: boolean) => {
+  // The leads the launch dialog lists: the ones in the categories picked on screen, as they are saved at launch.
+  const loadMatchingLeads = useCallback(async () => (await matchingLeads(triggers, idRef.current ?? serverId, true)).leads ?? [], [triggersKey, serverId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const launch = async (includeToday: boolean, onlyLeadIds?: string[]) => {
     setLaunching(true);
     try {
       if (!(await save(true)) || !idRef.current) {
@@ -519,7 +521,7 @@ const Builder: React.FC<{
       let note = 'New leads will start automatically.';
       if (includeToday) {
         try {
-          const { enrolled } = await startMatchingLeads(id);
+          const { enrolled } = await startMatchingLeads(id, onlyLeadIds);
           note = enrolled ? `${enrolled} ${enrolled === 1 ? 'lead starts' : 'leads start'} today.` : 'No lead matched today; new leads will start automatically.';
         } catch (e) {
           toast.error(`It’s live, but today’s leads couldn’t be started. ${messageFor(e)}`);
@@ -736,6 +738,7 @@ const Builder: React.FC<{
                     const card = (
                       <StepCard
                         step={s}
+                        number={i + 1}
                         prev={ordered[i - 1]}
                         open={open === s.key}
                         problem={checked || touched.has(s.key) || open === s.key ? stepIssueShown(ordered, i, touched.has(s.key) || checked) : null}
@@ -859,7 +862,8 @@ const Builder: React.FC<{
           notice={launchNotice}
           launching={launching}
           onCancel={() => setLaunchOpen(false)}
-          onLaunch={(includeToday) => void launch(includeToday)}
+          loadLeads={loadMatchingLeads}
+          onLaunch={(includeToday, onlyLeadIds) => void launch(includeToday, onlyLeadIds)}
         />
       )}
     </>

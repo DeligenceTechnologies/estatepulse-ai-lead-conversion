@@ -121,6 +121,8 @@ export class NumbersService {
    */
   async assignNumber(orgId: string, phoneNumber: string) {
     const c = await this.requireCreds(orgId);
+    // Checked first: re-pointing a number another office uses would take its calls away from them (M-1).
+    await this.creds.assertNumberFree(orgId, phoneNumber);
     let id: string | null = null;
     for (let i = 0; i < 5 && !id; i += 1) {
       id = await this.findNumberId(c.apiKey, phoneNumber);
@@ -139,13 +141,22 @@ export class NumbersService {
       }
     }
     let textingWarning: string | null = null;
-    if (c.messagingProfileId) {
+    // A number that already sits on a messaging profile stays there and the connection follows it:
+    // moving it would send its replies and STOPs to another profile's webhook without anyone asking.
+    const onNumber = (await this.creds.numberMessaging(c.apiKey, phoneNumber))?.profileId ?? '';
+    let messagingProfileId = c.messagingProfileId;
+    if (onNumber) messagingProfileId = onNumber;
+    else if (c.messagingProfileId) {
       try {
         await telnyx(c.apiKey, `/phone_numbers/${id}/messaging`, { method: 'PATCH', body: JSON.stringify({ messaging_profile_id: c.messagingProfileId }) });
       } catch (error) {
         this.logger.warn(`assign ${phoneNumber}: texting profile not set: ${(error as Error).message}`);
         textingWarning = `${phoneNumber} is connected for calls, but texting could not be set up on it. ${saidByTelnyx(error)} Check that this number can send SMS in your Telnyx account, then connect it again.`;
       }
+    }
+    if (messagingProfileId !== c.messagingProfileId) {
+      await this.creds.saveCreds(orgId, { fromNumber: phoneNumber, messagingProfileId });
+      return { phone_number: phoneNumber, routedTo: texml ? 'assistant' : c.connectionId ? 'connection' : 'none', textingWarning };
     }
     await this.creds.saveCreds(orgId, { fromNumber: phoneNumber });
     return { phone_number: phoneNumber, routedTo: texml ? 'assistant' : c.connectionId ? 'connection' : 'none', textingWarning };

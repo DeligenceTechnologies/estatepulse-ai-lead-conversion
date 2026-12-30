@@ -635,6 +635,13 @@ describe('FollowupRunner switched off, edited, or run by two servers', () => {
     expect(claim.idempotencyKey).toBe('followup:enr-1:step-a:1');
   });
 
+  it.each(['Hi {Foo}, still looking?', 'Hi {{nope}}, still looking?', 'Hi {{first_name}}!'])('a text saved with a placeholder that cannot be filled in is never sent: "%s" (QA M-8)', async (template) => {
+    const s = setup([smsStep(template), smsStep('two')], 1);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(s.events().some((e: any) => e.type === 'step_skipped' && /cannot be filled in/.test(e.reason))).toBe(true));
+  });
+
   it('a text that comes out empty is logged as skipped, not passed over in silence', async () => {
     const s = setup([smsStep('{{lastName}}'), smsStep('two')], 1);
     await s.execute();
@@ -1054,6 +1061,16 @@ describe('FollowupRunner execution safety', () => {
       await s.execute();
       expect(s.sms.sendSms).toHaveBeenCalled();
     });
+  });
+
+  it('a lead waiting in Needs review gets nothing: its step waits and is looked at again, the sequence is not stopped (M-9)', async () => {
+    const s = setup([smsStep('one'), smsStep('two')], 1);
+    s.prisma.lead.findUnique.mockResolvedValue({ firstName: 'Ana', phone: '+12895550100', normalizedPhone: '+12895550100', timezone: 'UTC', status: 'follow_up', dncStatus: false, consentStatus: 'granted', automationPaused: false, needsReview: true } as any);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.followup.holdOnce).toHaveBeenCalledWith('org-1', 'lead-1', expect.stringContaining('Needs review'), 'followup');
+    expect(s.write).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'stopped' }) }));
+    expect(s.write).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ nextActionAt: expect.any(Date) }) }));
   });
 
   it('a lead who opted out on another record (the phone is suppressed) gets nothing, and the sequence ends', async () => {

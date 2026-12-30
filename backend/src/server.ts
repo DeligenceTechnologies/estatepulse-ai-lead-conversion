@@ -14,6 +14,7 @@ import { attachTelemetry, requestStats } from './common/service/system-telemetry
 import { SiteActivityRecorder } from './site-activity/site-activity.recorder';
 import { ROOT_ROUTES } from './root-routes';
 import { AppError } from './common/errors/app-error';
+import { SIGNUP_CLAIM_PER_MINUTE, isSignupClaim } from './common/http/auth-rate-limit';
 import { makeRateLimitKey } from './common/http/rate-limit-key';
 
 /** Provider deliveries (Telnyx, calendars, booking tools, Stripe) get their own generous per-IP bucket. */
@@ -94,8 +95,21 @@ async function bootstrap() {
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
-      skip: (req) => req.method !== 'POST',
+      // The sign-up tab's poll has its own limit below; every other POST (login, sign-up, passwords) counts here as before.
+      skip: (req) => req.method !== 'POST' || isSignupClaim(req),
       handler: limited('Too many sign-in attempts, please try again later'),
+    }),
+  );
+  app.use(
+    `${API_PREFIX}/auth`,
+    rateLimit({
+      windowMs: 60_000,
+      limit: testing ? Number.MAX_SAFE_INTEGER : SIGNUP_CLAIM_PER_MINUTE,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+      skip: (req) => !isSignupClaim(req),
+      handler: limited('This page is checking too often. It will try again by itself in a minute.'),
     }),
   );
 

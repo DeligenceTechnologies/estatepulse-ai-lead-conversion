@@ -111,6 +111,8 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
         status: true,
         dncStatus: true,
         automationPaused: true,
+        needsReview: true,
+        reviewReasons: true,
         callbackAt: true,
         textBackAt: true,
         consentStatus: true,
@@ -135,6 +137,8 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
         dncStatus: lead.dncStatus,
         consentStatus: lead.consentStatus,
         automationPaused: lead.automationPaused,
+        needsReview: lead.needsReview,
+        reviewReasons: lead.reviewReasons,
         mergedIntoId: lead.mergedIntoId ?? null,
         origin: originOf(lead),
         // The number itself may have opted out on another lead's record.

@@ -525,7 +525,7 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
                   {noLine
                     ? 'Not possible yet: see below. The lead is still saved.'
                     : consent
-                      ? 'AI calls them right away. Leave off to call yourself.'
+                      ? 'The texts and AI calls of your outreach plan start right away. Leave off to contact them yourself.'
                       : 'Needs consent first.'}
                 </span>
               </span>

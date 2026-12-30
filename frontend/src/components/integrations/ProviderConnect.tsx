@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { errorText } from '../../lib/api';
 import {
   AlertTriangle,
   Sparkles,
@@ -34,6 +35,8 @@ import { TelnyxAccounts } from './TelnyxAccounts';
 import { useApp } from '../../context/AppContext';
 import { FromNumberSelect, useNumberLookup } from './FromNumberSelect';
 import { RichSelect } from './RichSelect';
+import { MessagingWebhookNotice } from './MessagingWebhookNotice';
+import { lookupMessagingProfiles, type MessagingProfileOption } from '../../utils/assistantApi';
 import { IconButton, Button } from '../common/Button';
 import { confirmToast } from '../../lib/toast';
 
@@ -196,6 +199,10 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   const [advanced, setAdvanced] = useState(false);
   const [connectionId, setConnectionId] = useState('');
   const [messagingProfileId, setMessagingProfileId] = useState('');
+  // The account's messaging profiles, loaded when Advanced opens. null = not loaded or Telnyx did not answer:
+  // the field then stays a box to paste an ID into.
+  const [profiles, setProfiles] = useState<{ list: MessagingProfileOption[]; onNumber: string } | null>(null);
+  const [profilesLoading, setProfilesLoading] = useState(false);
   const [assistantName, setAssistantName] = useState('');
   const { setActiveView } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
@@ -257,7 +264,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
       refresh();
       if (done) toast.success(done);
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -290,6 +297,23 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   }, [status.connected]);
 
   const usingStored = status.connected && !replacingKey;
+  const typedKey = usingStored ? '' : apiKey.trim();
+  useEffect(() => {
+    if (!advanced) return;
+    if (!usingStored && !/^KEY.{10,}/.test(typedKey)) {
+      setProfiles(null);
+      return;
+    }
+    let stale = false;
+    setProfilesLoading(true);
+    lookupMessagingProfiles({ ...(typedKey ? { apiKey: typedKey } : {}), ...(fromNumber ? { fromNumber } : {}) })
+      .then((r) => !stale && setProfiles(r.profiles.length ? { list: r.profiles, onNumber: r.numberProfileId } : null))
+      .catch(() => !stale && setProfiles(null))
+      .finally(() => !stale && setProfilesLoading(false));
+    return () => {
+      stale = true;
+    };
+  }, [advanced, usingStored, typedKey, fromNumber, status.accountId]);
   const keyVerified = usingStored
     ? lookup.verifiedFor === ''
     : !!apiKey.trim() && lookup.verifiedFor === apiKey.trim();
@@ -323,7 +347,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
     } catch (e: any) {
       // Show what is really attached, not the choice that failed.
       setAssistantPick(status.assistantId || '');
-      toast.error(e?.message || 'Could not attach that assistant.');
+      toast.error(errorText(e, 'Could not attach that assistant.'));
     } finally {
       setBusy(null);
     }
@@ -455,6 +479,9 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
           </div>
         )}
 
+        {/* On both tabs: a first connect lands on the assistant tab, and the warning must not be missed there. */}
+        {status.connected && status.hasMessaging && <MessagingWebhookNotice watch={`${status.accountId}:${status.fromNumber}:${status.messagingProfileId}`} />}
+
         {tab === 'connect' ? (
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3.5">
@@ -579,7 +606,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
               {advanced && (
                 <div className="mt-3 space-y-3">
                   <p className="text-2xs text-slate-400 leading-relaxed">
-                    Found automatically from your API key. Fill in only to use a specific Voice app or messaging profile.
+                    Texts use the messaging profile your number is already on in Telnyx. Choose another messaging profile only to move the number to it: replies and STOP messages then go where that profile sends them.
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <Field
@@ -599,20 +626,39 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                       />
                     </Field>
                     <Field
-                      label="Messaging profile ID"
+                      label="Messaging profile"
                       hint={
                         <span>
-                          The profile your texts are sent from.{' '}
+                          The profile your texts are sent from{status.messagingProfileId ? ` (now ${status.messagingProfileId})` : ''}.{' '}
                           <TelnyxLink href={TELNYX.messagingProfiles}>Learn more</TelnyxLink>
                         </span>
                       }
                     >
-                      <input
-                        value={messagingProfileId}
-                        onChange={(e) => setMessagingProfileId(e.target.value)}
-                        placeholder={status.messagingProfileId || 'Auto-detected if left blank'}
-                        className={`${input} font-mono`}
-                      />
+                      {profiles ? (
+                        <RichSelect
+                          id="telnyx-messaging-profile"
+                          options={[
+                            { value: '', label: "Keep the number's own profile", sublabel: profiles.onNumber ? undefined : 'The number is not on a profile yet' },
+                            ...profiles.list.map((p) => ({
+                              value: p.id,
+                              label: p.name || 'Unnamed profile',
+                              sublabel: `${p.id}${p.webhook === 'elsewhere' ? ' · sends replies to another system' : p.webhook === 'none' ? ' · no address for replies yet' : ''}`,
+                              badge: p.id === profiles.onNumber ? 'Number is here' : undefined,
+                            })),
+                          ]}
+                          value={messagingProfileId}
+                          onChange={setMessagingProfileId}
+                          placeholder="Keep the number's own profile"
+                          size="sm"
+                        />
+                      ) : (
+                        <input
+                          value={messagingProfileId}
+                          onChange={(e) => setMessagingProfileId(e.target.value)}
+                          placeholder={profilesLoading ? 'Loading your profiles…' : "Leave blank to keep the number's own profile"}
+                          className={`${input} font-mono`}
+                        />
+                      )}
                     </Field>
                   </div>
                 </div>
@@ -850,7 +896,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
               </Button>
             )}
             <p className="text-2xs text-slate-400 min-w-0 flex-1 truncate">
-              {missing.length > 0 ? `Still needed: ${missing.join(', ')}` : 'All set. Save to apply.'}
+              {missing.length > 0 ? `Still needed: ${missing.join(', ')}` : status.connected ? 'All set. Click Save changes.' : 'All set. Click Connect.'}
             </p>
             <Button
               disabled={(busy !== null && busy !== 'save') || missing.length > 0}

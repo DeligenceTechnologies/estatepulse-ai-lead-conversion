@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { errorText as sayError } from '../../lib/api';
 import { Phone, Search, Loader2, AlertTriangle, CheckCircle2, ShoppingCart } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -85,7 +86,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
     if (!(await confirmToast(question, 'Disconnect'))) return;
     setBusy(phone); setError(null);
     try { await unassignNumber(phone); onChange(); toast.success(`${phone} disconnected.`); }
-    catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
+    catch (e: any) { toast.error(sayError(e, 'The number could not be changed.')); } finally { setBusy(null); }
   };
 
   const cost = (n: AvailableNumber) => {

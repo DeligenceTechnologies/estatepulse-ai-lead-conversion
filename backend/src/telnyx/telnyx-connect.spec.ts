@@ -14,12 +14,14 @@ const controller = (saved: Record<string, unknown>[]) =>
       getCreds: async () => ({ apiKey: 'KEY-b', publicKey: KEY, fromNumber: '', connectionId: 'app-1' }),
       saveCreds: async (_orgId: string, patch: Record<string, unknown>) => void saved.push(patch),
       findCallControlApp: async () => 'app-1',
-      findMessagingProfile: async () => 'mp-1',
+      assertNumberFree: async () => undefined,
+      resolveMessagingProfile: async () => ({ id: 'mp-1', numberId: 'num-1', move: false }),
       publicStatus: async () => ({}),
     } as any,
     {} as any,
     { ownsNumber: async (_key: string, number: string) => number === OUR_NUMBER } as any,
     { pushToTelnyx: async () => undefined } as any,
+    {} as any,
   );
 
 const connect = (fromNumber: string, saved: Record<string, unknown>[] = []) =>

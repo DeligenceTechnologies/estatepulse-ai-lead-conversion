@@ -8,6 +8,10 @@ describe('launchBadge', () => {
   it('says Calling, not Finished, while a handed-over lead still waits', () => {
     expect(launchBadge(batch('completed', 3), false)[0]).toBe('Calling');
   });
+  it('says In progress, not Finished, while a lead that was texted still has its call to come (QA M-5)', () => {
+    expect(launchBadge({ status: 'completed', progress: { waiting: 0, inProgress: 1 } } as Parameters<typeof launchBadge>[0], false)[0]).toBe('In progress');
+    expect(launchBadge({ status: 'completed', progress: { waiting: 0, inProgress: 0 } } as Parameters<typeof launchBadge>[0], false)[0]).toBe('Finished');
+  });
   it('says Finished once nobody waits', () => {
     expect(launchBadge(batch('completed', 0), false)[0]).toBe('Finished');
   });

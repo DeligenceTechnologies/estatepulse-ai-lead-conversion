@@ -37,7 +37,7 @@ export function sourceOf(source: OutreachBatch['source']): { title: string; via:
     case 'needs_review':
       return { title: 'Leads → Needs review', via: 'Approved in Needs review', icon: ClipboardCheck };
     case 'saved':
-      return { title: 'Leads → Saved only', via: 'Started from Saved only', icon: Users };
+      return { title: 'Leads → Saved only', via: 'From Saved only', icon: Users };
     default:
       return { title: 'Bulk outreach', via: 'Launched before launches were named', icon: Rocket };
   }
@@ -66,13 +66,16 @@ const ALWAYS = new Set(['talked', 'voicemail', 'no_answer', 'failed', 'waiting']
 /** One launch on the Outreach page: where it came from, when it starts, what came of its leads, and moving or cancelling it. */
 /**
  * The badge. A launch counts as "completed" once every lead is handed to the caller, not once the calls are
- * made: while any lead still waits it says Calling, or, with no phone line to call from, what it waits for.
+ * made: while any lead still waits it says Calling, or, with no phone line to call from, what it waits for;
+ * while a lead that was already texted or called still has steps to come it says In progress.
  */
 export function launchBadge(b: Pick<OutreachBatch, 'status' | 'progress'>, noLine: boolean): [string, string] {
   const waiting = b.progress.waiting > 0;
   if ((b.status === 'completed' || b.status === 'running') && waiting && noLine)
     return ['Waiting for a phone number', 'bg-amber-500/15 text-amber-300 border-amber-500/30'];
   if (b.status === 'completed' && waiting) return ['Calling', BADGE.running[1]];
+  // Nobody waits for a first contact, but some leads still have steps to come (a call after the first text, a retry).
+  if (b.status === 'completed' && (b.progress.inProgress ?? 0) > 0) return ['In progress', BADGE.running[1]];
   return BADGE[b.status];
 }
 
@@ -187,7 +190,7 @@ export const LaunchCard: React.FC<{ batch: OutreachBatch; canChange: boolean; on
               loading={busy === 'cancel'}
               title="Leads not called yet are not called, and go back to Leads → Saved only"
             >
-              {armed ? 'Click again to cancel' : 'Cancel'}
+              {armed ? 'Yes, cancel this launch' : 'Cancel'}
             </Button>
           </div>
         )}

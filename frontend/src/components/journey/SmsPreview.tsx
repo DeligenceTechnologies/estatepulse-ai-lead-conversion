@@ -3,7 +3,7 @@ import { Eye } from 'lucide-react';
 import type { BusinessDetailsView } from '../../utils/smsConversationApi';
 import { previewTemplate, smsSize, withOutreachFooter, type SmsSize } from '../../utils/smsCompliance';
 
-const sizeLabel = (s: SmsSize) => `${s.segments} SMS${s.encoding === 'UCS-2' ? ` · "${s.culprit}" makes it UCS-2 (70 characters a text)` : ''}`;
+const sizeLabel = (s: SmsSize) => `Sends as ${s.segments} ${s.segments === 1 ? 'text' : 'texts'}${s.encoding === 'UCS-2' ? ` · "${s.culprit}" shortens each text to 70 characters` : ''}`;
 
 /**
  * What a lead receives from an outreach text: the template filled in for a
