@@ -32,6 +32,7 @@ import { confirmToast } from '../../lib/toast';
 import { TelnyxConnectModal } from '../integrations/TelnyxCard';
 import { ProviderConnect } from '../integrations/ProviderConnect';
 import { MessagingWebhookNotice } from '../integrations/MessagingWebhookNotice';
+import { TextsHealthWarning } from '../integrations/TextsHealthWarning';
 
 /** The tone added to the prompt on save; read back from the live agent's instructions. */
 type Tone = 'Conversational' | 'Professional' | 'Friendly' | 'Concise';
@@ -759,6 +760,8 @@ export const AISettingsView: React.FC = () => {
           </Button>
         </div>
       )}
+      {/* A switch of the AI whose text move did not finish: stays, with its retry, until it is fixed (QA bug 10). */}
+      {status?.connected && status.hasAssistant && <TextsHealthWarning watch={status.assistantId ?? ''} />}
       {/* Not only behind Manage: an office that connected months ago has to see that replies and STOP are lost. */}
       {status?.connected && status.hasAssistant && status.hasMessaging && (
         <MessagingWebhookNotice watch={`${status.accountId}:${status.fromNumber}:${status.messagingProfileId}`} />

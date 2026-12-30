@@ -773,8 +773,8 @@ export class AssistantService {
         const j = (await res.json()) as any;
         const a = j?.data ?? j ?? {};
         if (!a.id) throw new AppError('UPSTREAM_ERROR', 'Telnyx created the assistant but returned no id; attach it by id instead.');
-        await this.creds.saveCreds(orgId, { assistantId: a.id });
-        await this.moveTexts(orgId);
+        // Stored and, when the AI answers texts, moved to the new AI in one step (see switchAssistant).
+        await this.conversations.switchAssistant(orgId, () => this.creds.saveCreds(orgId, { assistantId: a.id }));
         return shape(a);
       }
       const text = await res.text();
@@ -794,28 +794,14 @@ export class AssistantService {
     }
     const res = await fetch(`${BASE}/${encodeURIComponent(assistantId)}`, { headers: authHeaders(c.apiKey) });
     if (!res.ok) throw new AppError('UPSTREAM_ERROR', `Could not find that assistant in your account (${res.status})`);
-    await this.creds.saveCreds(orgId, { assistantId });
-    await this.moveTexts(orgId);
+    await this.conversations.switchAssistant(orgId, () => this.creds.saveCreds(orgId, { assistantId }));
     const j = (await res.json()) as any;
     return shape(j.data ?? j);
   }
 
-  /**
-   * Another AI was just put in use. If the AI answers texts, they move to it; a failure does not
-   * undo the switch (the old AI keeps answering texts, and textsLeftBehind tells the page).
-   */
-  private async moveTexts(orgId: string): Promise<void> {
-    try {
-      await this.conversations.moveToAssistantInUse(orgId);
-    } catch (error) {
-      this.logger.warn(`texts did not move to the new assistant for ${orgId}: ${(error as Error).message}`);
-    }
-  }
-
-  /** True when the AI answers texts but they are still on an AI that is no longer the one in use. */
+  /** After a switch: the AI answers texts, but they are still on the AI used before (the move failed). The page warns and offers a retry. */
   async textsLeftBehind(orgId: string): Promise<boolean> {
-    const [texts, c] = await Promise.all([this.conversations.status(orgId), this.creds.getCreds(orgId).catch(() => null)]);
-    return texts.enabled && !!c?.assistantId && texts.assistantId !== c.assistantId;
+    return (await this.conversations.health(orgId)).leftBehind;
   }
 }
 

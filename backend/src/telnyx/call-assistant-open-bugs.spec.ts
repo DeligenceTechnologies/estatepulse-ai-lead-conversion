@@ -15,20 +15,33 @@ import { ASSISTANT_VARIABLES_PATH, SmsConversationService } from './sms/sms-conv
 const ORG = 'org-1';
 const OLD_AI = 'assistant-11111111-1111-1111-1111-111111111111';
 const NEW_AI = 'assistant-22222222-2222-2222-2222-222222222222';
+const THIRD_AI = 'assistant-33333333-3333-3333-3333-333333333333';
 const PROFILE = 'profile-1';
 const API = 'https://api.example.com';
 
-/** One Telnyx account with two AIs and one messaging profile, and the office's settings row. */
+type Refuse = (method: string, url: string) => number | false;
+
+/**
+ * One Telnyx account with three AIs and one messaging profile, and the office's settings row.
+ * `telnyx.refuse` makes Telnyx answer a call with an error status, `telnyx.slow` makes a call take
+ * that many milliseconds (so two requests really overlap), `db.failSave` makes the settings save fail.
+ */
 function world(opts: { ownVariablesUrl?: string; booking?: object } = {}) {
   const assistant = (id: string) => ({ id, name: id, greeting: 'Hi, the AI assistant for Oakline Realty.', instructions: '# Role', tools: [], telephony_settings: {}, enabled_features: ['telephony'], dynamic_variables_webhook_url: opts.ownVariablesUrl ?? null });
-  const assistants: Record<string, any> = { [OLD_AI]: assistant(OLD_AI), [NEW_AI]: assistant(NEW_AI) };
+  const assistants: Record<string, any> = { [OLD_AI]: assistant(OLD_AI), [NEW_AI]: assistant(NEW_AI), [THIRD_AI]: assistant(THIRD_AI) };
   const profile: Record<string, any> = { id: PROFILE, ai_assistant_id: null };
+  const telnyx: { refuse: Refuse; slow: (method: string, url: string) => number } = { refuse: () => false, slow: () => 0 };
+  const db = { failSave: false };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
       const body = init?.body ? JSON.parse(init.body) : null;
       const write = init?.method === 'PATCH' || init?.method === 'POST';
       const ai = /\/ai\/assistants\/(assistant-[0-9a-f-]+)$/.exec(url)?.[1];
+      const wait = telnyx.slow(init?.method ?? 'GET', url);
+      if (wait) await new Promise((done) => setTimeout(done, wait));
+      const refused = telnyx.refuse(init?.method ?? 'GET', url);
+      if (refused) return { ok: false, status: refused, json: async () => ({}), text: async () => JSON.stringify({ errors: [{ detail: 'Telnyx is having a bad day' }] }) };
       let data: any = {};
       if (ai) data = write ? Object.assign(assistants[ai], body) : assistants[ai];
       else if (url.includes(`/messaging_profiles/${PROFILE}`)) data = write ? Object.assign(profile, body) : profile;
@@ -41,6 +54,7 @@ function world(opts: { ownVariablesUrl?: string; booking?: object } = {}) {
     organizationSetting: {
       findUnique: vi.fn(async () => ({ ...row })),
       upsert: vi.fn(async ({ update }: { update: { smsConversation?: unknown } }) => {
+        if (db.failSave) throw new Error('database is away');
         if ('smsConversation' in update) row.smsConversation = update.smsConversation === Prisma.DbNull ? null : update.smsConversation;
         return row;
       }),
@@ -55,13 +69,19 @@ function world(opts: { ownVariablesUrl?: string; booking?: object } = {}) {
     saveCreds: vi.fn(async (_org: string, patch: Partial<typeof credentials>) => void Object.assign(credentials, patch)),
   };
   const config = { get: vi.fn(() => API) };
-  const conversations = new SmsConversationService(prisma as any, creds as any, config as any, { ensure: vi.fn(async () => undefined) } as any);
+  /** A new service over the same Telnyx and database: what the server is after a restart, and what a page refresh reads. */
+  const afterRestart = () => new SmsConversationService(prisma as any, creds as any, config as any, { ensure: vi.fn(async () => undefined) } as any);
+  const conversations = afterRestart();
   const assistantService = new AssistantService(creds as any, prisma as any, conversations, { get: vi.fn(async () => []) } as any);
   const booking = new InCallBookingSettingsService(prisma as any, creds as any, {} as any, {} as any, config as any);
-  return { assistants, profile, conversations, assistantService, booking, credentials };
+  /** The AIs that carry the text-chat feature right now. */
+  const texting = () => Object.keys(assistants).filter((id) => (assistants[id].enabled_features ?? []).includes('messaging'));
+  return { assistants, profile, conversations, assistantService, booking, credentials, telnyx, db, afterRestart, texting };
 }
 
-describe('Call Assistant: confirmed bugs that still wait for a decision', () => {
+const patchOf = (id: string): Refuse => (method, url) => (method === 'PATCH' && url.endsWith(id) ? 500 : false);
+
+describe('Call Assistant: bugs from the review', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   // Was: AssistantService.setAssistantId only saved the new id, so the messaging profile and the
@@ -101,6 +121,173 @@ describe('Call Assistant: confirmed bugs that still wait for a decision', () => 
     // The old AI keeps answering texts: nothing was unlinked.
     expect(w.profile.ai_assistant_id).toBe(OLD_AI);
     expect(await w.assistantService.textsLeftBehind(ORG)).toBe(true);
+  });
+
+  // The rest of bug 10: what a lead's text meets when the move breaks part-way. The messaging
+  // profile names one AI at a time, and that AI is the one that answers. So the rules are: the
+  // profile always names an AI while texts are on, and whenever it is not plainly the AI in use
+  // (or the AI used before is not cleaned), `health` says so, also to a freshly started server.
+  describe('bug 10: when the move breaks part-way', () => {
+    it('turning texts on for the new AI fails: the old AI keeps answering, the warning survives a refresh, and the retry finishes the move', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      w.telnyx.refuse = patchOf(NEW_AI);
+
+      await w.assistantService.setAssistantId(ORG, NEW_AI);
+      expect(w.credentials.assistantId).toBe(NEW_AI);
+      expect(w.profile.ai_assistant_id).toBe(OLD_AI);
+      expect(w.texting()).toEqual([OLD_AI]);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: true, notCleaned: false });
+      expect(await w.afterRestart().health(ORG)).toEqual({ leftBehind: true, notCleaned: false });
+
+      // A retry while Telnyx still refuses says so and changes nothing.
+      await expect(w.conversations.moveToAssistantInUse(ORG)).rejects.toThrow(/Telnyx/);
+      expect(w.profile.ai_assistant_id).toBe(OLD_AI);
+      expect((await w.conversations.health(ORG)).leftBehind).toBe(true);
+
+      w.telnyx.refuse = () => false;
+      await w.afterRestart().moveToAssistantInUse(ORG);
+      expect(w.profile.ai_assistant_id).toBe(NEW_AI);
+      expect(w.texting()).toEqual([NEW_AI]);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    it('linking the messaging profile to the new AI fails: still the old AI answers, with the warning', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      w.telnyx.refuse = (method, url) => (method === 'PATCH' && url.includes('/messaging_profiles/') ? 503 : false);
+
+      await w.assistantService.setAssistantId(ORG, NEW_AI);
+      expect(w.profile.ai_assistant_id).toBe(OLD_AI);
+      expect((await w.afterRestart().health(ORG)).leftBehind).toBe(true);
+
+      w.telnyx.refuse = () => false;
+      await w.conversations.moveToAssistantInUse(ORG);
+      expect(w.profile.ai_assistant_id).toBe(NEW_AI);
+      expect(w.texting()).toEqual([NEW_AI]);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    it('Telnyx is changed but the save here fails: the new AI answers, and the warning stays until a retry saves it', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      w.db.failSave = true;
+
+      await w.assistantService.setAssistantId(ORG, NEW_AI);
+      expect(w.profile.ai_assistant_id).toBe(NEW_AI);
+      expect((await w.afterRestart().health(ORG)).leftBehind).toBe(true);
+
+      w.db.failSave = false;
+      await w.conversations.moveToAssistantInUse(ORG);
+      expect(w.profile.ai_assistant_id).toBe(NEW_AI);
+      expect(w.texting()).toEqual([NEW_AI]);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    it('turning the old AI off fails: only the new AI is on the profile, the leftover is remembered, and the retry cleans it', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      w.telnyx.refuse = patchOf(OLD_AI);
+
+      await w.assistantService.setAssistantId(ORG, NEW_AI);
+      expect(w.profile.ai_assistant_id).toBe(NEW_AI);
+      expect((await w.conversations.status(ORG)).assistantId).toBe(NEW_AI);
+      // The old AI still carries the text-chat feature: not silent.
+      expect(w.texting().sort()).toEqual([OLD_AI, NEW_AI].sort());
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: true });
+      expect(await w.afterRestart().health(ORG)).toEqual({ leftBehind: false, notCleaned: true });
+
+      await expect(w.conversations.moveToAssistantInUse(ORG)).rejects.toThrow(/Telnyx/);
+      expect((await w.conversations.health(ORG)).notCleaned).toBe(true);
+
+      w.telnyx.refuse = () => false;
+      await w.afterRestart().moveToAssistantInUse(ORG);
+      expect(w.texting()).toEqual([NEW_AI]);
+      expect(w.profile.ai_assistant_id).toBe(NEW_AI);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    it('the old AI was deleted on Telnyx: there is nothing to clean and no warning', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      w.telnyx.refuse = (_method, url) => (url.endsWith(OLD_AI) ? 404 : false);
+
+      await w.assistantService.setAssistantId(ORG, NEW_AI);
+      expect(w.profile.ai_assistant_id).toBe(NEW_AI);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    it('a second switch while the first clean-up is still owed: both earlier AIs end up clean after the retry', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      w.telnyx.refuse = patchOf(OLD_AI);
+      await w.assistantService.setAssistantId(ORG, NEW_AI);
+      w.telnyx.refuse = () => false;
+
+      await w.assistantService.setAssistantId(ORG, OLD_AI);
+      // Back on the first AI: it answers, and the one in between is cleaned.
+      expect(w.profile.ai_assistant_id).toBe(OLD_AI);
+      expect(w.texting()).toEqual([OLD_AI]);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    it('two quick switches do not cross: one AI is in use, on the profile and saved, and only it has texts', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      // The first switch is stuck writing to its AI while the second one runs start to end. Without
+      // the one-at-a-time rule the first then finishes on top of it: profile and saved texts on the
+      // second-to-last AI, the last AI in use, texts on both.
+      w.telnyx.slow = (method, url) => (method === 'PATCH' && url.endsWith(NEW_AI) ? 25 : 1);
+
+      const first = w.assistantService.setAssistantId(ORG, NEW_AI);
+      await new Promise((done) => setTimeout(done, 8));
+      await Promise.all([first, w.assistantService.setAssistantId(ORG, THIRD_AI)]);
+
+      const inUse = w.credentials.assistantId;
+      expect(inUse).toBe(THIRD_AI);
+      expect(w.profile.ai_assistant_id).toBe(inUse);
+      expect((await w.conversations.status(ORG)).assistantId).toBe(inUse);
+      expect(w.texting()).toEqual([inUse]);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    it('a switch and the texting switch pressed together do not cross either', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      w.telnyx.slow = () => 2;
+
+      await Promise.all([w.assistantService.setAssistantId(ORG, NEW_AI), w.conversations.disable(ORG)]);
+
+      expect(w.credentials.assistantId).toBe(NEW_AI);
+      expect((await w.conversations.status(ORG)).enabled).toBe(false);
+      expect(w.profile.ai_assistant_id).toBe('');
+      expect(w.texting()).toEqual([]);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    // The way out the warning names for a retry that keeps failing.
+    it('turning texts off and on again clears a clean-up that keeps failing', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      w.telnyx.refuse = patchOf(OLD_AI);
+      await w.assistantService.setAssistantId(ORG, NEW_AI);
+      expect((await w.conversations.health(ORG)).notCleaned).toBe(true);
+
+      await w.conversations.disable(ORG);
+      expect(w.profile.ai_assistant_id).toBe('');
+      await w.conversations.enable(ORG);
+      expect(w.profile.ai_assistant_id).toBe(NEW_AI);
+      expect(await w.conversations.health(ORG)).toEqual({ leftBehind: false, notCleaned: false });
+    });
+
+    it('a failed change does not block the next one', async () => {
+      const w = world();
+      w.telnyx.refuse = patchOf(OLD_AI);
+      await expect(w.conversations.enable(ORG)).rejects.toThrow(/Telnyx/);
+      w.telnyx.refuse = () => false;
+      await w.conversations.enable(ORG);
+      expect(w.profile.ai_assistant_id).toBe(OLD_AI);
+    });
   });
 
   // Was: InCallBookingSettingsService.status answered `enabled: !!config` and never compared

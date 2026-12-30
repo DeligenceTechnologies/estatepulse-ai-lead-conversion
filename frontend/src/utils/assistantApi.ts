@@ -3,6 +3,7 @@
 import { toast } from 'react-toastify';
 import { apiFetch } from '../lib/api';
 import { TEXTS_LEFT_BEHIND } from './callAssistantCopy';
+import { TEXTS_HEALTH_CHANGED } from './smsConversationApi';
 import type { LeadEventRow } from './leadHistory';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -225,6 +226,8 @@ type AiInUse = { assistant: AssistantConfig; status: TelnyxStatus; textsLeftBehi
 /** Every screen that switches the AI goes through here, so the warning is never missed. */
 const warnTextsLeftBehind = (r: AiInUse): AiInUse => {
   if (r.textsLeftBehind) toast.warning(TEXTS_LEFT_BEHIND, { autoClose: false });
+  // The page's own warning (with the retry) reads the state again, whichever screen switched.
+  window.dispatchEvent(new Event(TEXTS_HEALTH_CHANGED));
   return r;
 };
 export const createAssistant = (name?: string) =>

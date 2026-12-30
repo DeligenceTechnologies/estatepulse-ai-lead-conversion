@@ -21,9 +21,23 @@ const NOT_MOVED =
   'If the AI answers texts, the new AI answers them too.\n\n' +
   'Not moved: in-call booking (its card then shows a button to move it) and documents or websites added under Knowledge (add them again).';
 
-/** Shown when the switch worked but Telnyx refused to move the texts: the old AI still answers them. */
+/** Shown right after a switch whose text move did not finish. The Call Assistant page keeps the same warning, with the retry, until it is fixed. */
 export const TEXTS_LEFT_BEHIND =
-  'The AI was switched, but texts are still answered by the AI you used before. Turn "Let the AI answer texts from leads" off and on again.';
+  'The AI was switched, but moving its texts did not finish. Texts from leads may be answered by the AI you used before, or by no AI. Use "Try again" at the top of the Call Assistant page.';
+
+/** The warning the Call Assistant page keeps (also after a refresh) while the texts are not fully on the AI in use. */
+export const TEXTS_HEALTH = {
+  leftBehind: {
+    title: 'Texts did not move to the AI in use',
+    body: 'The AI in use was changed, but moving its texts did not finish. Until it does, texts from leads may be answered by the AI you used before, or by no AI. If "Try again" keeps failing, turn "Let the AI answer texts from leads" off and on.',
+    done: 'Texts from leads are now answered by the AI in use.',
+  },
+  notCleaned: {
+    title: 'The AI you used before still has its texting setup',
+    body: 'Texts from leads go to the AI in use. Taking the texting setup off the AI you used before did not finish. If "Try again" keeps failing, turn "Let the AI answer texts from leads" off and on.',
+    done: 'The AI you used before no longer has a texting setup.',
+  },
+} as const;
 
 const named = (name: string | null | undefined, fallback: string) => (name?.trim() ? `"${name.trim()}"` : fallback);
 

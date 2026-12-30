@@ -18,24 +18,41 @@ export class SmsConversationController {
     private readonly business: BusinessDetailsService,
   ) {}
 
+  /** With `health`: whether the texts are on the AI in use, so the page can warn and offer a retry after a refresh too. */
   @Get()
   @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
   status(@CurrentAuth() auth: AuthContext) {
-    return this.conversations.status(auth.organizationId);
+    return this.withHealth(auth.organizationId);
   }
 
   @Put()
   @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
-  enable(@CurrentAuth() auth: AuthContext) {
-    return this.conversations.enable(auth.organizationId);
+  async enable(@CurrentAuth() auth: AuthContext) {
+    await this.conversations.enable(auth.organizationId);
+    return this.withHealth(auth.organizationId);
+  }
+
+  /** The retry behind the page's warning: moves the texts to the AI in use, or finishes cleaning the AI used before. */
+  @Post('move')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
+  async move(@CurrentAuth() auth: AuthContext) {
+    await this.conversations.moveToAssistantInUse(auth.organizationId);
+    return this.withHealth(auth.organizationId);
+  }
+
+  private async withHealth(orgId: string) {
+    const [status, health] = await Promise.all([this.conversations.status(orgId), this.conversations.health(orgId)]);
+    return { ...status, health };
   }
 
   @Post('disable')
   @AllowWithoutAccess()
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
-  disable(@CurrentAuth() auth: AuthContext) {
-    return this.conversations.disable(auth.organizationId);
+  async disable(@CurrentAuth() auth: AuthContext) {
+    await this.conversations.disable(auth.organizationId);
+    return this.withHealth(auth.organizationId);
   }
 
   @Get('takeover-greeting')

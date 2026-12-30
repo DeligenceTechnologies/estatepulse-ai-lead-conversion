@@ -25,7 +25,7 @@ function setup(assistant: Record<string, unknown>) {
       updateMany: vi.fn(async () => ({})),
     },
   };
-  const service = new AssistantService(creds as any, prisma as any, { isEnabled: vi.fn(async () => false) } as any, { get: vi.fn(async () => questions) } as any);
+  const service = new AssistantService(creds as any, prisma as any, { isEnabled: vi.fn(async () => false), switchAssistant: async (_orgId: string, save: () => Promise<unknown>) => void (await save()) } as any, { get: vi.fn(async () => questions) } as any);
   const patches = () => sent.filter((s) => s.method === 'PATCH');
   return { service, sent, patches };
 }

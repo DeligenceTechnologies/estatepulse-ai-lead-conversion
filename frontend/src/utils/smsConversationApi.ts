@@ -12,7 +12,22 @@ export interface SmsConversationStatus {
   enabledAt: string | null;
   /** In-call booking is on, so the AI can book a meeting in the chat too. */
   bookingInChat: boolean;
+  /** Where the texts stand after the AI in use was switched. Both false (or missing) is the normal state. */
+  health?: TextsHealth;
 }
+
+export interface TextsHealth {
+  /** The AI answers texts, but the move to the AI in use did not finish. */
+  leftBehind: boolean;
+  /** The texts moved, but the AI used before still carries its texting setup. */
+  notCleaned: boolean;
+}
+
+/** Sent on window after the AI in use changes, so the page's warning reads the texts' state again. */
+export const TEXTS_HEALTH_CHANGED = 'texts-health-changed';
+
+/** The retry behind that warning: moves the texts to the AI in use, or finishes cleaning the AI used before. */
+export const retryTextsMove = () => apiFetch<SmsConversationStatus>('/sms-conversation/move', { method: 'POST', auth: true });
 
 export const getSmsConversation = () => apiFetch<SmsConversationStatus>('/sms-conversation', { auth: true });
 
