@@ -29,7 +29,8 @@ export const confirmToast = (message: string, confirmLabel = 'OK'): Promise<bool
     toast(
       ({ closeToast }) => (
         <div className="space-y-3">
-          <p>{message}</p>
+          {/* pre-line: a longer question can put each point on its own line. */}
+          <p className="whitespace-pre-line">{message}</p>
           <div className="flex justify-end gap-2">
             <Button variant="outline" size="sm" onClick={() => answer(closeToast, false)}>
               Cancel

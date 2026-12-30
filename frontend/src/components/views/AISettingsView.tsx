@@ -86,6 +86,7 @@ import { toE164 } from '../../lib/validation';
 import { messageFor, errorText } from '../../lib/api';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useAuth } from '../../context/AuthContext';
+import { switchAiQuestion } from '../../utils/callAssistantCopy';
 import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
 import {
   BOOKING_SECTION,
@@ -185,12 +186,16 @@ export const AISettingsView: React.FC = () => {
 
   const switchAgent = async (id: string) => {
     if (!id || (status && id === status.assistantId)) return;
-    if (!(await confirmDiscard('You have unsaved changes to this agent. Switch agents and discard them?'))) return;
+    // Choosing a name puts that AI on the office's calls at once, so it is always asked first (H3).
+    // On Cancel nothing is set, and the list goes back to the AI in use.
+    const nameOf = (aid: string | undefined) => assistants.find((a) => a.id === aid)?.name;
+    const question = switchAiQuestion({ to: nameOf(id), from: nameOf(status?.assistantId) ?? assistantName, unsaved: dirty });
+    if (!(await confirmToast(question, 'Switch AI'))) return;
     setSwitching(true);
     attachAssistant(id)
       .then(refreshStatus)
       .catch((e: any) => {
-        toast.error(errorText(e, 'Could not switch the AI agent.'));
+        toast.error(errorText(e, 'Could not switch the AI.'));
         return refreshStatus();
       })
       .finally(() => setSwitching(false));
@@ -783,7 +788,7 @@ export const AISettingsView: React.FC = () => {
           <div className="flex items-center gap-2 ml-auto flex-wrap">
             {assistants.length > 0 && (
               <label className="flex items-center gap-2 text-xs">
-                <span className="text-slate-400">Editing</span>
+                <span className="text-slate-400">AI in use</span>
                 <select
                   value={status.assistantId}
                   onChange={(e) => void switchAgent(e.target.value)}
