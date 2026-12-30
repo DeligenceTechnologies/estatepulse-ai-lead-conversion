@@ -38,6 +38,8 @@ export interface InCallBookingStatusDTO {
   eventTypes: { uri: string; name: string; durationMinutes: number }[];
   unlinkedMembers: string[];
   problem: string | null;
+  /** It is on, but its tools are on an AI that is no longer the one in use: that AI cannot book. */
+  onAnotherAi: boolean;
 }
 
 /** A token granted without a scope list (Calendly's legacy "default") carries every scope the app has. */
@@ -110,6 +112,10 @@ export class InCallBookingSettingsService {
       }
     }
 
+    // The booking tools live on one AI. After the office switches AI they are still on the old one.
+    const onAnotherAi = !!config && !!telnyxCreds?.assistantId && config.assistantId !== telnyxCreds.assistantId;
+    if (onAnotherAi && !problem) problem = 'In-call booking is still set up on the AI you used before, so the AI in use now cannot book. Move it to the AI in use.';
+
     return {
       enabled: !!config,
       eventType: config ? { uri: config.eventTypeUri, name: config.eventTypeName, durationMinutes: config.durationMinutes } : null,
@@ -118,6 +124,7 @@ export class InCallBookingSettingsService {
       eventTypes,
       unlinkedMembers,
       problem,
+      onAnotherAi,
     };
   }
 

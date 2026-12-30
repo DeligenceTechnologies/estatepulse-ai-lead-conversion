@@ -107,7 +107,8 @@ export const InCallBookingCard: React.FC<{
         )
       ) : (
         <>
-          {status.enabled && status.eventType && (
+          {/* Not shown as plainly "On" while its tools sit on another AI: the line below says so. */}
+          {status.enabled && status.eventType && !status.onAnotherAi && (
             <p className="text-xs text-emerald-300 flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5" />
               On — booking &ldquo;{status.eventType.name}&rdquo; ({status.eventType.durationMinutes} min)
@@ -152,6 +153,12 @@ export const InCallBookingCard: React.FC<{
             {status.enabled && (
               <Button variant="outline" size="sm" onClick={() => void run(disableInCallBooking)} disabled={busy}>
                 Turn off
+              </Button>
+            )}
+            {/* After an AI switch the tools are still on the old AI: one click sets them up on the AI in use. */}
+            {status.enabled && status.onAnotherAi && !changed && status.eventType && (
+              <Button size="sm" onClick={() => void run(() => enableInCallBooking(status.eventType!.uri))} disabled={!!blocker} loading={busy}>
+                Move to the AI in use
               </Button>
             )}
             {(!status.enabled || changed) && (

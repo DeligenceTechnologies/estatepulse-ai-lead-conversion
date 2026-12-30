@@ -103,9 +103,9 @@ describe('Call Assistant: confirmed bugs that still wait for a decision', () => 
     expect(await w.assistantService.textsLeftBehind(ORG)).toBe(true);
   });
 
-  // Cause: InCallBookingSettingsService.status answers `enabled: !!config` and never compares
+  // Was: InCallBookingSettingsService.status answered `enabled: !!config` and never compared
   // config.assistantId with the AI now in use. The booking tools are still on the old AI.
-  it.fails('bug 11: after switching the AI, In-call booking does not still read plainly "On"', async () => {
+  it('bug 11: after switching the AI, In-call booking does not still read plainly "On"', async () => {
     const w = world({
       booking: { eventTypeUri: 'https://api.calendly.com/event_types/et', eventTypeName: 'Intro call', durationMinutes: 30, tokenHash: 'hash', secretId: 's', secretIdentifier: 'id', toolIds: ['t1', 't2'], assistantId: OLD_AI },
     });
@@ -114,6 +114,17 @@ describe('Call Assistant: confirmed bugs that still wait for a decision', () => 
     const status = await w.booking.status(ORG);
     // The new AI has no booking tools: the card must say so (off, or on with a problem line).
     expect(status.enabled && !status.problem).toBe(false);
+    expect(status.onAnotherAi).toBe(true);
+    expect(status.problem).toMatch(/still set up on the AI you used before/);
+  });
+
+  it('bug 11: on the AI in use, In-call booking shows no such problem', async () => {
+    const w = world({
+      booking: { eventTypeUri: 'https://api.calendly.com/event_types/et', eventTypeName: 'Intro call', durationMinutes: 30, tokenHash: 'hash', secretId: 's', secretIdentifier: 'id', toolIds: ['t1', 't2'], assistantId: OLD_AI },
+    });
+    const status = await w.booking.status(ORG);
+    expect(status.onAnotherAi).toBe(false);
+    expect(status.problem).toBeNull();
   });
 
   // Cause: enable() sets dynamic_variables_webhook_url to the app's own address without keeping the

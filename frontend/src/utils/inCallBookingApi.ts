@@ -14,6 +14,8 @@ export interface InCallBookingStatus {
   /** Calendly members not linked to an agent. */
   unlinkedMembers: string[];
   problem: string | null;
+  /** On, but its tools are on an AI that is no longer the one in use. */
+  onAnotherAi?: boolean;
 }
 
 export const getInCallBooking = () => apiFetch<InCallBookingStatus>('/in-call-booking', { auth: true });

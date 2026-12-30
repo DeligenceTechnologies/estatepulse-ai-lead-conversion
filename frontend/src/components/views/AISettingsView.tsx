@@ -1367,7 +1367,8 @@ export const AISettingsView: React.FC = () => {
 
         <LeadTemperatureCard />
 
-        <InCallBookingCard onStatus={setBookingOn} onToggled={() => syncSection(BOOKING_SECTION)} />
+        {/* Keyed on the AI in use: after a switch the card reads its status again. */}
+        <InCallBookingCard key={status?.assistantId ?? 'none'} onStatus={setBookingOn} onToggled={() => syncSection(BOOKING_SECTION)} />
 
         <CallToolsCard />
 
