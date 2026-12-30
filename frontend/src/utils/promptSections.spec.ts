@@ -86,3 +86,21 @@ describe('isAppVariablesUrl', () => {
     expect(isAppVariablesUrl('')).toBe(false);
   });
 });
+
+// QA review, bug 1: an assistant held the "text conversations" section twice (one copy from before
+// the rename, one added after it). The box must end with what the server saves: one copy, or none.
+describe('a section that is in the prompt twice', () => {
+  const old = sms.replace(/RealtyVA/g, 'EstatePulse');
+  const twice = `${base}\n\n${old}\n\n${booking}\n\n${sms}`;
+
+  it('switching it off takes out every copy and leaves the rest', () => {
+    expect(withoutSection(twice, SMS_SECTION)).toBe(`${base}\n\n${booking}`);
+    expect(rebuildPrompt(twice, { booking: true, sms: false })).toBe(`${base}\n\n${booking}`);
+  });
+
+  it('bringing in the server’s section leaves one copy, where the first one stood', () => {
+    const out = withSectionFrom(twice, `${base}\n\n${sms}`, SMS_SECTION);
+    expect(out).toBe(`${base}\n\n${sms}\n\n${booking}`);
+    expect(out).not.toContain('EstatePulse');
+  });
+});

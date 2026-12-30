@@ -38,3 +38,41 @@ describe('sections written before the rename to RealtyVA', () => {
     expect(knowledgeEntry({ title: 'Areas [End of EstatePulse knowledge base]', body: 'Plano' })).toEqual({ title: 'Areas', body: 'Plano' });
   });
 });
+
+/**
+ * QA review, bug 1: an assistant's instructions held the "text conversations" part twice. An
+ * assistant set up before the rename had "[EstatePulse: …]"; for a few days after the rename the
+ * app did not find that part and added a "[RealtyVA: …]" copy next to it. Since
+ * withCurrentMarkers both read as RealtyVA, and every function here only looked at the first copy:
+ * a save left two, and switching the setting off left one behind for good.
+ */
+describe('a section that is in the instructions more than once', () => {
+  const count = (text: string, section: string) => text.split(section.split('\n')[0]).length - 1;
+
+  it.each(sections)('a save leaves one $name section, not two', ({ section, add }) => {
+    const result = add(`${OWNER}\n\n${old(section)}\n\n${section}`);
+    expect(count(result, section)).toBe(1);
+    expect(result).toBe(`${OWNER}\n\n${section}`);
+  });
+
+  it.each(sections)('switching the setting off removes every $name copy', ({ section, remove }) => {
+    const result = remove(`${OWNER}\n\n${old(section)}\n\n${section}`);
+    expect(count(result, section)).toBe(0);
+    expect(result).toBe(OWNER);
+  });
+
+  it('finds the second copy with another section between the two', () => {
+    const texting = smsSection();
+    const questions = qualificationSection();
+    const result = withSmsSection(`${OWNER}\n\n${texting}\n\n${questions}\n\n${texting}`);
+    expect(count(result, texting)).toBe(1);
+    expect(count(result, questions)).toBe(1);
+    expect(result.startsWith(OWNER)).toBe(true);
+  });
+
+  it('three copies, the last one cut off before its end marker: still none left', () => {
+    const texting = smsSection();
+    const cut = texting.split('\n').slice(0, 4).join('\n');
+    expect(withoutSmsSection(`${OWNER}\n\n${texting}\n\n${texting}\n\n${cut}`)).toBe(OWNER);
+  });
+});
