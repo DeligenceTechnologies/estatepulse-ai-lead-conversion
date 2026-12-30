@@ -317,8 +317,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         <p>
           Once Telnyx is connected and an AI assistant is attached, go to{' '}
           <strong>Call Assistant → Agent &amp; prompt → Phone Number</strong>, search by area code and click{' '}
-          <strong>Buy &amp; use</strong> on the number you want. Buying charges your Telnyx account, and nothing is
-          bought until you click it.
+          <strong>Buy and use</strong> on the number you want. Telnyx charges your account only after you confirm
+          the price.
         </p>
       </>
     ),
