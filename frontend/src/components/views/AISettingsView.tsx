@@ -1117,30 +1117,46 @@ export const AISettingsView: React.FC = () => {
               />
             </div>
 
-            <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+            {/* Each switch with its own hint under it, and the words the lead hears (V6 V7 V8). */}
+            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
               {[
-                { label: 'Record Calls', on: recordCalls, set: setRecordCalls },
-                { label: 'Allow Interruptions', on: allowInterruptions, set: setAllowInterruptions },
-                { label: 'Say how to opt out', on: optOutNotice, set: setOptOutNotice },
-                { label: 'Say our phone number', on: numberNotice, set: setNumberNotice },
-              ].map(({ label, on, set }) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => set(!on)}
-                  className="flex items-center gap-2 text-slate-300"
-                >
-                  <span className={`w-9 h-5 rounded-full transition-colors relative ${on ? 'bg-emerald-600' : 'bg-slate-700'}`}>
-                    <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
-                  </span>
-                  <span className="font-semibold">{label}</span>
-                </button>
+                {
+                  label: 'Record calls',
+                  on: recordCalls,
+                  set: setRecordCalls,
+                  hint: <>When on, each call is recorded and the lead first hears: “Just so you know, this call is recorded for quality and training.” Transcripts are made from the recording.</>,
+                },
+                {
+                  label: 'Let the lead interrupt the AI',
+                  on: allowInterruptions,
+                  set: setAllowInterruptions,
+                  hint: <>When on, the AI stops talking as soon as the lead speaks.</>,
+                },
+                {
+                  label: 'Say how to opt out',
+                  on: optOutNotice,
+                  set: setOptOutNotice,
+                  hint: <>When on, the AI says with its greeting, before the greeting’s closing question: “If you’d rather we didn’t call, just say so and we’ll stop.” At the end of a voicemail it says: “If you’d rather we didn’t call, text STOP to this number.”</>,
+                },
+                {
+                  label: 'Say our phone number',
+                  on: numberNotice,
+                  set: setNumberNotice,
+                  hint: <>When on, the AI says with its greeting, before the greeting’s closing question, and at the end of voicemails: “You can reach {officeName} at {status.fromNumber ? prettyNumber(status.fromNumber) : 'your number'}.”</>,
+                },
+              ].map(({ label, on, set, hint }) => (
+                <div key={label}>
+                  <button type="button" role="switch" aria-checked={on} onClick={() => set(!on)} className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                    <span className={`w-9 h-5 rounded-full transition-colors relative shrink-0 ${on ? 'bg-emerald-600' : 'bg-slate-700'}`}>
+                      <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+                    </span>
+                    <span className="font-semibold">{label}</span>
+                  </button>
+                  <p className="text-xs text-slate-500 mt-1">{hint}</p>
+                </div>
               ))}
+              <p className="md:col-span-2 text-xs text-slate-500">Ask your lawyer which of the two notices your area requires.</p>
             </div>
-            <p className="text-xs text-slate-500">
-              Opt-out: the AI tells the lead they can ask not to be called (a voicemail says to text STOP). Phone number: the AI says the number it calls from.
-              They are said with the greeting (before its closing question) and at the end of voicemails. Ask your lawyer which your area requires.
-            </p>
           </div>
         </div>
 
@@ -1165,13 +1181,13 @@ export const AISettingsView: React.FC = () => {
                 ))}
               </select>
               <span className="text-xs text-slate-500 mt-1 block">
-                Strips road and office noise from the caller's side before the agent hears it.
+                Strips road and office noise from the lead's side before the AI hears it.
               </span>
             </div>
 
             <div>
               <label htmlFor={AGENT_FIELD.fallback} className="block text-slate-300 font-semibold mb-1">
-                If the agent fails, send the call to
+                If the AI stops working, send the call to
               </label>
               <input
                 id={AGENT_FIELD.fallback}
@@ -1189,7 +1205,7 @@ export const AISettingsView: React.FC = () => {
                 <span role="alert" className="text-xs text-rose-400 mt-1 block">{fallbackDestinationError(fallbackDestination)}</span>
               )}
               <span className="text-xs text-slate-500 mt-1 block">
-                With the country code (e.g. +1 512 555 0147), or a SIP address. Leave blank to hang up instead. A caller hearing silence is worse than a caller hearing a person.
+                A phone number with the country code, for example +1 512 555 0147 (a SIP address also works). Leave empty to end the call.
               </span>
             </div>
 
@@ -1205,15 +1221,15 @@ export const AISettingsView: React.FC = () => {
                 className="w-32 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500"
               />
               <span className="text-xs text-slate-500 mt-1 block">
-                How long the agent waits before asking "are you still there?".
+                How long the AI waits before asking "are you still there?".
               </span>
             </div>
 
             <div>
               <label className="block text-slate-300 font-semibold mb-1">
-                Interruption sensitivity
+                Interruption sensitivity:
                 <span className="text-slate-500 font-normal ml-1">
-                  {interruptThreshold == null ? '— automatic' : interruptThreshold.toFixed(2)}
+                  {interruptThreshold == null ? 'automatic' : `set by hand (${interruptThreshold.toFixed(2)})`}
                 </span>
               </label>
               <div className="flex items-center gap-2">
@@ -1225,12 +1241,12 @@ export const AISettingsView: React.FC = () => {
                   className="flex-1 accent-emerald-500 disabled:opacity-40"
                 />
                 <Button variant="link" onClick={() => setInterruptThreshold(interruptThreshold == null ? 0.5 : null)}>
-                  {interruptThreshold == null ? 'Set manually' : 'Automatic'}
+                  {interruptThreshold == null ? 'Set by hand' : 'Switch to automatic'}
                 </Button>
               </div>
               <span className="text-xs text-slate-500 mt-1 block">
-                Higher means the agent is more certain before it stops talking. Raise it if it keeps cutting
-                itself off on "mm-hmm".
+                Higher = the AI waits until it is sure the lead is really speaking before it stops talking. Raise it if the AI
+                stops at every "mm-hmm".
               </span>
             </div>
 
@@ -1292,6 +1308,7 @@ export const AISettingsView: React.FC = () => {
             <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
           </button>
           <div className={showAdvanced ? 'px-5 pb-5 space-y-6' : 'hidden'}>
+            <p className="text-xs text-slate-400">Leave these as they are unless support asks you to change them.</p>
         {/* Advanced Voice */}
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -1330,7 +1347,7 @@ export const AISettingsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label htmlFor={AGENT_FIELD.idleTimeout} className="block text-slate-300 font-semibold mb-1">Idle Timeout (seconds, 0 = off)</label>
+              <label htmlFor={AGENT_FIELD.idleTimeout} className="block text-slate-300 font-semibold mb-1">End the call after this many seconds of silence (0 = never)</label>
               <input id={AGENT_FIELD.idleTimeout} type="number" min={0} max={120} value={userIdleSecs} onChange={(e) => setUserIdleSecs(Number(e.target.value))} className="w-32 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-emerald-500" />
             </div>
             <div className="flex items-end gap-6 md:col-span-2">

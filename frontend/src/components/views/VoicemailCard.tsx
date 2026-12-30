@@ -3,6 +3,7 @@ import { Info, Loader2, Voicemail } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { messageFor } from '../../lib/api';
 import { getVoicemail, updateVoicemail, type VoicemailStatus } from '../../utils/voicemailApi';
+import { SavesRightAway } from '../common/SavesRightAway';
 import { Button } from '../common/Button';
 
 /** Matches the server's limit: about 30 seconds spoken. */
@@ -71,7 +72,7 @@ export const VoicemailCard: React.FC = () => {
         </h3>
         <p className="text-[11px] text-slate-400 mt-1">
           Decide whether AI calls check for an answering machine, and what happens when one picks up. Each call step in
-          your strategy and follow-ups can still choose to leave the message or hang up.
+          new-lead outreach and in follow-up sequences can still choose to leave the message or hang up.
         </p>
       </div>
 
@@ -98,22 +99,24 @@ export const VoicemailCard: React.FC = () => {
                 void save({ detect: on }, on ? 'Answering-machine detection is on.' : 'Answering-machine detection is off. No detection charge from now on.')
               }
             />
+            <SavesRightAway className="block" />
             {status.detect ? (
               <p className="text-[11px] text-amber-200/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-3 py-2 flex items-start gap-2">
                 <Info className="w-3.5 h-3.5 mt-px shrink-0 text-amber-300" />
                 <span>
-                  Every AI call checks whether a person or a machine picked up, and the AI only ever talks to a person.
-                  Telnyx charges <strong className="font-semibold">{price} per call</strong> for this on your Telnyx account
-                  (their pay-as-you-go list price), on top of the call&apos;s per-minute rate. Turn it off to stop the charge.
+                  When on, each AI call first checks if a person or a machine answered, and the AI talks only to a person.
+                  Telnyx charges about <strong className="font-semibold">{price} for each call</strong> on your Telnyx account,
+                  on top of the per-minute price. When off, there is no charge, but the AI cannot leave voicemails and may
+                  talk to a voicemail greeting.
                 </span>
               </p>
             ) : (
               <p className="text-[11px] text-slate-300 bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2 flex items-start gap-2">
                 <Info className="w-3.5 h-3.5 mt-px shrink-0 text-slate-400" />
                 <span>
-                  Off: no detection charge. The AI starts talking as soon as a call connects, so it may speak to a voicemail
-                  greeting. The call analysis still marks such a call as not answered, so the next step of your strategy runs as
-                  usual. A voicemail message can only be left with detection on.
+                  Off: no charge. The AI starts talking as soon as the call connects, so it may talk to a voicemail
+                  greeting. The app usually still sees that nobody answered and goes on to the next step. Voicemails can
+                  only be left when this is on.
                 </span>
               </p>
             )}
@@ -121,7 +124,9 @@ export const VoicemailCard: React.FC = () => {
 
           {status.detect && (
             <fieldset className="space-y-3 text-xs" disabled={busy}>
-              <legend className="text-slate-300 font-semibold mb-2">When a machine answers</legend>
+              <legend className="text-slate-300 font-semibold mb-2">
+                When a machine answers <SavesRightAway className="ml-1.5" />
+              </legend>
               <div className="flex flex-wrap gap-x-6 gap-y-2">
                 <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
                   <input
@@ -160,7 +165,7 @@ export const VoicemailCard: React.FC = () => {
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-600 disabled:opacity-50"
                   />
                   <div className="flex justify-between text-[11px] text-slate-500">
-                    <span>Keep it under about 30 seconds. Don&apos;t promise a callback the strategy won&apos;t make.</span>
+                    <span>Keep it under about 30 seconds. Do not promise a callback that your steps do not make.</span>
                     <span>
                       {draft.length}/{MAX_CHARS}
                     </span>
@@ -172,7 +177,7 @@ export const VoicemailCard: React.FC = () => {
                       </Button>
                     )}
                     <Button size="sm" onClick={() => void save({ message: draft }, 'Voicemail message saved.')} disabled={!changed || !draft.trim()} loading={busy}>
-                      Save message
+                      Save voicemail message
                     </Button>
                   </div>
                 </div>

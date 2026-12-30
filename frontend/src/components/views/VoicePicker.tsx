@@ -47,7 +47,7 @@ export const VoicePicker: React.FC<{
         {current ? <Avatar voice={current} size="sm" /> : <span className="w-8 h-8 shrink-0 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center"><Mic className="w-4 h-4" /></span>}
         <span className="min-w-0 flex-1">
           <span className="block text-xs font-bold text-white truncate">{current ? current.name : value ? 'Custom voice' : 'Choose a voice'}</span>
-          <span className="block text-2xs text-slate-400 truncate">{current ? current.description : value ? value : 'Listen to samples and pick one'}</span>
+          <span className="block text-2xs text-slate-400 truncate">{current ? current.description : value ? 'Not from our list' : 'Listen to samples and pick one'}</span>
         </span>
         <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
       </button>
@@ -65,7 +65,7 @@ export const VoicePicker: React.FC<{
       )}
       {voices.length > 0 && !current && value && (
         <p className="text-2xs text-amber-300/90">
-          The AI uses its own voice, not one from the list. It stays until you choose one and click Save changes. You can see it under{' '}
+          The AI uses a voice that is not in our list. It stays until you pick another voice and click Save changes. You can see it under{' '}
           <button type="button" onClick={onShowAdvanced} className="text-emerald-400 hover:underline cursor-pointer">Advanced</button>.
         </p>
       )}
