@@ -82,6 +82,7 @@ import { ToolEditorModal } from '../modals/ToolEditorModal';
 import { PageLoader } from '../common/PageLoader';
 import { formatDate } from '../../lib/datetime';
 import { Button, IconButton } from '../common/Button';
+import { SavesRightAway } from '../common/SavesRightAway';
 import { toE164 } from '../../lib/validation';
 import { messageFor, errorText } from '../../lib/api';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
@@ -1417,7 +1418,7 @@ export const AISettingsView: React.FC = () => {
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-emerald-400" />
-            Channels &amp; Data
+            Texting
           </h3>
 
           <div className="space-y-4 text-xs">
@@ -1426,6 +1427,7 @@ export const AISettingsView: React.FC = () => {
                 {
                   id: 'texting',
                   label: smsBusy ? 'Updating…' : 'Let the AI answer texts from leads',
+                  instant: true,
                   on: smsEnabled,
                   set: (next: boolean) => void toggleSms(next),
                   disabled: smsBusy,
@@ -1441,14 +1443,15 @@ export const AISettingsView: React.FC = () => {
                 },
                 {
                   id: undefined,
-                  label: 'Keep conversation history at the provider',
+                  label: 'Keep call and chat records at Telnyx',
+                  instant: false,
                   on: dataRetention,
                   set: setDataRetention,
                   disabled: false,
-                  hint: null,
+                  hint: 'On: Telnyx keeps the record of each call and text chat. Leave it on unless support asks you to turn it off. Saved with Save changes.',
                   more: null,
                 },
-              ].map(({ id, label, on, set, disabled, hint, more }) => (
+              ].map(({ id, label, instant, on, set, disabled, hint, more }) => (
                 <div key={id ?? label} id={id} className="space-y-1 rounded-lg scroll-mt-24 transition-shadow">
                   <button
                     type="button"
@@ -1463,6 +1466,7 @@ export const AISettingsView: React.FC = () => {
                     </span>
                     <span className="font-semibold">{label}</span>
                   </button>
+                  {instant && <SavesRightAway className="ml-2" />}
                   {hint && <p className="text-slate-500 leading-relaxed">{hint}</p>}
                   {more}
                 </div>
@@ -1471,7 +1475,7 @@ export const AISettingsView: React.FC = () => {
 
             <div>
               <label htmlFor={AGENT_FIELD.variablesUrl} className="block text-slate-300 font-semibold mb-1">
-                Fetch lead details from your own URL
+                For developers: get lead details from your own web address
                 <span className="text-slate-500 font-normal ml-1">— optional</span>
               </label>
               <input
@@ -1485,7 +1489,7 @@ export const AISettingsView: React.FC = () => {
               />
               <span className="text-xs text-slate-500 mt-1 block">
                 {smsEnabled
-                  ? 'RealtyVA uses this while the agent answers texts: it gives the agent the lead’s details and the text they are replying to.'
+                  ? 'RealtyVA uses this while the AI answers texts: it gives the AI the lead’s details and the text they are replying to. It cannot be changed while the AI answers texts.'
                   : 'Called as each conversation starts, to pull the newest details rather than whatever was true when the call was scheduled. The lead’s own fields are already sent without this.'}
               </span>
             </div>
@@ -1497,7 +1501,7 @@ export const AISettingsView: React.FC = () => {
           <div className="flex items-start justify-between gap-3">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Sliders className="w-4 h-4 text-amber-400" />
-              Tools / Workflows <span className="text-xs text-slate-500 font-normal">— what the agent can do during a call</span>
+              Tools <span className="text-xs text-slate-500 font-normal">— what the AI can do during a call</span>
             </h3>
             <Button
               variant="outline"
@@ -1609,16 +1613,16 @@ export const AISettingsView: React.FC = () => {
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Building2 className="w-4 h-4 text-cyan-400" />
-              Dynamic Variables <span className="text-xs text-slate-500 font-normal">— fixed values for every call, use as {'{{key}}'} in the prompt</span>
+              Fixed details <span className="text-xs text-slate-500 font-normal">— the same on every call, used as {'{{name}}'} in your instructions</span>
             </h3>
-            <Button variant="link" onClick={addVar} icon={<Plus />}>Add variable</Button>
+            <Button variant="link" onClick={addVar} icon={<Plus />}>Add a detail</Button>
           </div>
 
           <div className="space-y-2 text-xs">
             {dynamicVars.length === 0 && (
               <p className="text-slate-500">
-                No variables yet. For example <span className="font-mono text-slate-400">office_hours</span> = Mon–Sat 10am–7pm, then write{' '}
-                <span className="font-mono text-slate-400">{'{{office_hours}}'}</span> in the prompt.
+                No fixed details yet. For example <span className="font-mono text-slate-400">office_hours</span> = Mon–Sat 10am–7pm. Then write{' '}
+                <span className="font-mono text-slate-400">{'{{office_hours}}'}</span> in your instructions.
               </p>
             )}
             {dynamicVars.map((v, i) => (
@@ -1649,7 +1653,7 @@ export const AISettingsView: React.FC = () => {
             The lead's own details and memory (<span className="font-mono text-slate-400">{'{{firstName}}'}</span>,{' '}
             <span className="font-mono text-slate-400">{'{{knownInfo}}'}</span>,{' '}
             <span className="font-mono text-slate-400">{'{{questionsToAsk}}'}</span>…) are filled for each lead on every call and
-            chat. Add them from "Insert lead details" under the prompt; they are not set here.
+            chat. Add them from "Insert lead details" under the instructions; they are not set here.
           </p>
         </div>
 
@@ -1660,14 +1664,14 @@ export const AISettingsView: React.FC = () => {
             Post-Call Processing
           </h3>
           <p className="text-xs text-slate-400">
-            When enabled, the assistant can run its tools after a call ends, for example to log notes from the
-            conversation. Lead scoring does not depend on this: every finished call is scored either way.
+            When on, the AI can run its tools after a call ends, for example to log notes from the conversation. Lead
+            scoring does not depend on this: calls with a conversation are scored either way. Saved with Save changes.
           </p>
-          <button type="button" onClick={() => setPostCall(!postCall)} className="flex items-center gap-2 text-slate-300 text-xs">
+          <button type="button" role="switch" aria-checked={postCall} onClick={() => setPostCall(!postCall)} className="flex items-center gap-2 text-slate-300 text-xs cursor-pointer">
             <span className={`w-9 h-5 rounded-full transition-colors relative ${postCall ? 'bg-emerald-600' : 'bg-slate-700'}`}>
               <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-on-accent transition-all ${postCall ? 'left-[18px]' : 'left-0.5'}`} />
             </span>
-            <span className="font-semibold">{postCall ? 'Enabled' : 'Disabled'}</span>
+            <span className="font-semibold">Let tools run after the call ends</span>
           </button>
         </div>
 
@@ -1685,20 +1689,21 @@ export const AISettingsView: React.FC = () => {
             Compliance
           </h3>
           <div className="p-2.5 bg-slate-950 rounded-lg border border-slate-800 text-xs text-slate-300 space-y-1">
-            <div className="text-emerald-400 font-semibold">Opt-outs are honored at once: active</div>
+            <div className="text-emerald-400 font-semibold">Opt-outs work at once.</div>
             <p className="text-slate-400">
-              A text asking to stop, in any clear words ("STOP", "stop texting me", "opt out", "ARRÊT"), makes the number
-              do-not-contact on every lead that has it and cancels every scheduled step, in the strategy and in every sequence.
-              HELP gets who you are and how to stop. The first text to a number, and every outreach text to a Canadian
-              number, says who you are and "Reply STOP to opt out".
+              When a lead texts STOP, or asks to stop in any clear words ("stop texting me", "opt out", "ARRÊT"), that phone
+              number is marked do-not-contact on every lead that has it. All planned texts and calls to it are cancelled, in
+              new-lead outreach and in every follow-up sequence. A lead who texts HELP gets your business details and how to
+              stop. The first text to a number, and every outreach text to a Canadian number, names your office and says
+              "Reply STOP to opt out".
             </p>
           </div>
           <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 text-xs text-slate-400 space-y-1">
-            <span className="font-semibold text-slate-200">Safety lines in your prompt:</span>
+            <span className="font-semibold text-slate-200">Safety lines in your instructions</span>
             <p>
-              The starting prompt tells the AI to never give legal advice, never promise mortgage approval, and to hand
-              over to a person when unsure. These are only in the prompt: if you edit it on the Agent &amp; prompt tab,
-              keep these lines.
+              Your starting instructions tell the AI: never give legal advice, never guarantee mortgage approval, and hand
+              over to a person when unsure. They exist only in your instructions. If you edit the instructions on the
+              Agent &amp; prompt tab, keep these lines.
             </p>
           </div>
         </div>
