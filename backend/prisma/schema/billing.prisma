@@ -5,15 +5,14 @@
 // use. No card data is ever stored: payment methods live in Stripe, and the
 // most kept here is the method's type and brand/last4 for display.
 //
-// Plans, prices and limits are NOT in the database: they live in code
-// (src/billing/billing-plans.ts) with the Stripe Price IDs in env, so a price
-// change is a config change, never a migration.
+// What each plan costs and includes is a setting (billing_plans in credits.prisma);
+// the feature keys and built-in defaults are in src/billing/billing-plans.ts.
 
 enum SubscriptionPlan {
   FREE
   STARTER
-  PROFESSIONAL
-  BUSINESS
+  TEAM
+  BROKERAGE
 
   @@map("subscription_plan")
 }
@@ -90,6 +89,12 @@ model Subscription {
   pendingInterval  BillingInterval?  @map("pending_interval")
   pendingChangeAt  DateTime?         @map("pending_change_at") @db.Timestamptz(6)
   stripeScheduleId String?           @map("stripe_schedule_id") @db.VarChar(255)
+
+  /// Users paid for on top of the plan's own, each a seat on the Stripe subscription.
+  extraUsers       Int     @default(0) @map("extra_users")
+  /// The two lines of the Stripe subscription: the plan, and the extra users.
+  stripePlanItemId String? @map("stripe_plan_item_id") @db.VarChar(255)
+  stripeSeatItemId String? @map("stripe_seat_item_id") @db.VarChar(255)
 
   /// The open Checkout Session, so a second click reuses it instead of opening another.
   checkoutSessionId String?           @map("checkout_session_id") @db.VarChar(255)

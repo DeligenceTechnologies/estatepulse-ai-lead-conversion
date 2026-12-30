@@ -15,6 +15,8 @@ export interface AccessEmailInput {
   /** For `ending`. */
   daysLeft?: number;
   demoUrl: string;
+  /** Set when a plan can be bought in the app: the emails then point there instead of at a demo. */
+  plansUrl?: string;
   /** For `granted`: where the app is. */
   appUrl?: string;
 }
@@ -42,7 +44,7 @@ export function accessEmail(input: AccessEmailInput): { subject: string; html: s
       lines: [
         `The RealtyVA ${what} for ${org} ends on ${day}.`,
         'After that, AI calls, texts and follow-ups pause. Your leads and history stay safe, and new leads are still saved.',
-        'To carry on without a break, book a quick call with our team.',
+        input.plansUrl ? 'To carry on without a break, choose a plan. It takes a minute, and you can cancel any time.' : 'To carry on without a break, book a quick call with our team.',
       ],
     },
     ended: {
@@ -51,7 +53,7 @@ export function accessEmail(input: AccessEmailInput): { subject: string; html: s
       lines: [
         `The RealtyVA ${what} for ${org} has ended, so AI calls, texts and follow-ups are paused.`,
         'Nothing is deleted. You can still sign in and see your leads and history, and new leads are still saved.',
-        'Book a quick call with our team to switch everything back on.',
+        input.plansUrl ? 'Choose a plan to switch everything back on.' : 'Book a quick call with our team to switch everything back on.',
       ],
     },
     granted: {
@@ -62,7 +64,13 @@ export function accessEmail(input: AccessEmailInput): { subject: string; html: s
   }[input.kind];
 
   const button =
-    input.kind === 'granted' ? (input.appUrl ? { label: 'Open RealtyVA', url: input.appUrl } : null) : { label: 'Book a Demo', url: input.demoUrl };
+    input.kind === 'granted'
+      ? input.appUrl
+        ? { label: 'Open RealtyVA', url: input.appUrl }
+        : null
+      : input.plansUrl
+        ? { label: 'Choose a Plan', url: input.plansUrl }
+        : { label: 'Book a Demo', url: input.demoUrl };
   return {
     subject: copy.subject,
     html: renderEmailLayout({

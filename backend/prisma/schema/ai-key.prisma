@@ -83,6 +83,8 @@ model AiUsageEvent {
   status           AiUsageStatus
   /// On FAILED: invalid_key, permission_denied, model_not_found, rate_limited, out_of_credit, unavailable, cancelled or provider_error.
   errorCategory    String?       @map("error_category") @db.VarChar(40)
+  /// The message this request was a step of (credit_charges.id); null on the organization's own key.
+  chargeId         String?       @map("charge_id") @db.Uuid
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -92,5 +94,6 @@ model AiUsageEvent {
   @@index([userId, createdAt(sort: Desc)])
   @@index([orgId, provider, model, createdAt])
   @@index([orgId, mode, createdAt])
+  @@index([chargeId])
   @@map("ai_usage_events")
 }

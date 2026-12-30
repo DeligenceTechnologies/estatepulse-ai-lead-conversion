@@ -20,6 +20,9 @@ model OrganizationTrial {
   reminder1dAt DateTime? @map("reminder_1d_at") @db.Timestamptz(6)
   endedEmailAt DateTime? @map("ended_email_at") @db.Timestamptz(6)
 
+  /// When the trial's one-time credits were granted; they are granted once.
+  creditsGrantedAt DateTime? @map("credits_granted_at") @db.Timestamptz(6)
+
   /// The last time someone in the office pressed "Book a demo" in the app.
   demoClickedAt DateTime? @map("demo_clicked_at") @db.Timestamptz(6)
 

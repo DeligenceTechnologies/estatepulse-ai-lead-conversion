@@ -1,6 +1,8 @@
 import { AssistantSettingsService, usdToMicros } from './assistant-settings.service';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PLANS } from '@/billing/billing-plans';
+import { BillingCatalogService } from '@/billing/credits/billing-catalog.service';
+import { CreditLedgerService } from '@/billing/credits/credit-ledger.service';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
 import { AppError } from '@/common/errors/app-error';
 import { TENANT_PRISMA, type GuardedPrisma } from '@/common/prisma/prisma.service';
@@ -71,6 +73,8 @@ export class AssistantUsageService {
     private readonly settings: AssistantSettingsService,
     @Optional() private readonly platform?: AiPlatformService,
     @Optional() private readonly connection?: AiConnectionService,
+    @Optional() private readonly catalog?: BillingCatalogService,
+    @Optional() private readonly credits?: CreditLedgerService,
   ) {}
 
   async summary(orgId: string): Promise<UsageSummary> {
@@ -104,11 +108,21 @@ export class AssistantUsageService {
   }
 
   /**
-   * Stops a request once the office's month is spent. An office on its own API key is not held to it:
-   * its provider bills it, and its requests add nothing to the allowance's spend.
+   * Stops a request the office cannot pay for. An office on its own API key is never stopped: its provider
+   * bills it. On RealtyVA's key, once credits are enforced the credit balance decides (nothing left, or at
+   * the pause level); until then the monthly dollar allowance stays as the safety cap.
    */
   async assertWithinBudget(orgId: string): Promise<void> {
     if (this.connection && (await this.connection.usesOwnKey(orgId))) return;
+    if (this.catalog && this.credits && (await this.catalog.settings()).creditsEnforced) {
+      if (await this.credits.canSpend(orgId)) return;
+      throw new AppError(
+        'AI_CREDITS_EXHAUSTED',
+        'Your AI credits are used up, so the assistant is paused. An owner can buy credits in Plans & Billing, or connect your own Anthropic or OpenAI key in Settings > AI Connection.',
+        undefined,
+        402,
+      );
+    }
     const { usedMicros, budgetMicros } = await this.summary(orgId);
     if (usedMicros >= budgetMicros) {
       throw new AppError('ASSISTANT_BUDGET_EXCEEDED', "The assistant has reached this month's limit. It resets on the 1st; an owner can change the limit in Settings > Ask RealtyVA.", undefined, 429);

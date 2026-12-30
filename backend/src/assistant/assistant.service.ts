@@ -3,6 +3,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { AssistantRole, type Prisma } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
 import { Feature } from '@/billing/billing-plans';
+import { CreditMeterService } from '@/billing/credits/credit-meter.service';
 import { EntitlementService } from '@/billing/entitlements/entitlement.service';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
@@ -57,6 +58,7 @@ export class AssistantService {
     private readonly apps: ConnectedAppsService,
     @Optional() private readonly platform?: AiPlatformService,
     @Optional() private readonly connection?: AiConnectionService,
+    @Optional() private readonly meter?: CreditMeterService,
   ) {}
 
   /**
@@ -99,13 +101,30 @@ export class AssistantService {
     const lock = await this.limits.lockThread(thread.id);
     const turn = await this.limits.turnSignal(thread.id);
     try {
+      await this.metered(auth, () => this.answer(auth, thread, input, stream, turn.signal));
+    } finally {
+      turn.dispose();
+      await lock.release();
+    }
+  }
+
+  /**
+   * Everything the model does for one message is one charge: its steps' costs are added up and turned into
+   * credits once, when the message ends (CreditMeterService). On the organization's own key nothing is charged.
+   */
+  private metered<T>(auth: AuthContext, work: () => Promise<T>): Promise<T> {
+    return this.meter ? this.meter.runMessage({ orgId: auth.organizationId, userId: auth.userId, feature: 'virtual_assistant' }, work) : work();
+  }
+
+  private async answer(auth: AuthContext, thread: { id: string; title: string | null }, input: SendMessageDto, stream: EventSink, signal: AbortSignal): Promise<void> {
+    {
       await this.actions.closeOpenCalls(auth, thread.id, true);
       if (await this.actions.awaitingResults(auth.organizationId, thread.id)) {
         throw new AppError('ASSISTANT_BUSY', 'The last step in this chat is still finishing. Try again in a minute.', undefined, 409);
       }
       // Before the new message, so the notes cover the chat up to here and the message goes after them.
       if (input.threadId && (await this.compactor.due(auth.organizationId, thread.id))) {
-        await this.summarize(auth, thread.id, stream, turn.signal);
+        await this.summarize(auth, thread.id, stream, signal);
       }
       const user = await this.prisma.user.findFirst({
         where: { id: auth.userId, orgId: auth.organizationId },
@@ -139,11 +158,8 @@ export class AssistantService {
         });
       }
       stream.send({ type: 'thread', threadId: thread.id, title: thread.title });
-      await this.orchestrator.run(auth, thread.id, stream.send, turn.signal);
-      endIfCut(turn.signal, stream.send);
-    } finally {
-      turn.dispose();
-      await lock.release();
+      await this.orchestrator.run(auth, thread.id, stream.send, signal);
+      endIfCut(signal, stream.send);
     }
   }
 
@@ -161,7 +177,7 @@ export class AssistantService {
         return stream.send({ type: 'done', awaitingConfirmation: true });
       }
       if (await this.actions.closeOpenCalls(auth, action.threadId, false)) {
-        await this.orchestrator.run(auth, action.threadId, stream.send, turn.signal);
+        await this.metered(auth, () => this.orchestrator.run(auth, action.threadId, stream.send, turn.signal));
         endIfCut(turn.signal, stream.send);
       } else {
         stream.send({ type: 'done', awaitingConfirmation: false });

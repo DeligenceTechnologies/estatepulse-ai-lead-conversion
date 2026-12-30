@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { BillingInterval } from '@prisma/client';
+import { BillingConfig } from '@/billing/billing.config';
+import { PAID_PLANS } from '@/billing/billing-plans';
 import { ConfigService } from '@nestjs/config';
 import { DEMO_BOOKING_URL } from '@/auth/templates/owner-welcome-email';
 import { emailLogoUrl } from '@/common/mail/email-layout';
@@ -11,14 +14,19 @@ import { accessEmail, type AccessEmailKind } from './templates/access-email';
 @Injectable()
 export class TrialMailService {
   private readonly appUrl?: string;
+  /** Where a plan is bought, when plans can be bought in the app at all. */
+  private readonly plansUrl?: string;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly queue: EmailQueue,
     config: ConfigService,
+    @Optional() billing?: BillingConfig,
   ) {
     this.appUrl = config.get<string>('APP_URL')?.trim().replace(/\/+$/, '') || undefined;
+    const plansOpen = !!billing?.checkoutEnabled && PAID_PLANS.some((plan) => billing.checkoutAvailable(plan, BillingInterval.MONTHLY));
+    this.plansUrl = plansOpen && this.appUrl ? `${this.appUrl}/pricing` : undefined;
   }
 
   get enabled(): boolean {
@@ -51,6 +59,7 @@ export class TrialMailService {
             organizationName: org.name,
             timezone: org.settings?.timezone ?? 'UTC',
             demoUrl: DEMO_BOOKING_URL,
+            plansUrl: this.plansUrl,
             appUrl: this.appUrl,
             ...access,
           }),

@@ -11,6 +11,9 @@ import { ALLOW_WITHOUT_ACCESS_KEY } from './allow-without-access.decorator';
 
 export const ACCESS_ENDED_CODE = 'ACCESS_ENDED';
 export const ACCESS_ENDED_MESSAGE = 'Your free trial has ended. Book a demo to keep using RealtyVA.';
+export const ACCESS_ENDED_BUY_MESSAGE = 'Your free trial has ended. Choose a plan in Plans & Billing to keep using RealtyVA.';
+/** What the refusal says: "choose a plan" once plans can be bought in the app (BILLING_CHECKOUT_ENABLED). */
+export const accessEndedMessage = (): string => (/^(1|true|yes|on)$/i.test(process.env.BILLING_CHECKOUT_ENABLED ?? '') ? ACCESS_ENDED_BUY_MESSAGE : ACCESS_ENDED_MESSAGE);
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const LOG_EVERY_MS = 60 * 60_000;
@@ -47,7 +50,7 @@ export class AccessGuard implements CanActivate {
       this.note(orgId, `${request.method} ${context.getClass().name}.${context.getHandler().name}`);
       return true;
     }
-    throw httpError(HttpStatus.FORBIDDEN, ACCESS_ENDED_CODE, ACCESS_ENDED_MESSAGE);
+    throw httpError(HttpStatus.FORBIDDEN, ACCESS_ENDED_CODE, accessEndedMessage());
   }
 
   /** Once an hour per organization, so a busy office does not fill the log. */

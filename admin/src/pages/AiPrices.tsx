@@ -274,7 +274,7 @@ const PriceDrawer = ({editing, onClose, onSaved}: {editing: AiPrice | 'new' | nu
             </div>
             <label className="block">
               <span className="text-[13px] font-medium text-fg">Model id</span>
-              <Input value={f.model} onChange={set('model')} placeholder={f.provider === 'claude' ? 'claude-sonnet-5-5' : 'gpt-5-mini'} className="mt-1 font-mono" />
+              <Input value={f.model} onChange={set('model')} placeholder={f.provider === 'claude' ? 'claude-sonnet-5-6' : 'gpt-6.2-sol'} className="mt-1 font-mono" />
               <span className="mt-1 block text-[11px] text-fg-subtle">As the provider’s API names it</span>
             </label>
           </>

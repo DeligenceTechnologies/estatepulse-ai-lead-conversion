@@ -24,14 +24,14 @@ const daysAgo = (d: number, h = int(0, 23), m = int(0, 59)) => new Date(NOW.getT
 
 /* ------------------------------------------------------------------ plans */
 
-export type Plan = 'FREE' | 'STARTER' | 'PROFESSIONAL' | 'BUSINESS';
+export type Plan = 'FREE' | 'STARTER' | 'TEAM' | 'BROKERAGE';
 export const PLANS: Record<Plan, {name: string; monthly: number; seats: number; leads: number; aiCredits: number}> = {
-  FREE: {name: 'Free', monthly: 0, seats: 1, leads: 100, aiCredits: 200},
-  STARTER: {name: 'Starter', monthly: 99, seats: 3, leads: 1_000, aiCredits: 2_000},
-  PROFESSIONAL: {name: 'Professional', monthly: 249, seats: 10, leads: 5_000, aiCredits: 10_000},
-  BUSINESS: {name: 'Business', monthly: 499, seats: 25, leads: 25_000, aiCredits: 50_000},
+  FREE: {name: 'No plan', monthly: 0, seats: 3, leads: 100, aiCredits: 300},
+  STARTER: {name: 'Starter', monthly: 25, seats: 3, leads: 1_000, aiCredits: 500},
+  TEAM: {name: 'Team', monthly: 75, seats: 10, leads: 5_000, aiCredits: 1_500},
+  BROKERAGE: {name: 'Brokerage', monthly: 199, seats: 25, leads: 25_000, aiCredits: 4_000},
 };
-export const PLAN_ORDER: Plan[] = ['FREE', 'STARTER', 'PROFESSIONAL', 'BUSINESS'];
+export const PLAN_ORDER: Plan[] = ['FREE', 'STARTER', 'TEAM', 'BROKERAGE'];
 
 /* ------------------------------------------------------------------ people */
 
@@ -82,8 +82,8 @@ export const organizations: Organization[] = BROKERAGES.map((name, i) => {
   const plan = weighted<Plan>([
     ['FREE', 6],
     ['STARTER', 12],
-    ['PROFESSIONAL', 14],
-    ['BUSINESS', 6],
+    ['TEAM', 14],
+    ['BROKERAGE', 6],
   ]);
   const status: OrgStatus = plan === 'FREE' ? weighted([['active', 8], ['trialing', 4], ['suspended', 1]]) : weighted([['active', 22], ['trialing', 3], ['past_due', 3], ['canceled', 2]]);
   const interval = plan !== 'FREE' && rnd() < 0.3 ? 'YEARLY' : 'MONTHLY';
@@ -557,12 +557,12 @@ export interface Flag {
   plans: Plan[];
 }
 export const flags: Flag[] = [
-  {key: 'assistant.v2', name: 'Ask RealtyVA v2', description: 'New assistant with CRM tools and approval cards.', enabled: true, rollout: 60, plans: ['PROFESSIONAL', 'BUSINESS']},
-  {key: 'voice.ai_calls', name: 'AI voice calls', description: 'Outbound qualification calls placed by the AI agent.', enabled: true, rollout: 25, plans: ['BUSINESS']},
-  {key: 'imports.airtable_two_way', name: 'Airtable two-way sync', description: 'Write lead status back to the Airtable table.', enabled: false, rollout: 0, plans: ['PROFESSIONAL', 'BUSINESS']},
-  {key: 'sequences.smart_timing', name: 'Smart send timing', description: 'Send follow-ups when each lead usually replies.', enabled: true, rollout: 100, plans: ['STARTER', 'PROFESSIONAL', 'BUSINESS']},
-  {key: 'billing.usage_overage', name: 'Usage overage billing', description: 'Charge for SMS and AI credits above plan limits.', enabled: false, rollout: 0, plans: ['STARTER', 'PROFESSIONAL', 'BUSINESS']},
-  {key: 'calendar.round_robin', name: 'Round-robin booking', description: 'Spread booked appointments across agents.', enabled: true, rollout: 40, plans: ['BUSINESS']},
+  {key: 'assistant.v2', name: 'Ask RealtyVA v2', description: 'New assistant with CRM tools and approval cards.', enabled: true, rollout: 60, plans: ['TEAM', 'BROKERAGE']},
+  {key: 'voice.ai_calls', name: 'AI voice calls', description: 'Outbound qualification calls placed by the AI agent.', enabled: true, rollout: 25, plans: ['BROKERAGE']},
+  {key: 'imports.airtable_two_way', name: 'Airtable two-way sync', description: 'Write lead status back to the Airtable table.', enabled: false, rollout: 0, plans: ['TEAM', 'BROKERAGE']},
+  {key: 'sequences.smart_timing', name: 'Smart send timing', description: 'Send follow-ups when each lead usually replies.', enabled: true, rollout: 100, plans: ['STARTER', 'TEAM', 'BROKERAGE']},
+  {key: 'billing.usage_overage', name: 'Usage overage billing', description: 'Charge for SMS and AI credits above plan limits.', enabled: false, rollout: 0, plans: ['STARTER', 'TEAM', 'BROKERAGE']},
+  {key: 'calendar.round_robin', name: 'Round-robin booking', description: 'Spread booked appointments across agents.', enabled: true, rollout: 40, plans: ['BROKERAGE']},
 ];
 
 /* ---------------------------------------------------------- notifications */
@@ -570,6 +570,6 @@ export const flags: Flag[] = [
 export const notifications = [
   {id: 'n1', tone: 'bad' as const, title: 'Payment failed', body: `${organizations.find((o) => o.status === 'past_due')?.name ?? 'An org'} — card declined, retry in 2 days`, at: daysAgo(0, 0, 18)},
   {id: 'n2', tone: 'warn' as const, title: 'HubSpot degraded', body: 'Sync error rate above 2% for 2 hours', at: daysAgo(0, 2, 10)},
-  {id: 'n3', tone: 'good' as const, title: 'New Business signup', body: `${organizations.find((o) => o.plan === 'BUSINESS')?.name} upgraded from Professional`, at: daysAgo(0, 4, 2)},
+  {id: 'n3', tone: 'good' as const, title: 'New Brokerage signup', body: `${organizations.find((o) => o.plan === 'BROKERAGE')?.name} upgraded from Team`, at: daysAgo(0, 4, 2)},
   {id: 'n4', tone: 'info' as const, title: '2 urgent tickets', body: 'Waiting for a first reply', at: daysAgo(0, 5, 40)},
 ];

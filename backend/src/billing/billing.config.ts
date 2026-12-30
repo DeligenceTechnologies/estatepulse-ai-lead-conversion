@@ -49,7 +49,7 @@ export class BillingConfig {
 
   constructor(get: Getter) {
     this.mode = str(get, 'STRIPE_MODE') === StripeMode.LIVE ? StripeMode.LIVE : StripeMode.TEST;
-    this.currency = (str(get, 'BILLING_CURRENCY') ?? 'inr').toLowerCase();
+    this.currency = (str(get, 'BILLING_CURRENCY') ?? 'usd').toLowerCase();
     this.trialDays = num(get, 'BILLING_TRIAL_DAYS', 0);
     this.pastDueGraceDays = num(get, 'BILLING_PAST_DUE_GRACE_DAYS', 7);
     this.checkoutEnabled = bool(get, 'BILLING_CHECKOUT_ENABLED', false);
@@ -65,7 +65,7 @@ export class BillingConfig {
     const appUrl = str(get, 'APP_URL')?.replace(/\/+$/, '');
     this.successUrl = str(get, 'BILLING_SUCCESS_URL') ?? (appUrl && `${appUrl}/billing/success`);
     this.cancelUrl = str(get, 'BILLING_CANCEL_URL') ?? (appUrl && `${appUrl}/billing/cancel`);
-    this.portalReturnUrl = str(get, 'BILLING_PORTAL_RETURN_URL') ?? (appUrl && `${appUrl}/settings?tab=billing`);
+    this.portalReturnUrl = str(get, 'BILLING_PORTAL_RETURN_URL') ?? (appUrl && `${appUrl}/pricing`);
 
     for (const plan of PAID_PLANS) {
       for (const interval of INTERVALS) {

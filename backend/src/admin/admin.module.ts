@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { AiPlatformModule } from '@/assistant/platform/ai-platform.module';
 import { AuthModule } from '@/auth/auth.module';
 import { AdminAiService } from './admin-ai.service';
+import { AdminBillingController } from './admin-billing.controller';
+import { AdminBillingService } from './admin-billing.service';
 import { AdminSystemService } from './admin-system.service';
 import { AdminSupportController } from './admin-support.controller';
 import { AdminAuditController } from './admin-audit.controller';
@@ -30,7 +32,7 @@ import { PlatformAdminGuard } from './platform-admin.guard';
 
 @Module({
   imports: [AuthModule, IntegrationsModule, AiPlatformModule, SupportModule, SiteActivityModule, DemoCallModule],
-  controllers: [AdminController, AdminNangoController, AdminSupportController, AdminAuditController],
-  providers: [AdminService, AdminAccessService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminMessagingService, AdminAiService, AdminSystemService, AdminReportsService, AdminEmailService, AdminTelnyxService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
+  controllers: [AdminController, AdminNangoController, AdminSupportController, AdminAuditController, AdminBillingController],
+  providers: [AdminService, AdminAccessService, AdminActivityService, AdminDashboardService, AdminDemoCallsService, AdminOrganizationsService, AdminSearchService, AdminSuspensionService, AdminUsersService, AdminMessagingService, AdminAiService, AdminBillingService, AdminSystemService, AdminReportsService, AdminEmailService, AdminTelnyxService, AdminSupportService, AdminAuditService, PlatformAdminGuard],
 })
 export class AdminModule {}

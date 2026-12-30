@@ -6,7 +6,7 @@ const access = (over: Partial<OrgAccess>): OrgAccess => ({ state: 'trial', endsA
 
 describe('the free trial banner', () => {
   it('counts the owner’s days down and warns in the last week', () => {
-    expect(accessBanner(access({}), true)).toEqual({ tone: 'info', text: 'Free trial: 20 days left' });
+    expect(accessBanner(access({}), true)).toEqual({ tone: 'info', action: 'demo', text: 'Free trial: 20 days left' });
     expect(accessBanner(access({ daysLeft: 7 }), true)?.tone).toBe('warn');
     expect(accessBanner(access({ daysLeft: 1 }), true)?.text).toBe('Free trial: last day');
   });
@@ -18,8 +18,17 @@ describe('the free trial banner', () => {
   });
 
   it('does not say things are paused while the server is not locking', () => {
-    expect(accessBanner(access({ state: 'ended', daysLeft: 0 }), true)).toEqual({ tone: 'warn', text: 'Your free trial has ended. Book a demo to keep using RealtyVA.' });
+    expect(accessBanner(access({ state: 'ended', daysLeft: 0 }), true)).toEqual({ tone: 'warn', action: 'demo', text: 'Your free trial has ended. Book a demo to keep using RealtyVA.' });
     expect(accessBanner(access({ state: 'ended', daysLeft: 0, locked: true }), true)?.tone).toBe('danger');
+  });
+
+  it('points to the plans, not to a demo, once plans can be bought', () => {
+    expect(accessBanner(access({ plansOpen: true }), true)).toEqual({ tone: 'info', action: 'plan', text: 'Free trial: 20 days left' });
+    expect(accessBanner(access({ state: 'ended', daysLeft: 0, plansOpen: true }), true)).toEqual({ tone: 'warn', action: 'plan', text: 'Your free trial has ended. Choose a plan to keep using RealtyVA.' });
+    expect(accessBanner(access({ state: 'ended', daysLeft: 0, locked: true, plansOpen: true }), true)).toMatchObject({ tone: 'danger', action: 'plan' });
+    expect(accessBanner(access({ state: 'ended', daysLeft: 0, locked: true, plansOpen: true }), false)?.text).toContain('Ask your office owner to choose a plan');
+    // Paying: nothing to say.
+    expect(accessBanner(access({ state: 'subscribed', endsAt: null, daysLeft: null, plansOpen: true }), true)).toBeNull();
   });
 
   it('is quiet for subscribers, for offices with no trial, and for given time until its last week', () => {

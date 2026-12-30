@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { AuthContext } from '@/auth/auth.types';
+import { CreditLedgerService } from '@/billing/credits/credit-ledger.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { readOrgAccess, trialMode } from '@/common/utils/org-access';
 import { forgetOrgStatus } from '@/common/utils/org-suspension';
@@ -19,6 +20,7 @@ export class AdminAccessService {
     private readonly prisma: PrismaService,
     private readonly dashboard: AdminDashboardService,
     private readonly mail: TrialMailService,
+    @Optional() private readonly credits?: CreditLedgerService,
   ) {}
 
   async read(orgId: string) {
@@ -79,6 +81,8 @@ export class AdminAccessService {
       });
     });
     forgetOrgStatus(orgId);
+    // The trial's credits end when the access does.
+    await this.credits?.moveTrialExpiry(orgId, endsAt).catch((error) => this.logger.warn(`Trial credits of organization ${orgId} not moved: ${(error as Error).message}`));
     this.logger.log(`Access of organization ${orgId} set to end ${endsAt.toISOString()} by admin ${admin.userId}`);
 
     // An ending is emailed by the hourly job (only while the lock is on), like any other.

@@ -45,6 +45,13 @@ export class BillingController {
     return this.billing.usage(auth.organizationId);
   }
 
+  /** AI credits left: this month's and purchased, with their expiry dates. */
+  @Get('credits')
+  @RequirePermissions(PERMISSIONS.BILLING_VIEW)
+  credits(@CurrentAuth() auth: AuthContext) {
+    return this.billing.credits(auth.organizationId);
+  }
+
   @Get('invoices')
   @RequirePermissions(PERMISSIONS.BILLING_VIEW)
   invoices(@CurrentAuth() auth: AuthContext, @Query() query: ListQuery) {

@@ -41,7 +41,7 @@ export const NAV: {section: string; items: NavItem[]}[] = [
       {to: '/demo-calls', label: 'Demo calls', icon: PhoneIncoming, keywords: 'homepage try call me now telnyx visitors balance'},
     ],
   },
-  {section: 'Revenue', items: [{to: '/billing', label: 'Billing', icon: CreditCard, soon: true, keywords: 'mrr invoices subscriptions stripe payments'}]},
+  {section: 'Revenue', items: [{to: '/billing', label: 'Billing', icon: CreditCard, keywords: 'pricing plans credits packs price subscriptions stripe payments margin'}]},
   {
     section: 'Platform',
     items: [

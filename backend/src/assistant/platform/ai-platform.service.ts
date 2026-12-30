@@ -133,8 +133,8 @@ export class AiPlatformService {
     return {
       serverEnabled: this.config.get<boolean>('ASSISTANT_ENABLED') === true,
       provider: isProvider(provider) ? provider : 'claude',
-      claudeModel: this.config.get<string>('ANTHROPIC_MODEL') || 'claude-opus-5-5',
-      openaiModel: this.config.get<string>('OPENAI_MODEL') || 'gpt-5',
+      claudeModel: this.config.get<string>('ANTHROPIC_MODEL') || 'claude-sonnet-5-6',
+      openaiModel: this.config.get<string>('OPENAI_MODEL') || 'gpt-6.2-sol',
     };
   }
 

@@ -8,9 +8,11 @@ import { ApiError, apiFetch } from '../lib/api';
  * the success page opened.
  */
 
-export type PlanKey = 'FREE' | 'STARTER' | 'PROFESSIONAL' | 'BUSINESS';
+/** FREE is "no paid plan": the free trial, or nothing once it has ended. It is never sold. */
+export type PlanKey = 'FREE' | 'STARTER' | 'TEAM' | 'BROKERAGE';
 export type PaidPlanKey = Exclude<PlanKey, 'FREE'>;
-export type BillingInterval = 'MONTHLY' | 'YEARLY';
+/** Plans are billed monthly only. */
+export type BillingInterval = 'MONTHLY';
 export type SubscriptionStatus =
   | 'trialing'
   | 'active'
@@ -37,12 +39,26 @@ export interface PlanInfo {
   name: string;
   description: string;
   recommended: boolean;
-  /** Minor units (paise) per interval; null for Free. */
-  prices: Record<BillingInterval, number> | null;
+  /** Cents per month. */
+  prices: Record<BillingInterval, number>;
   /** Whether the server has a Stripe Price for it — false means "not available yet". */
   checkoutAvailable: Record<BillingInterval, boolean>;
   features: string[];
-  limits: { maxMembers: number };
+  limits: PlanLimits;
+}
+
+/** Credits are whole tenths of a credit everywhere: 5000 = 500 credits. */
+export interface PlanLimits {
+  maxMembers: number;
+  monthlyCreditsTenths: number;
+}
+
+export interface CreditPackInfo {
+  id: string;
+  creditsTenths: number;
+  priceCents: number;
+  currency: string;
+  validMonths: number;
 }
 
 export interface PlansResponse {
@@ -50,7 +66,13 @@ export interface PlansResponse {
   mode: 'test' | 'live';
   checkoutConfigured: boolean;
   features: { key: string; label: string }[];
+  /** The free trial every new organization starts on. */
+  trial: { name: string; description: string; days: number; features: string[]; limits: PlanLimits };
+  /** The paid plans, cheapest first. */
   plans: PlanInfo[];
+  /** One more user on any paid plan, per month, and the credits that come with them. */
+  extraUser: { priceCents: number; creditsTenths: number };
+  creditPacks: CreditPackInfo[];
 }
 
 export interface SubscriptionInfo {
@@ -72,8 +94,13 @@ export interface SubscriptionInfo {
   endedAt: string | null;
   pendingChange: { plan: PlanKey; interval: BillingInterval | null; effectiveAt: string | null } | null;
   checkoutPending: boolean;
+  /** What to call the plan that applies now: a paid plan's name, "Free trial" or "No plan". */
+  planName: string;
+  onTrial: boolean;
+  /** Users paid for on top of the plan's own. */
+  extraUsers: number;
   features: string[];
-  limits: { maxMembers: number };
+  limits: PlanLimits;
   enforced: boolean;
   mode: 'test' | 'live';
   immediateCancelAllowed: boolean;
@@ -82,10 +109,35 @@ export interface SubscriptionInfo {
 
 export interface UsageInfo {
   plan: PlanKey;
+  planName: string;
+  onTrial: boolean;
+  extraUsers: number;
   enforced: boolean;
   members: { used: number; limit: number; atLimit: boolean; overLimit: boolean };
   features: string[];
   upgradeRecommendation: { plan: PlanKey; reason: string } | null;
+}
+
+export type CreditLotKind = 'monthly' | 'extra_user' | 'trial' | 'purchased' | 'staff_grant';
+
+/** The organization's AI credits (GET /billing/credits). */
+export interface CreditStatus {
+  balanceTenths: number;
+  /** Of the balance: this month's plan credits, or the trial's. */
+  periodTenths: number;
+  /** Of the balance: bought packs and credits given by RealtyVA. */
+  purchasedTenths: number;
+  /** The month's plan credits, which the percentage is measured against. */
+  baseTenths: number;
+  percentLeft: number | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  /** AI on RealtyVA's key is stopped for this organization right now. */
+  paused: boolean;
+  /** False: credits are only counted, and nothing is stopped. */
+  enforced: boolean;
+  alertLevel: number | null;
+  lots: { id: string; kind: CreditLotKind; grantedTenths: number; remainingTenths: number; expiresAt: string }[];
 }
 
 export interface InvoiceRow {
@@ -125,6 +177,7 @@ export const billingApi = {
   plans: () => apiFetch<PlansResponse>('/billing/plans'),
   subscription: () => apiFetch<SubscriptionInfo>('/billing/subscription', { auth: true }),
   usage: () => apiFetch<UsageInfo>('/billing/usage', { auth: true }),
+  credits: () => apiFetch<CreditStatus>('/billing/credits', { auth: true }),
   invoices: (page = 1, limit = 10) => apiFetch<InvoicePage>(`/billing/invoices?page=${page}&limit=${limit}`, { auth: true }),
   checkout: (plan: PaidPlanKey, interval: BillingInterval) =>
     apiFetch<{ url: string; sessionId: string; reused: boolean }>('/billing/checkout', { method: 'POST', body: { plan, interval }, auth: true }),
@@ -140,9 +193,9 @@ export const billingApi = {
 
 // --- Pure helpers (tested in billingApi.spec.ts) -----------------------------
 
-export const PLAN_ORDER: readonly PlanKey[] = ['FREE', 'STARTER', 'PROFESSIONAL', 'BUSINESS'];
+export const PLAN_ORDER: readonly PlanKey[] = ['FREE', 'STARTER', 'TEAM', 'BROKERAGE'];
 
-/** ₹2,999 — minor units to a display string. Whole rupees drop the decimals. */
+/** $25 — cents to a display string. Whole amounts drop the decimals. */
 export function formatMoney(minor: number, currency: string): string {
   const major = minor / 100;
   const code = currency.toUpperCase();
@@ -158,25 +211,31 @@ export function formatMoney(minor: number, currency: string): string {
   }
 }
 
-/** Yearly price against twelve monthly ones, as a whole percentage (0 when none). */
-export function yearlySavingsPercent(prices: Record<BillingInterval, number> | null): number {
-  if (!prices || prices.MONTHLY <= 0) return 0;
-  return Math.max(0, Math.round((1 - prices.YEARLY / (prices.MONTHLY * 12)) * 100));
+/** 5000 tenths -> "500"; 18 tenths -> "1.8". */
+export function formatCredits(tenths: number): string {
+  return (Math.round(tenths) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
 }
+
+const LOT_LABELS: Record<CreditLotKind, string> = {
+  monthly: 'Plan credits',
+  extra_user: 'Extra-user credits',
+  trial: 'Free trial credits',
+  purchased: 'Credit pack',
+  staff_grant: 'Added by RealtyVA',
+};
+export const creditLotLabel = (kind: CreditLotKind): string => LOT_LABELS[kind] ?? 'Credits';
 
 export type PlanAction =
   | { kind: 'current'; label: string }
   | { kind: 'checkout'; label: string }
   | { kind: 'upgrade'; label: string }
   | { kind: 'downgrade'; label: string }
-  | { kind: 'cancel_to_free'; label: string }
   | { kind: 'unavailable'; label: string };
 
 /**
  * What a plan card's button does for this organization:
  *  - no live subscription → Subscribe (Stripe Checkout)
  *  - live subscription    → Upgrade now / Downgrade at period end (change-plan)
- *  - the Free card        → Cancel (ends at period end) when subscribed
  */
 export function planAction(
   target: Pick<PlanInfo, 'key' | 'checkoutAvailable'>,
@@ -186,19 +245,11 @@ export function planAction(
   const current = sub?.plan ?? 'FREE';
   const subscribed = !!sub?.hasSubscription;
 
-  if (target.key === 'FREE') {
-    if (!subscribed) return { kind: 'current', label: 'Current plan' };
-    return sub!.cancelAtPeriodEnd ? { kind: 'current', label: 'From period end' } : { kind: 'cancel_to_free', label: 'Downgrade to Free' };
-  }
-  if (subscribed && current === target.key && sub!.billingInterval === interval) {
-    return { kind: 'current', label: 'Current plan' };
-  }
+  if (subscribed && current === target.key) return { kind: 'current', label: 'Current plan' };
   if (!target.checkoutAvailable[interval]) return { kind: 'unavailable', label: 'Not available yet' };
   if (!subscribed) return { kind: 'checkout', label: current === target.key ? 'Resubscribe' : 'Subscribe' };
 
-  const rank = PLAN_ORDER.indexOf(target.key) - PLAN_ORDER.indexOf(current);
-  const up = rank > 0 || (rank === 0 && interval === 'YEARLY');
-  return up ? { kind: 'upgrade', label: 'Upgrade' } : { kind: 'downgrade', label: 'Downgrade' };
+  return PLAN_ORDER.indexOf(target.key) > PLAN_ORDER.indexOf(current) ? { kind: 'upgrade', label: 'Upgrade' } : { kind: 'downgrade', label: 'Downgrade' };
 }
 
 export interface StatusMeta {
@@ -207,8 +258,12 @@ export interface StatusMeta {
   description: string;
 }
 
-export function statusMeta(sub: Pick<SubscriptionInfo, 'status' | 'accessReason' | 'cancelAtPeriodEnd' | 'graceEndsAt'> | null): StatusMeta {
-  if (!sub?.status) return { label: 'Free', tone: 'neutral', description: 'You are on the free plan.' };
+export function statusMeta(sub: (Pick<SubscriptionInfo, 'status' | 'accessReason' | 'cancelAtPeriodEnd' | 'graceEndsAt'> & { onTrial?: boolean }) | null): StatusMeta {
+  if (!sub?.status) {
+    return sub?.onTrial
+      ? { label: 'Free trial', tone: 'good', description: 'You are on the free trial. Choose a plan any time to keep going after it ends.' }
+      : { label: 'No plan', tone: 'neutral', description: 'You have no plan right now. Choose one to use RealtyVA.' };
+  }
   switch (sub.status) {
     case 'active':
       return sub.cancelAtPeriodEnd
@@ -229,12 +284,12 @@ export function statusMeta(sub: Pick<SubscriptionInfo, 'status' | 'accessReason'
     case 'paused':
       return { label: 'Paused', tone: 'warn', description: 'Your subscription is paused.' };
     case 'canceled':
-      return { label: 'Canceled', tone: 'neutral', description: 'Your subscription has ended. You are on the free plan.' };
+      return { label: 'Canceled', tone: 'neutral', description: 'Your subscription has ended. Choose a plan to continue.' };
   }
 }
 
 export const planName = (plans: PlanInfo[] | undefined, key: PlanKey): string =>
-  plans?.find((p) => p.key === key)?.name ?? key.charAt(0) + key.slice(1).toLowerCase();
+  plans?.find((p) => p.key === key)?.name ?? (key === 'FREE' ? 'No plan' : key.charAt(0) + key.slice(1).toLowerCase());
 
 /** Errors the backend raises for plan limits (403 PLAN_*); the UI turns them into an upgrade prompt. */
 export const isPlanRestriction = (err: unknown): boolean =>

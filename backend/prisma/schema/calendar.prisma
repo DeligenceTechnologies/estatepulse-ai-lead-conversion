@@ -77,8 +77,8 @@ model CalendarConnection {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  connectedBy  User?               @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  connectedBy  User?             @relation(fields: [connectedById], references: [id], onDelete: SetNull)
   members      CalendarMember[]
   meetings     CalendarMeeting[]
 
@@ -111,7 +111,7 @@ model CalendarMember {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  connection CalendarConnection  @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  connection CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 
   @@unique([connectionId, externalId])
   @@index([orgId])

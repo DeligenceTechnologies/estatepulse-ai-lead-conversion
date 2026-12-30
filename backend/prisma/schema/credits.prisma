@@ -1,0 +1,231 @@
+// Plans, credit packs and AI credits.
+//
+// What RealtyVA sells is a setting, not code: staff change a price, a user limit or a credit amount in the
+// admin console (billing_plans, credit_packs, billing_settings) and it applies without a release.
+//
+// Credits pay only for AI that RealtyVA's own key answers. Every amount is a whole number of tenths of a
+// credit (500 credits = 5000), so nothing ever rounds twice. credit_transactions is the record of truth:
+// rows are only added. credit_lots and credit_balances are kept in step with it in the same transaction.
+
+enum CreditLotKind {
+  monthly
+  extra_user
+  trial
+  purchased
+  staff_grant
+
+  @@map("credit_lot_kind")
+}
+
+enum CreditTransactionKind {
+  grant
+  usage
+  expiry
+  refund
+  adjustment
+
+  @@map("credit_transaction_kind")
+}
+
+enum CreditActorType {
+  system
+  user
+  staff
+
+  @@map("credit_actor_type")
+}
+
+/// What one plan costs and includes. `trial` is the free month; the others are sold.
+model BillingPlan {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  /// trial, starter, team or brokerage.
+  key           String   @unique @db.VarChar(20)
+  name          String   @db.VarChar(60)
+  description   String   @default("") @db.VarChar(200)
+  /// Per month, in cents.
+  priceCents    Int      @map("price_cents")
+  currency      String   @default("usd") @db.Char(3)
+  usersIncluded Int      @map("users_included")
+  /// Per month; for the trial, the one-time total. A change applies from each customer's next billing month.
+  creditsTenths Int      @map("credits_tenths")
+  /// Feature keys the plan unlocks (billing-plans.ts).
+  features      Json     @default("[]")
+  /// Null for the trial; replaced when the price changes (a Stripe price cannot be edited).
+  stripePriceId String?  @map("stripe_price_id") @db.VarChar(255)
+  sortOrder     Int      @default(0) @map("sort_order")
+  active        Boolean  @default(true)
+  recommended   Boolean  @default(false)
+  updatedBy     String?  @map("updated_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("billing_plans")
+}
+
+/// A one-time purchase of credits on top of a paid plan.
+model CreditPack {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  creditsTenths Int      @map("credits_tenths")
+  priceCents    Int      @map("price_cents")
+  currency      String   @default("usd") @db.Char(3)
+  /// How long the credits last from the purchase.
+  validMonths   Int      @default(12) @map("valid_months")
+  stripePriceId String?  @map("stripe_price_id") @db.VarChar(255)
+  sortOrder     Int      @default(0) @map("sort_order")
+  active        Boolean  @default(true)
+  updatedBy     String?  @map("updated_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  lots CreditLot[]
+
+  @@map("credit_packs")
+}
+
+/// The one row of settings that turn cost into credits and decide reminders, pauses and the trial.
+model BillingSettings {
+  id                     Int      @id @default(1)
+  /// What one credit pays for, in US dollars x 1,000,000 (25000 = $0.025).
+  creditValueMicros      Int      @default(25000) @map("credit_value_micros")
+  /// A message's credits are rounded up to a multiple of this (1 = 0.1 credit).
+  roundingStepTenths     Int      @default(1) @map("rounding_step_tenths")
+  extraUserPriceCents    Int      @default(500) @map("extra_user_price_cents")
+  extraUserCreditsTenths Int      @default(500) @map("extra_user_credits_tenths")
+  extraUserStripePriceId String?  @map("extra_user_stripe_price_id") @db.VarChar(255)
+  /// Percent of the month's plan credits left at which owners are reminded.
+  reminderLevels         Int[]    @default([40, 20, 10]) @map("reminder_levels")
+  /// The assistant pauses on RealtyVA's key at or below this percent (0 = only when nothing is left).
+  assistantPausePercent  Int      @default(0) @map("assistant_pause_percent")
+  trialDays              Int      @default(30) @map("trial_days")
+  trialUsers             Int      @default(3) @map("trial_users")
+  pastDueGraceDays       Int      @default(7) @map("past_due_grace_days")
+  /// False: credits are measured and deducted, and nothing is blocked.
+  creditsEnforced        Boolean  @default(false) @map("credits_enforced")
+  updatedBy              String?  @map("updated_by") @db.Uuid
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("billing_settings")
+}
+
+/// One grant of credits with its own expiry. Credits are spent from open lots: the month's first
+/// (monthly, extra_user, trial), then the others, soonest expiry first.
+model CreditLot {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  orgId           String        @map("organization_id") @db.Uuid
+  kind            CreditLotKind
+  grantedTenths   Int           @map("granted_tenths")
+  /// Never below 0 (a database check).
+  remainingTenths Int           @map("remaining_tenths")
+  startsAt        DateTime      @map("starts_at") @db.Timestamptz(6)
+  expiresAt       DateTime      @map("expires_at") @db.Timestamptz(6)
+  creditPackId    String?       @map("credit_pack_id") @db.Uuid
+  /// The Stripe invoice or checkout that paid for it. With `kind` it is unique, so a repeated Stripe
+  /// event grants once, and one invoice can still grant both plan credits and extra-user credits.
+  stripeObjectId  String?       @map("stripe_object_id") @db.VarChar(255)
+  /// Set when used up or expired.
+  closedAt        DateTime?     @map("closed_at") @db.Timestamptz(6)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  creditPack   CreditPack?         @relation(fields: [creditPackId], references: [id], onDelete: SetNull)
+  transactions CreditTransaction[]
+
+  @@unique([stripeObjectId, kind])
+  @@index([orgId, closedAt, expiresAt])
+  @@index([closedAt, expiresAt])
+  @@map("credit_lots")
+}
+
+/// One message's AI on RealtyVA's key: the cost of all its steps together, and the credits that cost
+/// came to, rounded up once. Written whether or not credits were there to take, so usage is measured
+/// before anything is enforced.
+model CreditCharge {
+  id            String   @id @db.Uuid
+  orgId         String   @map("organization_id") @db.Uuid
+  /// Null once the user is deleted.
+  userId        String?  @map("user_id") @db.Uuid
+  feature       String   @db.VarChar(40)
+  /// Every step's provider cost, US dollars x 1,000,000.
+  costMicros    Int      @map("cost_micros")
+  /// What the cost came to.
+  creditsTenths Int      @map("credits_tenths")
+  /// What was actually taken from the balance (less when the balance ran out).
+  chargedTenths Int      @map("charged_tenths")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([createdAt])
+  @@map("credit_charges")
+}
+
+/// The ledger: every grant, use and expiry. Rows are only added, never edited or deleted.
+model CreditTransaction {
+  id                 String                @id @default(uuid(7)) @db.Uuid
+  orgId              String                @map("organization_id") @db.Uuid
+  lotId              String                @map("lot_id") @db.Uuid
+  kind               CreditTransactionKind
+  /// Positive adds, negative spends.
+  amountTenths       Int                   @map("amount_tenths")
+  /// The organization's balance after this row.
+  balanceAfterTenths Int                   @map("balance_after_tenths")
+  /// The message a usage row paid for (credit_charges.id). Unique with the lot: a retry cannot deduct twice.
+  chargeId           String?               @map("charge_id") @db.Uuid
+  costMicros         Int?                  @map("cost_micros")
+  stripeObjectId     String?               @map("stripe_object_id") @db.VarChar(255)
+  /// For staff grants and adjustments.
+  idempotencyKey     String?               @unique @map("idempotency_key") @db.VarChar(120)
+  actorType          CreditActorType       @default(system) @map("actor_type")
+  actorId            String?               @map("actor_id") @db.Uuid
+  /// Required for staff rows.
+  reason             String?               @db.VarChar(300)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lot          CreditLot    @relation(fields: [lotId], references: [id], onDelete: Cascade)
+
+  @@unique([chargeId, lotId])
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([lotId])
+  @@map("credit_transactions")
+}
+
+/// The current balance, for a fast check: always the sum of the open lots.
+model CreditBalance {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  orgId            String    @unique @map("organization_id") @db.Uuid
+  balanceTenths    Int       @default(0) @map("balance_tenths")
+  /// The current billing month, or the trial.
+  periodStart      DateTime? @map("period_start") @db.Timestamptz(6)
+  periodEnd        DateTime? @map("period_end") @db.Timestamptz(6)
+  /// The plan's credits for this period, extra-user credits included: the 100% reminders are measured against.
+  periodBaseTenths Int       @default(0) @map("period_base_tenths")
+  /// Goes up with every top-up, so each reminder can be sent again after one.
+  alertCycle       Int       @default(0) @map("alert_cycle")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@map("credit_balances")
+}
+
+/// Reminders already sent: one per level between two top-ups.
+model CreditAlert {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  orgId         String   @map("organization_id") @db.Uuid
+  /// credit_balances.alert_cycle when it was sent.
+  cycle         Int
+  /// 40, 20, 10 or 0.
+  level         Int
+  /// Credits left when it was sent.
+  balanceTenths Int      @map("balance_tenths")
+  sentAt        DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, cycle, level])
+  @@map("credit_alerts")
+}

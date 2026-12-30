@@ -5,7 +5,9 @@ import type { AiUsageLogService, UsageEventInput } from '../byok/ai-usage-log.se
 import type { AiConnectionService, KeyRoute } from '../byok/ai-connection.service';
 import { BUSY, OUT_OF_CREDIT, UNAVAILABLE, type ModelProvider, type ModelRequest, type ModelTurn } from '../providers/model-provider';
 import { categorizeAiError, personalKeyMessage } from './ai-errors';
+import type { CreditMeterService } from '@/billing/credits/credit-meter.service';
 import type { AiPlatformService } from './ai-platform.service';
+import { BUILT_IN_PRICES, costMicrosIn } from './pricing';
 
 const DISABLED = () => new AppError('ASSISTANT_DISABLED', 'Ask RealtyVA is not available right now. Please contact support if this continues.', undefined, 503);
 
@@ -26,7 +28,8 @@ const PERSONAL_CODES: Record<string, string> = {
  * - otherwise whichever provider, model and effort the admin console has set at that moment, so a change
  *   takes effect on the next message, no restart.
  * Every request with a user context is recorded (ai_usage_events) with the tokens the provider reported,
- * or as failed with what went wrong. Recording never fails the request.
+ * or as failed with what went wrong. Recording never fails the request. A request RealtyVA's key answered
+ * also counts toward its message's credits (CreditMeterService); one on the organization's own key never does.
  */
 export class RoutedModelProvider implements ModelProvider {
   private readonly logger = new Logger(RoutedModelProvider.name);
@@ -36,6 +39,7 @@ export class RoutedModelProvider implements ModelProvider {
     private readonly platform: AiPlatformService,
     private readonly keys?: AiConnectionService,
     private readonly usageLog?: AiUsageLogService,
+    private readonly meter?: CreditMeterService,
   ) {}
 
   get name(): ModelProvider['name'] {
@@ -69,7 +73,13 @@ export class RoutedModelProvider implements ModelProvider {
     }
 
     if (ctx) {
-      const costMicros = mode === AiKeyMode.APP_KEY ? await this.platform.costMicros(turn.model, turn.usage).catch(() => null) : null;
+      // RealtyVA's key: the request is costed, and that cost counts toward the message's credits. A price list
+      // that cannot be read falls back to the built-in prices, so a request is never free by accident.
+      const costMicros =
+        mode === AiKeyMode.APP_KEY
+          ? await this.platform.costMicros(turn.model, turn.usage).catch(() => costMicrosIn(BUILT_IN_PRICES, turn.model || model, turn.usage))
+          : null;
+      const chargeId = costMicros !== null && this.meter ? await this.meter.step({ orgId: ctx.orgId, userId: ctx.userId, feature: ctx.feature, costMicros }) : null;
       await this.log({
         orgId: ctx.orgId,
         userId: ctx.userId,
@@ -80,6 +90,7 @@ export class RoutedModelProvider implements ModelProvider {
         status: AiUsageStatus.SUCCESS,
         usage: turn.usage,
         costMicros,
+        chargeId,
       });
     }
     return { ...turn, keyMode: mode };

@@ -37,6 +37,15 @@ export interface SyncResult {
   skipped?: string;
 }
 
+/** An invoice as it now stands in Stripe: enough to decide what it pays for. */
+export interface InvoiceSyncResult extends SyncResult {
+  stripeSubscriptionId: string | null;
+  stripeInvoiceId: string;
+  status: string;
+  billingReason: string | null;
+  issuedAt: Date;
+}
+
 /** Sole writer of plan/status: copies Stripe's current state into our rows. */
 @Injectable()
 export class SubscriptionSyncService {
@@ -133,7 +142,7 @@ export class SubscriptionSyncService {
     return { orgId: row.orgId, applied: true };
   }
 
-  async syncInvoiceById(invoiceId: string, eventType: string): Promise<SyncResult & { stripeSubscriptionId: string | null }> {
+  async syncInvoiceById(invoiceId: string, eventType: string): Promise<InvoiceSyncResult> {
     const invoice = await this.stripe.call('invoices.retrieve', (s) =>
       s.invoices.retrieve(invoiceId, { expand: ['payments.data.payment.payment_intent'] }),
     );
@@ -163,7 +172,15 @@ export class SubscriptionSyncService {
     if (invoice.amount_due > 0 && invoice.status !== InvoiceStatus.DRAFT) {
       await this.recordPayment(row, invoice, eventType, subscriptionRowId, paidAt);
     }
-    return { orgId: row.orgId, applied: true, stripeSubscriptionId };
+    return {
+      orgId: row.orgId,
+      applied: true,
+      stripeSubscriptionId,
+      stripeInvoiceId: invoice.id!,
+      status: invoice.status ?? InvoiceStatus.DRAFT,
+      billingReason: invoice.billing_reason ?? null,
+      issuedAt: fromUnix(invoice.created) ?? new Date(),
+    };
   }
 
   private async recordPayment(

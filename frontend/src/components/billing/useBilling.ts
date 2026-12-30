@@ -77,15 +77,11 @@ export function useBillingActions(opts: { catalog: PlansResponse | null; subscri
         await startCheckout(plan.key as PaidPlanKey, interval);
         return;
       }
-      if (action.kind === 'cancel_to_free') {
-        await cancel();
-        return;
-      }
       if (action.kind === 'upgrade' || action.kind === 'downgrade') {
         const ok = await confirmToast(
           action.kind === 'upgrade'
-            ? `Upgrade to ${name} (${interval.toLowerCase()}) now? The difference for the rest of this period is charged today.`
-            : `Move to ${name} (${interval.toLowerCase()}) at the end of the current period? You keep your current plan until then.`,
+            ? `Upgrade to ${name} now? The difference for the rest of this month is charged today.`
+            : `Move to ${name} at the end of the current month? You keep your current plan until then.`,
           action.kind === 'upgrade' ? 'Upgrade' : 'Schedule downgrade',
         );
         if (!ok) return;
@@ -106,7 +102,7 @@ export function useBillingActions(opts: { catalog: PlansResponse | null; subscri
 
   const cancel = async () => {
     const until = subscription?.currentPeriodEnd ? formatDate(subscription.currentPeriodEnd) : 'the end of the period';
-    const ok = await confirmToast(`Cancel your subscription? Paid features stay on until ${until}, then you move to Free.`, 'Cancel subscription');
+    const ok = await confirmToast(`Cancel your subscription? Your plan stays on until ${until}, then it ends.`, 'Cancel subscription');
     if (!ok) return;
     await billingApi.cancel(false);
     toast.success(`Canceled. Your plan stays active until ${until}.`);

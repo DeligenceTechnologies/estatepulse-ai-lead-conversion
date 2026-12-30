@@ -34,6 +34,7 @@ export class TrialJobsService {
     heartbeat('trials', HOUR_MS);
     try {
       await this.startMissing();
+      await this.grantMissingCredits();
       await this.remind();
     } catch (error) {
       this.logger.warn(`Trials: ${(error as Error).message}`);
@@ -48,6 +49,17 @@ export class TrialJobsService {
       take: BATCH,
     });
     for (const { id } of orgs) await this.trials.start(id);
+  }
+
+  /** Trials still running that never got their credits: those from before credits existed, and any grant that failed. */
+  async grantMissingCredits(now = new Date()): Promise<void> {
+    const trials = await this.prisma.organizationTrial.findMany({
+      where: { creditsGrantedAt: null, endsAt: { gt: now }, orgId: { not: null } },
+      select: { orgId: true },
+      orderBy: { startedAt: 'asc' },
+      take: BATCH,
+    });
+    for (const { orgId } of trials) if (orgId) await this.trials.grantCredits(orgId);
   }
 
   async remind(now = new Date()): Promise<void> {

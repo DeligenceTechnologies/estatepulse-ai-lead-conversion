@@ -3,9 +3,9 @@ import { AlertTriangle, Check, Loader2, Minus, RotateCcw, Sparkles } from 'lucid
 import { Button } from '../common/Button';
 import { TestCards } from './TestCards';
 import {
+  formatCredits,
   formatMoney,
   planAction,
-  yearlySavingsPercent,
   type BillingInterval,
   type PlanAction,
   type PlanInfo,
@@ -29,7 +29,7 @@ export interface PricingPlansProps {
 }
 
 /**
- * The plan cards, the monthly/yearly toggle and the full comparison. Purely
+ * The plan cards, the extras (extra users, credit packs) and the full comparison. Purely
  * presentational: every decision about what a button does comes from
  * planAction(), and every click goes to `onSelect`.
  */
@@ -67,8 +67,6 @@ export const PricingPlans: React.FC<PricingPlansProps> = ({
   }
   if (!catalog) return null;
 
-  const bestSaving = Math.max(...catalog.plans.map((p) => yearlySavingsPercent(p.prices)));
-
   return (
     <div className="space-y-8">
       {error && (
@@ -84,30 +82,14 @@ export const PricingPlans: React.FC<PricingPlansProps> = ({
         </div>
       )}
 
-      <div className="flex justify-center">
-        <div role="radiogroup" aria-label="Billing interval" className="inline-flex p-1 rounded-xl bg-slate-900 border border-slate-800">
-          {(['MONTHLY', 'YEARLY'] as const).map((value) => {
-            const active = value === interval;
-            return (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => onIntervalChange(value)}
-                className={`px-4 h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  active ? 'bg-emerald-500/15 text-emerald-200 border border-emerald-500/30' : 'text-slate-400 border border-transparent hover:text-slate-200'
-                }`}
-              >
-                {value === 'MONTHLY' ? 'Monthly' : 'Yearly'}
-                {value === 'YEARLY' && bestSaving > 0 && <span className="ml-1.5 text-2xs text-emerald-400">save up to {bestSaving}%</span>}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {!subscription?.hasSubscription && (
+        <p className="text-center text-xs text-slate-400" data-testid="trial-note">
+          Every new office starts with a {catalog.trial.days}-day free trial: {catalog.trial.limits.maxMembers} users and{' '}
+          {formatCredits(catalog.trial.limits.monthlyCreditsTenths)} AI credits, no card needed.
+        </p>
+      )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {catalog.plans.map((plan) => (
           <PlanCard
             key={plan.key}
@@ -115,7 +97,7 @@ export const PricingPlans: React.FC<PricingPlansProps> = ({
             currency={catalog.currency}
             interval={interval}
             action={planAction(plan, interval, subscription)}
-            isCurrent={(subscription?.plan ?? 'FREE') === plan.key}
+            isCurrent={!!subscription?.hasSubscription && subscription.plan === plan.key}
             busy={busyPlan === plan.key}
             disabled={!!busyPlan && busyPlan !== plan.key}
             canManage={canManage}
@@ -124,6 +106,8 @@ export const PricingPlans: React.FC<PricingPlansProps> = ({
           />
         ))}
       </div>
+
+      <Extras catalog={catalog} />
 
       <FeatureComparison catalog={catalog} />
 
@@ -144,8 +128,7 @@ const PlanCard: React.FC<{
   featureLabel: (key: string) => string;
   onSelect: (plan: PlanInfo, action: PlanAction) => void;
 }> = ({ plan, currency, interval, action, isCurrent, busy, disabled, canManage, featureLabel, onSelect }) => {
-  const price = plan.prices ? plan.prices[interval] : 0;
-  const saving = interval === 'YEARLY' ? yearlySavingsPercent(plan.prices) : 0;
+  const price = plan.prices[interval];
   const actionable = action.kind !== 'current' && action.kind !== 'unavailable';
 
   return (
@@ -173,12 +156,12 @@ const PlanCard: React.FC<{
 
       <div className="mt-4">
         <span className="text-2xl font-bold text-white tabular-nums">{formatMoney(price, currency)}</span>
-        <span className="text-xs text-slate-500"> / {interval === 'YEARLY' ? 'year' : 'month'}</span>
-        {saving > 0 && <p className="text-2xs text-emerald-400 mt-0.5">{saving}% less than monthly</p>}
+        <span className="text-xs text-slate-500"> / month</span>
       </div>
 
       <p className="text-xs text-slate-300 mt-3">
-        Up to <strong className="text-white">{plan.limits.maxMembers}</strong> team member{plan.limits.maxMembers === 1 ? '' : 's'}
+        <strong className="text-white">{plan.limits.maxMembers}</strong> user{plan.limits.maxMembers === 1 ? '' : 's'} ·{' '}
+        <strong className="text-white">{formatCredits(plan.limits.monthlyCreditsTenths)}</strong> AI credits a month
       </p>
 
       <ul className="mt-3 space-y-1.5 text-xs text-slate-300 flex-1">
@@ -207,6 +190,36 @@ const PlanCard: React.FC<{
   );
 };
 
+/** What can be added to any paid plan: one more user, and packs of AI credits. */
+export const Extras: React.FC<{ catalog: PlansResponse }> = ({ catalog }) => (
+  <div className="grid gap-4 md:grid-cols-2" data-testid="extras">
+    <section aria-label="Extra users" className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
+      <h3 className="text-sm font-bold text-white">Extra users</h3>
+      <p className="text-xs text-slate-300 mt-2">
+        <strong className="text-white">{formatMoney(catalog.extraUser.priceCents, catalog.currency)}</strong> a month for each user above your plan
+        {catalog.extraUser.creditsTenths > 0 && <>, with {formatCredits(catalog.extraUser.creditsTenths)} more AI credits a month</>}.
+      </p>
+    </section>
+    <section aria-label="AI credit packs" className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
+      <h3 className="text-sm font-bold text-white">AI credit packs</h3>
+      <p className="text-xs text-slate-400 mt-1">For when the month's credits run out. Plan credits are used first.</p>
+      <ul className="mt-3 space-y-1.5 text-xs text-slate-300">
+        {catalog.creditPacks.map((pack) => (
+          <li key={pack.id} className="flex justify-between gap-3 tabular-nums">
+            <span>
+              {formatCredits(pack.creditsTenths)} credits <span className="text-slate-500">· valid {pack.validMonths} months</span>
+            </span>
+            <span className="text-white font-semibold">{formatMoney(pack.priceCents, pack.currency)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-2xs text-slate-500 mt-3">
+        Credits are used only when RealtyVA's own AI answers. Connect your own Anthropic or OpenAI key and the assistant uses no credits.
+      </p>
+    </section>
+  </div>
+);
+
 /** Every feature against every plan. */
 export const FeatureComparison: React.FC<{ catalog: PlansResponse }> = ({ catalog }) => (
   <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-x-auto">
@@ -224,9 +237,15 @@ export const FeatureComparison: React.FC<{ catalog: PlansResponse }> = ({ catalo
       </thead>
       <tbody>
         <tr className="border-b border-slate-800/60">
-          <th scope="row" className="text-left font-normal text-slate-300 p-3">Team members</th>
+          <th scope="row" className="text-left font-normal text-slate-300 p-3">Users</th>
           {catalog.plans.map((p) => (
             <td key={p.key} className="text-center p-3 text-slate-200 tabular-nums">{p.limits.maxMembers}</td>
+          ))}
+        </tr>
+        <tr className="border-b border-slate-800/60">
+          <th scope="row" className="text-left font-normal text-slate-300 p-3">AI credits a month</th>
+          {catalog.plans.map((p) => (
+            <td key={p.key} className="text-center p-3 text-slate-200 tabular-nums">{formatCredits(p.limits.monthlyCreditsTenths)}</td>
           ))}
         </tr>
         {catalog.features.map((feature) => (

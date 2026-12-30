@@ -5,7 +5,7 @@ import {PLANS, type HealthState, type InvoiceStatus, type LeadStatus, type OrgSt
 import {cx} from '@/lib/format';
 
 export const PlanBadge = ({plan}: {plan: Plan}) => (
-  <Badge tone={plan === 'BUSINESS' ? 'brand' : plan === 'PROFESSIONAL' ? 'info' : 'neutral'} className={plan === 'FREE' ? 'opacity-80' : ''}>
+  <Badge tone={plan === 'BROKERAGE' ? 'brand' : plan === 'TEAM' ? 'info' : 'neutral'} className={plan === 'FREE' ? 'opacity-80' : ''}>
     {PLANS[plan].name}
   </Badge>
 );

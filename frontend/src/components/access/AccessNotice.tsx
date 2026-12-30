@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Clock, Lock } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Clock, Lock } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { ACCESS_ENDED_EVENT } from '../../lib/api';
 import { accessApi, accessBanner, type OrgAccess } from '../../utils/accessApi';
@@ -24,12 +25,16 @@ export const openDemo = (): void => {
 };
 
 /** What someone in a locked office sees over the page. Closing it leaves them their data to read. */
-export const LockedDialog: React.FC<{ isOwner: boolean; onClose: () => void }> = ({ isOwner, onClose }) => (
+export const LockedDialog: React.FC<{ isOwner: boolean; onClose: () => void; onPlans?: () => void }> = ({ isOwner, onClose, onPlans }) => (
   <SheetModal title="Your free trial has ended" icon={<Lock className="w-4 h-4 text-rose-400 mt-0.5" aria-hidden />} onClose={onClose}>
     <p className="text-sm text-slate-300">
-      {isOwner
-        ? 'Book a quick call with our team to switch everything back on.'
-        : 'Ask your office owner to book a demo with RealtyVA to switch everything back on.'}
+      {onPlans
+        ? isOwner
+          ? 'Choose a plan to switch everything back on. It takes a minute, and you can cancel any time.'
+          : 'Ask your office owner to choose a plan in Plans & Billing to switch everything back on.'
+        : isOwner
+          ? 'Book a quick call with our team to switch everything back on.'
+          : 'Ask your office owner to book a demo with RealtyVA to switch everything back on.'}
     </p>
     <ul className="list-disc pl-5 space-y-1 text-xs text-slate-400">
       <li>AI calls, texts, follow-ups and changes are paused.</li>
@@ -41,8 +46,13 @@ export const LockedDialog: React.FC<{ isOwner: boolean; onClose: () => void }> =
         View my data
       </Button>
       {isOwner && (
-        <Button icon={<CalendarDays />} onClick={openDemo}>
+        <Button variant={onPlans ? 'outline' : 'primary'} icon={<CalendarDays />} onClick={openDemo}>
           Book a demo
+        </Button>
+      )}
+      {isOwner && onPlans && (
+        <Button iconRight={<ArrowUpRight />} onClick={onPlans} data-testid="locked-choose-plan">
+          Choose a plan
         </Button>
       )}
     </div>
@@ -55,6 +65,7 @@ export const LockedDialog: React.FC<{ isOwner: boolean; onClose: () => void }> =
  */
 export const AccessNotice: React.FC = () => {
   const { isOwner } = useAuth();
+  const navigate = useNavigate();
   const [access, setAccess] = useState<OrgAccess | null>(null);
   const [dialog, setDialog] = useState(false);
   const wasLocked = useRef(false);
@@ -104,6 +115,10 @@ export const AccessNotice: React.FC = () => {
   }, [endsAt, load]);
 
   const banner = accessBanner(access, isOwner);
+  const toPlans = () => {
+    setDialog(false);
+    navigate('/pricing');
+  };
   return (
     <>
       {banner && (
@@ -112,14 +127,19 @@ export const AccessNotice: React.FC = () => {
             {banner.tone === 'danger' ? <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden /> : <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden />}
             {banner.text}
           </span>
-          {isOwner && (
-            <Button size="sm" variant={banner.tone === 'info' ? 'outline' : 'primary'} icon={<CalendarDays />} onClick={openDemo}>
-              Book a demo
-            </Button>
-          )}
+          {isOwner &&
+            (banner.action === 'plan' ? (
+              <Button size="sm" variant={banner.tone === 'info' ? 'outline' : 'primary'} iconRight={<ArrowUpRight />} onClick={toPlans}>
+                Choose a plan
+              </Button>
+            ) : (
+              <Button size="sm" variant={banner.tone === 'info' ? 'outline' : 'primary'} icon={<CalendarDays />} onClick={openDemo}>
+                Book a demo
+              </Button>
+            ))}
         </div>
       )}
-      {dialog && <LockedDialog isOwner={isOwner} onClose={() => setDialog(false)} />}
+      {dialog && <LockedDialog isOwner={isOwner} onClose={() => setDialog(false)} onPlans={access?.plansOpen ? toPlans : undefined} />}
     </>
   );
 };

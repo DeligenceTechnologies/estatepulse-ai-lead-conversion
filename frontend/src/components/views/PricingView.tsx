@@ -5,14 +5,18 @@ import { ACCESS_ENDED_EVENT } from '../../lib/api';
 import { accessApi, type OrgAccess } from '../../utils/accessApi';
 import { openDemo } from '../access/AccessNotice';
 import { Button, buttonClass } from '../common/Button';
+import { BillingSettings } from '../billing/BillingSettings';
+import { PricingPlans } from '../billing/PricingPlans';
+import { useBillingActions, useBillingData } from '../billing/useBilling';
 
 /**
- * Plans & Billing: the office's free trial and a way to reach the team. Subscriptions are not open
- * yet, so nothing is bought here. The trial comes from GET /access (backend/src/trial, see
- * docs/FREE_TRIAL.md); the server alone decides access, this page only shows it.
+ * Plans & Billing: the office's free trial, the plans it can buy, and a way to reach the team.
+ * The trial comes from GET /access (backend/src/trial, see docs/FREE_TRIAL.md); the server alone
+ * decides access, this page only shows it.
  *
- * The Stripe version (plans from GET /api/billing/plans, checkout, upgrades) is still in
- * components/billing (PricingPlans, useBilling); bring it back here once paid plans go live.
+ * The plans (GET /api/billing/plans, Stripe Checkout, upgrades: components/billing) show only when
+ * the server says they can be bought (`plansOpen`, the server's BILLING_CHECKOUT_ENABLED). Until
+ * then the way forward is a demo with the team, as before.
  */
 
 const INCLUDES = [
@@ -56,6 +60,23 @@ interface PlanCopy {
 
 /** What the trial card says for each answer from GET /access. */
 function planCopy(access: OrgAccess): PlanCopy {
+  const copy = demoCopy(access);
+  if (!access.plansOpen) return copy;
+  // Plans can be bought: the next step is a plan, not a call.
+  if (copy.ended) {
+    return {
+      ...copy,
+      note: access.locked
+        ? 'AI calls, texts, follow-ups and changes are paused. Your leads and history are safe, and new leads are still saved. Choose a plan below to switch everything back on.'
+        : 'Choose a plan below to keep using RealtyVA.',
+    };
+  }
+  if (access.state === 'trial') return { ...copy, note: 'Every feature is on during your trial, no card needed. Choose a plan below any time; your trial days are not lost.' };
+  if (access.state === 'subscribed') return { ...copy, note: 'Your subscription is active. Your plan, credits and invoices are below.' };
+  return copy;
+}
+
+function demoCopy(access: OrgAccess): PlanCopy {
   const until = access.endsAt ? formatDate(access.endsAt) : null;
   const soon = access.daysLeft !== null && access.daysLeft <= DAYS_WARN;
   if (access.locked || access.state === 'ended') {
@@ -122,11 +143,12 @@ const Includes: React.FC<{ items: string[] }> = ({ items }) => (
   </ul>
 );
 
-const TrialCard: React.FC<{ access: OrgAccess | null; loading: boolean; error: boolean; onRetry: () => void }> = ({
+const TrialCard: React.FC<{ access: OrgAccess | null; loading: boolean; error: boolean; onRetry: () => void; onPlans?: () => void }> = ({
   access,
   loading,
   error,
   onRetry,
+  onPlans,
 }) => {
   const { isOwner } = useAuth();
 
@@ -174,7 +196,11 @@ const TrialCard: React.FC<{ access: OrgAccess | null; loading: boolean; error: b
       <p className="mt-4 text-2xs text-slate-500 leading-relaxed">
         Calls and texts go through your own Telnyx account, so Telnyx bills those to you directly.
       </p>
-      {isOwner ? (
+      {onPlans && access.state !== 'subscribed' ? (
+        <Button className="mt-4" fullWidth variant={copy.ended ? 'primary' : 'outline'} iconRight={<ArrowUpRight />} onClick={onPlans} data-testid="see-plans">
+          See plans
+        </Button>
+      ) : isOwner && access.state !== 'subscribed' ? (
         <Button className="mt-4" fullWidth variant={copy.ended ? 'primary' : 'outline'} icon={<CalendarDays />} onClick={openDemo}>
           Book a demo
         </Button>
@@ -186,6 +212,46 @@ const TrialCard: React.FC<{ access: OrgAccess | null; loading: boolean; error: b
         </p>
       )}
     </section>
+  );
+};
+
+/**
+ * The plans, with their buttons, and for a paying office its plan, credits and invoices. Everything a
+ * button does comes from the server: the browser only sends a plan's name to Stripe Checkout.
+ */
+const PlansSection: React.FC<{ subscribed: boolean }> = ({ subscribed }) => {
+  const { can } = useAuth();
+  const canManage = can('billing.manage');
+  const { catalog, subscription, loading, error, reload } = useBillingData();
+  const actions = useBillingActions({ catalog, subscription, reload });
+  const toPlans = () => document.getElementById('plans')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  return (
+    <div className="mt-8 space-y-8">
+      {subscribed && <BillingSettings onPlans={toPlans} />}
+      <section id="plans" aria-label="Plans" className="scroll-mt-6">
+        <div className="mb-4">
+          <h3 className="text-base font-bold text-white">{subscription?.hasSubscription ? 'Change plan' : 'Choose a plan'}</h3>
+          <p className="text-xs text-slate-400">
+            {canManage
+              ? 'Billed monthly in US dollars. Payment is taken by Stripe; cancel any time and keep your plan until the month you paid for ends.'
+              : 'Only an owner or someone who manages billing can buy or change a plan.'}
+          </p>
+        </div>
+        <PricingPlans
+          catalog={catalog}
+          subscription={subscription}
+          interval="MONTHLY"
+          onIntervalChange={() => undefined}
+          onSelect={(plan, action) => void actions.select(plan, action, 'MONTHLY')}
+          busyPlan={actions.busy}
+          loading={loading}
+          error={error}
+          onRetry={() => void reload()}
+          canManage={canManage}
+        />
+      </section>
+    </div>
   );
 };
 
@@ -215,16 +281,20 @@ export const PricingView: React.FC = () => {
   }, [load]);
 
   const ended = !!access && (access.locked || access.state === 'ended');
+  const plansOpen = !!access?.plansOpen;
+  const toPlans = () => document.getElementById('plans')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto text-slate-100">
       <div className="mb-6">
         <h2 className="text-xl font-bold text-white tracking-tight">Plans & Billing</h2>
-        <p className="text-xs text-slate-400">Every new office starts with a free trial. Subscriptions are not open yet.</p>
+        <p className="text-xs text-slate-400">
+          {plansOpen ? 'Every new office starts with a free trial. Choose a plan any time to keep going after it.' : 'Every new office starts with a free trial. Subscriptions are not open yet.'}
+        </p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <TrialCard access={access} loading={loading} error={error} onRetry={() => void load()} />
+        <TrialCard access={access} loading={loading} error={error} onRetry={() => void load()} onPlans={plansOpen ? toPlans : undefined} />
 
         <section aria-label="Contact us" className={`${CARD} border-slate-800`}>
           <div className="flex items-center gap-2 min-h-5">
@@ -238,11 +308,13 @@ export const PricingView: React.FC = () => {
           <Includes items={CONTACT_INCLUDES} />
 
           {/* The public Contact us page, the same one the website opens; a new tab keeps the app where it was. */}
-          <a href="/contact" target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: ended ? 'outline' : 'primary', fullWidth: true, className: 'mt-4' })}>
+          <a href="/contact" target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: ended || plansOpen ? 'outline' : 'primary', fullWidth: true, className: 'mt-4' })}>
             Contact us <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden />
           </a>
         </section>
       </div>
+
+      {plansOpen && <PlansSection subscribed={access?.state === 'subscribed'} />}
     </div>
   );
 };

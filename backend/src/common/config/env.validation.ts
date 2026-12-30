@@ -157,13 +157,10 @@ export const envValidationSchema = Joi.object({
     STRIPE_AUTOMATIC_TAX: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
     STRIPE_ALLOW_PROMOTION_CODES: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
     STRIPE_STARTER_MONTHLY_PRICE_ID: Joi.string().pattern(/^price_\w+$/).empty('').optional(),
-    STRIPE_STARTER_YEARLY_PRICE_ID: Joi.string().pattern(/^price_\w+$/).empty('').optional(),
-    STRIPE_PROFESSIONAL_MONTHLY_PRICE_ID: Joi.string().pattern(/^price_\w+$/).empty('').optional(),
-    STRIPE_PROFESSIONAL_YEARLY_PRICE_ID: Joi.string().pattern(/^price_\w+$/).empty('').optional(),
-    STRIPE_BUSINESS_MONTHLY_PRICE_ID: Joi.string().pattern(/^price_\w+$/).empty('').optional(),
-    STRIPE_BUSINESS_YEARLY_PRICE_ID: Joi.string().pattern(/^price_\w+$/).empty('').optional(),
+    STRIPE_TEAM_MONTHLY_PRICE_ID: Joi.string().pattern(/^price_\w+$/).empty('').optional(),
+    STRIPE_BROKERAGE_MONTHLY_PRICE_ID: Joi.string().pattern(/^price_\w+$/).empty('').optional(),
     // Must equal the currency of every configured Stripe Price; checkout checks it.
-    BILLING_CURRENCY: Joi.string().pattern(/^[a-zA-Z]{3}$/).default('inr'),
+    BILLING_CURRENCY: Joi.string().pattern(/^[a-zA-Z]{3}$/).empty('').default('usd'),
     // Default ${APP_URL}/billing/success, /billing/cancel and /settings?tab=billing.
     BILLING_SUCCESS_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
     BILLING_CANCEL_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
@@ -185,6 +182,8 @@ export const envValidationSchema = Joi.object({
     BILLING_ALLOW_IMMEDIATE_CANCEL: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
     // Retries failed webhook events and re-reads stale subscriptions from Stripe.
     BILLING_RECONCILE_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
+    // Expires credits on time, charges messages whose own charge was lost, and checks every balance nightly.
+    CREDIT_JOBS_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(true),
 
     // Ask RealtyVA, the in-app assistant. Off: its routes answer 503 and the app hides it.
     ASSISTANT_ENABLED: Joi.boolean().truthy('true').truthy('1').falsy('false').falsy('0').empty('').default(false),
@@ -192,11 +191,11 @@ export const envValidationSchema = Joi.object({
     ANTHROPIC_API_KEY: Joi.string()
       .empty('')
       .when('AI_PROVIDER', { is: 'claude', then: Joi.when('ASSISTANT_ENABLED', { is: true, then: Joi.required() }) }),
-    ANTHROPIC_MODEL: Joi.string().empty('').default('claude-opus-5-5'),
+    ANTHROPIC_MODEL: Joi.string().empty('').default('claude-sonnet-5-6'),
     OPENAI_API_KEY: Joi.string()
       .empty('')
       .when('AI_PROVIDER', { is: 'openai', then: Joi.when('ASSISTANT_ENABLED', { is: true, then: Joi.required() }) }),
-    OPENAI_MODEL: Joi.string().empty('').default('gpt-5'),
+    OPENAI_MODEL: Joi.string().empty('').default('gpt-6.2-sol'),
     // Seals organizations' own AI API keys (bring your own key) with AES-256-GCM: 32 random bytes, base64.
     // Unset = organizations cannot connect their own key and every request uses RealtyVA's. Changing it makes
     // every saved organization key unreadable (owners are asked to connect theirs again).

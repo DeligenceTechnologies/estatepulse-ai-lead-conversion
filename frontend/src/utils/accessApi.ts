@@ -8,6 +8,8 @@ export interface OrgAccess {
   daysLeft: number | null;
   /** The server refuses changes right now. It decides; this only tells the screen. */
   locked: boolean;
+  /** A plan can be bought in the app right now. False: the way forward is a demo with the team. */
+  plansOpen?: boolean;
 }
 
 export const accessApi = {
@@ -16,27 +18,32 @@ export const accessApi = {
   demoClicked: () => void apiFetch('/access/demo-click', { method: 'POST', auth: true }).catch(() => undefined),
 };
 
-export type AccessBanner = { tone: 'info' | 'warn' | 'danger'; text: string };
+/** `action`: what the owner's button does. plan: open Plans & Billing. demo: book a call. */
+export type AccessBanner = { tone: 'info' | 'warn' | 'danger'; text: string; action: 'plan' | 'demo' };
 
 const DAYS_WARN = 7;
 
 /** The strip above the page, or null for none. Members other than the owner see it only once things stop. */
 export function accessBanner(access: OrgAccess | null, isOwner: boolean): AccessBanner | null {
   if (!access) return null;
+  const action = access.plansOpen ? 'plan' : 'demo';
   if (access.locked) {
     return {
       tone: 'danger',
+      action,
       text: isOwner
         ? 'Your free trial has ended. Calls, texts and changes are paused.'
-        : 'Your office’s free trial has ended. Calls, texts and changes are paused. Ask your office owner to book a demo.',
+        : `Your office’s free trial has ended. Calls, texts and changes are paused. Ask your office owner to ${access.plansOpen ? 'choose a plan' : 'book a demo'}.`,
     };
   }
   if (!isOwner) return null;
-  if (access.state === 'ended') return { tone: 'warn', text: 'Your free trial has ended. Book a demo to keep using RealtyVA.' };
+  if (access.state === 'ended') {
+    return { tone: 'warn', action, text: `Your free trial has ended. ${access.plansOpen ? 'Choose a plan' : 'Book a demo'} to keep using RealtyVA.` };
+  }
   if (access.daysLeft === null) return null;
   const days = access.daysLeft === 1 ? 'Last day' : `${access.daysLeft} days left`;
   const tone = access.daysLeft <= DAYS_WARN ? 'warn' : 'info';
-  if (access.state === 'trial') return { tone, text: `Free trial: ${days.toLowerCase()}` };
+  if (access.state === 'trial') return { tone, action, text: `Free trial: ${days.toLowerCase()}` };
   // Time given after a demo: said only when it is about to run out.
-  return access.state === 'granted' && access.daysLeft <= DAYS_WARN ? { tone, text: `RealtyVA access: ${days.toLowerCase()}` } : null;
+  return access.state === 'granted' && access.daysLeft <= DAYS_WARN ? { tone, action, text: `RealtyVA access: ${days.toLowerCase()}` } : null;
 }

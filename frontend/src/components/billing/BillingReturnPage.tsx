@@ -61,13 +61,13 @@ export const BillingSuccessPage: React.FC = () => {
       title: 'Payment still processing',
       body:
         sub?.status === 'incomplete'
-          ? 'Your bank has not confirmed the payment yet. Your plan unlocks as soon as it does — check back from Billing settings.'
+          ? 'Your bank has not confirmed the payment yet. Your plan unlocks as soon as it does — check back from Plans & Billing.'
           : 'We have not received Stripe’s confirmation yet. Your plan unlocks automatically once it arrives; you do not need to pay again.',
     },
     failed: {
       icon: <XCircle className="w-6 h-6 text-rose-400" />,
       title: 'Could not check your payment',
-      body: 'We could not reach the server to confirm your payment. If you were charged, your plan unlocks automatically. Please check Billing settings shortly.',
+      body: 'We could not reach the server to confirm your payment. If you were charged, your plan unlocks automatically. Please check Plans & Billing shortly.',
     },
   };
   const { icon, title, body } = content[phase];
@@ -79,8 +79,8 @@ export const BillingSuccessPage: React.FC = () => {
         <h2 className="text-base font-bold text-white">{title}</h2>
         <p className="text-sm text-slate-400">{body}</p>
         <div className="flex justify-center gap-2 pt-2">
-          <Button onClick={() => navigate('/settings?tab=billing')} disabled={phase === 'confirming'}>
-            Go to billing
+          <Button onClick={() => navigate('/pricing')} disabled={phase === 'confirming'}>
+            Go to Plans & Billing
           </Button>
           <Button variant="secondary" onClick={() => navigate('/dashboard')}>
             Dashboard

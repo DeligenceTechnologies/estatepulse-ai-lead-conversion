@@ -13,6 +13,7 @@ import {
   StripeMetadataKey,
 } from '../billing.constants';
 import { BillingRepository, type SubscriptionRow } from '../billing.repository';
+import { SubscriptionCreditsService } from '../credits/subscription-credits.service';
 import { StripePriceService } from './stripe-price.service';
 import { digest, StripeService, stripeId } from './stripe.service';
 import { SubscriptionSyncService } from './subscription-sync.service';
@@ -52,6 +53,7 @@ export class StripeCheckoutService {
     private readonly repo: BillingRepository,
     private readonly sync: SubscriptionSyncService,
     private readonly audit: AuditService,
+    private readonly credits: SubscriptionCreditsService,
   ) {}
 
   async createCheckout(auth: AuthContext, plan: SubscriptionPlan, interval: BillingInterval): Promise<CheckoutResult> {
@@ -127,7 +129,15 @@ export class StripeCheckoutService {
     }
 
     const subscriptionId = stripeId(session.subscription);
-    if (session.status === CheckoutStatus.COMPLETE && subscriptionId) await this.sync.syncSubscriptionById(subscriptionId);
+    if (session.status === CheckoutStatus.COMPLETE && subscriptionId) {
+      await this.sync.syncSubscriptionById(subscriptionId);
+      // The plan's credits too, without waiting for the webhook. Once per invoice, whoever gets there first.
+      const invoiceId = stripeId(session.invoice);
+      if (invoiceId) {
+        const invoice = await this.sync.syncInvoiceById(invoiceId, 'checkout.status');
+        await this.credits.forInvoice(invoice);
+      }
+    }
     if (session.status !== CheckoutStatus.OPEN) await this.repo.clearCheckout(orgId, session.id);
     return { status: (session.status ?? CheckoutStatus.OPEN) as CheckoutStatus, paymentStatus: session.payment_status };
   }

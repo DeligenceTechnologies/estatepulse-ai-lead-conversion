@@ -119,7 +119,10 @@ export class SubscriptionService {
       throw new AppError(BillingErrorCode.NOT_CANCELING, 'Your subscription is not set to cancel.', undefined, HttpStatus.CONFLICT);
     }
     const id = row.stripeSubscriptionId!;
-    const sub = await this.stripe.call('subscriptions.update', (s) => s.subscriptions.update(id, { cancel_at_period_end: false, cancel_at: '' }));
+    // Stripe takes one of the two, never both: which one depends on how the cancellation was set.
+    const current = await this.stripe.call('subscriptions.retrieve', (s) => s.subscriptions.retrieve(id));
+    const undo: Stripe.SubscriptionUpdateParams = current.cancel_at_period_end || !current.cancel_at ? { cancel_at_period_end: false } : { cancel_at: '' };
+    const sub = await this.stripe.call('subscriptions.update', (s) => s.subscriptions.update(id, undo));
     await this.sync.applySubscription(sub);
     await this.record(auth, row, BillingAuditAction.REACTIVATED, { plan: row.plan });
     return { reactivated: true };

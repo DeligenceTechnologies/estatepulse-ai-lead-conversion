@@ -27,6 +27,7 @@ import { AiUsageLogService } from './byok/ai-usage-log.service';
 import { AiConnectionService } from './byok/ai-connection.service';
 import { AiPlatformModule } from './platform/ai-platform.module';
 import { AiPlatformService } from './platform/ai-platform.service';
+import { CreditMeterService } from '@/billing/credits/credit-meter.service';
 import { RoutedModelProvider } from './platform/routed.provider';
 import { MODEL_PROVIDER } from './providers/model-provider';
 import { ToolRegistry } from './tools/tool-registry.service';
@@ -44,9 +45,9 @@ import { ToolRegistry } from './tools/tool-registry.service';
     // effort (the .env's until saved there).
     {
       provide: MODEL_PROVIDER,
-      inject: [AssistantConfig, AiPlatformService, AiConnectionService, AiUsageLogService],
-      useFactory: (config: AssistantConfig, platform: AiPlatformService, keys: AiConnectionService, usageLog: AiUsageLogService) =>
-        config.enabled ? new RoutedModelProvider(platform, keys, usageLog) : null,
+      inject: [AssistantConfig, AiPlatformService, AiConnectionService, AiUsageLogService, CreditMeterService],
+      useFactory: (config: AssistantConfig, platform: AiPlatformService, keys: AiConnectionService, usageLog: AiUsageLogService, meter: CreditMeterService) =>
+        config.enabled ? new RoutedModelProvider(platform, keys, usageLog, meter) : null,
     },
     ToolRegistry,
     AssistantRefService,

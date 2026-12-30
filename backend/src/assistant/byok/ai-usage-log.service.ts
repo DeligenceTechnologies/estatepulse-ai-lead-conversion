@@ -21,6 +21,8 @@ export interface UsageEventInput {
   usage?: TokenUsage;
   costMicros?: number | null;
   errorCategory?: AiErrorCategory | null;
+  /** The message this request was a step of (credit_charges.id), on RealtyVA's key. */
+  chargeId?: string | null;
 }
 
 export type UsageScope = 'me' | 'organization';
@@ -115,6 +117,7 @@ export class AiUsageLogService {
           totalTokens: input + output,
           costMicros: event.mode === AiKeyMode.APP_KEY && typeof event.costMicros === 'number' ? event.costMicros : null,
           errorCategory: event.status === AiUsageStatus.FAILED ? (event.errorCategory ?? 'provider_error') : null,
+          chargeId: event.mode === AiKeyMode.APP_KEY ? (event.chargeId ?? null) : null,
         },
       });
     } catch (error) {

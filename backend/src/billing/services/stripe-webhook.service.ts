@@ -2,8 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { BillingEventStatus } from '@prisma/client';
 import Stripe from 'stripe';
 import { BillingConfig } from '../billing.config';
-import { StripeEventType, StripeMetadataKey, StripeMode } from '../billing.constants';
+import { InvoiceStatus, StripeEventType, StripeMetadataKey, StripeMode } from '../billing.constants';
 import { BillingRepository } from '../billing.repository';
+import { SubscriptionCreditsService } from '../credits/subscription-credits.service';
 import { StripeService, stripeId } from './stripe.service';
 import { SubscriptionSyncService, TenantMismatchError, UnknownCustomerError } from './subscription-sync.service';
 
@@ -93,6 +94,7 @@ export class StripeWebhookService {
     private readonly stripe: StripeService,
     private readonly repo: BillingRepository,
     private readonly sync: SubscriptionSyncService,
+    private readonly credits: SubscriptionCreditsService,
   ) {}
 
   async receive(rawBody: Buffer, signature: string | undefined): Promise<WebhookResult> {
@@ -190,6 +192,9 @@ export class StripeWebhookService {
     if (result.stripeSubscriptionId && STATUS_MOVING_INVOICE_EVENTS.has(type)) {
       await this.sync.syncSubscriptionById(result.stripeSubscriptionId, created);
     }
+    // Paid: the plan's AI credits for the month it pays for. Once per invoice; a failure here fails the
+    // event, so Stripe sends it again.
+    if (result.status === InvoiceStatus.PAID) await this.credits.forInvoice(result);
     return { status: BillingEventStatus.processed, orgId: result.orgId };
   }
 }

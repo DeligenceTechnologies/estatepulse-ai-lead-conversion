@@ -23,10 +23,14 @@ const gpt = (input: number, output: number, cacheRead: number): Rates => ({ inpu
 
 /**
  * The prices built into the code: used when the price list in the database cannot be read, and by tests.
- * Claude rates from platform.claude.com/docs/en/about-claude/pricing, 2026-11-30. The admin console edits
+ * Claude rates from platform.claude.com/docs/en/about-claude/pricing, 2026-12-10. GPT-6.2 Sol rates as listed
+ * on 2026-12-29 ($2 / $10, cached input $0.10, doubled input above 272,000 prompt tokens): confirm them on
+ * OpenAI's pricing page. The admin console edits
  * the list in the database (ai_model_prices), which starts as a copy of this one.
  */
 export const BUILT_IN_PRICES: PriceEntry[] = sortByPrefix([
+  { model: 'claude-opus-5-6', rates: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 } },
+  { model: 'claude-sonnet-5-6', rates: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 } },
   { model: 'claude-opus-5-5', rates: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 } },
   { model: 'claude-sonnet-5-5', rates: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 } },
   {
@@ -40,6 +44,7 @@ export const BUILT_IN_PRICES: PriceEntry[] = sortByPrefix([
       longPrompt: { tokens: 100_000, rates: { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625, cacheWrite1h: 1 } },
     },
   },
+  { model: 'gpt-6.2-sol', rates: { ...gpt(2, 10, 0.1), longPrompt: { tokens: 272_000, rates: gpt(4, 20, 0.2) } } },
   { model: 'gpt-5-nano', rates: gpt(0.05, 0.4, 0.005) },
   { model: 'gpt-5-mini', rates: gpt(0.25, 2, 0.025) },
   { model: 'gpt-5', rates: gpt(1.25, 10, 0.125) },

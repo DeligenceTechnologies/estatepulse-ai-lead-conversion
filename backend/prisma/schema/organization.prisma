@@ -32,6 +32,11 @@ model Organization {
   leadMerges              LeadMerge[]
   duplicateCandidates     DuplicateCandidate[]
   subscription            Subscription?
+  creditLots              CreditLot[]
+  creditTransactions      CreditTransaction[]
+  creditCharges           CreditCharge[]
+  creditBalance           CreditBalance?
+  creditAlerts            CreditAlert[]
   payments                Payment[]
   invoices                Invoice[]
   billingEvents           BillingEvent[]

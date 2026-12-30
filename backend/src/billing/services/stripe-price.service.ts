@@ -4,6 +4,7 @@ import { AppError } from '@/common/errors/app-error';
 import { BillingConfig } from '../billing.config';
 import { BillingErrorCode, STRIPE_RECURRING_INTERVAL, StripeMode } from '../billing.constants';
 import { PLANS } from '../billing-plans';
+import { BillingCatalogService } from '../credits/billing-catalog.service';
 import { StripeService } from './stripe.service';
 
 const VERIFIED_TTL_MS = 10 * 60_000;
@@ -17,6 +18,7 @@ export class StripePriceService {
   constructor(
     private readonly config: BillingConfig,
     private readonly stripe: StripeService,
+    private readonly catalog: BillingCatalogService,
   ) {}
 
   priceIdFor(plan: SubscriptionPlan, interval: BillingInterval): string {
@@ -38,14 +40,17 @@ export class StripePriceService {
     if ((this.verified.get(priceId) ?? 0) > Date.now()) return priceId;
 
     const price = await this.stripe.call('prices.retrieve', (s) => s.prices.retrieve(priceId));
-    const expected = PLANS[plan].prices![interval];
+    // What the admin console says the plan costs: a Stripe Price that charges anything else is refused.
+    const sold = await this.catalog.plan(plan);
+    const expected = sold.prices?.[interval];
     const recurring = price.recurring;
     const problems: string[] = [];
     if (!price.active) problems.push('the Price is archived');
     if (price.type !== 'recurring' || !recurring) problems.push('the Price is not recurring');
     if (recurring && recurring.interval !== STRIPE_RECURRING_INTERVAL[interval]) problems.push(`it bills every ${recurring.interval}`);
     if (recurring && recurring.interval_count !== 1) problems.push(`interval_count is ${recurring.interval_count}`);
-    if (price.currency !== this.config.currency) problems.push(`currency is ${price.currency}, expected ${this.config.currency}`);
+    if (expected === undefined) problems.push(`${plan} is not sold ${interval.toLowerCase()}`);
+    if (price.currency !== sold.currency) problems.push(`currency is ${price.currency}, expected ${sold.currency}`);
     if (price.unit_amount !== expected) problems.push(`amount is ${price.unit_amount}, expected ${expected}`);
     if (price.livemode !== (this.config.mode === StripeMode.LIVE)) problems.push(`it is a ${price.livemode ? StripeMode.LIVE : StripeMode.TEST} Price`);
 
