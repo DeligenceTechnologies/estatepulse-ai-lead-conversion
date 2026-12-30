@@ -15,6 +15,7 @@ import {
 import { Button } from '../common/Button';
 import { confirmToast } from '../../lib/toast';
 import { NUMBER_COUNTRIES, startingNumberCountry, type NumberCountry } from './numberSearch';
+import { buyNumberQuestion, numberPrice, switchNumberQuestion } from '../../utils/callAssistantCopy';
 
 const errorText = (e: unknown, fallback: string): string => (e instanceof Error && e.message) || fallback;
 
@@ -44,11 +45,14 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
     try { setOwned(await listOwnedNumbers()); } catch (e: any) { setError(e.message); } finally { setBusy(null); }
   };
 
+  // Buying also makes the number the office's, so the button says which of the two it is.
+  const buyLabel = status.fromNumber ? 'Buy and switch' : 'Buy and use';
+
   const buyAndUse = async (n: AvailableNumber) => {
-    // Buying charges the office's Telnyx account, so it is never one click.
-    const price = cost(n);
-    const question = `Buy ${n.phone_number}${price === '—' ? '' : ` for ${price}`}? It is charged to your Telnyx account and becomes your agent's number.`;
-    if (!(await confirmToast(question, 'Buy number'))) return;
+    // Buying charges the office's Telnyx account, so it is never one click. The question names the
+    // price and the number that stops being used (P8).
+    const question = buyNumberQuestion({ number: n.phone_number, cost: n, current: status.fromNumber });
+    if (!(await confirmToast(question, buyLabel))) return;
     setBusy(n.phone_number); setError(null);
     try {
       await buyNumber(n.phone_number);
@@ -64,7 +68,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
       toast.info(`Purchased ${n.phone_number}. Connecting it to your assistant…`);
       connected(n.phone_number, (await assignNumber(n.phone_number)).textingWarning);
     } catch (e) {
-      toast.error(`${n.phone_number} is bought but could not be connected yet (${errorText(e, 'please try again')}). Connect it from My numbers; there is no need to buy it again.`);
+      toast.error(`${n.phone_number} is bought but could not be connected yet (${errorText(e, 'please try again')}). Choose it under My numbers; there is no need to buy it again.`);
     } finally { setBusy(null); }
   };
 
@@ -76,6 +80,8 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
   };
 
   const useOwned = async (n: OwnedNumber) => {
+    // With a number in use, this changes the number every lead sees: asked first, naming both (P9).
+    if (status.fromNumber && !(await confirmToast(switchNumberQuestion({ to: n.phone_number, from: status.fromNumber }), 'Switch number'))) return;
     setBusy(n.phone_number); setError(null);
     try { connected(n.phone_number, (await assignNumber(n.phone_number)).textingWarning); }
     catch (e) { toast.error(errorText(e, 'The number could not be connected. Please try again.')); } finally { setBusy(null); }
@@ -87,14 +93,6 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
     setBusy(phone); setError(null);
     try { await unassignNumber(phone); onChange(); toast.success(`${phone} disconnected.`); }
     catch (e: any) { toast.error(sayError(e, 'The number could not be changed.')); } finally { setBusy(null); }
-  };
-
-  const cost = (n: AvailableNumber) => {
-    // Telnyx bills in the account's currency; most are USD.
-    const money = (amount: string) => (n.currency && n.currency !== 'USD' ? `${amount} ${n.currency}` : `$${amount}`);
-    const up = n.upfront_cost ? money(n.upfront_cost) : '';
-    const mo = n.monthly_cost ? `${money(n.monthly_cost)}/mo` : '';
-    return [up, mo].filter(Boolean).join(' + ') || '—';
   };
 
   return (
@@ -163,7 +161,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
                   <span className="text-slate-600 ml-2">{n.features.join(', ')}</span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-slate-400">{cost(n)}</span>
+                  <span className="text-slate-400">{numberPrice(n)}</span>
                   <Button
                     size="sm"
                     onClick={() => buyAndUse(n)}
@@ -171,13 +169,13 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
                     loading={busy === n.phone_number}
                     icon={<ShoppingCart />}
                   >
-                    Buy &amp; use
+                    {buyLabel}
                   </Button>
                 </div>
               </div>
             ))}
           </div>
-          <p className="text-xs text-slate-500">Buying charges your Telnyx account. Numbers are previewed here: nothing is bought until you click Buy &amp; use and confirm the price.</p>
+          <p className="text-xs text-slate-500">Searching is free. Telnyx charges your account only after you click {buyLabel} and confirm the price.</p>
         </div>
       )}
 
@@ -206,7 +204,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
                   disabled={busy !== null && busy !== n.phone_number}
                   loading={busy === n.phone_number}
                 >
-                  Connect
+                  Use this number
                 </Button>
               )}
             </div>

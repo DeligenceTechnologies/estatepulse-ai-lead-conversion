@@ -58,3 +58,62 @@ export function accountSwitchQuestion(o: { name: string | null | undefined; numb
     'Not moved: answering texts and in-call booking. Turn each off and on again after you switch. Your current account is kept and you can switch back.',
   ].join('\n\n');
 }
+
+/** What Telnyx asks for a number: a one-time amount and a monthly one, as it sends them ("1.0000000"). */
+export interface NumberCost {
+  upfront_cost?: string;
+  monthly_cost?: string;
+  currency?: string;
+}
+
+/** An amount with two decimals ("$1.00"); a fraction of a cent is kept ("$0.005"), never rounded away. */
+function money(amount: string | undefined, currency: string | undefined): string | null {
+  if (amount == null || amount === '') return null;
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return null;
+  const [whole, fraction = ''] = value.toFixed(7).replace(/0+$/, '').split('.');
+  const text = `${whole}.${fraction.padEnd(2, '0')}`;
+  // Telnyx bills in the account's currency; most are USD.
+  return currency && currency !== 'USD' ? `${text} ${currency}` : `$${text}`;
+}
+
+/** The price on a search result: "$1.00 to buy + $1.00 a month". "—" when Telnyx gave none. */
+export function numberPrice(n: NumberCost): string {
+  const once = money(n.upfront_cost, n.currency);
+  const monthly = money(n.monthly_cost, n.currency);
+  return [once ? `${once} to buy` : '', monthly ? `${monthly} a month` : ''].filter(Boolean).join(' + ') || '—';
+}
+
+/** Texts to a number that is no longer the office's are dropped by the server (no office owns it). */
+const oldNumberNote = (old: string) => `Texts that leads send to ${old} will no longer be read here.`;
+
+/**
+ * Asked before a number is bought (a real charge on the office's Telnyx account). Buying also makes
+ * it the office's number, so the number it replaces is named.
+ */
+export function buyNumberQuestion(o: { number: string; cost: NumberCost; current: string | null | undefined }): string {
+  const once = money(o.cost.upfront_cost, o.cost.currency);
+  const monthly = money(o.cost.monthly_cost, o.cost.currency);
+  const charge =
+    once && monthly
+      ? `Telnyx charges your account ${once} now and ${monthly} every month.`
+      : once
+        ? `Telnyx charges your account ${once} now.`
+        : monthly
+          ? `Telnyx charges your account ${monthly} every month.`
+          : 'Telnyx did not give a price for this number. It is charged to your Telnyx account.';
+  const next = prettyNumber(o.number);
+  const old = prettyNumber(o.current);
+  return [
+    `Buy ${next}?`,
+    charge,
+    old ? `The AI will call and text from ${next}, not from ${old}. ${oldNumberNote(old)}` : `The AI will call and text from ${next}.`,
+  ].join('\n\n');
+}
+
+/** Asked before a number already on the Telnyx account replaces the one in use. */
+export function switchNumberQuestion(o: { to: string; from: string }): string {
+  const next = prettyNumber(o.to);
+  const old = prettyNumber(o.from);
+  return [`Switch to ${next}?`, `From now on the AI calls and texts from ${next}, not from ${old}. ${oldNumberNote(old)}`].join('\n\n');
+}

@@ -1,5 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { accountSwitchQuestion, createAiQuestion, prettyNumber, switchAiQuestion } from './callAssistantCopy';
+import { accountSwitchQuestion, buyNumberQuestion, createAiQuestion, numberPrice, prettyNumber, switchAiQuestion, switchNumberQuestion } from './callAssistantCopy';
+
+describe('the price of a number for sale', () => {
+  // As Telnyx sends them: seven and five decimals.
+  const telnyx = { upfront_cost: '1.0000000', monthly_cost: '1.00000', currency: 'USD' };
+
+  it('shows two decimals and says which amount is paid once and which every month', () => {
+    expect(numberPrice(telnyx)).toBe('$1.00 to buy + $1.00 a month');
+  });
+
+  it('keeps a fraction of a cent instead of rounding it away', () => {
+    expect(numberPrice({ upfront_cost: '0', monthly_cost: '0.0050000' })).toBe('$0.00 to buy + $0.005 a month');
+  });
+
+  it('names another currency, and shows a dash when Telnyx gives no price', () => {
+    expect(numberPrice({ upfront_cost: '1.5', monthly_cost: '2', currency: 'CAD' })).toBe('1.50 CAD to buy + 2.00 CAD a month');
+    expect(numberPrice({})).toBe('—');
+  });
+
+  it('the buy question names the price, the new number and the number it replaces', () => {
+    const q = buyNumberQuestion({ number: '+14185550142', cost: telnyx, current: '+14155550123' });
+    expect(q).toContain('Buy +1 (418) 555-0142?');
+    expect(q).toContain('Telnyx charges your account $1.00 now and $1.00 every month.');
+    expect(q).toContain('The AI will call and text from +1 (418) 555-0142, not from +1 (415) 555-0123.');
+    expect(q).toContain('Texts that leads send to +1 (415) 555-0123 will no longer be read here.');
+  });
+
+  it('with no number in use there is no old number to name', () => {
+    const q = buyNumberQuestion({ number: '+14185550142', cost: {}, current: '' });
+    expect(q).toContain('Telnyx did not give a price for this number.');
+    expect(q).not.toContain('not from');
+  });
+
+  it('the switch question names both numbers', () => {
+    const q = switchNumberQuestion({ to: '+12895550167', from: '+14155550123' });
+    expect(q).toContain('Switch to +1 (289) 555-0167?');
+    expect(q).toContain('not from +1 (415) 555-0123');
+  });
+});
 
 describe('prettyNumber', () => {
   it('spaces a North American number the way people read it', () => {
