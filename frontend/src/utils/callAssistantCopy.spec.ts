@@ -74,6 +74,23 @@ describe('the question before another AI is put in use', () => {
   });
 });
 
+describe('the switch question and an address for lead details the office set itself (bug 13)', () => {
+  it('says nothing about it when the new AI has none, or the AI does not answer texts', () => {
+    expect(switchAiQuestion({ to: 'Maple Homes', from: 'Lakeside' })).not.toMatch(/web address/);
+  });
+
+  it('says the switch replaces it and does not bring it back, as the last line (the address is shown right under it)', () => {
+    const q = switchAiQuestion({ to: 'Maple Homes', from: 'Lakeside', unsaved: true, ownUrl: 'has' });
+    expect(q).toMatch(/replaces the web address for lead details saved on "Maple Homes"\. It is not brought back later\. Copy it now if you still need it:$/);
+  });
+
+  it('says so when it could not be checked, and does not claim there is one', () => {
+    const q = switchAiQuestion({ to: 'Maple Homes', from: 'Lakeside', ownUrl: 'unknown' });
+    expect(q).toContain('Could not check whether "Maple Homes" has its own web address for lead details.');
+    expect(q).not.toMatch(/Copy it now/);
+  });
+});
+
 describe('the question before a new AI is created over the one in use', () => {
   it('says it takes the calls at once and that the current one is kept', () => {
     const q = createAiQuestion({ name: 'Maple Homes', from: 'Lakeside' });

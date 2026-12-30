@@ -29,6 +29,13 @@ export const TEXTS_HEALTH_CHANGED = 'texts-health-changed';
 /** The retry behind that warning: moves the texts to the AI in use, or finishes cleaning the AI used before. */
 export const retryTextsMove = () => apiFetch<SmsConversationStatus>('/sms-conversation/move', { method: 'POST', auth: true });
 
+/**
+ * The lead-details web address the office set itself on an AI (the AI in use when no id is given),
+ * which turning texts on for that AI would replace. `url` is null when there is none.
+ */
+export const getOwnLeadDetailsUrl = (assistantId?: string) =>
+  apiFetch<{ textsOn: boolean; url: string | null }>(`/sms-conversation/own-lead-details-url${assistantId ? `?assistantId=${encodeURIComponent(assistantId)}` : ''}`, { auth: true });
+
 export const getSmsConversation = () => apiFetch<SmsConversationStatus>('/sms-conversation', { auth: true });
 
 export const enableSmsConversation = () => apiFetch<SmsConversationStatus>('/sms-conversation', { method: 'PUT', auth: true });

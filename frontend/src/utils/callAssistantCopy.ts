@@ -39,18 +39,36 @@ export const TEXTS_HEALTH = {
   },
 } as const;
 
+/**
+ * Asked before "Let the AI answer texts from leads" is turned on for an AI that has the office's own
+ * lead-details web address: texting replaces it, and turning texting off does not bring it back.
+ */
+export const TEXTS_REPLACE_OWN_URL =
+  'Let the AI answer texts from leads?\n\n' +
+  'This replaces the web address you set under "For developers: get lead details from your own web address". Turning texts off later does not bring it back. Copy it now if you still need it:';
+
 const named = (name: string | null | undefined, fallback: string) => (name?.trim() ? `"${name.trim()}"` : fallback);
 
 /**
  * Asked before another AI is put in use (POST /telnyx/assistant/attach). Calls and texts move at
  * once; the booking tools and the knowledge base stay on the AI that was in use.
+ *
+ * `ownUrl`: the AI answers texts and the AI being switched to has its own lead-details web address,
+ * which the move replaces (the caller shows the address under the question). 'unknown': it could
+ * not be checked.
  */
-export function switchAiQuestion(o: { to: string | null | undefined; from: string | null | undefined; unsaved?: boolean }): string {
+export function switchAiQuestion(o: { to: string | null | undefined; from: string | null | undefined; unsaved?: boolean; ownUrl?: 'has' | 'unknown' }): string {
   return [
     `Use ${named(o.to, 'this AI')} for your calls from the next call?`,
     'It brings its own greeting, voice, instructions and tools.',
     NOT_MOVED,
     ...(o.unsaved ? ['Your unsaved changes on this page will be lost.'] : []),
+    ...(o.ownUrl === 'unknown'
+      ? [`Could not check whether ${named(o.to, 'this AI')} has its own web address for lead details. If it has one and the AI answers texts, the switch replaces it and it is not brought back.`]
+      : []),
+    ...(o.ownUrl === 'has'
+      ? [`The AI answers texts, so the switch also replaces the web address for lead details saved on ${named(o.to, 'this AI')}. It is not brought back later. Copy it now if you still need it:`]
+      : []),
   ].join('\n\n');
 }
 

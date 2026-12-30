@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put, Query } from '@nestjs/common';
 import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
@@ -39,6 +39,16 @@ export class SmsConversationController {
   async move(@CurrentAuth() auth: AuthContext) {
     await this.conversations.moveToAssistantInUse(auth.organizationId);
     return this.withHealth(auth.organizationId);
+  }
+
+  /**
+   * Asked before texts are turned on for an AI (the switch, or putting another AI in use while the
+   * AI answers texts): the web address the office set on that AI itself, which would be replaced.
+   */
+  @Get('own-lead-details-url')
+  @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_VIEW)
+  ownVariablesUrl(@CurrentAuth() auth: AuthContext, @Query('assistantId') assistantId?: string) {
+    return this.conversations.ownVariablesUrl(auth.organizationId, assistantId);
   }
 
   private async withHealth(orgId: string) {

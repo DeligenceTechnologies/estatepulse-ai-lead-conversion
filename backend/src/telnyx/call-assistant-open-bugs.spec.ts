@@ -6,7 +6,8 @@ import { ASSISTANT_VARIABLES_PATH, SmsConversationService } from './sms/sms-conv
 
 /**
  * Bugs from the Call Assistant review (section 6: bugs 10, 11 and 13). 10 and 11 are fixed and are
- * plain tests now. 13 is confirmed and NOT fixed yet (it waits for a decision), as is bug 17 in
+ * plain tests now. 13 is half done: the office is warned and shown its address before it is
+ * replaced; giving it back when texts are turned off waits until after launch, as does bug 17 in
  * engine.service.spec.ts.
  *
  * An unfixed bug's test states what an office expects and is marked `it.fails`: it passes while the
@@ -312,6 +313,56 @@ describe('Call Assistant: bugs from the review', () => {
     const status = await w.booking.status(ORG);
     expect(status.onAnotherAi).toBe(false);
     expect(status.problem).toBeNull();
+  });
+
+  // Bug 13, first half (done): before texts replace an office's own lead-details address, the page
+  // can read it and show it, so the office can copy it.
+  describe('bug 13: the address that turning texts on would replace', () => {
+    const own = 'https://crm.office.example/lead-context';
+
+    it('is read from the AI in use, and from any AI named', async () => {
+      const w = world({ ownVariablesUrl: own });
+      expect(await w.conversations.ownVariablesUrl(ORG)).toEqual({ textsOn: false, url: own });
+      expect(await w.conversations.ownVariablesUrl(ORG, NEW_AI)).toEqual({ textsOn: false, url: own });
+    });
+
+    it('refuses an id that is not an id', async () => {
+      const w = world({ ownVariablesUrl: own });
+      await expect(w.conversations.ownVariablesUrl(ORG, '../messaging_profiles/profile-1')).rejects.toThrow(/not an AI assistant id/);
+    });
+
+    it('is nothing when the AI has none', async () => {
+      const w = world();
+      expect(await w.conversations.ownVariablesUrl(ORG)).toEqual({ textsOn: false, url: null });
+    });
+
+    it('is nothing when the address is already this app\'s own (texts are on)', async () => {
+      const w = world();
+      await w.conversations.enable(ORG);
+      expect(await w.conversations.ownVariablesUrl(ORG)).toEqual({ textsOn: true, url: null });
+      // Another AI in the same account still has its own address: a switch would replace it.
+      w.assistants[NEW_AI].dynamic_variables_webhook_url = own;
+      expect(await w.conversations.ownVariablesUrl(ORG, NEW_AI)).toEqual({ textsOn: true, url: own });
+    });
+
+    it('a new AI made here starts without an address of its own, so "create" has nothing to replace', async () => {
+      const w = world();
+      const posted: any[] = [];
+      const inner = globalThis.fetch as any;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+          if (init?.method === 'POST' && /\/ai\/assistants$/.test(url)) {
+            posted.push(JSON.parse(init.body ?? '{}'));
+            return { ok: true, status: 200, json: async () => ({ data: { id: NEW_AI, name: 'New' } }), text: async () => '{}' };
+          }
+          return inner(url, init);
+        }),
+      );
+      await w.assistantService.createAssistant(ORG, { model: 'model-1' });
+      expect(posted).toHaveLength(1);
+      expect(posted[0].dynamic_variables_webhook_url ?? null).toBeNull();
+    });
   });
 
   // Cause: enable() sets dynamic_variables_webhook_url to the app's own address without keeping the

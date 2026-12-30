@@ -170,6 +170,22 @@ export class SmsConversationService implements OnApplicationBootstrap {
     return { leftBehind, notCleaned: !leftBehind && !!config.staleAssistantId && config.staleAssistantId !== c.assistantId };
   }
 
+  /**
+   * The lead-details web address an office set itself on an AI, which turning texts on for that AI
+   * would replace with this server's (and turning them off does not bring back). Null when there is
+   * none, or it is already this server's. Without `assistantId`, the AI in use.
+   */
+  async ownVariablesUrl(orgId: string, assistantId?: string): Promise<{ textsOn: boolean; url: string | null }> {
+    const [status, c] = await Promise.all([this.status(orgId), this.creds.getCreds(orgId)]);
+    const id = assistantId || c?.assistantId;
+    // The id goes into a Telnyx path: only what an id can be made of.
+    if (id && !/^[A-Za-z0-9_-]{1,200}$/.test(id)) throw new AppError('VALIDATION_ERROR', 'That is not an AI assistant id.');
+    if (!c?.apiKey || !id) return { textsOn: status.enabled, url: null };
+    const assistant = await this.assistant(c.apiKey, id);
+    const url = String(assistant.dynamic_variables_webhook_url ?? '').trim();
+    return { textsOn: status.enabled, url: url && !url.endsWith(ASSISTANT_VARIABLES_PATH) ? url : null };
+  }
+
   private async doEnable(orgId: string): Promise<SmsConversationStatus> {
     if (!this.publicApiUrl) throw new AppError('CONFLICT', 'PUBLIC_API_URL is not configured on the server.');
     const c = await this.creds.getCreds(orgId);

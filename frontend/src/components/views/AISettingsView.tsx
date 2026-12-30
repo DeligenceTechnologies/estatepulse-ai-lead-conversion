@@ -88,7 +88,8 @@ import { toE164 } from '../../lib/validation';
 import { messageFor, errorText } from '../../lib/api';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useAuth } from '../../context/AuthContext';
-import { prettyNumber, switchAiQuestion } from '../../utils/callAssistantCopy';
+import { prettyNumber } from '../../utils/callAssistantCopy';
+import { askSwitchAi, askTextsOn } from '../../utils/assistantSwitch';
 import { APP_TOOL_MANAGED_BY, appToolOwner, removeToolQuestion } from '../../utils/appTools';
 import { HowThisWorks } from '../common/HowThisWorks';
 import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
@@ -198,8 +199,7 @@ export const AISettingsView: React.FC = () => {
     // Choosing a name puts that AI on the office's calls at once, so it is always asked first (H3).
     // On Cancel nothing is set, and the list goes back to the AI in use.
     const nameOf = (aid: string | undefined) => assistants.find((a) => a.id === aid)?.name;
-    const question = switchAiQuestion({ to: nameOf(id), from: nameOf(status?.assistantId) ?? assistantName, unsaved: dirty });
-    if (!(await confirmToast(question, 'Switch AI'))) return;
+    if (!(await askSwitchAi({ id, to: nameOf(id), from: nameOf(status?.assistantId) ?? assistantName, unsaved: dirty }))) return;
     setSwitching(true);
     attachAssistant(id)
       .then(refreshStatus)
@@ -390,6 +390,8 @@ export const AISettingsView: React.FC = () => {
   const toggleSms = async (next: boolean) => {
     setSmsBusy(true);
     try {
+      // Turning it on replaces a lead-details address the office set itself: shown first, to copy (QA bug 13).
+      if (next && !(await askTextsOn(dynamicVarsWebhook))) return;
       const s = next ? await enableSmsConversation() : await disableSmsConversation();
       setSmsEnabled(s.enabled);
       setSmsKnown(true);

@@ -39,7 +39,8 @@ import { MessagingWebhookNotice } from './MessagingWebhookNotice';
 import { lookupMessagingProfiles, type MessagingProfileOption } from '../../utils/assistantApi';
 import { IconButton, Button } from '../common/Button';
 import { confirmToast } from '../../lib/toast';
-import { createAiQuestion, switchAiQuestion } from '../../utils/callAssistantCopy';
+import { createAiQuestion } from '../../utils/callAssistantCopy';
+import { askSwitchAi } from '../../utils/assistantSwitch';
 
 const input =
   'w-full h-11 bg-slate-950 border border-slate-800 rounded-xl px-3.5 text-sm text-white placeholder:text-slate-600 transition-colors focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15';
@@ -341,7 +342,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
     const name = assistants?.find((a) => a.id === id)?.name || 'Assistant';
     // With an AI already in use, picking another one switches the live calls: asked first, and
     // Cancel leaves the list on the AI in use (M10).
-    if (status.hasAssistant && !(await confirmToast(switchAiQuestion({ to: name, from: attachedName }), 'Switch AI'))) return;
+    if (status.hasAssistant && !(await askSwitchAi({ id, to: name, from: attachedName }))) return;
     setAssistantPick(id);
     setBusy('attach');
     try {
@@ -835,7 +836,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                     loading={busy === 'attach'}
                     icon={<Link2 />}
                     onClick={async () => {
-                      if (status.hasAssistant && !(await confirmToast(switchAiQuestion({ to: attachTarget, from: attachedName }), 'Switch AI'))) return;
+                      if (status.hasAssistant && !(await askSwitchAi({ id: attachTarget, to: attachTarget, from: attachedName }))) return;
                       void run('attach', () => attachAssistant(attachTarget), 'AI assistant attached.');
                     }}
                   >
