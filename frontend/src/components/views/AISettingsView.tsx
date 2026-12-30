@@ -922,6 +922,17 @@ export const AISettingsView: React.FC = () => {
               AI System Prompt
               <span className="text-xs text-slate-500 font-normal">— deployed live to your AI voice agent on save</span>
             </label>
+            {/* The app's own parts sit in the same box (A8). Each is written again on every save, and a part
+                with a damaged marker line is no longer found, so it is left behind next to a new copy. */}
+            {/\[(RealtyVA|EstatePulse): /.test(systemPrompt) && (
+              <p className="text-xs text-amber-300 bg-amber-950/30 border border-amber-800/40 rounded-lg px-3 py-2 mb-1.5 flex items-start gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span>
+                  Do not change the parts between <span className="font-mono">[RealtyVA: …]</span> and{' '}
+                  <span className="font-mono">[End of RealtyVA …]</span>. The app writes them itself, and your changes there are lost on the next save.
+                </span>
+              </p>
+            )}
             <textarea
               ref={promptRef}
               value={systemPrompt}
