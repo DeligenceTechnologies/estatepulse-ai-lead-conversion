@@ -321,6 +321,8 @@ export function toolLabel(t: AssistantTool): string {
   if (t.type === 'send_dtmf') return 'Send keypad tones';
   if (t.type === 'handoff') return 'Hand off to another agent';
   if (t.type === 'refer') return 'SIP refer';
+  // The knowledge base the documents and websites under Knowledge are searched in.
+  if (t.type === 'retrieval') return 'Knowledge documents';
   return t.type;
 }
 

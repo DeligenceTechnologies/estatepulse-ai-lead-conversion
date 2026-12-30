@@ -21,6 +21,7 @@ import {
   type KnowledgeSourcesStatus,
 } from '../../utils/knowledgeSourcesApi';
 import { Button, IconButton } from '../common/Button';
+import { confirmToast } from '../../lib/toast';
 
 /**
  * Everything the AI knows about this office, in one list: short answers the
@@ -207,6 +208,9 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
   };
 
   const removeSource = async (name: string) => {
+    // Removed at once and not kept anywhere, so it is asked first (T11).
+    const shown = name.replace(/^https?:\/\//i, '');
+    if (!(await confirmToast(`Remove "${shown}"? The AI will no longer answer from it. To use it again you have to add it again.`, 'Remove'))) return;
     setBusy(`source:${name}`);
     try {
       setDocs(await removeKnowledgeSource(name));
@@ -390,7 +394,11 @@ export const KnowledgeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
                       className="hover:text-rose-300!"
                       loading={busy === `answer:${i}`}
                       disabled={busy !== null}
-                      onClick={() => void saveAnswers(entries.filter((_, k) => k !== i), `answer:${i}`, 'Removed. The AI no longer answers from it.')}
+                      onClick={async () => {
+                        // Saved at once and a removed answer is gone, so it is asked first (T11).
+                        if (!(await confirmToast(`Remove the answer "${e.title}"? The AI will no longer answer from it. It cannot be brought back.`, 'Remove'))) return;
+                        void saveAnswers(entries.filter((_, k) => k !== i), `answer:${i}`, 'Removed. The AI no longer answers from it.');
+                      }}
                       aria-label={`Remove ${e.title}`}
                       icon={<Trash2 />}
                     />

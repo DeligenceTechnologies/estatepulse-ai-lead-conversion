@@ -87,6 +87,7 @@ import { messageFor, errorText } from '../../lib/api';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useAuth } from '../../context/AuthContext';
 import { switchAiQuestion } from '../../utils/callAssistantCopy';
+import { APP_TOOL_MANAGED_BY, appToolOwner, removeToolQuestion } from '../../utils/appTools';
 import { AGENT_FIELD, fallbackDestinationError, firstAgentProblem, type AgentTab } from './aiSettingsChecks';
 import {
   BOOKING_SECTION,
@@ -568,7 +569,9 @@ export const AISettingsView: React.FC = () => {
   };
 
   const removeTool = async (tool: AssistantTool) => {
-    if (!(await confirmToast(`Remove "${toolLabel(tool)}" from this agent?`, 'Remove'))) return;
+    // The app's own tools have no delete button (T5); this guards the same thing for any other caller.
+    if (appToolOwner(tool)) return;
+    if (!(await confirmToast(removeToolQuestion(toolLabel(tool)), 'Remove'))) return;
     setToolBusy(true);
     try {
       // A shared tool is detached by id and survives in the library; an owned
@@ -1425,12 +1428,24 @@ export const AISettingsView: React.FC = () => {
                 your portal what it learned.
               </p>
             )}
-            {tools.map((t, i) => (
+            {tools.map((t, i) => {
+              // A tool the app put there itself (callbacks, booking, live transfer, knowledge, hang up):
+              // it is turned on and off by its own switch, so it has no delete button here.
+              const owner = appToolOwner(t);
+              return (
               <div key={t.id ?? i} className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <span className="font-semibold text-slate-200 flex items-center gap-1.5">
                     {toolLabel(t)}
-                    {t.shared && (
+                    {owner && (
+                      <span
+                        className="text-2xs uppercase font-mono tracking-wide text-slate-400 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 flex items-center gap-1"
+                        title={APP_TOOL_MANAGED_BY[owner]}
+                      >
+                        <Lock className="w-2.5 h-2.5" /> built in
+                      </span>
+                    )}
+                    {t.shared && !owner && (
                       <span
                         className="text-2xs uppercase font-mono tracking-wide text-sky-400 bg-sky-950/50 border border-sky-800/50 rounded px-1 py-0.5 flex items-center gap-1"
                         title="Shared across your agents. Edit it in the provider console; removing it here only detaches it."
@@ -1453,7 +1468,7 @@ export const AISettingsView: React.FC = () => {
                 <div className="flex items-center gap-1 shrink-0">
                   {/* A shared tool is edited where it lives, not here: this
                       agent is one of several using it. */}
-                  {!t.shared && (
+                  {!t.shared && owner !== 'knowledge' && (
                     <IconButton
                       size="sm"
                       className="hover:text-emerald-300!"
@@ -1466,17 +1481,26 @@ export const AISettingsView: React.FC = () => {
                       icon={<Pencil />}
                     />
                   )}
-                  <IconButton
-                    size="sm"
-                    className="hover:text-rose-300!"
-                    onClick={() => removeTool(t)}
-                    disabled={toolBusy}
-                    aria-label={`Remove ${toolLabel(t)}`}
-                    icon={<Trash2 />}
-                  />
+                  {!owner && (
+                    <IconButton
+                      size="sm"
+                      className="hover:text-rose-300!"
+                      onClick={() => removeTool(t)}
+                      disabled={toolBusy}
+                      aria-label={`Remove ${toolLabel(t)}`}
+                      icon={<Trash2 />}
+                    />
+                  )}
                 </div>
               </div>
-            ))}
+              );
+            })}
+            {tools.some((t) => appToolOwner(t)) && (
+              <p className="text-slate-500">
+                Built-in tools are added by the app, so they have no delete button. Each belongs to a setting: Callbacks and
+                outcomes, Live transfer to an agent, In-call booking or Knowledge.
+              </p>
+            )}
           </div>
 
           <p className="text-xs text-slate-500">
