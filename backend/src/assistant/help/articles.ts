@@ -206,7 +206,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['sms ai', 'text replies', 'answer texts', 'ai texting', 'sms chat', 'turn off ai texts'],
     who: 'Owners.',
     where: 'Call Assistant > Tools & data > Channels & Data',
-    body: "Open Call Assistant > Tools & data. In Channels & Data, the switch Let this agent answer texts from leads turns the AI's text replies on or off. When it is off and a lead texts back, automation pauses for that lead so a person can answer. Texting also needs your number on a Telnyx Messaging Profile; the page shows SMS off when it is not.",
+    body: "Open Call Assistant > Tools & data. In Channels & Data, the switch Let the AI answer texts from leads turns the AI's text replies on or off. When it is off and a lead texts back, automation pauses for that lead so a person can answer. Texting also needs your number on a Telnyx Messaging Profile; the page shows SMS off when it is not.",
   },
   {
     id: 'why-ai-did-not-contact-lead',
