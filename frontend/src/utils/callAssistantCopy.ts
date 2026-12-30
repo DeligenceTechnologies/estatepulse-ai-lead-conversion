@@ -13,22 +13,29 @@ export function prettyNumber(raw: string | null | undefined): string {
   return parsed.countryCallingCode === '1' ? `+1 ${parsed.formatNational()}` : parsed.formatInternational();
 }
 
-/** What a switch to another AI does not carry over. The same three things whichever screen asks. */
-const NOT_MOVED = (current: string) =>
-  `Not moved: texts (if the AI answers texts, ${current} keeps answering them until you turn "Let the AI answer texts from leads" off and on again), ` +
-  'in-call booking (turn it off and on again) and documents or websites added under Knowledge (add them again).';
+/**
+ * What a switch to another AI carries over and what it does not. The same lines whichever screen
+ * asks. Texts move inside the switch (the server links the new AI); booking and Knowledge do not.
+ */
+const NOT_MOVED =
+  'If the AI answers texts, the new AI answers them too.\n\n' +
+  'Not moved: in-call booking (its card then shows a button to move it) and documents or websites added under Knowledge (add them again).';
+
+/** Shown when the switch worked but Telnyx refused to move the texts: the old AI still answers them. */
+export const TEXTS_LEFT_BEHIND =
+  'The AI was switched, but texts are still answered by the AI you used before. Turn "Let the AI answer texts from leads" off and on again.';
 
 const named = (name: string | null | undefined, fallback: string) => (name?.trim() ? `"${name.trim()}"` : fallback);
 
 /**
- * Asked before another AI is put in use (POST /telnyx/assistant/attach). Calls move at once; the
- * messaging profile, the booking tools and the knowledge base stay on the AI that was in use.
+ * Asked before another AI is put in use (POST /telnyx/assistant/attach). Calls and texts move at
+ * once; the booking tools and the knowledge base stay on the AI that was in use.
  */
 export function switchAiQuestion(o: { to: string | null | undefined; from: string | null | undefined; unsaved?: boolean }): string {
   return [
     `Use ${named(o.to, 'this AI')} for your calls from the next call?`,
     'It brings its own greeting, voice, instructions and tools.',
-    NOT_MOVED(named(o.from, 'the AI in use now')),
+    NOT_MOVED,
     ...(o.unsaved ? ['Your unsaved changes on this page will be lost.'] : []),
   ].join('\n\n');
 }
@@ -38,7 +45,7 @@ export function createAiQuestion(o: { name: string; from: string | null | undefi
   return [
     `Create ${named(o.name, 'a new AI')} and use it for your calls from the next call?`,
     `It starts with the standard greeting and instructions. ${named(o.from, 'The AI in use now')} is kept and you can switch back.`,
-    NOT_MOVED(named(o.from, 'the AI in use now')),
+    NOT_MOVED,
   ].join('\n\n');
 }
 

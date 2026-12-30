@@ -5,12 +5,12 @@ import { AssistantService } from './assistant.service';
 import { ASSISTANT_VARIABLES_PATH, SmsConversationService } from './sms/sms-conversation.service';
 
 /**
- * Bugs from the Call Assistant review (section 6: bugs 10, 11 and 13) that are confirmed here and
- * NOT fixed yet: each needs a product decision first. Bug 17 is confirmed the same way in
+ * Bugs from the Call Assistant review (section 6: bugs 10, 11 and 13). 10 and 11 are fixed and are
+ * plain tests now. 13 is confirmed and NOT fixed yet (it waits for a decision), as is bug 17 in
  * engine.service.spec.ts.
  *
- * Every test states what an office expects, and is marked `it.fails`: it passes while the bug is
- * there and turns red on the day the bug is fixed. When that happens, change `it.fails` to `it`.
+ * An unfixed bug's test states what an office expects and is marked `it.fails`: it passes while the
+ * bug is there and turns red on the day the bug is fixed. When that happens, change it to `it`.
  */
 const ORG = 'org-1';
 const OLD_AI = 'assistant-11111111-1111-1111-1111-111111111111';
@@ -64,9 +64,9 @@ function world(opts: { ownVariablesUrl?: string; booking?: object } = {}) {
 describe('Call Assistant: confirmed bugs that still wait for a decision', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  // Cause: AssistantService.setAssistantId only saves the new id. The messaging profile's
-  // ai_assistant_id and the stored smsConversation.assistantId still name the old AI.
-  it.fails('bug 10: after switching the AI, the new AI answers the texts', async () => {
+  // Was: AssistantService.setAssistantId only saved the new id, so the messaging profile and the
+  // stored smsConversation.assistantId still named the old AI.
+  it('bug 10: after switching the AI, the new AI answers the texts', async () => {
     const w = world();
     await w.conversations.enable(ORG);
     expect(w.profile.ai_assistant_id).toBe(OLD_AI);
@@ -76,6 +76,31 @@ describe('Call Assistant: confirmed bugs that still wait for a decision', () => 
 
     expect(w.profile.ai_assistant_id).toBe(NEW_AI);
     expect((await w.conversations.status(ORG)).assistantId).toBe(NEW_AI);
+    expect(w.assistants[NEW_AI].enabled_features).toContain('messaging');
+    // The old AI no longer carries the text-chat parts.
+    expect(w.assistants[OLD_AI].enabled_features).not.toContain('messaging');
+    expect(w.assistants[OLD_AI].dynamic_variables_webhook_url).toBeNull();
+    expect(await w.assistantService.textsLeftBehind(ORG)).toBe(false);
+  });
+
+  it('bug 10: with texting off, a switch links nothing', async () => {
+    const w = world();
+    await w.assistantService.setAssistantId(ORG, NEW_AI);
+    expect(w.profile.ai_assistant_id).toBeNull();
+    expect((await w.conversations.status(ORG)).enabled).toBe(false);
+    expect(w.assistants[NEW_AI].enabled_features).not.toContain('messaging');
+  });
+
+  it('bug 10: when Telnyx refuses the move, the switch still happens and the page is told the texts stayed behind', async () => {
+    const w = world();
+    await w.conversations.enable(ORG);
+    w.credentials.messagingProfileId = '';
+
+    await w.assistantService.setAssistantId(ORG, NEW_AI);
+    expect(w.credentials.assistantId).toBe(NEW_AI);
+    // The old AI keeps answering texts: nothing was unlinked.
+    expect(w.profile.ai_assistant_id).toBe(OLD_AI);
+    expect(await w.assistantService.textsLeftBehind(ORG)).toBe(true);
   });
 
   // Cause: InCallBookingSettingsService.status answers `enabled: !!config` and never compares

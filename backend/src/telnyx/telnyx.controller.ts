@@ -140,7 +140,7 @@ export class TelnyxController {
   @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async createAssistant(@CurrentAuth() auth: AuthContext, @Body() body: CreateAssistantDto) {
     const assistant = await this.assistant.createAssistant(auth.organizationId, body);
-    return { assistant, status: await this.creds.publicStatus(auth.organizationId) };
+    return { assistant, status: await this.creds.publicStatus(auth.organizationId), textsLeftBehind: await this.assistant.textsLeftBehind(auth.organizationId) };
   }
 
   @Get('assistants')
@@ -154,7 +154,7 @@ export class TelnyxController {
   @RequirePermissions(PERMISSIONS.CALL_ASSISTANT_EDIT)
   async attachAssistant(@CurrentAuth() auth: AuthContext, @Body() body: AttachAssistantDto) {
     const assistant = await this.assistant.setAssistantId(auth.organizationId, body.assistantId);
-    return { assistant, status: await this.creds.publicStatus(auth.organizationId) };
+    return { assistant, status: await this.creds.publicStatus(auth.organizationId), textsLeftBehind: await this.assistant.textsLeftBehind(auth.organizationId) };
   }
 
   @Get('numbers/available')

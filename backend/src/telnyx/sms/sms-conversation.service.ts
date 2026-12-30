@@ -168,25 +168,43 @@ export class SmsConversationService implements OnApplicationBootstrap {
       const quiet = (what: string, p: Promise<unknown>) => p.catch((error) => this.logger.warn(`turning off texts, ${what}: ${(error as Error).message}`));
       // An empty id unlinks the assistant; Telnyx refuses null.
       await quiet('profile', telnyx(c.apiKey, `/messaging_profiles/${config.messagingProfileId}`, { method: 'PATCH', body: JSON.stringify({ ai_assistant_id: '' }) }));
-      const assistant = await this.assistant(c.apiKey, config.assistantId).catch(() => null);
-      if (assistant) {
-        await quiet(
-          'assistant',
-          telnyx(c.apiKey, `/ai/assistants/${config.assistantId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              enabled_features: (assistant.enabled_features ?? ['telephony']).filter((f: string) => f !== 'messaging'),
-              messaging_settings: { ...(assistant.messaging_settings ?? {}), default_messaging_profile_id: null },
-              dynamic_variables_webhook_url: null,
-              instructions: withoutSmsSection(String(assistant.instructions ?? '')),
-            }),
-          }),
-        );
-      }
+      await quiet('assistant', this.unlinkAssistant(c.apiKey, config.assistantId));
     }
     await this.save(orgId, Prisma.DbNull);
     this.logger.log(`AI text conversations off for ${orgId}`);
     return this.status(orgId);
+  }
+
+  /**
+   * The office put another AI in use while the AI answers texts: the texts move to it. The new AI
+   * is linked first, so a failure leaves the old one answering; only then is the old one unlinked.
+   * False when there was nothing to move.
+   */
+  async moveToAssistantInUse(orgId: string): Promise<boolean> {
+    const before = await this.status(orgId);
+    const c = await this.creds.getCreds(orgId);
+    if (!before.enabled || !c?.apiKey || !c.assistantId || before.assistantId === c.assistantId) return false;
+    await this.enable(orgId);
+    if (before.assistantId) {
+      await this.unlinkAssistant(c.apiKey, before.assistantId).catch((error) => this.logger.warn(`moving texts, old assistant: ${(error as Error).message}`));
+    }
+    this.logger.log(`AI text conversations for ${orgId} moved from ${before.assistantId} to ${c.assistantId}`);
+    return true;
+  }
+
+  /** Takes the text-chat parts off an assistant: the messaging feature, its profile, the variables webhook and the prompt section. */
+  private async unlinkAssistant(apiKey: string, assistantId: string): Promise<void> {
+    const assistant = await this.assistant(apiKey, assistantId).catch(() => null);
+    if (!assistant) return;
+    await telnyx(apiKey, `/ai/assistants/${assistantId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        enabled_features: (assistant.enabled_features ?? ['telephony']).filter((f: string) => f !== 'messaging'),
+        messaging_settings: { ...(assistant.messaging_settings ?? {}), default_messaging_profile_id: null },
+        dynamic_variables_webhook_url: null,
+        instructions: withoutSmsSection(String(assistant.instructions ?? '')),
+      }),
+    });
   }
 
   /**

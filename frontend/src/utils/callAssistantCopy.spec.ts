@@ -56,11 +56,12 @@ describe('the question before another AI is put in use', () => {
 
   it('names the AI that takes the calls and the one that had them', () => {
     expect(q).toContain('Use "Maple Homes" for your calls from the next call?');
-    expect(q).toContain('"Lakeside" keeps answering them');
   });
 
-  it('says the three things that do not move: texts, booking, documents', () => {
-    expect(q).toMatch(/Not moved: texts .*in-call booking .*documents or websites/);
+  it('says texts move with it, and the two things that do not: booking and documents', () => {
+    expect(q).toContain('If the AI answers texts, the new AI answers them too.');
+    expect(q).toMatch(/Not moved: in-call booking .*documents or websites/);
+    expect(q).not.toMatch(/Not moved: texts/);
   });
 
   it('warns about unsaved edits only when there are some', () => {
@@ -78,7 +79,7 @@ describe('the question before a new AI is created over the one in use', () => {
     const q = createAiQuestion({ name: 'Maple Homes', from: 'Lakeside' });
     expect(q).toContain('Create "Maple Homes" and use it for your calls from the next call?');
     expect(q).toContain('"Lakeside" is kept and you can switch back.');
-    expect(q).toMatch(/Not moved: texts/);
+    expect(q).toMatch(/Not moved: in-call booking/);
   });
 });
 

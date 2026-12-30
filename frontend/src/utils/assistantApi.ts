@@ -1,6 +1,8 @@
 // RealtyVA voice agent (Telnyx) API — goes through the shared apiFetch (relative /api,
 // Bearer token, org resolved from the JWT server-side). No provider name leaks to the browser.
+import { toast } from 'react-toastify';
 import { apiFetch } from '../lib/api';
+import { TEXTS_LEFT_BEHIND } from './callAssistantCopy';
 import type { LeadEventRow } from './leadHistory';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -218,18 +220,25 @@ export const disconnectTelnyx = () =>
   apiFetch<TelnyxStatus>('/telnyx/credentials', { method: 'DELETE', auth: true });
 
 // ---- Assistant ----
+/** `textsLeftBehind`: the new AI takes the calls, but Telnyx refused to move the texts to it. */
+type AiInUse = { assistant: AssistantConfig; status: TelnyxStatus; textsLeftBehind?: boolean };
+/** Every screen that switches the AI goes through here, so the warning is never missed. */
+const warnTextsLeftBehind = (r: AiInUse): AiInUse => {
+  if (r.textsLeftBehind) toast.warning(TEXTS_LEFT_BEHIND, { autoClose: false });
+  return r;
+};
 export const createAssistant = (name?: string) =>
-  apiFetch<{ assistant: AssistantConfig; status: TelnyxStatus }>('/telnyx/assistant/create', {
+  apiFetch<AiInUse>('/telnyx/assistant/create', {
     method: 'POST',
     body: name && name.trim() ? { name: name.trim() } : {},
     auth: true,
-  });
+  }).then(warnTextsLeftBehind);
 export const attachAssistant = (assistantId: string) =>
-  apiFetch<{ assistant: AssistantConfig; status: TelnyxStatus }>('/telnyx/assistant/attach', {
+  apiFetch<AiInUse>('/telnyx/assistant/attach', {
     method: 'POST',
     body: { assistantId },
     auth: true,
-  });
+  }).then(warnTextsLeftBehind);
 export const listAssistants = () =>
   apiFetch<{ assistants: AssistantSummary[] }>('/telnyx/assistants', { auth: true }).then((d) => d.assistants);
 export const getAssistant = () =>
