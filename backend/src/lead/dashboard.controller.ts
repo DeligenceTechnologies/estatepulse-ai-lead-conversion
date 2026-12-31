@@ -28,6 +28,7 @@ interface SummaryRow {
   contacted_within_60: number;
   median_delay_seconds: number | null;
   calls_by_status: Record<string, number> | null;
+  calls_by_result: Record<string, number> | null;
   upcoming_appointments: number;
   sources: { name: string | null; source_id: string | null; count: number }[] | null;
 }
@@ -60,13 +61,15 @@ export class DashboardController {
     const closed = CLOSED_STATUSES as string[];
 
     const [[row], trend] = await Promise.all([this.prisma.$queryRaw<SummaryRow[]>`
-      -- Leads still waiting in Import Review (or rejected there) are hidden everywhere else,
-      -- so they must not be counted here either: filter once, in the CTE every tile reads.
+      -- Leads still waiting in Import Review (or rejected there), and leads typed in by hand that wait
+      -- for consent, are hidden everywhere else (OUTSIDE_CONSENT_REVIEW), so they must not be counted
+      -- here either: filter once, in the CTE every tile reads. The totals then match the Leads page.
       WITH l AS (
         SELECT * FROM leads
          WHERE organization_id = ${org}::uuid
            AND merged_into_id IS NULL
            AND (${all}::boolean OR assigned_to_id = ${me}::uuid)
+           AND NOT (${CONSENT_REVIEW_REASON} = ANY(review_reasons))
            AND NOT EXISTS (SELECT 1 FROM import_rows r
                             WHERE r.lead_id = leads.id
                               AND r.review_state IN ('pending','rejected'))
@@ -81,6 +84,22 @@ export class DashboardController {
                - date_trunc('milliseconds', created_at))::float8 AS s
           FROM l
          WHERE created_at >= ${since30} AND first_contact_at IS NOT NULL
+      ),
+      -- Each call of the last 7 days as the one result an owner reads: a call that ended on voicemail
+      -- is "completed" for the phone network but nobody talked, so the result comes from how the call
+      -- ended (disposition), not from its status alone. Calls from before dispositions fall back to status.
+      results AS (
+        SELECT CASE
+                 WHEN status IN ('queued','ringing','in_progress') THEN 'running'
+                 WHEN status = 'failed' OR disposition IN ('failed','invalid_number') THEN 'failed'
+                 WHEN disposition = 'voicemail' THEN 'voicemail'
+                 WHEN status = 'no_answer' OR disposition IN ('no_answer','busy','rejected','short') THEN 'no_answer'
+                 WHEN handoff_requested THEN 'handoff'
+                 ELSE 'talked'
+               END AS result
+          FROM calls
+         WHERE organization_id = ${org}::uuid AND created_at >= ${since7}
+           AND (${all}::boolean OR lead_id IN (SELECT id FROM l))
       )
       SELECT
         (SELECT coalesce(json_agg(json_build_object('status', status, 'n', n)), '[]'::json)
@@ -95,21 +114,30 @@ export class DashboardController {
         count(*) FILTER (WHERE temperature = 'hot' AND status <> ALL(${closed}::lead_status[]) AND assigned_to_id IS NULL)::int AS hot_unassigned,
         -- Leads → Up next: what the AI reaches next by itself. Saved-only and Needs review leads have their own places.
         count(*) FILTER (WHERE ${UP_NEXT_SQL})::int AS never_contacted,
-        -- Counted as All Leads → Needs review lists them: a manual lead awaiting consent is in Import Review instead.
-        count(*) FILTER (WHERE needs_review AND NOT (${CONSENT_REVIEW_REASON} = ANY(review_reasons)))::int AS needs_review,
-        -- Rows the owner has not approved or rejected yet: they are excluded from l above,
-        -- so without this the dashboard would never mention them at all.
-        (SELECT count(*)::int FROM import_rows
-          WHERE organization_id = ${org}::uuid AND review_state = 'pending' AND lead_id IS NOT NULL
-            AND ${all}::boolean) AS awaiting_import_review,
-        (SELECT count(*)::int FROM delays) AS contacted_sample,
-        (SELECT count(*)::int FROM delays WHERE s <= 60) AS contacted_within_60,
-        (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY s) FROM delays) AS median_delay_seconds,
+        -- Counted as All Leads → Needs review lists them (a manual lead awaiting consent is not in l at all).
+        count(*) FILTER (WHERE needs_review)::int AS needs_review,
+        -- Rows the owner has not approved or rejected yet, and leads added by hand that wait for consent:
+        -- both are excluded from l above, so without this the dashboard would never mention them at all.
+        ((SELECT count(*) FROM import_rows
+           WHERE organization_id = ${org}::uuid AND review_state = 'pending' AND lead_id IS NOT NULL
+             AND ${all}::boolean)
+         + (SELECT count(*) FROM leads c
+             WHERE c.organization_id = ${org}::uuid AND c.merged_into_id IS NULL
+               AND ${CONSENT_REVIEW_REASON} = ANY(c.review_reasons)
+               AND NOT EXISTS (SELECT 1 FROM import_rows r WHERE r.lead_id = c.id)
+               AND ${all}::boolean))::int AS awaiting_import_review,
+        -- A first contact stamped before the lead's own arrival is a record that was back-dated, not a
+        -- fast answer: left out, so it cannot pull the typical time down.
+        (SELECT count(*)::int FROM delays WHERE s >= 0) AS contacted_sample,
+        (SELECT count(*)::int FROM delays WHERE s >= 0 AND s <= 60) AS contacted_within_60,
+        (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY s) FROM delays WHERE s >= 0) AS median_delay_seconds,
         (SELECT json_object_agg(status, n)
            FROM (SELECT status, count(*)::int AS n FROM calls
                   WHERE organization_id = ${org}::uuid AND created_at >= ${since7}
                     AND (${all}::boolean OR lead_id IN (SELECT id FROM l))
                   GROUP BY status) c) AS calls_by_status,
+        (SELECT json_object_agg(result, n)
+           FROM (SELECT result, count(*)::int AS n FROM results GROUP BY result) c) AS calls_by_result,
         (SELECT count(*)::int FROM calendar_meetings
           WHERE organization_id = ${org}::uuid AND lead_id IS NOT NULL
             AND starts_at >= ${new Date(now)} AND status = 'scheduled'
@@ -125,11 +153,16 @@ export class DashboardController {
     const byStatus = Object.fromEntries(row.by_status.map((g) => [g.status, g.n]));
     const calls = row.calls_by_status ?? {};
     const sample = row.contacted_sample;
+    // The tile and the chart beside it must tell one story: with the trend read, "the last 7 days" is the
+    // chart's last seven days (today and the six before, in the office's time zone) and the week before
+    // is its first seven. Without it (the trend is extra and may fail), the rolling 7 x 24 hours.
+    const sumLeads = (days: TrendRow[]) => days.reduce((n, d) => n + d.leads, 0);
+    const byDay = trend.length === 14;
     return {
       leads: {
         total: row.by_status.reduce((sum, g) => sum + g.n, 0),
-        last7Days: row.last7,
-        previous7Days: row.prev7,
+        last7Days: byDay ? sumLeads(trend.slice(7)) : row.last7,
+        previous7Days: byDay ? sumLeads(trend.slice(0, 7)) : row.prev7,
         byStatus,
         byTemperature: { hot: row.temp_hot, warm: row.temp_warm, cold: row.temp_cold, unrated: row.temp_unrated },
       },
@@ -144,7 +177,12 @@ export class DashboardController {
         needsReview: row.needs_review,
         awaitingImportReview: row.awaiting_import_review,
       },
-      calls7Days: { total: Object.values(calls).reduce((a, b) => a + b, 0), byStatus: calls },
+      calls7Days: {
+        total: Object.values(calls).reduce((a, b) => a + b, 0),
+        byStatus: calls,
+        // talked | handoff | voicemail | no_answer | failed | running: one result per call.
+        byResult: row.calls_by_result ?? {},
+      },
       upcomingAppointments: row.upcoming_appointments,
       sources30Days: (row.sources ?? []).map((s) => ({
         // No lead source means the lead was typed in on the Leads screen (ManualLeadService);
@@ -158,7 +196,7 @@ export class DashboardController {
 
   /**
    * The last 14 days, one row per day in the office's time zone (today last): leads that arrived,
-   * AI calls placed and texts sent, for the leads the summary counts (`all`, or those assigned to `me`).
+   * AI calls placed and texts sent (not the ones that failed), for the leads the summary counts (`all`, or those assigned to `me`).
    * Days with nothing are zero rows, so the chart has no gaps.
    * The chart is extra: if this read fails the rest of the dashboard still loads, with no trend.
    */
@@ -183,7 +221,9 @@ export class DashboardController {
            WHERE organization_id = ${org}::uuid AND created_at >= now() - interval '15 days'
              AND merged_into_id IS NULL
              AND (${all}::boolean OR assigned_to_id = ${me}::uuid)
-             -- Same rule as the summary: rows still in (or rejected from) Import Review are not leads yet.
+             -- Same rule as the summary: rows still in (or rejected from) Import Review, and leads added
+             -- by hand that wait for consent, are not leads yet.
+             AND NOT (${CONSENT_REVIEW_REASON} = ANY(review_reasons))
              AND NOT EXISTS (SELECT 1 FROM import_rows r
                               WHERE r.lead_id = leads.id AND r.review_state IN ('pending','rejected'))
            GROUP BY 1
@@ -200,6 +240,8 @@ export class DashboardController {
             FROM messages
            WHERE organization_id = ${org}::uuid AND created_at >= now() - interval '15 days'
              AND direction = 'outbound' AND channel = 'sms'
+             -- A text the carrier refused never reached anyone: it is not a text sent.
+             AND delivery_status <> 'failed'
              AND (${all}::boolean OR lead_id IN (SELECT id FROM mine))
            GROUP BY 1
         )

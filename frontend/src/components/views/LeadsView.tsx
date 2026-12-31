@@ -357,7 +357,13 @@ export const LeadsView: React.FC = () => {
     if (t) setSelectedTab(t);
   }, [search]);
   const [sourceFilter, setSourceFilter] = useState<string>('all');
-  const [agentFilter, setAgentFilter] = useState<string>('all');
+  // ?agent=unassigned (the dashboard's "Hot leads with no agent") opens the list on leads nobody holds.
+  // Only for someone who has the agent filter on screen: without it they could not clear it again.
+  const unassignedLink = wholeOffice && new URLSearchParams(search).get('agent') === 'unassigned';
+  const [agentFilter, setAgentFilter] = useState<string>(unassignedLink ? 'unassigned' : 'all');
+  useEffect(() => {
+    if (unassignedLink) setAgentFilter('unassigned');
+  }, [unassignedLink, search]);
   // Search, filters and paging all happen server-side; any change of filter starts over at the first page.
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(readPageSize);

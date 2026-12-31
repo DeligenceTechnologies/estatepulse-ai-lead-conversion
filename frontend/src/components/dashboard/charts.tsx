@@ -39,6 +39,19 @@ function niceScale(max: number): { top: number; step: number } {
   return { top: Math.ceil(max / unit) * unit, step: unit };
 }
 
+/** 4000 as "4K" on the count axis, so a busy office's labels still fit beside the chart. */
+const compact = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/** A share of a whole as the reader sees it: never "0%" for a part that has something in it. */
+export const share = (value: number, total: number): string => {
+  if (total <= 0) return "—";
+  const pct = Math.round((value / total) * 100);
+  return value > 0 && pct === 0 ? "<1%" : `${pct}%`;
+};
+
 const dayLabel = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
     month: "short",
@@ -65,12 +78,18 @@ export const TrendChart: React.FC<{
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
 
-  const pad = { top: 12, right: 40, bottom: 26, left: 34 };
-  const innerW = Math.max(0, width - pad.left - pad.right);
-  const innerH = height - pad.top - pad.bottom;
   const n = days.length;
   const max = Math.max(0, ...series.flatMap((s) => s.values));
   const { top, step } = niceScale(max);
+  // Room on the left for the widest count label, so it is never cut off on a narrow screen.
+  const pad = {
+    top: 12,
+    right: 40,
+    bottom: 26,
+    left: Math.max(34, compact.format(top).length * 8 + 14),
+  };
+  const innerW = Math.max(0, width - pad.left - pad.right);
+  const innerH = height - pad.top - pad.bottom;
 
   const x = (i: number) =>
     pad.left + (n <= 1 ? innerW / 2 : (i * innerW) / (n - 1));
@@ -109,7 +128,7 @@ export const TrendChart: React.FC<{
           aria-label={series
             .map(
               (s) =>
-                `${s.label}: ${s.values.reduce((a, b) => a + b, 0)} in ${n} days`,
+                `${s.label}: ${s.values.reduce((a, b) => a + b, 0).toLocaleString()} in ${n} days`,
             )
             .join("; ")}
           onMouseMove={(e) =>
@@ -143,7 +162,7 @@ export const TrendChart: React.FC<{
                 textAnchor="end"
                 className="fill-slate-500 text-2xs tabular-nums"
               >
-                {t}
+                {compact.format(t)}
               </text>
             </g>
           ))}
@@ -263,7 +282,7 @@ export const TrendChart: React.FC<{
               />
               <span className="text-slate-300 flex-1">{s.label}</span>
               <span className="font-bold text-white tabular-nums">
-                {s.values[hover] ?? 0}
+                {(s.values[hover] ?? 0).toLocaleString()}
               </span>
             </div>
           ))}
@@ -279,6 +298,8 @@ export interface DonutPart {
   value: number;
   /** A CSS colour. */
   fill: string;
+  /** What this part holds, shown when the pointer rests on its legend row. */
+  hint?: string;
 }
 
 /** One ring segment from angle a0 to a1 (radians, 0 = 12 o'clock, clockwise). */
@@ -339,7 +360,9 @@ export const Donut: React.FC<{
             width={size}
             height={size}
             role="img"
-            aria-label={live.map((p) => `${p.label} ${p.value}`).join(", ")}
+            aria-label={live
+              .map((p) => `${p.label} ${p.value.toLocaleString()}`)
+              .join(", ")}
           >
             {total === 0 ? (
               <circle
@@ -382,13 +405,13 @@ export const Donut: React.FC<{
               ))
             )}
           </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-6">
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-7">
             <span className="text-2xl font-bold text-white leading-none tabular-nums">
-              {shown ? shown.value : centerValue}
+              {shown ? shown.value.toLocaleString() : centerValue}
             </span>
             <span className="text-2xs text-slate-400 mt-1 leading-tight">
               {shown
-                ? `${shown.label} · ${total ? Math.round((shown.value / total) * 100) : 0}%`
+                ? `${shown.label} · ${share(shown.value, total)}`
                 : centerLabel}
             </span>
           </div>
@@ -398,6 +421,7 @@ export const Donut: React.FC<{
           {parts.map((p) => (
             <li
               key={p.key}
+              title={p.hint}
               onMouseEnter={() => setActive(p.value > 0 ? p.key : null)}
               onMouseLeave={() => setActive(null)}
               className={`flex items-center gap-2.5 text-xs rounded-lg px-2 py-1.5 transition-colors ${
@@ -414,13 +438,13 @@ export const Donut: React.FC<{
               >
                 {p.label}
               </span>
-              <span className="tabular-nums text-slate-500 w-9 text-right">
-                {total > 0 ? `${Math.round((p.value / total) * 100)}%` : "—"}
+              <span className="tabular-nums text-slate-500 w-9 text-right shrink-0">
+                {share(p.value, total)}
               </span>
               <span
-                className={`tabular-nums w-8 text-right ${p.value > 0 ? "font-bold text-white" : "text-slate-500"}`}
+                className={`tabular-nums min-w-8 text-right shrink-0 ${p.value > 0 ? "font-bold text-white" : "text-slate-500"}`}
               >
-                {p.value}
+                {p.value.toLocaleString()}
               </span>
             </li>
           ))}

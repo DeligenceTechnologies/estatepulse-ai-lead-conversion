@@ -27,7 +27,9 @@ import { getOwnerDashboard, type OwnerDashboard } from '../../utils/dashboardApi
 import { listMembers, memberName, type OrganizationMember } from '../../utils/agentsApi';
 import { Panel } from '../common/Panel';
 import { Button } from '../common/Button';
-import { Donut, Sparkline, TrendChart, type TrendSeries } from '../dashboard/charts';
+import { Donut, TrendChart, share, type TrendSeries } from '../dashboard/charts';
+import { STATUS_LABELS } from '../../lib/leadStatus';
+import type { LeadStatus } from '../../types';
 import { noSendLineText, useNoSendLine } from '../common/SendLineNote';
 import type { SenderBlock } from '../../utils/sequencesApi';
 
@@ -44,8 +46,16 @@ interface Group {
   /** Fill for this part of the bar and its legend swatch. */
   fill: string;
   statuses: readonly string[];
+  /** What is inside this part, shown when the pointer rests on its legend row. */
+  hint?: string;
 }
 type Part = Omit<Group, 'statuses'> & { value: number };
+
+/** "Contacting, Engaged and Follow-up": the statuses a stage folds together, in the words the Leads page uses. */
+const statusNames = (statuses: readonly LeadStatus[]): string => {
+  const names = statuses.map((st) => STATUS_LABELS[st]);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+};
 
 /**
  * Lead lifecycle, in order, as five stages.
@@ -56,25 +66,52 @@ type Part = Omit<Group, 'statuses'> & { value: number };
  */
 const STAGES: readonly Group[] = [
   { key: 'new', label: 'New', fill: 'var(--chart-stage-1)', statuses: ['new'] },
-  { key: 'working', label: 'In conversation', fill: 'var(--chart-stage-2)', statuses: ['contacting', 'engaged', 'follow_up'] },
-  { key: 'interested', label: 'Interested', fill: 'var(--chart-stage-3)', statuses: ['interested', 'appointment_requested'] },
-  { key: 'booked', label: 'Booked', fill: 'var(--chart-stage-4)', statuses: ['appointment_booked'] },
+  // Not "In conversation": most of these are leads the AI is still trying to reach or will follow up later.
+  {
+    key: 'working',
+    label: 'In progress',
+    fill: 'var(--chart-stage-2)',
+    statuses: ['contacting', 'engaged', 'follow_up'],
+    hint: `${statusNames(['contacting', 'engaged', 'follow_up'])}: the AI is reaching out, talking or following up`,
+  },
+  {
+    key: 'interested',
+    label: 'Interested',
+    fill: 'var(--chart-stage-3)',
+    statuses: ['interested', 'appointment_requested'],
+    hint: statusNames(['interested', 'appointment_requested']),
+  },
+  { key: 'booked', label: 'Booked', fill: 'var(--chart-stage-4)', statuses: ['appointment_booked'], hint: statusNames(['appointment_booked']) },
   {
     key: 'closed',
     label: 'Closed & lost',
     fill: 'var(--chart-muted)',
     statuses: ['not_interested', 'unresponsive', 'closed', 'invalid'],
+    hint: statusNames(['not_interested', 'unresponsive', 'closed', 'invalid']),
   },
 ];
 
-/** Call results by what they mean for the office, in status colours (good → bad → pending). */
-const CALL_OUTCOMES: readonly Group[] = [
-  { key: 'answered', label: 'Answered', fill: 'var(--chart-good)', statuses: ['completed'] },
-  { key: 'handoff', label: 'Asked for a human', fill: 'var(--chart-info)', statuses: ['handoff_requested'] },
-  { key: 'no_answer', label: 'No answer', fill: 'var(--chart-warn)', statuses: ['no_answer'] },
-  { key: 'failed', label: 'Failed or blocked', fill: 'var(--chart-bad)', statuses: ['failed', 'dnc'] },
-  { key: 'running', label: 'Still running', fill: 'var(--chart-muted)', statuses: ['queued', 'ringing', 'in_progress'] },
+/**
+ * Call results by what they mean for the office, in status colours (good → bad → pending). Keyed by the
+ * server's one-result-per-call (calls7Days.byResult): a call that ended on voicemail is "completed" by
+ * status, so only the result says whether the lead and the AI really talked.
+ */
+const CALL_RESULTS: readonly Group[] = [
+  { key: 'talked', label: 'Talked with the AI', fill: 'var(--chart-good)', statuses: ['talked'], hint: 'The lead picked up and had a conversation with the AI' },
+  { key: 'handoff', label: 'Asked for a person', fill: 'var(--chart-info)', statuses: ['handoff'], hint: 'The lead talked with the AI and asked to speak to someone on your team' },
+  { key: 'voicemail', label: 'Voicemail', fill: 'var(--chart-stage-3)', statuses: ['voicemail'], hint: 'The call reached the lead’s voicemail' },
+  { key: 'no_answer', label: 'No answer', fill: 'var(--chart-warn)', statuses: ['no_answer'], hint: 'Rang out, busy, declined, or hung up before a conversation' },
+  { key: 'failed', label: 'Failed', fill: 'var(--chart-bad)', statuses: ['failed'], hint: 'The call could not be placed, or the number does not exist' },
+  { key: 'running', label: 'In progress', fill: 'var(--chart-muted)', statuses: ['running'], hint: 'Queued, ringing or on the line right now' },
 ];
+
+/** The same results from an older server that sends only call statuses (voicemail cannot be told apart there). */
+const resultsFromStatus = (byStatus: Record<string, number>): Record<string, number> => ({
+  talked: byStatus.completed ?? 0,
+  no_answer: byStatus.no_answer ?? 0,
+  failed: byStatus.failed ?? 0,
+  running: (byStatus.queued ?? 0) + (byStatus.ringing ?? 0) + (byStatus.in_progress ?? 0),
+});
 
 const TEMPERATURES = [
   { key: 'hot', label: 'Hot', bar: 'bg-rose-400', icon: 'text-rose-300' },
@@ -97,8 +134,15 @@ const fold = (groups: readonly Group[], counts: Record<string, number>): Part[] 
   return other > 0 ? [...parts, { ...OTHER, value: other }] : parts;
 };
 
-const formatDuration = (s: number): string =>
-  s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${(s / 3600).toFixed(1)}h`;
+/** "38s", "8m 45s", "3h 20m", "2d 4h": two units at most, so a slow office does not read "52.1h". */
+export const formatDuration = (s: number): string => {
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  const m = Math.round(s / 60);
+  if (m < 24 * 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  const h = Math.round(s / 3600);
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+};
 
 const Empty: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <p className="text-xs text-slate-500 leading-relaxed">{children}</p>
@@ -142,61 +186,60 @@ const ATTENTION_TONES = {
   sky: 'bg-sky-500/10 text-sky-300 border-sky-500/25',
 } as const;
 
-/** A headline number: icon, label, value with its week-on-week change, one hint line, and an optional sparkline. */
+/** A headline number: icon, label, value and one hint line. A tile with somewhere to go is a button. */
 const StatTile: React.FC<{
   label: string;
   value: React.ReactNode;
-  hint: string;
+  hint: React.ReactNode;
+  /** The longer explanation, shown when the pointer rests on the tile. */
+  title?: string;
   icon: React.ReactNode;
   tone: keyof typeof TILE_TONES;
-  /** This period against the one before it, when the reading has one. */
-  delta?: number;
-  spark?: number[];
   onClick?: () => void;
-}> = ({ label, value, hint, icon, tone, delta, spark, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={!onClick}
-    className="text-left bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3.5 shadow-lg flex items-center gap-3.5 min-w-0 transition-colors enabled:hover:border-slate-600 enabled:cursor-pointer disabled:cursor-default"
-  >
-    <span className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 [&>svg]:w-[18px] [&>svg]:h-[18px] ${TILE_TONES[tone]}`}>
-      {icon}
-    </span>
-    <div className="min-w-0 flex-1">
-      <div className="text-2xs font-semibold text-slate-400 truncate">{label}</div>
-      <div className="flex items-center gap-2 mt-0.5">
-        <span className="text-2xl font-bold text-white leading-tight tabular-nums">{value}</span>
-        {delta !== undefined && delta !== 0 && (
-          <span
-            className={`inline-flex items-center gap-0.5 text-2xs font-bold px-1.5 rounded-full ${
-              delta > 0 ? 'bg-green-500/10 text-green-300' : 'bg-amber-500/10 text-amber-300'
-            }`}
-            title="Compared with the 7 days before"
-          >
-            {delta > 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-            {delta > 0 ? `+${delta}` : delta}
-          </span>
-        )}
-      </div>
-      <div className="text-2xs text-slate-400 truncate" title={hint}>
-        {hint}
-      </div>
-    </div>
-    {spark && spark.some((v) => v > 0) && (
-      <span className="shrink-0 hidden sm:block">
-        <Sparkline values={spark} color="var(--viz-1)" width={64} height={28} />
+}> = ({ label, value, hint, title, icon, tone, onClick }) => {
+  const shell = 'text-left bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3.5 shadow-lg flex items-center gap-3.5 min-w-0';
+  const body = (
+    <>
+      <span className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 [&>svg]:w-[18px] [&>svg]:h-[18px] ${TILE_TONES[tone]}`}>
+        {icon}
       </span>
-    )}
-  </button>
-);
+      <div className="min-w-0 flex-1">
+        <div className="text-2xs font-semibold text-slate-400">{label}</div>
+        <div className="text-2xl font-bold text-white leading-tight tabular-nums mt-0.5">{value}</div>
+        <div className="text-2xs text-slate-400 leading-snug">{hint}</div>
+      </div>
+    </>
+  );
+  return onClick ? (
+    <button type="button" onClick={onClick} title={title} className={`${shell} transition-colors hover:border-slate-600 cursor-pointer`}>
+      {body}
+    </button>
+  ) : (
+    <div title={title} className={shell}>
+      {body}
+    </div>
+  );
+};
+
+/** This week against the week before, in words: a bare "+9" chip says neither what it counts nor against what. */
+const WeekChange: React.FC<{ now: number; before: number }> = ({ now, before }) => {
+  const delta = now - before;
+  if (delta === 0) return <>Same as the week before</>;
+  const Icon = delta > 0 ? TrendingUp : TrendingDown;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Icon className={`w-3 h-3 shrink-0 ${delta > 0 ? 'text-green-400' : 'text-amber-400'}`} />
+      {Math.abs(delta).toLocaleString()} {delta > 0 ? 'more' : 'fewer'} than the week before
+    </span>
+  );
+};
 
 /** One ranked bar. One series, so one hue for every row: length alone carries the value. */
 const RankBar: React.FC<{ label: string; value: number; max: number }> = ({ label, value, max }) => (
-  <div className="space-y-1.5" title={`${label}: ${value}`}>
+  <div className="space-y-1.5" title={`${label}: ${value.toLocaleString()}`}>
     <div className="flex items-baseline justify-between gap-3 text-xs">
       <span className="text-slate-300 truncate">{label}</span>
-      <span className="font-semibold text-white tabular-nums shrink-0">{value}</span>
+      <span className="font-semibold text-white tabular-nums shrink-0">{value.toLocaleString()}</span>
     </div>
     <div className="h-1.5 rounded-full bg-slate-800/70 overflow-hidden">
       <div
@@ -219,12 +262,12 @@ const LoadMeter: React.FC<{ label: string; used: number; cap: number | null }> =
           ? { fill: 'bg-amber-500', track: 'bg-amber-500/15', text: 'text-amber-300' }
           : { fill: 'bg-emerald-500', track: 'bg-emerald-500/15', text: 'text-slate-400' };
   return (
-    <div className="space-y-1.5" title={`${label}: ${used}${cap === null ? '' : ` / ${cap}`}`}>
+    <div className="space-y-1.5" title={`${label}: ${used.toLocaleString()} active lead${used === 1 ? '' : 's'}${cap === null ? ', no limit set' : `, limit ${cap.toLocaleString()}`}`}>
       <div className="flex items-baseline justify-between gap-3 text-xs">
         <span className="text-slate-300 truncate">{label}</span>
         <span className="tabular-nums shrink-0">
-          <span className="font-semibold text-white">{used}</span>
-          {cap === null ? <span className="text-slate-600"> · no cap</span> : <span className={tone.text}> / {cap}</span>}
+          <span className="font-semibold text-white">{used.toLocaleString()}</span>
+          {cap === null ? <span className="text-slate-500"> · no limit</span> : <span className={tone.text}> / {cap.toLocaleString()}</span>}
         </span>
       </div>
       <div className={`h-1.5 rounded-full overflow-hidden ${tone.track}`}>
@@ -292,7 +335,10 @@ const AgentWorkload: React.FC<{ agents: OrganizationMember[] }> = ({ agents }) =
               </span>
             )}
           </div>
-          <div className="text-2xs text-slate-400">{agents.length.toLocaleString()} active agents</div>
+          <div className="text-2xs text-slate-400">
+            {agents.length.toLocaleString()} active agent{agents.length === 1 ? '' : 's'}
+            {cap === 0 && ' · no lead limit set'}
+          </div>
         </div>
 
         <div className="space-y-2.5">
@@ -430,7 +476,7 @@ export const DashboardView: React.FC = () => {
   const state = useDashboardData(wholeOffice && (can('lead.view_all') || can('lead.assign')));
   // Why nothing can be called or texted right now (no phone number, a refused key, the office on hold).
   const noLine = useNoSendLine(can('followup.view'));
-  return <DashboardContent {...state} noLine={noLine} />;
+  return <DashboardContent {...state} noLine={noLine} ownOnly={!wholeOffice} />;
 };
 
 /** How many sources are listed before the tail is summed into one row. */
@@ -441,17 +487,21 @@ export const DashboardContent: React.FC<
   Omit<ReturnType<typeof useDashboardData>, 'showTeam'> & {
     showTeam?: boolean;
     noLine?: SenderBlock | null;
+    /** The reader sees only the leads assigned to them: the page says so, so the numbers are not read as the office's. */
+    ownOnly?: boolean;
   }
-> = ({ data, members, error, membersError, load, showTeam = true, noLine = null }) => {
-  const { user, organization } = useAuth();
+> = ({ data, members, error, membersError, load, showTeam = true, noLine = null, ownOnly = false }) => {
+  const { user, organization, can } = useAuth();
   const navigate = useNavigate();
 
-  const spinner = <span aria-label="Loading" className="block h-8 w-16 rounded-md bg-slate-800 animate-pulse" />;
+  // Still loading: a placeholder. Failed with nothing to show: a dash, not a placeholder that pulses for ever.
+  const spinner = error ? '—' : <span aria-label="Loading" className="block h-8 w-16 rounded-md bg-slate-800 animate-pulse" />;
   const agents = (members ?? []).filter((m) => m.hasProfile && m.status !== 'suspended');
 
   const stages = data ? fold(STAGES, data.leads.byStatus) : [];
-  const outcomes = data ? fold(CALL_OUTCOMES, data.calls7Days.byStatus) : [];
-  const answered = data ? (outcomes.find((p) => p.key === 'answered')?.value ?? 0) : 0;
+  const outcomes = data ? fold(CALL_RESULTS, data.calls7Days.byResult ?? resultsFromStatus(data.calls7Days.byStatus)) : [];
+  // The AI and the lead really talked: a conversation, with or without a request for a person.
+  const talked = outcomes.reduce((n, p) => (p.key === 'talked' || p.key === 'handoff' ? n + p.value : n), 0);
 
   // Longest first, then everything past the sixth summed into one row.
   const sources = data ? data.sources30Days.slice(0, SOURCE_ROWS) : [];
@@ -467,7 +517,10 @@ export const DashboardContent: React.FC<
   ];
   const trendActive = series.some((s) => s.values.some((v) => v > 0));
 
-  const temps = data ? TEMPERATURES.map((t) => ({ ...t, value: data.leads.byTemperature[t.key] })) : [];
+  // A new lead starts as Cold, so "Not rated yet" is normally empty: it is listed only when it holds a lead.
+  const temps = data
+    ? TEMPERATURES.map((t) => ({ ...t, value: data.leads.byTemperature[t.key] ?? 0 })).filter((t) => t.key !== 'unrated' || t.value > 0)
+    : [];
   const openTotal = temps.reduce((n, t) => n + t.value, 0);
   const tempMax = Math.max(0, ...temps.map((t) => t.value));
 
@@ -499,7 +552,8 @@ export const DashboardContent: React.FC<
           hint: 'Assign an agent so they are not kept waiting.',
           action: 'Assign',
           count: data.attention.hotUnassigned,
-          to: '/leads?tab=hot',
+          // Hot, and held by nobody: the list this number counts (it leaves out hot leads already booked or closed).
+          to: '/leads?tab=hot&agent=unassigned',
           tone: 'rose' as const,
           icon: <Flame />,
         },
@@ -516,11 +570,12 @@ export const DashboardContent: React.FC<
         },
         {
           label: 'Waiting for approval',
-          sentence: (n: number) => `${n} lead${n === 1 ? '' : 's'} from uploaded files waiting for approval`,
-          hint: 'From files you uploaded. Approve them so the AI can start.',
+          sentence: (n: number) => `${n} lead${n === 1 ? ' is' : 's are'} waiting for approval`,
+          hint: 'From uploaded files, or added by hand. Approve them so the AI can start.',
           action: 'Open Import Review',
-          count: data.attention.awaitingImportReview ?? 0,
-          to: '/import-review',
+          // Only for someone who can open Import Review: a button to a page they cannot see is a dead end.
+          count: can('import.view') ? (data.attention.awaitingImportReview ?? 0) : 0,
+          to: pathForView('import_review'),
           tone: 'sky' as const,
           icon: <FileCheck2 />,
         },
@@ -537,7 +592,8 @@ export const DashboardContent: React.FC<
           {user?.firstName ? `${greeting}, ${user.firstName}` : 'Dashboard'}
         </h2>
         <p className="text-xs text-slate-400 mt-0.5">
-          Here is how your AI is working your leads{organization?.name ? ` at ${organization.name}` : ''}.
+          Here is how your AI is working {ownOnly ? 'the leads assigned to you' : 'your leads'}
+          {organization?.name ? ` at ${organization.name}` : ''}.
         </p>
       </div>
 
@@ -589,7 +645,7 @@ export const DashboardContent: React.FC<
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-bold text-white">Needs your attention</h3>
               <p className="text-2xs text-slate-400">
-                {attention.length} things are waiting on you. Click one to deal with it.
+                {attention.length} things are waiting for you. Click one to open it.
               </p>
             </div>
           </div>
@@ -627,31 +683,32 @@ export const DashboardContent: React.FC<
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <StatTile
           tone="brand"
-          label="New leads this week"
-          value={data ? data.leads.last7Days : spinner}
-          delta={data ? data.leads.last7Days - data.leads.previous7Days : undefined}
-          spark={trend.length ? trend.slice(-7).map((d) => d.leads) : undefined}
-          hint={data ? `${data.leads.total.toLocaleString()} leads in total` : 'Leads received in the last 7 days'}
+          label="New leads · last 7 days"
+          title="Leads that arrived today and in the 6 days before, compared with the 7 days before that."
+          value={data ? data.leads.last7Days.toLocaleString() : spinner}
+          hint={data ? <WeekChange now={data.leads.last7Days} before={data.leads.previous7Days} /> : 'Compared with the week before'}
           icon={<Inbox />}
           onClick={() => navigate('/leads')}
         />
         <StatTile
           tone="sky"
-          label="Speed to lead"
+          label="Speed to lead · last 30 days"
+          title="The typical time from a new lead arriving to the AI’s first call or text, for leads of the last 30 days."
           value={
             data ? (data.speedToLead.medianSeconds === null ? '—' : formatDuration(data.speedToLead.medianSeconds)) : spinner
           }
           hint={
             data && data.speedToLead.sample > 0
               ? `${data.speedToLead.within60sPct}% reached within 1 minute`
-              : 'Time from a new lead to the first AI contact'
+              : 'Time to the AI’s first call or text'
           }
           icon={<Timer />}
         />
         <StatTile
           tone="rose"
           label="Hot leads"
-          value={data ? data.leads.byTemperature.hot : spinner}
+          title="Leads the AI rated Hot that are still open: not booked, closed or lost."
+          value={data ? data.leads.byTemperature.hot.toLocaleString() : spinner}
           hint="Ready to talk, not booked yet"
           icon={<Flame />}
           onClick={() => navigate('/leads?tab=hot')}
@@ -659,9 +716,11 @@ export const DashboardContent: React.FC<
         <StatTile
           tone="violet"
           label="Upcoming appointments"
-          value={data ? data.upcomingAppointments : spinner}
-          hint="Booked with your team"
+          title="Meetings with leads that are booked and still ahead."
+          value={data ? data.upcomingAppointments.toLocaleString() : spinner}
+          hint={ownOnly ? 'Booked with your leads' : 'Booked with your team'}
           icon={<CalendarClock />}
+          onClick={can('appointment.view') ? () => navigate(pathForView('appointments')) : undefined}
         />
       </div>
 
@@ -686,7 +745,7 @@ export const DashboardContent: React.FC<
             {/* AI activity: the page's hero. Totals double as the legend. */}
             <Panel title="AI activity" icon={<Activity className="w-4 h-4" />} aside="Last 14 days" className="lg:col-span-8">
               {trend.length === 0 ? (
-                <Empty>The activity chart appears here once the server is updated.</Empty>
+                <Empty>The activity chart could not be loaded. It tries again by itself within a minute.</Empty>
               ) : (
                 <>
                   <div className="grid grid-cols-3 gap-2">
@@ -694,7 +753,7 @@ export const DashboardContent: React.FC<
                       <div key={s.key} className="bg-slate-950/50 border border-slate-800 rounded-xl px-3 py-2.5">
                         <div className="flex items-center gap-1.5 text-2xs font-semibold text-slate-400">
                           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
-                          <span className="truncate">{s.label}</span>
+                          <span className="leading-tight">{s.label}</span>
                         </div>
                         <div className="text-xl font-bold text-white tabular-nums mt-1">
                           {s.values.reduce((a, b) => a + b, 0).toLocaleString()}
@@ -713,9 +772,9 @@ export const DashboardContent: React.FC<
               )}
             </Panel>
 
-            <Panel title="Pipeline" icon={<Users className="w-4 h-4" />} aside="All leads" className="lg:col-span-4">
+            <Panel title="Pipeline" icon={<Users className="w-4 h-4" />} aside={ownOnly ? 'Your leads' : 'All leads'} className="lg:col-span-4">
               {data.leads.total === 0 ? (
-                <Empty>No leads yet. Connect a lead source and they appear here.</Empty>
+                <Empty>{ownOnly ? 'No leads are assigned to you yet.' : 'No leads yet. Connect a lead source in Integrations, or add leads from the Leads page.'}</Empty>
               ) : (
                 <Donut parts={stages} centerValue={data.leads.total.toLocaleString()} centerLabel="total leads" />
               )}
@@ -723,15 +782,15 @@ export const DashboardContent: React.FC<
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <Panel title="AI call results" icon={<PhoneCall className="w-4 h-4" />} aside="Last 7 days">
+            <Panel
+              title="AI call results"
+              icon={<PhoneCall className="w-4 h-4" />}
+              aside={data.calls7Days.total > 0 ? `${data.calls7Days.total.toLocaleString()} call${data.calls7Days.total === 1 ? '' : 's'} · last 7 days` : 'Last 7 days'}
+            >
               {data.calls7Days.total === 0 ? (
                 <Empty>No AI calls in the last 7 days.</Empty>
               ) : (
-                <Donut
-                  parts={outcomes}
-                  centerValue={`${Math.round((answered / data.calls7Days.total) * 100)}%`}
-                  centerLabel={`answered · ${data.calls7Days.total} calls`}
-                />
+                <Donut parts={outcomes} centerValue={share(talked, data.calls7Days.total)} centerLabel="reached the lead" />
               )}
             </Panel>
 
@@ -741,12 +800,12 @@ export const DashboardContent: React.FC<
               ) : (
                 <div className="space-y-4">
                   {temps.map((t) => (
-                    <div key={t.key} className="space-y-1.5" title={`${t.label}: ${t.value}`}>
+                    <div key={t.key} className="space-y-1.5" title={`${t.label}: ${t.value.toLocaleString()}`}>
                       <div className="flex items-baseline justify-between gap-3 text-xs">
                         <span className={t.value > 0 ? 'text-slate-300' : 'text-slate-500'}>{t.label}</span>
                         <span className="tabular-nums">
-                          <span className="text-slate-500 mr-2">{Math.round((t.value / openTotal) * 100)}%</span>
-                          <span className={t.value > 0 ? 'font-bold text-white' : 'text-slate-500'}>{t.value}</span>
+                          <span className="text-slate-500 mr-2">{share(t.value, openTotal)}</span>
+                          <span className={t.value > 0 ? 'font-bold text-white' : 'text-slate-500'}>{t.value.toLocaleString()}</span>
                         </span>
                       </div>
                       <div className="h-2 rounded-full bg-slate-800/70 overflow-hidden">
@@ -757,14 +816,14 @@ export const DashboardContent: React.FC<
                       </div>
                     </div>
                   ))}
-                  <p className="text-2xs text-slate-400">The AI rates each lead from its calls and texts.</p>
+                  <p className="text-2xs text-slate-400">A new lead starts as Cold. The AI rates it again after each call and text.</p>
                 </div>
               )}
             </Panel>
 
             <Panel title="Where leads come from" icon={<Webhook className="w-4 h-4" />} aside="Last 30 days">
               {data.sources30Days.length === 0 ? (
-                <Empty>No leads in the last 30 days.</Empty>
+                <Empty>No new leads in the last 30 days.</Empty>
               ) : (
                 <div className="space-y-4">
                   {sources.map((s, i) => (
@@ -775,7 +834,7 @@ export const DashboardContent: React.FC<
                       <span>
                         {tail.length} smaller {tail.length === 1 ? 'source' : 'sources'}
                       </span>
-                      <span className="tabular-nums">{tailTotal}</span>
+                      <span className="tabular-nums">{tailTotal.toLocaleString()}</span>
                     </p>
                   )}
                 </div>
@@ -796,7 +855,7 @@ export const DashboardContent: React.FC<
                   </div>
                 )
               ) : agents.length === 0 ? (
-                <Empty>No active agents yet. Add one from Team Members.</Empty>
+                <Empty>No active agents yet. Add one on the Team page.</Empty>
               ) : (
                 <AgentWorkload agents={agents} />
               )}

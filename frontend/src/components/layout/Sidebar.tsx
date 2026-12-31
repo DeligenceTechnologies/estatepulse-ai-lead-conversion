@@ -125,7 +125,7 @@ export function useAppNav(): NavGroup[] {
       items: [
         // The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard.
         ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask RealtyVA', icon: Sparkles, hint: 'Ask questions about your leads, calls and team in plain English' }] : []),
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Today at a glance: new leads, calls, bookings and conversion' },
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'At a glance: what needs you, new leads, AI calls and texts, hot leads and appointments' },
       ],
     },
     {
