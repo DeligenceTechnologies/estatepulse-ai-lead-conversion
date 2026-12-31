@@ -37,7 +37,7 @@ const progress = (over: Partial<BulkProgress> = {}): BulkProgress => ({
 describe('bulk cards', () => {
   it('above ten leads, asks for the count and keeps Approve off until it is typed', () => {
     const html = renderToString(<ApprovalCard action={bulkCard(40)} disabled={false} onDecide={() => undefined} />);
-    expect(html).toContain('placeholder="Type 40"');
+    expect(html).toContain('placeholder="Type 40 to approve"');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Approve/s);
   });
 

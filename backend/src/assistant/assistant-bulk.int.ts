@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '@/auth/auth.types';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { TenantContext } from '@/common/prisma/tenant-context';
-import { AssistantActionService, NOT_PERMITTED } from './assistant-action.service';
+import { AssistantActionService, OWNER_ONLY } from './assistant-action.service';
 import { AssistantBulkRunner } from './assistant-bulk.runner';
 import { AssistantRefService } from './assistant-ref.service';
 import { bulkTools } from './tools/bulk.tools';
@@ -94,7 +94,7 @@ describe('a bulk action on the real database', () => {
     const refused = await inOrg(() =>
       actions.handle(viewer, threadId, message.id, { id: 'tu-viewer', name: 'leads_outreach_pause', input: { filter: { temperature: 'warm', location: 'austin' }, reason: 'Holiday' } }),
     );
-    expect(refused).toMatchObject({ status: 'failed', error: NOT_PERMITTED });
+    expect(refused).toMatchObject({ status: 'failed', error: OWNER_ONLY });
     expect(await prisma.assistantActionItem.count({ where: { actionId: refused.id } })).toBe(0);
   });
 

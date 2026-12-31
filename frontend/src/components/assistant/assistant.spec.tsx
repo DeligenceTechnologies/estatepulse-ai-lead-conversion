@@ -12,20 +12,27 @@ import {
   leftIdle,
   readRememberedChat,
   rememberChat,
+  chatErrorMessage,
+  DRAFT_ID,
+  settleDraft,
   upsertAction,
   type ChatMessage,
 } from './AssistantProvider';
+import { ApiError } from '../../lib/api';
+import { turnKey } from './useStickToBottom';
 import { blocksOf, linkRefs, RichText } from './RichText';
 import { ChatMessages } from './ChatMessages';
 import { greeting, starterPrompts, whenShort } from './starterPrompts';
 
 const assistant = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+// What the signed-in user may do; the owner (who sees every lead) unless a test says otherwise.
+const role = vi.hoisted(() => ({ permissions: ['lead.view', 'lead.view_all'] }));
 vi.mock('./AssistantProvider', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./AssistantProvider')>();
   return { ...actual, useAssistant: () => assistant.current };
 });
 vi.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ user: { firstName: 'Sarah' }, can: (p: string) => p === 'lead.view' }),
+  useAuth: () => ({ user: { firstName: 'Sarah' }, can: (p: string) => role.permissions.includes(p) }),
 }));
 vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();
@@ -122,8 +129,8 @@ describe('leads named in an answer', () => {
 
 describe('the chat in the corner', () => {
   it('says how to use it: hold to speak only where the browser can listen', () => {
-    expect(dockHint(true)).toBe('Tap to type · Hold to speak');
-    expect(dockHint(false)).toBe('Tap to ask');
+    expect(dockHint(true)).toBe('Click to type · Hold to speak');
+    expect(dockHint(false)).toBe('Click to ask');
   });
 
   it('starts closed, as a button with its hint', () => {
@@ -135,7 +142,7 @@ describe('the chat in the corner', () => {
     );
     expect(html).toContain('aria-label="Ask RealtyVA"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('Tap to ask'); // no speech recognition when rendered on the server
+    expect(html).toContain('Click to ask'); // no speech recognition when rendered on the server
     expect(html).not.toContain('<section');
   });
 });
@@ -241,6 +248,8 @@ describe('ApprovalCard', () => {
     );
     expect(html).toContain('Expired');
     expect(html).not.toContain('Approve');
+    // Says what that means for the user, and what to do next.
+    expect(html).toContain('Nothing was changed. Ask again to get a new card.');
     expect(minutesLeft(new Date(Date.now() - 1).toISOString())).toBeNull();
   });
 });
@@ -288,9 +297,10 @@ describe('AssistantHome', () => {
     error: null,
     send: () => undefined,
     decide: () => undefined,
-    openThread: async () => undefined,
+    unsent: null,
+    openThread: async () => true,
     newChat: () => undefined,
-    removeThread: async () => undefined,
+    removeThread: async () => true,
     stop: () => undefined,
     dismissError: () => undefined,
   };
@@ -308,6 +318,23 @@ describe('AssistantHome', () => {
     expect(html).toContain('Sarah');
     expect(html).toContain('What can I help you with today?');
     expect(html).toContain('Which hot leads came in this week?');
+  });
+
+  it("offers an agent questions about their own leads, not the owner's office-wide ones", async () => {
+    role.permissions = ['lead.view'];
+    try {
+      assistant.current = { ...base, availability: 'ready' };
+      const html = await render();
+      expect(html).toContain('Show my hot leads');
+      expect(html).not.toContain('Which leads have no agent yet?');
+    } finally {
+      role.permissions = ['lead.view', 'lead.view_all'];
+    }
+  });
+
+  it('has a button for past chats where the window is too narrow for the list beside the chat', async () => {
+    assistant.current = { ...base, availability: 'ready' };
+    expect(await render()).toMatch(/aria-label="Your chats"[^>]*|title="Your chats"/);
   });
 
   it('shows the chat and its approval card once a conversation is open', async () => {
@@ -333,7 +360,9 @@ describe('AssistantHome', () => {
 
   it('tells the user when this month\'s limit is used up', async () => {
     assistant.current = { ...base, availability: 'ready', overBudget: true };
-    expect(await render()).toContain('limit for your plan is used up');
+    const html = await render();
+    expect(html).toContain('Ask RealtyVA limit for your office is used up');
+    expect(html).not.toContain('for your plan');
   });
 });
 
@@ -373,5 +402,32 @@ describe('a long chat', () => {
   it('names earlier chats as a source', () => {
     const answer: ChatMessage = { ...msg('a', 'assistant', 'Yesterday you paused Maria.'), sources: [{ kind: 'chats', label: 'Your earlier chats' }] };
     expect(renderToString(<ChatMessages messages={[answer]} busy={false} onDecide={() => undefined} />)).toContain('Your earlier chats');
+  });
+});
+
+describe('a request that failed', () => {
+  const draft = (over: Partial<ChatMessage> = {}): ChatMessage => ({ id: DRAFT_ID, role: 'assistant', text: '', createdAt: '', actions: [], steps: [], pending: true, ...over });
+
+  it('does not leave "Thinking…" on screen: an empty reply goes, a half-written one stays without the spinner', () => {
+    const question = msg('local-1', 'user', 'Which leads are hot?');
+    expect(settleDraft([question, draft()])).toEqual([question]);
+    expect(settleDraft([question, draft({ text: 'Three leads are' })])).toEqual([question, draft({ text: 'Three leads are', pending: false })]);
+  });
+
+  it('is said in the chat\'s own words where the general line would mislead', () => {
+    expect(chatErrorMessage(new ApiError('NOT_FOUND', 'No such chat.', 404))).toBe('This chat no longer exists. Start a new chat.');
+    expect(chatErrorMessage(new ApiError('RATE_LIMITED', 'Too many assistant requests. Wait a minute and try again.', 429))).toMatch(/Too many questions in a minute/);
+    // The server's own sentence for its own cases.
+    expect(chatErrorMessage(new ApiError('CONFLICT', 'A change to several leads is still running in this chat.', 409))).toMatch(/still running in this chat/);
+  });
+});
+
+describe('following the newest words', () => {
+  it('counts a new question or another chat as a new turn, but not the saved copy of the same chat', () => {
+    const one = [msg('local-1', 'user', 'Hi')];
+    const saved = [msg('m1', 'user', 'Hi'), msg('m2', 'assistant', 'Hello')];
+    expect(turnKey('t1', one)).toBe(turnKey('t1', saved));
+    expect(turnKey('t1', [...saved, msg('local-2', 'user', 'More')])).not.toBe(turnKey('t1', saved));
+    expect(turnKey('t2', saved)).not.toBe(turnKey('t1', saved));
   });
 });

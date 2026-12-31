@@ -14,7 +14,7 @@ export const visible = (auth: AuthContext, extra: Prisma.LeadWhereInput = {}): P
 export async function findVisibleLead<S extends Prisma.LeadSelect>(prisma: GuardedPrisma, auth: AuthContext, refs: RefTable, ref: string, select: S) {
   const id = await refs.resolve('lead', ref);
   const lead = await prisma.lead.findFirst({ where: visible(auth, { id }), select });
-  if (!lead) throw new AppError('NOT_FOUND', `${ref} is still waiting in import or consent review. Finish the review on the Leads screen first.`);
+  if (!lead) throw new AppError('NOT_FOUND', `${ref} is still waiting for review. Approve it on the Import Review page first (a lead added without consent is on its Consent needed tab).`);
   return lead as Prisma.LeadGetPayload<{ select: S }>;
 }
 

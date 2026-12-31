@@ -2,6 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { LeadStatus } from '@prisma/client';
 import type { AuthContext } from '@/auth/auth.types';
 import { CurrentAuth } from '@/auth/decorators/current-auth.decorator';
+import { CALL_RESULT_SQL } from '@/history/call-result';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { RequirePermissions } from '@/role/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '@/role/permissions';
@@ -89,17 +90,10 @@ export class DashboardController {
       -- is "completed" for the phone network but nobody talked, so the result comes from how the call
       -- ended (disposition), not from its status alone. Calls from before dispositions fall back to status.
       results AS (
-        SELECT CASE
-                 WHEN status IN ('queued','ringing','in_progress') THEN 'running'
-                 WHEN status = 'failed' OR disposition IN ('failed','invalid_number') THEN 'failed'
-                 WHEN disposition = 'voicemail' THEN 'voicemail'
-                 WHEN status = 'no_answer' OR disposition IN ('no_answer','busy','rejected','short') THEN 'no_answer'
-                 WHEN handoff_requested THEN 'handoff'
-                 ELSE 'talked'
-               END AS result
-          FROM calls
-         WHERE organization_id = ${org}::uuid AND created_at >= ${since7}
-           AND (${all}::boolean OR lead_id IN (SELECT id FROM l))
+        SELECT ${CALL_RESULT_SQL} AS result
+          FROM calls c
+         WHERE c.organization_id = ${org}::uuid AND c.created_at >= ${since7}
+           AND (${all}::boolean OR c.lead_id IN (SELECT id FROM l))
       )
       SELECT
         (SELECT coalesce(json_agg(json_build_object('status', status, 'n', n)), '[]'::json)

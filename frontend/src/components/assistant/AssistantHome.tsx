@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { confirmToast } from '../../lib/toast';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { Activity, CircleAlert, MessageSquare, SquarePen, Trash2, X } from 'lucide-react';
+import { Activity, CircleAlert, History, MessageSquare, SquarePen, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { IconButton } from '../common/Button';
 import { ActivityPanel } from './ActivityPanel';
@@ -10,8 +11,12 @@ import { Composer, type ComposerHandle } from './Composer';
 import { ResumeLastChat } from './ResumeLastChat';
 import { greeting, starterPrompts, whenShort } from './starterPrompts';
 import { PageLoader } from '../common/PageLoader';
+import { turnKey, useStickToBottom } from './useStickToBottom';
 
 const SCREEN = 'Home';
+
+/** Shown in place of the box's error line when the month's allowance is used up. */
+export const OVER_BUDGET_NOTICE = "This month's Ask RealtyVA limit for your office is used up. It resets on the 1st.";
 const isShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
 
 /**
@@ -25,13 +30,28 @@ export const AssistantHome: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const chat = params.get('chat');
   const inputRef = useRef<ComposerHandle>(null);
-  const endRef = useRef<HTMLDivElement>(null);
   // The right-hand panel: past chats (first, like other chat apps), or the office's recent activity.
   const [panel, setPanel] = useState<'chats' | 'activity'>('chats');
+  // On a window too narrow for the panel to sit beside the chat, it opens over it from a button.
+  const [panelOpen, setPanelOpen] = useState(false);
+  // Escape closes the chats panel where it lies over the chat.
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPanelOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [panelOpen]);
+  const scroll = useStickToBottom<HTMLDivElement>(turnKey(a.threadId, a.messages), a.messages);
 
   // The URL names a chat: open it. Before the first paint, so the new-chat screen never flashes first.
+  // A chat that is gone (deleted, or someone else's link) leaves the URL too, so a reload does not ask for it again.
   useLayoutEffect(() => {
-    if (chat && chat !== a.threadId) void a.openThread(chat);
+    if (!chat || chat === a.threadId) return;
+    void a.openThread(chat).then((opened) => {
+      if (!opened) setParams({}, { replace: true });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat]);
 
@@ -40,10 +60,6 @@ export const AssistantHome: React.FC = () => {
     if (a.threadId && a.threadId !== chat) setParams({ chat: a.threadId }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.threadId]);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' });
-  }, [a.messages]);
 
   // The home page is the full chat; the panel from other pages should not reopen on its own later.
   useEffect(() => {
@@ -60,6 +76,13 @@ export const AssistantHome: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // The first question swaps the big box for the chat's own: keep the cursor in it for the follow-up.
+  const started = a.messages.length > 0;
+  useEffect(() => {
+    if (started && a.busy) inputRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [started]);
 
   if (a.availability === 'off' || a.availability === 'not_in_plan' || a.availability === 'no_access') return <Navigate to="/dashboard" replace />;
   if (a.availability === 'loading') {
@@ -81,11 +104,17 @@ export const AssistantHome: React.FC = () => {
   const newChat = () => {
     a.newChat();
     setParams({}, { replace: true });
+    setPanelOpen(false);
     inputRef.current?.focus();
   };
-  const remove = (id: string) => {
-    if (id === chat) setParams({}, { replace: true });
-    void a.removeThread(id);
+  const openChat = (id: string) => {
+    setParams({ chat: id });
+    setPanelOpen(false);
+  };
+  // A chat cannot be brought back, so it is asked first. It stays (with the reason) when the server refuses.
+  const remove = async (id: string, title: string | null) => {
+    if (!(await confirmToast(`Delete the chat "${title || 'Untitled chat'}"? This cannot be undone.`, 'Delete'))) return;
+    if ((await a.removeThread(id)) && id === chat) setParams({}, { replace: true });
   };
   const loading = a.loadingChat;
   const empty = a.messages.length === 0 && !loading;
@@ -93,7 +122,11 @@ export const AssistantHome: React.FC = () => {
   const title =
     a.threads.find((t) => t.id === a.threadId)?.title ?? a.messages.find((m) => m.role === 'user')?.text.slice(0, 80) ?? (loading ? '' : 'New chat');
   const disabled = a.overBudget;
-  const notice = a.overBudget ? "This month's assistant limit for your plan is used up. It resets on the 1st." : a.error;
+  const notice = a.overBudget ? OVER_BUDGET_NOTICE : a.error;
+  // Past chats and recent activity, for a window where the panel has no room beside the chat.
+  const panelButton = (
+    <IconButton size="sm" aria-label="Your chats" title="Your chats" icon={<History />} onClick={() => setPanelOpen(true)} className="xl:hidden" />
+  );
 
   const composer = (
     <>
@@ -117,6 +150,7 @@ export const AssistantHome: React.FC = () => {
         placeholder={empty ? 'Ask about your leads, calls or team. For example "which hot leads came in this week?"' : 'Reply, or ask something new'}
         onSend={send}
         onStop={a.stop}
+        restore={a.unsent}
       />
       <p className="mt-2 text-center text-2xs text-slate-500">The assistant can make mistakes. Every change needs your approval.</p>
     </>
@@ -126,7 +160,8 @@ export const AssistantHome: React.FC = () => {
     <div className="h-full flex">
       <section className="flex-1 min-w-0 flex flex-col" aria-label="Ask RealtyVA">
         {empty ? (
-          <div className="flex-1 overflow-y-auto custom-scrollbar flex items-center justify-center px-6 py-10">
+          <div className="relative flex-1 overflow-y-auto custom-scrollbar flex items-center justify-center px-6 py-10">
+            <div className="absolute right-4 top-3">{panelButton}</div>
             <div className="w-full max-w-2xl">
               <p className="text-center text-sm font-semibold text-emerald-400">
                 {greeting(new Date().getHours())}
@@ -140,7 +175,7 @@ export const AssistantHome: React.FC = () => {
                 </div>
               )}
               <div className="mt-7 grid gap-2.5 sm:grid-cols-2">
-                {starterPrompts(can('lead.view')).map((p) => (
+                {starterPrompts(can('lead.view_all')).map((p) => (
                   <button
                     key={p.title}
                     type="button"
@@ -165,14 +200,14 @@ export const AssistantHome: React.FC = () => {
             <div className="h-12 shrink-0 flex items-center gap-2 px-6 border-b border-slate-800/70">
               <p className="flex-1 min-w-0 truncate text-sm font-semibold text-slate-100">{title}</p>
               <IconButton size="sm" aria-label="New chat" title="New chat" icon={<SquarePen />} onClick={newChat} />
+              {panelButton}
             </div>
-            <div className="flex-1 overflow-y-auto custom-scrollbar px-6 py-6">
+            <div ref={scroll.box} onScroll={scroll.onScroll} className="flex-1 overflow-y-auto custom-scrollbar px-6 py-6">
               {loading ? (
                 <PageLoader label="Opening your chat" className="h-full" />
               ) : (
                 <div className="mx-auto max-w-3xl">
                   <ChatMessages messages={a.messages} busy={a.busy} onDecide={a.decide} refs={a.refs} onRate={a.rate} />
-                  <div ref={endRef} />
                 </div>
               )}
             </div>
@@ -183,7 +218,11 @@ export const AssistantHome: React.FC = () => {
         )}
       </section>
 
-      <aside className="hidden xl:flex w-[18.75rem] shrink-0 flex-col border-l border-slate-800 bg-slate-900/60" aria-label={panel === 'activity' ? 'Recent activity' : 'Your chats'}>
+      {panelOpen && <button type="button" aria-label="Close your chats" onClick={() => setPanelOpen(false)} className="xl:hidden fixed inset-0 z-30 bg-black/40 cursor-default" />}
+      <aside
+        className={`${panelOpen ? 'flex fixed inset-y-0 right-0 z-40 w-[min(20rem,100vw)] bg-slate-900 shadow-2xl' : 'hidden'} xl:flex xl:static xl:z-auto xl:w-[18.75rem] xl:shadow-none xl:bg-slate-900/60 shrink-0 flex-col border-l border-slate-800`}
+        aria-label={panel === 'activity' ? 'Recent activity' : 'Your chats'}
+      >
         <div className="h-12 shrink-0 flex items-center gap-1 px-2 border-b border-slate-800" role="tablist">
           {([
             ['chats', 'Your chats', MessageSquare],
@@ -203,10 +242,11 @@ export const AssistantHome: React.FC = () => {
               {label}
             </button>
           ))}
+          <IconButton size="sm" aria-label="Close" title="Close" icon={<X />} onClick={() => setPanelOpen(false)} className="ml-auto xl:hidden" />
         </div>
         {panel === 'activity' && (
           <div className="flex-1 overflow-y-auto custom-scrollbar">
-            <ActivityPanel onOpenChat={(id) => setParams({ chat: id })} refreshKey={a.busy} />
+            <ActivityPanel onOpenChat={openChat} refreshKey={a.busy} />
           </div>
         )}
         <div className={`flex-1 overflow-y-auto custom-scrollbar p-2 ${panel === 'chats' ? '' : 'hidden'}`}>
@@ -224,7 +264,7 @@ export const AssistantHome: React.FC = () => {
               <li key={t.id} className="group flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setParams({ chat: t.id })}
+                  onClick={() => openChat(t.id)}
                   className={`cursor-pointer flex-1 min-w-0 rounded-lg px-3 py-2 text-left transition-colors hover:bg-slate-800/70 ${
                     t.id === a.threadId ? 'bg-slate-800/80 text-slate-100' : 'text-slate-300'
                   }`}
@@ -237,8 +277,8 @@ export const AssistantHome: React.FC = () => {
                   aria-label="Delete chat"
                   title="Delete chat"
                   icon={<Trash2 />}
-                  onClick={() => remove(t.id)}
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={() => void remove(t.id, t.title)}
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                 />
               </li>
             ))}

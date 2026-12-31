@@ -80,6 +80,8 @@ export interface AssistantStatus {
   /** This user's roles let them use it (assistant.use). Missing from an older server means yes. */
   allowed?: boolean;
   included: boolean;
+  /** The office answers on its own AI key, so the monthly allowance does not stop it. Missing from an older server means no. */
+  ownKey?: boolean;
   usage: { period: string; usedMicros: number; budgetMicros: number };
 }
 

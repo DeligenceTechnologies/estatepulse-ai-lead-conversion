@@ -1,4 +1,4 @@
-import React, { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, Mic, MicOff, Square } from 'lucide-react';
 import { IconButton } from '../common/Button';
 import { useSpeechInput } from './useSpeechInput';
@@ -14,6 +14,8 @@ interface ComposerProps {
   onStop: () => void;
   /** The office's microphone setting (Settings > Ask RealtyVA); on unless turned off. */
   voice?: boolean;
+  /** A question that could not be sent: it goes back into the box (once per `n`), unless something new was typed. */
+  restore?: { text: string; n: number } | null;
 }
 
 /** What a parent may do to the box: put the cursor in it, or listen while a button is held. */
@@ -26,9 +28,12 @@ export interface ComposerHandle {
 
 const MAX_CHARS = 4000;
 
+/** The unsent question most recently put back into a box (see `restore`). */
+let lastRestored: { text: string; n: number } | null = null;
+
 /** The box people type (or speak) into. Enter sends, Shift+Enter adds a line. */
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
-  { placeholder, busy, disabled = false, large = false, onSend, onStop, voice = true },
+  { placeholder, busy, disabled = false, large = false, onSend, onStop, voice = true, restore = null },
   ref,
 ) {
   const [value, setValue] = useState('');
@@ -45,6 +50,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     box.style.height = 'auto';
     box.style.height = `${box.scrollHeight}px`;
   }, [value]);
+
+  // A question that never reached the server comes back, so it does not have to be typed again.
+  // Which one was last put back is kept outside the box: a new chat's first question swaps the big
+  // box for the small one and back, and the box that appears then must still get the text, once.
+  useEffect(() => {
+    if (!restore || restore === lastRestored) return;
+    lastRestored = restore;
+    setValue((typed) => (typed.trim() ? typed : restore.text));
+    textRef.current?.focus();
+  }, [restore]);
 
   const beginVoice = (continuous: boolean) => {
     if (busy || disabled) return;

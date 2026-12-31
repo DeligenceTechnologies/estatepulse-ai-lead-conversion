@@ -4,8 +4,14 @@ import { AppError } from '@/common/errors/app-error';
 import { RedisService } from '@/common/service/redis.service';
 
 const REQUESTS_PER_MINUTE = 20;
-/** Longer than any turn can run (see TURN_TIMEOUT_MS), so a crashed turn frees its chat on its own. */
+/** The longest a turn may hold its chat: longer than any turn can run (see TURN_TIMEOUT_MS). */
 const TURN_LOCK_MS = 5 * 60_000;
+/**
+ * The lock is taken for this long and renewed while the turn runs. A turn that dies with its server
+ * (a deploy, a crash) stops renewing, so its chat is free again within this time, not after 5 minutes.
+ */
+export const TURN_LOCK_HOLD_MS = 45_000;
+export const TURN_LOCK_RENEW_MS = 15_000;
 /** A turn still running after this is cut off. Shorter than the lock, so the lock always outlives the turn. */
 export const TURN_TIMEOUT_MS = 4 * 60_000;
 /** How often a running turn looks for a Stop. The flag lives in Redis, so Stop reaches whichever server runs the turn. */
@@ -13,6 +19,7 @@ const STOP_POLL_MS = 1_000;
 const STOP_TTL_MS = 60_000;
 
 const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
+const RENEW = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end`;
 /** A Redis call slower than this counts as Redis being down, so a request never hangs on it. */
 export const REDIS_TIMEOUT_MS = 3_000;
 const UNAVAILABLE = 'The assistant is briefly unavailable. Try again in a minute.';
@@ -73,11 +80,19 @@ export class AssistantLimitsService {
   async lockThread(threadId: string): Promise<TurnLock> {
     const key = `assistant:turn:${threadId}`;
     const token = randomUUID();
-    const taken = await this.call('turn lock', () => this.redis.client.set(key, token, 'PX', TURN_LOCK_MS, 'NX'));
-    if (taken !== 'OK') throw new AppError('ASSISTANT_BUSY', 'The assistant is still answering in this chat.', undefined, 409);
+    const taken = await this.call('turn lock', () => this.redis.client.set(key, token, 'PX', TURN_LOCK_HOLD_MS, 'NX'));
+    if (taken !== 'OK') throw new AppError('ASSISTANT_BUSY', 'The assistant is still answering in this chat. Wait a moment, then try again.', undefined, 409);
+    const since = Date.now();
+    // Renewed only while it is still ours, and never past TURN_LOCK_MS. A Redis hiccup: try again on the next tick.
+    const renew = setInterval(() => {
+      if (Date.now() - since >= TURN_LOCK_MS) return clearInterval(renew);
+      this.redis.client.eval(RENEW, 1, key, token, String(TURN_LOCK_HOLD_MS)).catch(() => undefined);
+    }, TURN_LOCK_RENEW_MS);
+    renew.unref?.();
     return {
-      // Never fails the turn: a lock left behind expires on its own after TURN_LOCK_MS.
+      // Never fails the turn: a lock left behind expires on its own after TURN_LOCK_HOLD_MS.
       release: async () => {
+        clearInterval(renew);
         await this.call('turn unlock', () => this.redis.client.eval(RELEASE, 1, key, token)).catch(() => undefined);
       },
     };

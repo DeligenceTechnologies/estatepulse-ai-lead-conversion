@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AssistantLimitsService, REDIS_TIMEOUT_MS, TURN_TIMEOUT_MS } from './assistant-limits.service';
+import { AssistantLimitsService, REDIS_TIMEOUT_MS, TURN_LOCK_HOLD_MS, TURN_LOCK_RENEW_MS, TURN_TIMEOUT_MS } from './assistant-limits.service';
 
 /** The few Redis commands the service uses, in memory. TTLs are ignored. */
 function fakeRedis() {
@@ -19,8 +19,12 @@ function fakeRedis() {
       return n;
     }),
     expire: vi.fn(async () => 1),
-    // Only the compare-and-delete release script is used.
-    eval: vi.fn(async (_script: string, _n: number, key: string, token: string) => (store.get(key) === token ? (store.delete(key), 1) : 0)),
+    // The two compare-first scripts: renew (pexpire) keeps the key, release (del) removes it.
+    eval: vi.fn(async (script: string, _n: number, key: string, token: string, ..._rest: unknown[]) => {
+      if (store.get(key) !== token) return 0;
+      if (!script.includes('pexpire')) store.delete(key);
+      return 1;
+    }),
   };
   return { client };
 }
@@ -35,6 +39,25 @@ describe('AssistantLimitsService', () => {
     await expect(service.lockThread('thread-1')).rejects.toMatchObject({ code: 'ASSISTANT_BUSY' });
     await first.release();
     await expect(service.lockThread('thread-1')).resolves.toBeDefined();
+  });
+
+  it('holds a chat for a short time and renews it while the turn runs, so a turn that died with its server frees the chat soon', async () => {
+    const redis = fakeRedis();
+    const service = new AssistantLimitsService(redis as any);
+    const lock = await service.lockThread('thread-1');
+    expect(redis.client.set).toHaveBeenCalledWith('assistant:turn:thread-1', expect.any(String), 'PX', TURN_LOCK_HOLD_MS, 'NX');
+    expect(TURN_LOCK_HOLD_MS).toBeLessThanOrEqual(60_000);
+
+    await vi.advanceTimersByTimeAsync(TURN_LOCK_RENEW_MS * 2 + 10);
+    const renewals = redis.client.eval.mock.calls.filter((c) => String(c[0]).includes('pexpire'));
+    expect(renewals).toHaveLength(2);
+    expect(renewals[0].slice(2)).toEqual(['assistant:turn:thread-1', expect.any(String), String(TURN_LOCK_HOLD_MS)]);
+    // Still held: a renewal does not let a second turn in.
+    await expect(service.lockThread('thread-1')).rejects.toMatchObject({ code: 'ASSISTANT_BUSY', message: expect.stringContaining('Wait a moment') });
+
+    await lock.release();
+    await vi.advanceTimersByTimeAsync(TURN_LOCK_RENEW_MS * 3);
+    expect(redis.client.eval.mock.calls.filter((c) => String(c[0]).includes('pexpire'))).toHaveLength(2);
   });
 
   it('limits each user to 20 requests a minute', async () => {

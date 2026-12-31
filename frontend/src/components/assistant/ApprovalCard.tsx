@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, CircleAlert, Clock, ShieldCheck, X } from 'lucide-react';
 import { Button } from '../common/Button';
 import type { AssistantAction } from '../../utils/assistantChatApi';
@@ -28,6 +28,15 @@ interface ApprovalCardProps {
 
 /** A change the assistant wants to make. Nothing happens until the user clicks Approve. */
 export const ApprovalCard: React.FC<ApprovalCardProps> = ({ action, disabled, onDecide }) => {
+  // The minutes left count down while the card is open, and the card closes itself when they run out:
+  // an Approve button that can only answer "expired" is not offered.
+  const [, setTick] = useState(0);
+  const waiting = action.status === 'proposed' && action.expiresAt !== null;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 15_000);
+    return () => clearInterval(timer);
+  }, [waiting]);
   const left = action.status === 'proposed' ? minutesLeft(action.expiresAt) : null;
   const open = action.status === 'proposed' && (action.expiresAt === null || left !== null);
   const decided = open ? null : DECIDED[action.status === 'proposed' ? 'expired' : action.status];
@@ -77,6 +86,7 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ action, disabled, on
         )}
 
         {action.summary && <p className="text-xs text-slate-400 whitespace-pre-line">{action.summary}</p>}
+        {action.status === 'proposed' && !open && <p className="text-xs text-slate-500">Nothing was changed. Ask again to get a new card.</p>}
         {action.status === 'failed' && action.error && <p className="text-xs text-rose-300">{action.error}</p>}
         {running && <BulkProgressPanel actionId={action.id} initialStatus={action.bulk!.status} total={total} />}
       </div>
@@ -89,9 +99,9 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ action, disabled, on
               inputMode="numeric"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
-              placeholder={`Type ${total}`}
+              placeholder={`Type ${total} to approve`}
               aria-label={`Type ${total} to approve this action on ${total} leads`}
-              className="w-24 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-40 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
             />
           )}
           <Button size="sm" icon={<Check />} onClick={() => onDecide('confirm', needsCount ? total : undefined)} disabled={disabled || !countOk}>

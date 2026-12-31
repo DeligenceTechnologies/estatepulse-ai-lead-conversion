@@ -44,13 +44,20 @@ describe('ToolRegistry: one tool list for everyone', () => {
 
   it('names the tools a role lacks, and none for a role that has every permission', async () => {
     const tools = registry();
-    const agent = (await tools.deniedFor(as([PERMISSIONS.LEAD_VIEW, PERMISSIONS.LEAD_EDIT, PERMISSIONS.CALL_ASSISTANT_VIEW, PERMISSIONS.CALL_ASSISTANT_EDIT]))).role;
+    const denied = await tools.deniedFor(as([PERMISSIONS.LEAD_VIEW, PERMISSIONS.LEAD_EDIT, PERMISSIONS.CALL_ASSISTANT_VIEW, PERMISSIONS.CALL_ASSISTANT_EDIT]));
+    const agent = [...denied.owner, ...denied.role];
     expect(agent).toEqual(expect.arrayContaining(['lead_assign', 'leads_assign']));
     expect(agent).not.toContain('lead_search');
     expect(agent).not.toContain('lead_update');
+    // Assigning is the Owner's alone: no role can be given it, so it is not listed as something an owner can allow.
+    expect(denied.owner).toEqual(expect.arrayContaining(['lead_assign', 'leads_assign']));
+    expect(denied.role).not.toContain('lead_assign');
+    // A sequence change is a permission a role can be given.
+    expect(denied.role).toContain('sequence_enroll');
+    expect(denied.owner).not.toContain('sequence_enroll');
 
     const everything = Object.values(PERMISSIONS);
-    expect(await tools.deniedFor(as(everything))).toEqual({ role: [], plan: [] });
+    expect(await tools.deniedFor(as(everything))).toEqual({ owner: [], role: [], plan: [] });
   });
 
 });

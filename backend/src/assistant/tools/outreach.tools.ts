@@ -67,8 +67,9 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       name: 'text_send',
       label: 'Preparing the text',
       description:
-        "Send a lead an SMS from the office number, in the user's name. Write the exact words; the user sees them on the card. Only within texting hours on the lead's clock, and never to a lead who opted out.",
-      permissions: [PERMISSIONS.LEAD_OUTREACH],
+        "Send a lead a text from the office number, in the user's own words and name. Only in a chat the user has taken over: a lead assigned to them, after they clicked Take over chat in Chat History. For any other lead it is refused with the reason; pass that on and do not try another way. Write the exact words; the user sees them on the card. Only within texting hours on the lead's clock, and never to a lead who opted out.",
+      // Whoever holds the chat may write in it, as in Chat History: the takeover is the permission.
+      permissions: [],
       input: z
         .object({
           lead: leadRef,
@@ -77,7 +78,7 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
         .strict(),
       async preview({ auth, refs }, input) {
         const lead = await findVisibleLead(prisma, auth, refs, input.lead, TEXT_LEAD);
-        const blocked = await textBlocker(deps.text, auth, lead);
+        const blocked = await textBlocker(deps.text, auth, lead, new Date(), { personal: true });
         if (blocked) throw new AppError('CONFLICT', blocked);
         return {
           title: `Text ${leadName(lead)}`,
@@ -92,7 +93,8 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
       async run({ auth, refs }, input) {
         // Checked again: the card may have waited into quiet hours, or the lead opted out meanwhile.
         const lead = await findVisibleLead(prisma, auth, refs, input.lead, TEXT_LEAD);
-        const blocked = await textBlocker(deps.text, auth, lead);
+        // Checked again here too: the chat may have been handed back, or the lead reassigned, while the card waited.
+        const blocked = await textBlocker(deps.text, auth, lead, new Date(), { personal: true });
         if (blocked) throw new AppError('CONFLICT', `Not sent. ${blocked}`);
         return sent(await sendLeadText(deps.text, auth, lead, input.text), await refOf(refs, 'lead', lead.id));
       },
@@ -161,7 +163,10 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
           throw new AppError('CONFLICT', `Outreach already started for this lead on ${lead.firstContactAt.toISOString().slice(0, 10)}. To reach them now, send a text.`);
         }
         if (lead.automationPaused) {
-          throw new AppError('CONFLICT', 'Outreach is paused for this lead (it may have replied, be waiting for consent, or an agent took over its chat), so it cannot start from here.');
+          throw new AppError(
+            'CONFLICT',
+            'Outreach is on hold for this lead: it was saved without calling, or it is paused (the lead replied, it is waiting for consent, or an agent took over its chat). Use outreach_resume to start or carry on its outreach.',
+          );
         }
         if (!(await deps.engine.canReachLeads(orgId))) throw new AppError('CONFLICT', 'Connect a phone number in Call Assistant before starting outreach.');
         const abroad = lead.phone ? await deps.engine.countryRefusal(orgId, lead.phone) : null;
@@ -282,11 +287,13 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
           throw new AppError('CONFLICT', `${leadName(lead)} already reached a result (booked, hot, not interested, unresponsive, invalid or closed), so a sales sequence would be the wrong next step. Change the status first if that is what you want.`);
         }
         if (skip?.reason === 'number_not_allowed') {
-          throw new AppError('CONFLICT', `${leadName(lead)}'s number is in a country your office does not contact (or is premium-rate), so a sequence could not reach them. An admin can add the country on the Call Assistant page.`);
+          throw new AppError('CONFLICT', `${leadName(lead)}'s number is in a country your office does not contact (or is premium-rate), so a sequence could not reach them. An owner can add the country on the Call Assistant page.`);
         }
         if (skip?.reason === 'in_strategy') {
           throw new AppError('CONFLICT', 'The lead is still in the AI outreach strategy, so it cannot join a sequence yet. Moving it to follow-up ends the strategy.');
         }
+        // Any other reason the add would be refused: say it now, in plain words, not on a card that then fails.
+        if (skip) throw new AppError('CONFLICT', `${leadName(lead)} cannot join a sequence: ${enrollRefusal(skip.reason)}`);
         const first = sequence.steps[0];
         return {
           title: `Add ${leadName(lead)} to "${sequence.name}"`,
@@ -299,10 +306,36 @@ export function outreachTools(deps: OutreachToolDeps): AssistantTool[] {
         const [leadId, sequenceId] = await Promise.all([refs.resolve('lead', input.lead), refs.resolve('sequence', input.sequence)]);
         const result = await deps.followup.enrollLeads(auth.organizationId, sequenceId, { leadIds: [leadId] }, auth.userId, ownLeadsOnly(auth));
         if (result.enrolled !== 1) {
-          throw new AppError('CONFLICT', `The lead was not added (${result.skipped[0]?.reason ?? 'unknown reason'}).`);
+          throw new AppError('CONFLICT', `The lead was not added: ${enrollRefusal(result.skipped[0]?.reason)}`);
         }
         return { enrolled: true };
       },
     }),
   ];
+}
+
+/** Why a lead could not join a sequence, in plain words (never the code). */
+export function enrollRefusal(reason: string | undefined): string {
+  switch (reason) {
+    case 'needs_review':
+      return 'it is still waiting for review. Approve it on the Import Review page first.';
+    case 'no_phone':
+      return 'it has no phone number, so no call or text could reach it. Add a number on the lead first.';
+    case 'already_enrolled':
+      return 'it is already in a sequence. One sequence at a time.';
+    case 'dnc':
+      return 'it asked not to be contacted.';
+    case 'consent_revoked':
+      return 'it withdrew consent to be contacted.';
+    case 'in_strategy':
+      return 'it is still in the AI outreach strategy.';
+    case 'outcome_status':
+      return 'it already reached a result (booked, hot, not interested, unresponsive, invalid or closed).';
+    case 'number_not_allowed':
+      return 'its number is in a country your office does not contact, or is premium-rate.';
+    case 'not_found':
+      return 'it is not one of your leads, or it no longer exists.';
+    default:
+      return 'something changed on the lead meanwhile. Look at the lead and try again.';
+  }
 }

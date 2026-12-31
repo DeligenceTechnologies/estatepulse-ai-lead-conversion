@@ -109,12 +109,16 @@ export class SmsService {
     return { ...(res.data?.id ? { id: res.data.id } : {}), text: body };
   }
 
-  /** The first text to a number is the first one that reached it, from any lead record with the number. */
+  /**
+   * The first text to a number is the first one that went out to it, from any lead record with the number.
+   * A row still `pending` has not gone out: a person's text (Ask RealtyVA, a takeover) is saved before it is
+   * sent, and must not count as its own earlier text.
+   */
   private async withFooter(orgId: string, phone: string, text: string, ourNumber: string): Promise<string> {
     const [org, earlier] = await Promise.all([
       this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
       this.prisma.message.count({
-        where: { orgId, direction: 'outbound', channel: 'sms', deliveryStatus: { not: DeliveryStatus.failed }, lead: { orgId, normalizedPhone: phone } },
+        where: { orgId, direction: 'outbound', channel: 'sms', deliveryStatus: { in: [DeliveryStatus.sent, DeliveryStatus.delivered] }, lead: { orgId, normalizedPhone: phone } },
       }),
     ]);
     const brokerage = org?.name?.trim() || 'our team';

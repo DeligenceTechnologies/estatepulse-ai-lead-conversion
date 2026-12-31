@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { messageFor } from '../../lib/api';
+import { ApiError, messageFor } from '../../lib/api';
 import {
   assistantChatApi,
   type AssistantAction,
@@ -34,6 +34,28 @@ export interface ChatMessage extends AssistantMessage {
 export type Availability = 'loading' | 'ready' | 'off' | 'not_in_plan' | 'no_access' | 'error';
 
 export const DRAFT_ID = 'draft';
+
+/** What the chat says for a failed request: its own words where the app's general line would mislead. */
+export const chatErrorMessage = (e: unknown): string => {
+  if (e instanceof ApiError) {
+    if (e.code === 'RATE_LIMITED') return 'Too many questions in a minute. Wait a minute, then try again.';
+    if (e.code === 'NOT_FOUND') return 'This chat no longer exists. Start a new chat.';
+  }
+  return messageFor(e);
+};
+
+/**
+ * The reply that was being written, once the request is over and the saved chat could not replace it:
+ * what arrived stays, without the "Thinking…" line; a reply with nothing in it goes.
+ */
+export const settleDraft = (messages: ChatMessage[]): ChatMessage[] =>
+  messages.flatMap((m) => {
+    if (m.id !== DRAFT_ID) return [m];
+    return m.text || m.actions.length > 0 ? [{ ...m, pending: false }] : [];
+  });
+
+/** A question only this browser has (the server never took it): shown while it is being sent. */
+const LOCAL_ID = 'local-';
 
 /** Puts a card on the message it belongs to, or on the reply being written when it is new. */
 export const upsertAction = (messages: ChatMessage[], action: AssistantAction): ChatMessage[] => {
@@ -113,8 +135,12 @@ const draft = (): ChatMessage => ({
 export interface AssistantContextValue {
   availability: Availability;
   status: AssistantStatus | null;
-  /** This month's allowance is used up; asking is disabled until the 1st. */
+  /** This month's allowance is used up; asking is disabled until the 1st. Never for an office on its own AI key. */
   overBudget: boolean;
+  /** A question the server never took (no connection, too many at once): goes back into the box so it is not lost. */
+  unsent: { text: string; n: number } | null;
+  /** Reads the on/off switches and this month's use again, after a change in Settings. */
+  refreshStatus: () => void;
   threads: AssistantThreadSummary[];
   threadId: string | null;
   messages: ChatMessage[];
@@ -133,9 +159,11 @@ export interface AssistantContextValue {
   decide: (actionId: string, decision: 'confirm' | 'reject', count?: number) => void;
   /** A thumbs up or down on an answer (null takes it back); false when it could not be saved. */
   rate: (messageId: string, feedback: Feedback | null) => Promise<boolean>;
-  openThread: (id: string) => Promise<void>;
+  /** False when the chat could not be opened (deleted, or not this user's): the new-chat screen shows, with why. */
+  openThread: (id: string) => Promise<boolean>;
   newChat: () => void;
-  removeThread: (id: string) => Promise<void>;
+  /** False when it was not deleted (a change is still running in it): the chat stays, with why. */
+  removeThread: (id: string) => Promise<boolean>;
   stop: () => void;
   dismissError: () => void;
   /** The chat panel on every page but the home page; the header button and the corner icon both open it. */
@@ -159,6 +187,8 @@ const OFF: AssistantContextValue = {
   availability: 'off',
   status: null,
   overBudget: false,
+  unsent: null,
+  refreshStatus: noop,
   threads: [],
   threadId: null,
   messages: [],
@@ -169,9 +199,9 @@ const OFF: AssistantContextValue = {
   send: noop,
   decide: noop,
   rate: async () => false,
-  openThread: async () => undefined,
+  openThread: async () => false,
   newChat: noop,
-  removeThread: async () => undefined,
+  removeThread: async () => false,
   stop: noop,
   dismissError: noop,
   dockOpen: false,
@@ -221,6 +251,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [refs, setRefs] = useState<Record<string, RefLink>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unsent, setUnsent] = useState<{ text: string; n: number } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const threadRef = useRef<string | null>(null);
   threadRef.current = threadId;
@@ -245,7 +276,8 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const availability: Availability = statusFailed ? 'error' : availabilityOf(status);
   const ready = availability === 'ready';
   const loadingChat = ready && messages.length === 0 && (opening !== null || (restoring && threadId === null));
-  const overBudget = status !== null && status.usage.usedMicros >= status.usage.budgetMicros;
+  // An office on its own AI key is not held to the allowance: the server answers it, so the box stays open.
+  const overBudget = status !== null && status.ownKey !== true && status.usage.usedMicros >= status.usage.budgetMicros;
 
   const loadThreads = useCallback(() => {
     assistantChatApi.threads().then(setThreads).catch(() => setThreads([]));
@@ -352,7 +384,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [reveal]);
 
   const run = useCallback(
-    async (start: (signal: AbortSignal) => Promise<void>) => {
+    async (start: (signal: AbortSignal) => Promise<void>, question?: string) => {
       abort.current?.abort();
       reveal.reset();
       const controller = new AbortController();
@@ -360,10 +392,15 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setBusy(true);
       setError(null);
       usedAt.current = Date.now();
+      // The request failed before the server took the question: it goes back into the box.
+      let refused = false;
       try {
         await start(controller.signal);
       } catch (e) {
-        if (!controller.signal.aborted) setError(messageFor(e));
+        if (!controller.signal.aborted) {
+          setError(chatErrorMessage(e));
+          refused = question !== undefined;
+        }
       } finally {
         if (abort.current === controller) {
           // The last words finish appearing before the saved chat replaces the draft.
@@ -374,7 +411,15 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           usedAt.current = Date.now();
           remember(id);
           // The saved chat is the truth: it replaces the streamed draft with what the server stored.
-          if (id) await reload(id).catch(() => undefined);
+          const reloaded = id ? await reload(id).then(() => true, () => false) : false;
+          if (abort.current !== controller) return;
+          // No saved chat to show (a new chat that never started, or the reload failed): the reply
+          // being written must not sit there as "Thinking…" for ever.
+          if (!reloaded) setMessages((ms) => settleDraft(ms));
+          if (refused && question) {
+            setMessages((ms) => ms.filter((m) => !m.id.startsWith(LOCAL_ID)));
+            setUnsent((u) => ({ text: question, n: (u?.n ?? 0) + 1 }));
+          }
           loadThreads();
           loadStatus();
         }
@@ -394,7 +439,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     (text: string, screen?: string) => {
       const trimmed = text.trim();
       if (!trimmed || busy || !ready || overBudget) return;
-      const question: ChatMessage = { id: `local-${Date.now()}`, role: 'user', text: trimmed, createdAt: new Date().toISOString(), actions: [] };
+      const question: ChatMessage = { id: `${LOCAL_ID}${Date.now()}`, role: 'user', text: trimmed, createdAt: new Date().toISOString(), actions: [] };
       const idle = threadRef.current !== null && usedAt.current > 0 && leftIdle(usedAt.current);
       // A question asked before the remembered chat arrived starts a new chat; the old one must not replace it.
       restorePending.current = false;
@@ -411,7 +456,7 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setMessages((ms) => [...ms.filter((m) => m.id !== DRAFT_ID), question, draft()]);
       }
       const leadId = openLeadRef.current?.id;
-      void run((signal) => assistantChatApi.send({ threadId: threadRef.current ?? undefined, text: trimmed, screen, leadId }, onEvent, signal));
+      void run((signal) => assistantChatApi.send({ threadId: threadRef.current ?? undefined, text: trimmed, screen, leadId }, onEvent, signal), trimmed);
     },
     [busy, ready, overBudget, run, onEvent, titleOf],
   );
@@ -442,14 +487,14 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return true;
     } catch (e) {
       setMessages((ms) => ms.map((m) => (m.id === messageId ? { ...m, feedback: before } : m)));
-      setError(messageFor(e));
+      setError(chatErrorMessage(e));
       return false;
     }
   }, []);
 
   const openThread = useCallback(
-    async (id: string) => {
-      if (threadRef.current === id) return;
+    async (id: string): Promise<boolean> => {
+      if (threadRef.current === id) return true;
       // Stops reading the current stream only; a turn still running on the server finishes and is saved.
       abort.current?.abort();
       restorePending.current = false;
@@ -465,9 +510,20 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       threadRef.current = id;
       setMessages([]);
       setRefs({});
-      await reload(id).catch((e) => setError(messageFor(e)));
+      const failed = await reload(id).then(
+        () => null,
+        (e: unknown) => e,
+      );
       // Another chat opened meanwhile keeps its own loader.
       setOpening((current) => (current === id ? null : current));
+      if (failed === null) return true;
+      // Deleted, or not this user's: no chat stays open under a dead id, so the next question starts a new one.
+      if (threadRef.current === id) {
+        setThreadId(null);
+        threadRef.current = null;
+        setError(chatErrorMessage(failed));
+      }
+      return false;
     },
     [reload, reveal],
   );
@@ -509,10 +565,19 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [newChat, titleOf]);
 
   const removeThread = useCallback(
-    async (id: string) => {
-      await assistantChatApi.removeThread(id).catch((e) => setError(messageFor(e)));
-      if (threadRef.current === id) newChat();
+    async (id: string): Promise<boolean> => {
+      const failed = await assistantChatApi.removeThread(id).then(
+        () => null,
+        (e: unknown) => e,
+      );
       loadThreads();
+      if (failed !== null) {
+        // Not deleted (a change to several leads is still running in it): the chat stays open, with why.
+        setError(chatErrorMessage(failed));
+        return false;
+      }
+      if (threadRef.current === id) newChat();
+      return true;
     },
     [newChat, loadThreads],
   );
@@ -534,6 +599,8 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       availability,
       status,
       overBudget,
+      unsent,
+      refreshStatus: loadStatus,
       threads,
       threadId,
       messages,
@@ -560,6 +627,8 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       availability,
       status,
       overBudget,
+      unsent,
+      loadStatus,
       threads,
       threadId,
       messages,

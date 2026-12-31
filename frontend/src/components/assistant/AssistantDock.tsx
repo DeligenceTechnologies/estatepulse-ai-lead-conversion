@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CircleAlert, History, Maximize2, Mic, Sparkles, SquarePen, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { confirmToast } from '../../lib/toast';
 import { IconButton } from '../common/Button';
+import { OVER_BUDGET_NOTICE } from './AssistantHome';
 import { useAssistant } from './AssistantProvider';
 import { ChatMessages } from './ChatMessages';
 import { Composer, type ComposerHandle } from './Composer';
@@ -10,11 +12,13 @@ import { ResumeLastChat } from './ResumeLastChat';
 import { PageLoader } from '../common/PageLoader';
 import { starterPrompts, whenShort } from './starterPrompts';
 import { speechSupported } from './useSpeechInput';
+import { turnKey, useStickToBottom } from './useStickToBottom';
 
 /** A press longer than this is a hold: it speaks instead of opening the chat. */
 export const HOLD_MS = 350;
 
-export const dockHint = (canSpeak: boolean): string => (canSpeak ? 'Tap to type · Hold to speak' : 'Tap to ask');
+/** The corner button only shows from `sm` up, where people click: "Click", not "Tap". */
+export const dockHint = (canSpeak: boolean): string => (canSpeak ? 'Click to type · Hold to speak' : 'Click to ask');
 
 const isShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
 
@@ -48,7 +52,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen, launcher =
   const [showHistory, setShowHistory] = useState(false);
   const [holding, setHolding] = useState(false);
   const composer = useRef<ComposerHandle>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const scroll = useStickToBottom<HTMLDivElement>(turnKey(a.threadId, a.messages), a.messages, open && !showHistory);
   const holdTimer = useRef<number | null>(null);
   // The press turned into a hold, so the click that follows it is not a tap.
   const wasHold = useRef(false);
@@ -79,10 +83,6 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen, launcher =
       composer.current?.focus();
     }
   }, [open]);
-
-  useEffect(() => {
-    if (open) endRef.current?.scrollIntoView({ block: 'end' });
-  }, [a.messages, open, showHistory]);
 
   useEffect(() => () => {
     if (holdTimer.current) window.clearTimeout(holdTimer.current);
@@ -136,7 +136,11 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen, launcher =
     navigate(a.threadId ? `/assistant?chat=${a.threadId}` : '/assistant');
   };
 
-  const notice = a.overBudget ? "This month's assistant limit for your plan is used up. It resets on the 1st." : a.error;
+  const notice = a.overBudget ? OVER_BUDGET_NOTICE : a.error;
+  // A chat cannot be brought back, so it is asked first.
+  const remove = async (id: string, title: string | null) => {
+    if (await confirmToast(`Delete the chat "${title || 'Untitled chat'}"? This cannot be undone.`, 'Delete')) void a.removeThread(id);
+  };
 
   return (
     <>
@@ -184,27 +188,28 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen, launcher =
                     <IconButton
                       size="sm"
                       aria-label="Delete chat"
+                      title="Delete chat"
                       icon={<Trash2 />}
-                      onClick={() => void a.removeThread(t.id)}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                      onClick={() => void remove(t.id, t.title)}
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                     />
                   </li>
                 ))}
               </ul>
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto custom-scrollbar px-4 py-4">
+            <div ref={scroll.box} onScroll={scroll.onScroll} className="flex-1 overflow-y-auto custom-scrollbar px-4 py-4">
               {a.loadingChat ? (
                 <PageLoader size="sm" label="Opening your chat" className="h-full" />
               ) : a.messages.length === 0 ? (
                 <div className="space-y-3 pt-4">
                   <p className="text-sm font-semibold text-slate-200">
-                    {screen ? `Ask about ${screen.toLowerCase()}, or anything else.` : 'Ask about your leads, or tell the assistant what to do.'}
+                    {screen ? `Ask about ${screen}, or anything else.` : 'Ask about your leads, or tell the assistant what to do.'}
                   </p>
                   <p className="text-xs text-slate-500">It asks you to approve before it changes anything.</p>
                   <ResumeLastChat chat={a.lastChat} onResume={a.resumeLastChat} disabled={a.busy} />
                   <div className="flex flex-col gap-2 pt-2">
-                    {starterPrompts(can('lead.view'))
+                    {starterPrompts(can('lead.view_all'))
                       .slice(0, 3)
                       .map((p) => (
                         <button
@@ -223,7 +228,6 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen, launcher =
               ) : (
                 <ChatMessages compact messages={a.messages} busy={a.busy} onDecide={a.decide} refs={a.refs} onRate={a.rate} />
               )}
-              <div ref={endRef} />
             </div>
           )}
 
@@ -244,12 +248,13 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen, launcher =
               ref={composer}
               busy={a.busy}
               disabled={a.overBudget || a.loadingChat}
-              placeholder={a.openLead ? `Ask about ${a.openLead.name}…` : screen ? `Ask about ${screen.toLowerCase()}…` : 'Ask RealtyVA…'}
+              placeholder={a.openLead ? `Ask about ${a.openLead.name}…` : screen ? `Ask about ${screen}…` : 'Ask RealtyVA…'}
               onSend={(text) => {
                 setShowHistory(false);
                 a.send(text, screen);
               }}
               onStop={a.stop}
+              restore={a.unsent}
             />
             <p className="mt-1.5 text-center text-2xs text-slate-500">Every change needs your approval.</p>
           </div>

@@ -109,9 +109,9 @@ export class AssistantUsageService {
    */
   async assertWithinBudget(orgId: string): Promise<void> {
     if (this.connection && (await this.connection.usesOwnKey(orgId))) return;
-    const { usedMicros, budgetMicros } = await this.summary(orgId);
+    const { usedMicros, budgetMicros, planBudgetMicros, officeLimitMicros } = await this.summary(orgId);
     if (usedMicros >= budgetMicros) {
-      throw new AppError('ASSISTANT_BUDGET_EXCEEDED', "The assistant has reached this month's limit. It resets on the 1st; an owner can change the limit in Settings > Ask RealtyVA.", undefined, 429);
+      throw new AppError('ASSISTANT_BUDGET_EXCEEDED', budgetMessage(officeLimitMicros !== null && officeLimitMicros < planBudgetMicros), undefined, 429);
     }
   }
 
@@ -168,4 +168,15 @@ export class AssistantUsageService {
     });
     return Number(totals.costMicros);
   }
+}
+
+/**
+ * What a user reads when the month is spent. Raising the office's own limit helps only while it is
+ * the lower of the two; past the allowance, the way to carry on is the office's own AI key.
+ */
+export function budgetMessage(officeLimitApplies: boolean): string {
+  const next = officeLimitApplies
+    ? 'To keep using it now, an owner can raise the monthly limit in Settings > Ask RealtyVA.'
+    : "To keep using it now, an owner can connect the office's own AI key in Settings > Ask RealtyVA.";
+  return `Ask RealtyVA has reached this month's limit for your office. It resets on the 1st. ${next}`;
 }

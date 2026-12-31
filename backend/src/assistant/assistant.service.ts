@@ -71,11 +71,12 @@ export class AssistantService {
   }
 
   async status(auth: AuthContext) {
-    const [entitlements, settings, usage, serverEnabled] = await Promise.all([
+    const [entitlements, settings, usage, serverEnabled, ownKey] = await Promise.all([
       this.entitlements.get(auth.organizationId),
       this.settings.get(auth.organizationId),
       this.usage.summary(auth.organizationId),
       this.serverEnabled(auth),
+      this.connection ? this.connection.usesOwnKey(auth.organizationId) : false,
     ]);
     return {
       // On for this server and for this office.
@@ -85,6 +86,8 @@ export class AssistantService {
       officeEnabled: settings.enabled,
       voiceEnabled: settings.voiceEnabled,
       included: !entitlements.enforced || entitlements.features.includes(Feature.AI_ASSISTANT),
+      // The office answers on its own AI key: the monthly allowance does not stop it (assertWithinBudget).
+      ownKey,
       usage,
     };
   }
@@ -122,6 +125,7 @@ export class AssistantService {
         userName: fullName(user?.firstName, user?.lastName, user?.email ?? 'User'),
         timezone: user?.timezone ?? null,
         screen: input.screen,
+        ownerTools: denied.owner,
         deniedTools: denied.role,
         planTools: denied.plan,
         crm: await this.apps.crmLine(auth.organizationId),
@@ -185,12 +189,15 @@ export class AssistantService {
    * reported once (the action's result remembers), so the history stays append-only.
    */
   private async finishedJobs(auth: AuthContext, threadId: string): Promise<string[]> {
+    // "Not yet reported" is checked here, not in the query: a JSON filter on a key that is not there
+    // yet compares with NULL, and the database then drops the row, so no job was ever reported.
     const ended = await this.prisma.assistantAction.findMany({
-      where: { orgId: auth.organizationId, threadId, bulkStatus: { in: ['done', 'stopped', 'cancelled'] }, NOT: { result: { path: ['reported'], equals: true } } },
+      where: { orgId: auth.organizationId, threadId, bulkStatus: { in: ['done', 'stopped', 'cancelled'] } },
       select: { id: true, preview: true, result: true },
     });
     const lines: string[] = [];
     for (const a of ended) {
+      if ((a.result as { reported?: unknown } | null)?.reported === true) continue;
       const p = await this.actions.bulkProgress(auth, a.id);
       const title = (a.preview as { title?: string } | null)?.title ?? 'Bulk action';
       const ending = p.status === 'cancelled' ? 'stopped by the user' : p.status === 'stopped' ? 'stopped early' : 'finished';

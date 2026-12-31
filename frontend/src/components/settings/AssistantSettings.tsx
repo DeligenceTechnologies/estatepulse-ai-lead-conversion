@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, Mic, ScrollText, Sparkles, Wallet } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { useAuth } from '../../context/AuthContext';
+import { useAssistant } from '../assistant/AssistantProvider';
 import { messageFor } from '../../lib/api';
 import { formatDateTime } from '../../lib/datetime';
 import { parseDollars } from '../../lib/numberInput';
@@ -27,7 +26,7 @@ const STATUS: Record<AssistantLogEntry['status'], { label: string; className: st
   executed: { label: 'Done', className: 'text-emerald-300' },
   proposed: { label: 'Waiting', className: 'text-amber-300' },
   executing: { label: 'Running', className: 'text-slate-300' },
-  rejected: { label: 'Declined', className: 'text-slate-400' },
+  rejected: { label: 'Canceled', className: 'text-slate-400' },
   expired: { label: 'Expired', className: 'text-slate-400' },
   failed: { label: 'Failed', className: 'text-rose-300' },
 };
@@ -43,6 +42,8 @@ export const AssistantSettings: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<keyof Settings | null>(null);
   const [limit, setLimit] = useState('');
+  // The chat on every page reads these switches once; tell it when one changes, so it does not need a reload.
+  const { refreshStatus } = useAssistant();
 
   useEffect(() => {
     getAssistantSettings()
@@ -62,6 +63,7 @@ export const AssistantSettings: React.FC = () => {
       const next = await updateAssistantSettings(patch);
       setView(next);
       setLimit(next.settings.monthlyLimitUsd === null ? '' : String(next.settings.monthlyLimitUsd));
+      refreshStatus();
       toast.success(done);
     } catch (e) {
       toast.error(messageFor(e));
@@ -83,13 +85,13 @@ export const AssistantSettings: React.FC = () => {
       {!view.serverEnabled && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
-          Not switched on for this server yet. These settings apply once it is.
+          Ask RealtyVA is not available on your account yet. These settings apply once it is.
         </div>
       )}
 
       <Section
         title="Ask RealtyVA"
-        hint={settings.enabled ? 'On for everyone with access.' : 'Off for the whole office.'}
+        hint={settings.enabled ? 'On for everyone in your office.' : 'Off for the whole office.'}
         icon={<Sparkles className="w-4 h-4" />}
         aside={
           <Switch
@@ -124,7 +126,7 @@ export const AssistantSettings: React.FC = () => {
             className="w-28 h-8 rounded-lg bg-slate-950 border border-slate-700 px-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 disabled:opacity-60"
           />
           <span className="text-2xs text-slate-500">
-            {usage.adminBudgetMicros != null ? 'allowance' : 'plan'} {usd(usage.planBudgetMicros)} · empty uses that
+            Leave empty to use {allowanceName(usage)}, {usd(usage.planBudgetMicros)}.
           </span>
           {canEdit && limitChanged && (
             <Button size="sm" disabled={!limitValid} loading={saving === 'monthlyLimitUsd'} onClick={() => void save('monthlyLimitUsd', { monthlyLimitUsd: limitValue }, 'Monthly limit saved.')}>
@@ -146,7 +148,7 @@ export const AssistantSettings: React.FC = () => {
 
       <Section
         title="Microphone"
-        hint="Speak instead of typing. Only the text reaches RealtyVA; no audio is stored."
+        hint="Speak instead of typing. Your browser turns speech into text; RealtyVA receives only the text."
         icon={<Mic className="w-4 h-4" />}
         aside={
           <Switch
@@ -164,19 +166,14 @@ export const AssistantSettings: React.FC = () => {
   );
 };
 
-/** Which roles may use the assistant. It is set per role on the Roles screen, so this only shows it. */
+/** Who may use the assistant: every member has it, so there is nothing to set on the Roles screen. */
 export const WhoCanUse: React.FC<{ roles?: string[] }> = ({ roles }) => {
-  const { can } = useAuth();
   if (!roles) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
       <span className="text-slate-400">Who can use it:</span>
-      <span className="font-medium text-slate-200">{roles.length > 0 ? roles.join(', ') : 'No role yet'}</span>
-      {can('role.view') && (
-        <Link to="/roles" className="ml-auto font-semibold text-emerald-400 hover:underline">
-          Change in Roles
-        </Link>
-      )}
+      <span className="font-medium text-slate-200">Everyone in your office{roles.length > 0 ? ` (${roles.join(', ')})` : ''}.</span>
+      <span className="basis-full text-slate-500">Each person sees only the leads they are allowed to see. Only an owner can edit or assign leads, or start and pause outreach, through it. Everyone else can ask questions and add notes.</span>
     </div>
   );
 };

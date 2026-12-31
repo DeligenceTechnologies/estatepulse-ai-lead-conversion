@@ -116,6 +116,16 @@ const textOf = (content: unknown): string =>
         .join('')
     : '';
 
+/** A chat's title: its first question on one line, cut at a word with "…" when it is long. */
+export function chatTitle(firstMessage: string): string {
+  const line = firstMessage.replace(/\s+/g, ' ').trim();
+  if (line.length <= TITLE_CHARS) return line;
+  const cut = line.slice(0, TITLE_CHARS - 1);
+  // Already at the end of a word: keep it. Otherwise go back to the last whole word.
+  const atWord = line[TITLE_CHARS - 1] === ' ' ? cut.length : cut.lastIndexOf(' ');
+  return `${(atWord > TITLE_CHARS / 2 ? cut.slice(0, atWord) : cut).replace(/[\s,;:.!?-]+$/, '')}…`;
+}
+
 @Injectable()
 export class AssistantThreadService {
   constructor(
@@ -124,7 +134,7 @@ export class AssistantThreadService {
   ) {}
 
   create(auth: AuthContext, firstMessage: string) {
-    const title = firstMessage.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS);
+    const title = chatTitle(firstMessage);
     return this.prisma.assistantThread.create({
       data: { orgId: auth.organizationId, userId: auth.userId, title },
       select: { id: true, title: true, messageCount: true },
@@ -176,8 +186,17 @@ export class AssistantThreadService {
     return { rating: row.rating, reason: row.reason as FeedbackReason | null, comment: row.comment };
   }
 
+  /**
+   * Deletes the user's own chat with its messages, cards and log rows. Not while one of its bulk
+   * changes is still running: the delete would take the job's rows with it and stop it half way,
+   * with nothing left to show which leads were changed.
+   */
   async remove(auth: AuthContext, threadId: string): Promise<void> {
     await this.require(auth, threadId);
+    const running = await this.prisma.assistantAction.count({ where: { orgId: auth.organizationId, threadId, bulkStatus: { in: ['queued', 'running'] } } });
+    if (running > 0) {
+      throw new AppError('CONFLICT', 'A change to several leads is still running in this chat. Stop it on its card, or wait until it finishes, then delete the chat.');
+    }
     await this.prisma.assistantThread.deleteMany({ where: { id: threadId, orgId: auth.organizationId, userId: auth.userId } });
   }
 

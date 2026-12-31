@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '@/auth/auth.types';
 import { fakeRefs } from './fake-refs.test';
-import { outreachTools } from './outreach.tools';
+import { enrollRefusal, outreachTools } from './outreach.tools';
 
 const ORG = 'org-1';
 const LEAD = 'lead-1';
@@ -19,7 +19,9 @@ const baseLead = {
   timezone: 'America/Chicago',
   dncStatus: false,
   consentStatus: 'granted',
-  takenOverById: null,
+  assignedToId: null as string | null,
+  leadSource: null,
+  takenOverById: null as string | null,
   takenOverBy: null,
   status: 'contacting',
   automationPaused: false,
@@ -121,9 +123,12 @@ async function withLead(s: ReturnType<typeof setup>) {
   return s;
 }
 
+/** The user's own lead, in a chat they took over: the only place their own text may go. */
+const MINE = { assignedToId: 'owner-1', takenOverById: 'owner-1' };
+
 describe('text_send', () => {
   it('shows the number and the exact words, then sends exactly those', async () => {
-    const s = await withLead(setup());
+    const s = await withLead(setup({ lead: MINE }));
     const input = { lead: 'L1', text: 'Hi Maria, are you free for a call tomorrow?' };
     const card = await s.tools.text_send.preview(s.ctx, input);
     expect(card.title).toBe('Text Maria Lopez');
@@ -136,7 +141,7 @@ describe('text_send', () => {
   });
 
   it('checks again at send time: a card approved after quiet hours began sends nothing', async () => {
-    const s = await withLead(setup());
+    const s = await withLead(setup({ lead: MINE }));
     const input = { lead: 'L1', text: 'Hi Maria' };
     await s.tools.text_send.preview(s.ctx, input);
     vi.setSystemTime(new Date('2026-11-26T04:00:00Z'));
@@ -144,11 +149,40 @@ describe('text_send', () => {
     expect(s.deps.text.sms.sendSms).not.toHaveBeenCalled();
   });
 
-  it('refuses a do-not-contact lead, or one whose consent is still pending, before any card', async () => {
+  it('refuses a do-not-contact lead before any card, and says that, not "take over first"', async () => {
     const dnc = await withLead(setup({ lead: { dncStatus: true } }));
     await expect(dnc.tools.text_send.preview(dnc.ctx, { lead: 'L1', text: 'Hi' })).rejects.toThrow(/not to be contacted/);
-    const pending = await withLead(setup({ lead: { consentStatus: 'pending' } }));
-    await expect(pending.tools.text_send.preview(pending.ctx, { lead: 'L1', text: 'Hi' })).rejects.toThrow(/has not given consent/);
+  });
+
+  it('texts a lead whose consent is only pending: it came in by itself (form, app or file)', async () => {
+    const pending = await withLead(setup({ lead: { ...MINE, consentStatus: 'pending' } }));
+    await expect(pending.tools.text_send.preview(pending.ctx, { lead: 'L1', text: 'Hi' })).resolves.toMatchObject({ title: 'Text Maria Lopez' });
+  });
+
+  it('is not a way around Take over: an owner cannot text a lead that is not theirs', async () => {
+    const s = await withLead(setup());
+    await expect(s.tools.text_send.preview(s.ctx, { lead: 'L1', text: 'Hi' })).rejects.toThrow(/Only the agent a lead is assigned to can text the lead personally/);
+    const someoneElse = await withLead(setup({ lead: { assignedToId: 'agent-2' } }));
+    await expect(someoneElse.tools.text_send.preview(someoneElse.ctx, { lead: 'L1', text: 'Hi' })).rejects.toThrow(/not assigned to this user/);
+    expect(s.deps.text.sms.sendSms).not.toHaveBeenCalled();
+  });
+
+  it('asks the assigned agent to take the chat over first', async () => {
+    const s = await withLead(setup({ lead: { assignedToId: 'owner-1' } }));
+    await expect(s.tools.text_send.preview(s.ctx, { lead: 'L1', text: 'Hi' })).rejects.toThrow(/click Take over chat/);
+  });
+
+  it('sends nothing when the chat was handed back while the card waited', async () => {
+    const s = await withLead(setup({ lead: MINE }));
+    const input = { lead: 'L1', text: 'Hi Maria' };
+    await s.tools.text_send.preview(s.ctx, input);
+    s.prisma.lead.findFirst.mockImplementation(async () => ({ ...baseLead, assignedToId: 'owner-1', takenOverById: null }) as never);
+    await expect(s.tools.text_send.run(s.ctx, input)).rejects.toThrow(/^Not sent\. A person can text a lead only after taking over/);
+    expect(s.deps.text.sms.sendSms).not.toHaveBeenCalled();
+  });
+
+  it('needs no permission of its own: holding the chat is the permission', () => {
+    expect(setup().tools.text_send.permissions).toEqual([]);
   });
 });
 
@@ -194,7 +228,7 @@ describe('outreach_start', () => {
     const started = await withLead(setup({ lead: { firstContactAt: new Date('2026-11-20T10:00:00Z') } }));
     await expect(started.tools.outreach_start.preview(started.ctx, { lead: 'L1' })).rejects.toThrow(/already started for this lead on 2026-11-20/);
     const paused = await withLead(setup({ lead: { automationPaused: true } }));
-    await expect(paused.tools.outreach_start.preview(paused.ctx, { lead: 'L1' })).rejects.toThrow(/paused for this lead/);
+    await expect(paused.tools.outreach_start.preview(paused.ctx, { lead: 'L1' })).rejects.toThrow(/on hold for this lead.*saved without calling.*outreach_resume/);
     const noNumber = await withLead(setup({ canReach: false }));
     await expect(noNumber.tools.outreach_start.preview(noNumber.ctx, { lead: 'L1' })).rejects.toThrow(/Connect a phone number/);
   });
@@ -274,5 +308,17 @@ describe('sequences', () => {
     const done = await withLead(setup({ skipped: [{ leadId: LEAD, leadName: 'Maria Lopez', reason: 'outcome_status' }] }));
     await done.refs.issue('sequence', [SEQ]);
     await expect(done.tools.sequence_enroll.preview(done.ctx, { lead: 'L1', sequence: 'S1' })).rejects.toThrow(/already reached a result.*Change the status first/);
+  });
+});
+
+describe('why a lead cannot join a sequence', () => {
+  it('is said in plain words, never as a code', () => {
+    for (const reason of ['needs_review', 'no_phone', 'already_enrolled', 'dnc', 'consent_revoked', 'in_strategy', 'outcome_status', 'number_not_allowed', 'not_found', undefined, 'something_new']) {
+      const text = enrollRefusal(reason);
+      expect(text).not.toMatch(/_/);
+      expect(text.length).toBeGreaterThan(20);
+    }
+    expect(enrollRefusal('needs_review')).toMatch(/Import Review/);
+    expect(enrollRefusal('no_phone')).toMatch(/no phone number/);
   });
 });

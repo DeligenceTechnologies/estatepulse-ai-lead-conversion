@@ -13,6 +13,7 @@ function setup(
     officeEnabled?: boolean;
     endedJobs?: object[];
     denied?: string[];
+    ownerOnly?: string[];
     knowledge?: unknown;
     sentContext?: unknown;
     /** The chat is past the size where it is summarized first; whether the notes get written. */
@@ -81,7 +82,7 @@ function setup(
     orchestrator as any,
     { forThread: () => ({ issue: vi.fn(async (kind: string, ids: string[]) => new Map(ids.map((id) => [id, kind === 'lead' ? 'L3' : 'U1']))) }) } as any,
     { get: vi.fn(async () => ({ enabled: opts.officeEnabled ?? true, monthlyLimitUsd: null, voiceEnabled: true })) } as any,
-    { deniedFor: vi.fn(async () => ({ role: opts.denied ?? [], plan: opts.plan ?? [] })) } as any,
+    { deniedFor: vi.fn(async () => ({ owner: opts.ownerOnly ?? [], role: opts.denied ?? [], plan: opts.plan ?? [] })) } as any,
     compactor as any,
     {
       forChat: vi.fn(async (_auth: unknown, sent: unknown) =>
@@ -110,6 +111,23 @@ describe('AssistantService: finished bulk jobs', () => {
     const context = (s.threads.append.mock.calls[0] as any[])[2].content[0].text;
     expect(context).toContain('Finished in the background: Assign 12 leads to Priya Shah: finished. 10 done, 1 skipped, 1 failed.');
     expect(s.prisma.assistantAction.update).toHaveBeenCalledWith({ where: { id: 'a1' }, data: { result: { started: true, reported: true } } });
+    // Asked without a JSON filter: one on a key that is not there yet matches nothing.
+    expect((s.prisma.assistantAction.findMany.mock.calls[0] as any[])[0].where).not.toHaveProperty('NOT');
+  });
+
+  it('does not tell it twice, and also tells a job that has no result yet', async () => {
+    const s = setup({
+      endedJobs: [
+        { id: 'a1', preview: { title: 'Assign 12 leads to Priya Shah' }, result: { started: true, reported: true } },
+        { id: 'a2', preview: { title: 'Pause outreach for 30 leads' }, result: null },
+      ],
+    });
+    await s.service.send(auth, { text: 'Done?', threadId: 'thread-1' } as any, s.stream as any);
+    const context = (s.threads.append.mock.calls[0] as any[])[2].content[0].text;
+    expect(context).not.toContain('Assign 12 leads');
+    expect(context).toContain('Pause outreach for 30 leads: finished.');
+    expect(s.prisma.assistantAction.update).toHaveBeenCalledTimes(1);
+    expect(s.prisma.assistantAction.update).toHaveBeenCalledWith({ where: { id: 'a2' }, data: { result: { reported: true } } });
   });
 });
 
@@ -211,14 +229,17 @@ describe('AssistantService.send', () => {
   });
 
   it("names the tools the user's role does not allow, and says nothing when every tool is theirs", async () => {
-    const agent = setup({ denied: ['lead_assign', 'leads_assign'] });
+    const agent = setup({ ownerOnly: ['lead_assign', 'leads_assign'], denied: ['knowledge_add'] });
     await agent.service.send(auth, { text: 'Give Kevin to Beth', threadId: 'thread-1' } as any, agent.stream as any);
     const agentContext = (agent.threads.append.mock.calls[0] as any[])[2].content[0].text;
-    expect(agentContext).toContain("Tools this user's role does not allow: lead_assign, leads_assign");
+    // Kept apart, so nobody is told to ask for a permission that no role can be given.
+    expect(agentContext).toContain('Tools only an owner can use: lead_assign, leads_assign');
+    expect(agentContext).toContain("Tools this user's role does not allow: knowledge_add");
 
     const owner = setup();
     await owner.service.send(auth, { text: 'Give Kevin to Beth', threadId: 'thread-1' } as any, owner.stream as any);
     expect((owner.threads.append.mock.calls[0] as any[])[2].content[0].text).not.toContain('does not allow');
+    expect((owner.threads.append.mock.calls[0] as any[])[2].content[0].text).not.toContain('only an owner');
     expect((owner.threads.append.mock.calls[0] as any[])[2].content[0].text).not.toContain('plan does not include');
   });
 

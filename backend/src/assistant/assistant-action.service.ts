@@ -60,7 +60,11 @@ export const NOT_IN_PLAN =
 
 /** What the model hears when the user's roles do not allow a tool it called anyway. */
 export const NOT_PERMITTED =
-  "The user's role does not allow this; nothing was done. Tell them an owner or admin can do it, or can give them the permission on the Roles & Permissions page. Do not try another way.";
+  "The user's role does not allow this; nothing was done. Tell them an owner can do it, or can give them the permission on the Roles & Permissions page. Do not try another way.";
+
+/** What the model hears when the tool needs a permission no role can be given. */
+export const OWNER_ONLY =
+  'Only an owner can do this in RealtyVA; nothing was done. Tell them to ask an owner to do it. Do not say a permission can be given for it, and do not try another way.';
 
 @Injectable()
 export class AssistantActionService {
@@ -90,7 +94,7 @@ export class AssistantActionService {
     }
     const denied = await this.registry.denial(auth, tool);
     if (denied) {
-      return this.prisma.assistantAction.create({ data: { ...base, tier: tool.tier, status: 'failed', error: denied === 'plan' ? NOT_IN_PLAN : NOT_PERMITTED } });
+      return this.prisma.assistantAction.create({ data: { ...base, tier: tool.tier, status: 'failed', error: denied === 'plan' ? NOT_IN_PLAN : denied === 'owner' ? OWNER_ONLY : NOT_PERMITTED } });
     }
 
     if (this.registry.switchedOff(tool.name)) {
@@ -125,7 +129,7 @@ export class AssistantActionService {
           ...base,
           tier: 'write',
           status: 'failed',
-          error: `This would act on ${bulk.leadIds.length} leads. Changing more than ${TYPED_CONFIRM_ABOVE} leads at once needs permission an owner can give on the Roles & Permissions page; or narrow it to ${TYPED_CONFIRM_ABOVE} leads.`,
+          error: `This would act on ${bulk.leadIds.length} leads. Only an owner can change more than ${TYPED_CONFIRM_ABOVE} leads at once; ask an owner, or narrow it to ${TYPED_CONFIRM_ABOVE} leads or fewer.`,
         },
       });
     }
@@ -228,7 +232,7 @@ export class AssistantActionService {
     const total = action.bulkTotal!;
     if (total > TYPED_CONFIRM_ABOVE) {
       if (!auth.permissions.includes(PERMISSIONS.ASSISTANT_BULK)) {
-        throw new AppError('FORBIDDEN', `Your role cannot approve changes to more than ${TYPED_CONFIRM_ABOVE} leads at once. An owner can allow it on the Roles & Permissions page.`);
+        throw new AppError('FORBIDDEN', `Only an owner can approve changes to more than ${TYPED_CONFIRM_ABOVE} leads at once.`);
       }
       if (count !== total) throw new AppError('BULK_COUNT_MISMATCH', `Type the number of leads, ${total}, to approve.`, undefined, 422);
     }

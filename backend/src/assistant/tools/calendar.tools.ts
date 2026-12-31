@@ -32,12 +32,12 @@ const UPCOMING_DAYS = 14;
 const MIN_AHEAD_MS = 60_000;
 
 const BOOKING_OFF =
-  'Booking from the assistant uses in-call booking, which is off for this office. Turn it on under Calendar settings, or text the lead a booking link with booking_link_send.';
+  'Booking from the assistant uses in-call booking, which is off for this office. An owner can turn it on in the In-call booking card on Call Assistant > Qualification. Or text the lead a booking link with booking_link_send.';
 
 const LINK_BLOCKER = {
   no_agent: 'This lead has no agent. Assign one first: the link books a meeting on their calendar.',
-  no_calendar: 'No calendar is connected. Connect Calendly or Cal.com under Calendar settings.',
-  agent_not_linked: "The lead's agent is not linked to a member of the connected calendar. Link them under Calendar settings.",
+  no_calendar: 'No calendar is connected. Connect Calendly or Cal.com on the Integrations page.',
+  agent_not_linked: "The lead's agent is not linked to a member of the connected calendar. Link them under Calendar members on the Team page.",
   no_event_types: "The lead's agent has no meeting types to book on.",
 } as const;
 

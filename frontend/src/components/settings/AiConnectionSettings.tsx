@@ -16,6 +16,7 @@ import {
   type AiSettingsView,
 } from '../../utils/aiKeysApi';
 import { KEY_PAGES, Label, ProviderAvatar, SHORT_PROVIDER, SettingsSection as Section, StatusPill, inputClass, selectClass } from '../ai/aiUi';
+import { useAssistant } from '../assistant/AssistantProvider';
 import { Button } from '../common/Button';
 
 /**
@@ -24,7 +25,13 @@ import { Button } from '../common/Button';
  * sees it read-only. The server checks the permission itself.
  */
 export const AiConnectionSettings: React.FC = () => {
-  const [view, setView] = useState<AiSettingsView | null>(null);
+  const [view, setViewOnly] = useState<AiSettingsView | null>(null);
+  // Whose key answers decides whether the monthly limit applies: the open chat hears of a change at once.
+  const { refreshStatus } = useAssistant();
+  const setView = (next: AiSettingsView | null) => {
+    setViewOnly(next);
+    refreshStatus();
+  };
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'mode' | 'test' | 'remove' | 'model' | null>(null);
   const [wantOwn, setWantOwn] = useState(false);
