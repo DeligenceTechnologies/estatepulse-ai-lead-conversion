@@ -43,7 +43,9 @@ export function withoutSmsSection(instructions: string): string {
   const end = endAt < 0 ? instructions.length : endAt + SMS_PROMPT_END.length;
   const before = instructions.slice(0, start).replace(/\n{1,2}$/, '');
   const after = instructions.slice(end).replace(/^\n/, '');
-  return after ? `${before}\n${after}` : before;
+  const rest = after ? `${before}\n${after}` : before;
+  // Every copy, not only the first: an assistant can hold the section twice (see prompt-markers.spec.ts).
+  return rest.includes(SMS_PROMPT_START) ? withoutSmsSection(rest) : rest;
 }
 
 /** Adds the section at the end, or rewrites it where it already is, so a newer release's text replaces the old one in place. */
@@ -53,7 +55,8 @@ export function withSmsSection(instructions: string): string {
   if (start >= 0) {
     const endAt = text.indexOf(SMS_PROMPT_END, start);
     const end = endAt < 0 ? text.length : endAt + SMS_PROMPT_END.length;
-    return `${text.slice(0, start)}${smsSection()}${text.slice(end)}`;
+    // A second copy further down is taken out: it would stay as it is for good, since only the first is rewritten.
+    return `${text.slice(0, start)}${smsSection()}${withoutSmsSection(text.slice(end))}`;
   }
   const base = text.replace(/\s+$/, '');
   return base ? `${base}\n\n${smsSection()}` : smsSection();

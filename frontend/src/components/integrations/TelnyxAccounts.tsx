@@ -8,6 +8,8 @@ import {
   renameTelnyxAccount,
 } from '../../utils/assistantApi';
 import { IconButton, Button } from '../common/Button';
+import { confirmToast } from '../../lib/toast';
+import { accountSwitchQuestion } from '../../utils/callAssistantCopy';
 
 /**
  * The shelf of saved Telnyx accounts.
@@ -24,7 +26,9 @@ export const TelnyxAccounts: React.FC<{
   accounts: TelnyxAccount[];
   /** Status and list both move when an account is switched, so the parent reloads. */
   onChange: () => void;
-}> = ({ accounts, onChange }) => {
+  /** The number in use now, named in the question asked before a switch. */
+  currentNumber?: string;
+}> = ({ accounts, onChange, currentNumber }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -125,7 +129,12 @@ export const TelnyxAccounts: React.FC<{
                   size="sm"
                   disabled={busy !== null && busy !== `use:${a.id}`}
                   loading={busy === `use:${a.id}`}
-                  onClick={() => void run(`use:${a.id}`, () => activateTelnyxAccount(a.id), 'Account activated.')}
+                  onClick={async () => {
+                    // It moves every call and text to that account's number and AI, so it is never one click (M-21).
+                    const question = accountSwitchQuestion({ name: a.label, number: a.fromNumber, hasAi: !!a.assistantId, currentNumber });
+                    if (!(await confirmToast(question, 'Switch account'))) return;
+                    void run(`use:${a.id}`, () => activateTelnyxAccount(a.id), 'Account activated.');
+                  }}
                 >
                   Use this
                 </Button>

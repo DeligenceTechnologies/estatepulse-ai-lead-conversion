@@ -141,7 +141,8 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
               )}
             </div>
 
-            {step.showNoReply && (
+            {/* Never on the first step: it has nothing before it to wait on, so it always runs. */}
+            {step.showNoReply && p.prev && (
               <label className="flex items-start gap-2 text-sm text-slate-300 cursor-pointer w-fit">
                 <input type="checkbox" className={checkbox} checked={step.noReply} onChange={(e) => p.onChange({ noReply: e.target.checked })} />
                 <span>

@@ -6,11 +6,12 @@ import { BUSINESS_DETAILS_SAVED, getBusinessDetails, updateBusinessDetails, type
 import { displayNumber } from '../../utils/smsCompliance';
 import { Button } from '../common/Button';
 
+// Every grey example starts with "e.g." (C2): a bare address or email looked like a saved value.
 const FIELDS: { key: keyof BusinessDetails; label: string; placeholder: string; max: number; hint?: string }[] = [
-  { key: 'mailingAddress', label: 'Mailing address', placeholder: '100 King St W, Suite 500, Toronto ON M5X 1A9', max: 200, hint: 'A street address or PO box leads can write to.' },
-  { key: 'legalName', label: 'Legal business name', placeholder: 'Only if it differs from the name leads know', max: 120 },
-  { key: 'website', label: 'Website', placeholder: 'skylinerealty.ca', max: 120 },
-  { key: 'email', label: 'Email', placeholder: 'hello@skylinerealty.ca', max: 120 },
+  { key: 'mailingAddress', label: 'Mailing address', placeholder: 'e.g. 100 King St W, Suite 500, Toronto ON M5X 1A9', max: 200, hint: 'A street address or PO box leads can write to.' },
+  { key: 'legalName', label: 'Legal business name', placeholder: 'e.g. Your Company Realty Inc.', max: 120, hint: 'Only if it differs from the name leads know.' },
+  { key: 'website', label: 'Website', placeholder: 'e.g. yourcompany.com', max: 120 },
+  { key: 'email', label: 'Email', placeholder: 'e.g. hello@yourcompany.com', max: 120, hint: 'The HELP reply shows your email. If you leave it empty, it shows your website.' },
 ];
 
 const EMPTY: BusinessDetails = { legalName: '', mailingAddress: '', email: '', website: '' };
@@ -62,9 +63,9 @@ export const BusinessDetailsCard: React.FC = () => {
           Business details for texts
         </h3>
         <p className="text-[11px] text-slate-400 mt-1">
-          The first text to a number says who you are and &quot;Reply STOP to opt out&quot;. Every outreach text to a Canadian number names
-          you and your number{status?.ourNumber ? ` (${status.brokerage}, ${displayNumber(status.ourNumber)})` : ''}. A lead who texts HELP
-          also gets the details below.
+          When a lead texts HELP, the reply shows the details below. The first text to a number already names your office and says
+          &quot;Reply STOP to opt out&quot;. Every outreach text to a Canadian number also shows your office name and
+          number{status?.ourNumber ? ` (${status.brokerage}, ${displayNumber(status.ourNumber)})` : ''}.
         </p>
       </div>
 

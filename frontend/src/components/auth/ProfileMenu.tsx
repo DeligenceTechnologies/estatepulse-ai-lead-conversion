@@ -84,7 +84,7 @@ export const ProfileMenu: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenS
         <div className="hidden md:block text-left max-w-[160px]">
           <p className="text-xs font-semibold text-slate-100 leading-none truncate">{displayName(user)}</p>
           {subtitle && (
-            <p className="text-2xs text-emerald-400 font-medium mt-1 leading-none truncate flex items-center gap-1">
+            <p className="text-2xs text-emerald-400 font-medium mt-0.5 leading-4 truncate flex items-center gap-1">
               {subtitle}
             </p>
           )}

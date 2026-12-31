@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CallCapacityService, telnyxReason } from './call-capacity.service';
+import { CallCapacityService, limitRefusal, telnyxReason } from './call-capacity.service';
 
 const ORG = 'org-1';
 
@@ -65,7 +65,10 @@ describe('CallCapacityService', () => {
     );
     const { service, prisma } = setup();
     const error = await service.setLimit(ORG, 50).catch((e) => e);
-    expect(error.message).toBe('exceeds account channel limit');
+    expect(error.message).toBe(
+      'Your Telnyx account did not accept 50 calls at the same time (Telnyx: exceeds account channel limit). ' +
+        'Telnyx allows 2 on a new account, 5 on a paid account and 10 on a verified account. Enter a lower number, or ask Telnyx support to raise your limit.',
+    );
     expect(error.details).toEqual([{ path: 'maxConcurrentCalls', message: error.message }]);
     expect(prisma.organizationSetting.upsert).not.toHaveBeenCalled();
   });
@@ -111,5 +114,19 @@ describe('telnyxReason', () => {
     expect(telnyxReason(cut)).toBe(
       "You've exceeded your concurrent call limit. Please contact Telnyx support if you would like to get this number increased.",
     );
+  });
+});
+
+describe('limitRefusal', () => {
+  it("names the account's own limit when Telnyx gives it", () => {
+    expect(limitRefusal(20, 'Telnyx PATCH /outbound_voice_profiles/ovp-1 failed 422: Invalid value — Must be at most 10 (10015)')).toBe(
+      'Your Telnyx account allows at most 10 calls at the same time, so 20 was not saved. Enter 10 or lower, or ask Telnyx support to raise your limit.',
+    );
+    expect(limitRefusal(5, 'Telnyx PATCH /outbound_voice_profiles/ovp-1 failed 422: Must be at most 1')).toContain('allows at most 1 call at the same time');
+  });
+
+  it('says Telnyx was not reached for anything that is not a refusal', () => {
+    expect(limitRefusal(5, 'Telnyx unreachable: fetch failed')).toBe('Telnyx could not be reached, so the limit was not changed. Try again in a moment.');
+    expect(limitRefusal(5, 'Telnyx PATCH /outbound_voice_profiles/ovp-1 failed 503: Service unavailable')).toContain('could not be reached');
   });
 });

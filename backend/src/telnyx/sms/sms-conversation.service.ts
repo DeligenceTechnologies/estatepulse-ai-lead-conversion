@@ -22,6 +22,16 @@ export interface SmsConversationConfig {
   assistantId: string;
   messagingProfileId: string;
   enabledAt: string;
+  /** An AI that answered texts before a switch and whose text-chat parts could not be taken off yet. */
+  staleAssistantId?: string;
+}
+
+/** Where the texts stand after the AI in use was switched. Both false is the normal state. */
+export interface TextsHealth {
+  /** The AI answers texts, but they are not (fully) on the AI in use: the move failed part-way. */
+  leftBehind: boolean;
+  /** The texts moved, but the AI used before still carries its text-chat parts. */
+  notCleaned: boolean;
 }
 
 export interface SmsConversationStatus {
@@ -46,6 +56,8 @@ export class SmsConversationService implements OnApplicationBootstrap {
   private readonly logger = new Logger(SmsConversationService.name);
   private readonly publicApiUrl: string;
   private readonly enabledCache = new Map<string, { value: boolean; until: number }>();
+  /** One change to an office's text link at a time: a switch, a second switch and the on/off switch never interleave. */
+  private readonly turns = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -124,7 +136,57 @@ export class SmsConversationService implements OnApplicationBootstrap {
     return value;
   }
 
-  async enable(orgId: string): Promise<SmsConversationStatus> {
+  /** Runs `work` after every earlier change for this office has finished, whether it worked or not. */
+  private inTurn<T>(orgId: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.turns.get(orgId) ?? Promise.resolve()).then(work, work);
+    const settled = run.catch(() => undefined);
+    this.turns.set(orgId, settled);
+    void settled.then(() => {
+      if (this.turns.get(orgId) === settled) this.turns.delete(orgId);
+    });
+    return run;
+  }
+
+  enable(orgId: string): Promise<SmsConversationStatus> {
+    return this.inTurn(orgId, () => this.doEnable(orgId));
+  }
+
+  disable(orgId: string): Promise<SmsConversationStatus> {
+    return this.inTurn(orgId, () => this.doDisable(orgId));
+  }
+
+  /**
+   * Whether the texts are where the office thinks they are, read from what is saved here (no call
+   * to Telnyx): the page shows a warning with a retry while either is true.
+   */
+  async health(orgId: string): Promise<TextsHealth> {
+    const [row, c] = await Promise.all([
+      this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { smsConversation: true } }),
+      this.creds.getCreds(orgId).catch(() => null),
+    ]);
+    const config = row?.smsConversation as SmsConversationConfig | null | undefined;
+    if (!config?.enabled || !c?.assistantId) return { leftBehind: false, notCleaned: false };
+    const leftBehind = config.assistantId !== c.assistantId;
+    return { leftBehind, notCleaned: !leftBehind && !!config.staleAssistantId && config.staleAssistantId !== c.assistantId };
+  }
+
+  /**
+   * The lead-details web address an office set itself on an AI, which turning texts on for that AI
+   * would replace with this server's (and turning them off does not bring back). Null when there is
+   * none, or it is already this server's. Without `assistantId`, the AI in use.
+   */
+  async ownVariablesUrl(orgId: string, assistantId?: string): Promise<{ textsOn: boolean; url: string | null }> {
+    const [status, c] = await Promise.all([this.status(orgId), this.creds.getCreds(orgId)]);
+    const id = assistantId || c?.assistantId;
+    // The id goes into a Telnyx path: only what an id can be made of.
+    if (id && !/^[A-Za-z0-9_-]{1,200}$/.test(id)) throw new AppError('VALIDATION_ERROR', 'That is not an AI assistant id.');
+    if (!c?.apiKey || !id) return { textsOn: status.enabled, url: null };
+    const assistant = await this.assistant(c.apiKey, id);
+    const url = String(assistant.dynamic_variables_webhook_url ?? '').trim();
+    return { textsOn: status.enabled, url: url && !url.endsWith(ASSISTANT_VARIABLES_PATH) ? url : null };
+  }
+
+  private async doEnable(orgId: string): Promise<SmsConversationStatus> {
     if (!this.publicApiUrl) throw new AppError('CONFLICT', 'PUBLIC_API_URL is not configured on the server.');
     const c = await this.creds.getCreds(orgId);
     if (!c?.apiKey || !c.assistantId) throw new AppError('CONFLICT', 'Connect Telnyx and create the AI assistant first.');
@@ -147,11 +209,19 @@ export class SmsConversationService implements OnApplicationBootstrap {
       body: JSON.stringify({ ai_assistant_id: c.assistantId }),
     });
 
+    // The AI that answered until now (after a switch) still carries its text-chat parts: remembered
+    // until they are taken off, so a failed clean-up is still known after a restart.
+    const before = (await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { smsConversation: true } }))?.smsConversation as
+      | SmsConversationConfig
+      | null
+      | undefined;
+    const stale = before?.enabled ? (before.assistantId !== c.assistantId ? before.assistantId : before.staleAssistantId) : undefined;
     const config: SmsConversationConfig = {
       enabled: true,
       assistantId: c.assistantId,
       messagingProfileId: c.messagingProfileId,
       enabledAt: new Date().toISOString(),
+      ...(stale && stale !== c.assistantId ? { staleAssistantId: stale } : {}),
     };
     await this.save(orgId, config as unknown as Prisma.InputJsonObject);
     this.logger.log(`AI text conversations on for ${orgId} (assistant ${c.assistantId}, profile ${c.messagingProfileId})`);
@@ -160,7 +230,7 @@ export class SmsConversationService implements OnApplicationBootstrap {
     return this.status(orgId);
   }
 
-  async disable(orgId: string): Promise<SmsConversationStatus> {
+  private async doDisable(orgId: string): Promise<SmsConversationStatus> {
     const row = await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { smsConversation: true } });
     const config = row?.smsConversation as SmsConversationConfig | null | undefined;
     const c = await this.creds.getCreds(orgId).catch(() => null);
@@ -168,25 +238,80 @@ export class SmsConversationService implements OnApplicationBootstrap {
       const quiet = (what: string, p: Promise<unknown>) => p.catch((error) => this.logger.warn(`turning off texts, ${what}: ${(error as Error).message}`));
       // An empty id unlinks the assistant; Telnyx refuses null.
       await quiet('profile', telnyx(c.apiKey, `/messaging_profiles/${config.messagingProfileId}`, { method: 'PATCH', body: JSON.stringify({ ai_assistant_id: '' }) }));
-      const assistant = await this.assistant(c.apiKey, config.assistantId).catch(() => null);
-      if (assistant) {
-        await quiet(
-          'assistant',
-          telnyx(c.apiKey, `/ai/assistants/${config.assistantId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              enabled_features: (assistant.enabled_features ?? ['telephony']).filter((f: string) => f !== 'messaging'),
-              messaging_settings: { ...(assistant.messaging_settings ?? {}), default_messaging_profile_id: null },
-              dynamic_variables_webhook_url: null,
-              instructions: withoutSmsSection(String(assistant.instructions ?? '')),
-            }),
-          }),
-        );
-      }
+      await quiet('assistant', this.unlinkAssistant(c.apiKey, config.assistantId));
+      if (config.staleAssistantId) await quiet('earlier assistant', this.unlinkAssistant(c.apiKey, config.staleAssistantId));
     }
     await this.save(orgId, Prisma.DbNull);
     this.logger.log(`AI text conversations off for ${orgId}`);
     return this.status(orgId);
+  }
+
+  /**
+   * The office puts another AI in use. `save` stores the new AI; then, if the AI answers texts, they
+   * move to it. All of it runs in this office's turn, so two quick switches finish one after the
+   * other and the last one wins. A failed move does not undo the switch: `health` reports it.
+   */
+  switchAssistant(orgId: string, save: () => Promise<unknown>): Promise<void> {
+    return this.inTurn(orgId, async () => {
+      await save();
+      try {
+        await this.doMove(orgId);
+      } catch (error) {
+        this.logger.warn(`texts did not move to the new assistant for ${orgId}: ${(error as Error).message}`);
+      }
+    });
+  }
+
+  /** The retry behind the page's warning: finishes a move that failed, or a clean-up that did. Throws what Telnyx said. */
+  moveToAssistantInUse(orgId: string): Promise<boolean> {
+    return this.inTurn(orgId, () => this.doMove(orgId));
+  }
+
+  /**
+   * Texts follow the AI in use. The new AI is linked first (its own parts, then the messaging
+   * profile, then what is saved here), so at every point exactly one AI is linked to the profile:
+   * a failure leaves the old one answering. Only then is the old one unlinked; if that fails it is
+   * remembered and tried again. False when there was nothing to do.
+   */
+  private async doMove(orgId: string): Promise<boolean> {
+    const before = await this.status(orgId);
+    const c = await this.creds.getCreds(orgId);
+    if (!before.enabled || !c?.apiKey || !c.assistantId) return false;
+    let did = false;
+    if (before.assistantId !== c.assistantId) {
+      await this.doEnable(orgId);
+      this.logger.log(`AI text conversations for ${orgId} moved from ${before.assistantId} to ${c.assistantId}`);
+      did = true;
+    }
+    const row = await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { smsConversation: true } });
+    const config = row?.smsConversation as SmsConversationConfig | null | undefined;
+    const stale = config?.staleAssistantId;
+    if (config && stale) {
+      if (stale !== config.assistantId) await this.unlinkAssistant(c.apiKey, stale);
+      const { staleAssistantId: _cleaned, ...clean } = config;
+      await this.save(orgId, clean as unknown as Prisma.InputJsonObject);
+      did = true;
+    }
+    return did;
+  }
+
+  /** Takes the text-chat parts off an assistant: the messaging feature, its profile, the variables webhook and the prompt section. */
+  private async unlinkAssistant(apiKey: string, assistantId: string): Promise<void> {
+    // An assistant deleted on Telnyx has nothing left to take off: that is clean, not a failure.
+    const assistant = await this.assistant(apiKey, assistantId).catch((error) => {
+      if (/ failed 404\b/.test((error as Error).message)) return null;
+      throw error;
+    });
+    if (!assistant) return;
+    await telnyx(apiKey, `/ai/assistants/${assistantId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        enabled_features: (assistant.enabled_features ?? ['telephony']).filter((f: string) => f !== 'messaging'),
+        messaging_settings: { ...(assistant.messaging_settings ?? {}), default_messaging_profile_id: null },
+        dynamic_variables_webhook_url: null,
+        instructions: withoutSmsSection(String(assistant.instructions ?? '')),
+      }),
+    });
   }
 
   /**

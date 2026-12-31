@@ -33,7 +33,6 @@ const STRATEGY = {
   name: 'Flow test',
   guardrails: {
     respectQuietHours: false,
-    maxVoiceAttempts: 3,
     limits: { callsPerDay: 0, smsPerDay: 0, redialGapMinutes: 0, chatQuietMinutes: 0 },
     skipDays: [],
   },

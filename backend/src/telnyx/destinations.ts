@@ -11,12 +11,16 @@ import type { PrismaService } from '@/common/prisma/prisma.service';
  *
  * - never a premium-rate kind of number, or one in no single country
  *   (satellite and international service numbers), whatever the office allows;
- * - only the countries the office contacts (`org_settings.contact_countries`,
- *   US and Canada until it picks its own).
+ * - when the office has picked countries (`org_settings.contact_countries`), only those.
+ *
+ * An empty list means every country, and it is what an office starts with: the office's own
+ * Telnyx account already decides which countries it can reach (the allowed destinations on its
+ * outbound voice profile and its messaging profile), so a second list here only got in the way
+ * until the office wanted one. An office that wants a tighter lock picks its countries.
  */
 
-/** Where RealtyVA's offices work: the countries the AI contacts until an office picks its own. */
-export const DEFAULT_CONTACT_COUNTRIES: readonly CountryCode[] = ['US', 'CA'];
+/** Every country: what an office starts with, stored as an empty list. */
+export const ALL_COUNTRIES: readonly CountryCode[] = [];
 export const MAX_CONTACT_COUNTRIES = 50;
 
 /** The caller pays extra on these, and they are what fraud rings rent out. */
@@ -32,10 +36,9 @@ export function contactCountry(raw: unknown): CountryCode | null {
   return KNOWN.has(code) ? (code as CountryCode) : null;
 }
 
-/** The office's list, cleaned: known countries only, each once; the default when nothing usable is stored. */
+/** The office's list, cleaned: known countries only, each once. Empty means every country. */
 export function contactCountries(raw: readonly string[] | null | undefined): CountryCode[] {
-  const list = [...new Set((raw ?? []).map(contactCountry).filter((c): c is CountryCode => c !== null))];
-  return list.length ? list : [...DEFAULT_CONTACT_COUNTRIES];
+  return [...new Set((raw ?? []).map(contactCountry).filter((c): c is CountryCode => c !== null))];
 }
 
 /**
@@ -91,7 +94,10 @@ export function contactOnlyRefusal(phone: string, channel: 'sms' | 'voice', only
   return null;
 }
 
-/** Null when the AI may call or text the number. `allowed` null checks the kind of number only (an agent's own phone). */
+/**
+ * Null when the AI may call or text the number. `allowed` empty (the office contacts every country)
+ * or null (an agent's own phone) checks the kind of number only.
+ */
 export function destinationRefusal(phone: string, allowed: readonly string[] | null): Refusal | null {
   const parsed = parsePhoneNumberFromString(phone ?? '');
   if (!parsed?.isValid()) return { kind: 'invalid', reason: 'This is not a phone number that can be dialed.' };
@@ -106,7 +112,7 @@ export function destinationRefusal(phone: string, allowed: readonly string[] | n
       reason: `This number (+${parsed.countryCallingCode}) is not in any one country, like a satellite or international service number, so the AI never contacts it.`,
     };
   }
-  if (allowed && !allowed.includes(country)) {
+  if (allowed?.length && !allowed.includes(country)) {
     return {
       kind: 'country',
       reason: `This number is in ${countryName(country)}, which is not one of the countries your office contacts. An admin can add it on the Call Assistant page (Outreach tab, Countries the AI Contacts).`,
@@ -130,7 +136,7 @@ export class NumberNotAllowedError extends AppError {
   }
 }
 
-/** The countries this organization's AI calls and texts. */
+/** The countries this organization's AI calls and texts; empty when it contacts every country. */
 export async function orgContactCountries(prisma: PrismaService, orgId: string): Promise<CountryCode[]> {
   const row = await prisma.organizationSetting.findUnique({ where: { orgId }, select: { contactCountries: true } });
   return contactCountries(row?.contactCountries);
@@ -139,7 +145,7 @@ export async function orgContactCountries(prisma: PrismaService, orgId: string):
 /** The country a number is in ("IN"), or null when it cannot be read or is in no single country. */
 export const numberCountry = (phone: string | null | undefined): string | null => parsePhoneNumberFromString(phone ?? '')?.country ?? null;
 
-/** The refusal when this number is in none of these countries (as stored: the default when unset); null otherwise, whatever else is wrong with it. */
+/** The refusal when the office picked countries and this number is in none of them (as stored); null otherwise, whatever else is wrong with it. */
 export function countryRefusal(phone: string, stored: readonly string[] | null | undefined): Refusal | null {
   const refused = destinationRefusal(phone, contactCountries(stored));
   return refused?.kind === 'country' ? refused : null;

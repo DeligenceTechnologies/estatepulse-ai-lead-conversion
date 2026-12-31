@@ -26,7 +26,6 @@ export interface Guardrails {
   respectQuietHours?: boolean;
   /** 'HH:MM', 24-hour, in the organization's timezone. Quiet = do NOT contact. */
   quietHours?: { start: string; end: string };
-  maxVoiceAttempts?: number;
   stopOn?: string[];
   /** Per lead, per day, shared by the strategy, every sequence and callbacks' count. */
   limits?: ContactLimits;

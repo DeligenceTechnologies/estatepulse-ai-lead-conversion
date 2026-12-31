@@ -42,6 +42,14 @@ export const WEBHOOK_WAIT_MS = 2 * 60_000;
 export const DIAL_RETRY_MS = 10 * 60_000;
 /** Clocks of two servers (or the database's and ours) may differ by this much when a call record is matched to a dial. */
 const DIAL_CLOCK_SKEW_MS = 60_000;
+/**
+ * What the lead's history says for a call Telnyx would not take because the account's lines were
+ * all in use. Nothing is lost: the call is tried again as lines free up. Said once a day per lead.
+ */
+export const TELNYX_BUSY_HOLD =
+  'Call waits: your Telnyx account had no free line (its limit on calls at the same time). It is tried again as lines free up. If this happens often, lower "Calls at the same time" or ask Telnyx to raise your limit';
+/** Telnyx could not reach this server, so a call would be answered into silence: not dialed, tried again shortly. */
+export const WEBHOOK_DOWN_HOLD = 'Call waits: RealtyVA could not be reached by Telnyx just now, so it was not dialed. It is tried again in a few minutes';
 
 export function isCapacityError(message: string): boolean {
   return /failed 429|channel limit|concurrent call|too many/i.test(message);
@@ -170,6 +178,7 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
         return;
       }
       this.logger.log(`Call for lead ${leadId} waits: ${HOLD_REASON[onHold]}`);
+      await this.followup.holdOnce(orgId, leadId, `Call waits: ${HOLD_REASON[onHold]}`, 'call_worker', 'voice');
       return this.delay(job, Date.now() + SUSPENDED_RECHECK_MS, token);
     }
     // No Telnyx account, no number, or no AI assistant (sender-readiness.ts): the dial would fail and be
@@ -203,11 +212,15 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
     // Its sequence was switched off: the call waits with the rest of it, and goes once it is on again.
     if (enrolled === 'off') {
       this.logger.log(`Call for lead ${leadId} waits: its sequence is switched off`);
+      await this.followup.holdOnce(orgId, leadId, 'Call waits: its follow-up sequence is switched off. It goes out once the sequence is on again', 'call_worker', 'voice');
       return this.delay(job, Date.now() + SEQUENCE_OFF_RECHECK_MS, token);
     }
     if (await hasUpcomingMeeting(this.prisma, orgId, leadId)) return this.dropped(job.data, 'a meeting with the lead is on the calendar');
     // A strategy or sequence call queued before the lead asked to be texted waits for that text; a callback they asked for does not.
-    if (!callback && textBackPending(lead)) return this.delay(job, textBackRecheckAt(lead), token);
+    if (!callback && textBackPending(lead)) {
+      await this.followup.holdOnce(orgId, leadId, 'Call waits: the text the lead asked for comes first', 'call_worker', 'voice');
+      return this.delay(job, textBackRecheckAt(lead), token);
+    }
     // A sequence call never rings into a text chat that is going on: the lead texted after the step
     // queued it, so it waits until the chat has been quiet as long as the office set, as the step did.
     if (job.data.source === 'followup' && limits.chatQuietMinutes > 0) {
@@ -219,6 +232,13 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       const quietAt = (lastText?.createdAt.getTime() ?? 0) + limits.chatQuietMinutes * 60_000;
       if (quietAt > Date.now()) {
         this.logger.log(`Call for lead ${leadId} waits: they are texting with the AI`);
+        await this.followup.holdOnce(
+          orgId,
+          leadId,
+          `Call waits: the lead is texting. It goes out once the chat has been quiet for ${limits.chatQuietMinutes} min (set in Contact rules)`,
+          'call_worker',
+          'voice',
+        );
         return this.delay(job, quietAt, token);
       }
     }
@@ -236,6 +256,13 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       const declined = last?.disposition === CallDisposition.busy || last?.disposition === CallDisposition.rejected;
       if (declined && last.endedAt && last.endedAt.getTime() + gapMs > Date.now()) {
         this.logger.log(`Call for lead ${leadId} waits: they declined or were busy at ${last.endedAt.toISOString()}`);
+        await this.followup.holdOnce(
+          orgId,
+          leadId,
+          `Call waits: the lead declined the last call or was busy, so the next one waits ${limits.redialGapMinutes} min (set in Contact rules)`,
+          'call_worker',
+          'voice',
+        );
         return this.delay(job, last.endedAt.getTime() + gapMs, token);
       }
     }
@@ -363,14 +390,17 @@ export class CallWorker extends WorkerHost implements OnApplicationBootstrap {
       }
       if (isCapacityError(message)) {
         this.logger.warn(`Telnyx is at capacity for org ${orgId}; call for lead ${leadId} waits: ${message}`);
+        await this.followup.holdOnce(orgId, leadId, TELNYX_BUSY_HOLD, 'call_worker', 'voice');
         return this.delay(job, Date.now() + SLOT_WAIT_MS * 6, token);
       }
       if (message.startsWith(WEBHOOK_UNREACHABLE)) {
         this.logger.warn(`Call for lead ${leadId} waits ${WEBHOOK_WAIT_MS / 60_000} min, not dialed: ${message}`);
+        await this.followup.holdOnce(orgId, leadId, WEBHOOK_DOWN_HOLD, 'call_worker', 'voice');
         return this.delay(job, Date.now() + WEBHOOK_WAIT_MS, token);
       }
       if (isTransientDialError(message) && !job.data.dialRetried) {
         this.logger.warn(`Dial for lead ${leadId} failed on Telnyx's side; one retry in ${DIAL_RETRY_MS / 60_000} min: ${message}`);
+        await this.followup.holdOnce(orgId, leadId, `Call waits: Telnyx could not place it just now. It is tried once more in ${DIAL_RETRY_MS / 60_000} min`, 'call_worker', 'voice');
         await job.updateData({ ...job.data, dialing: undefined, dialRetried: true, firstDialAt: dialAt });
         return this.delay(job, Date.now() + DIAL_RETRY_MS, token);
       }
