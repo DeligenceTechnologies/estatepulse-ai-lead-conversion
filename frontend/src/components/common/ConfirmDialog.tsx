@@ -19,12 +19,14 @@ export const ConfirmDialog: React.FC<{
   confirmIcon?: React.ReactElement<{ className?: string }>;
   /** `danger` for an action that removes something; the default is the app's main button. */
   tone?: Extract<ButtonVariant, 'primary' | 'danger'>;
+  /** Confirm waits (what it would do is still being read) or is not offered (it would be refused). */
+  confirmDisabled?: boolean;
   onConfirm: () => Promise<unknown>;
   /** Cancel, Escape, the backdrop or the close button. */
   onCancel: () => void;
   /** After a confirm that succeeded; the caller closes the popup. */
   onDone: () => void;
-}> = ({ title, icon, children, confirmLabel, confirmIcon, tone = 'primary', onConfirm, onCancel, onDone }) => {
+}> = ({ title, icon, children, confirmLabel, confirmIcon, tone = 'primary', confirmDisabled = false, onConfirm, onCancel, onDone }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +50,7 @@ export const ConfirmDialog: React.FC<{
         <Button variant="secondary" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button variant={tone} icon={confirmIcon} loading={busy} onClick={() => void confirm()} autoFocus>
+        <Button variant={tone} icon={confirmIcon} loading={busy} disabled={confirmDisabled} onClick={() => void confirm()} autoFocus>
           {confirmLabel}
         </Button>
       </div>

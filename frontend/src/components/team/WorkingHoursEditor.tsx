@@ -67,7 +67,7 @@ export const WorkingHoursEditor: React.FC<WorkingHoursEditorProps> = ({ value, o
         {WEEK_ORDER.map((dayOfWeek) => {
           const day = week[dayOfWeek];
           const invalid = day.isAvailable && day.startTime >= day.endTime;
-          const timeClass = `h-8 w-[6.75rem] bg-slate-900 border rounded-lg px-2 text-slate-200 tabular-nums focus:outline-none focus:border-emerald-500 disabled:opacity-60 ${
+          const timeClass = `h-8 w-[7.5rem] bg-slate-900 border rounded-lg px-2 text-slate-200 tabular-nums focus:outline-none focus:border-emerald-500 disabled:opacity-60 ${
             invalid ? 'border-rose-500/60' : 'border-slate-800'
           }`;
           return (

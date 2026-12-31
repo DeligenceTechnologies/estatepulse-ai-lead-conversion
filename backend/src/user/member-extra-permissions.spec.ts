@@ -64,8 +64,9 @@ function setup(member: { roles: string[]; extra?: string[] }) {
     },
     $transaction: vi.fn(async (fn: any) => fn({ user: { update }, userSession: { updateMany: vi.fn() } })),
   };
-  const service = new UserService(prisma as any, {} as any, {} as any, {} as any, {} as any, { get: () => undefined } as any, {} as any);
-  return { service, update };
+  const audit = { record: vi.fn(async (_entry: any, _tx?: any) => undefined) };
+  const service = new UserService(prisma as any, {} as any, {} as any, {} as any, audit as any, { get: () => undefined } as any, {} as any);
+  return { service, update, audit };
 }
 
 describe('giving a member permissions alone', () => {

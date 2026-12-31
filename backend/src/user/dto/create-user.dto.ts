@@ -46,12 +46,16 @@ export class CreateUserDto {
   @IsEmailAddress({ allowDisposable: false })
   email!: string;
 
-  /** Required, with its country code; stored as E.164. The service checks it again (assertMemberPhone). */
+  /**
+   * Optional; with its country code when given, stored as E.164. Empty or null means no phone, and
+   * then they cannot take live transfers (the service checks: assertTransferPhone).
+   */
   @ToE164({ empty: null })
+  @IsOptional()
   @IsString({ message: 'Add a phone number with its country code (e.g. +1 512 555 0100).' })
   @MaxLength(50)
   @IsPhoneWithCountryCode()
-  phone!: string;
+  phone?: string | null;
 
   /** IANA time zone, e.g. "America/Chicago"; the database defaults to America/New_York. */
   @IsOptional()
@@ -72,7 +76,7 @@ export class CreateUserDto {
   @IsWeeklySchedule()
   workingHours?: WorkingDayDto[];
 
-  /** Live call transfers: the AI may put a hot lead's call through to their phone (which must then be set). */
+  /** Live call transfers: the AI may put a hot lead's call through to their phone, so it needs one. */
   @IsOptional()
   @IsBoolean()
   acceptsLiveTransfers?: boolean;
