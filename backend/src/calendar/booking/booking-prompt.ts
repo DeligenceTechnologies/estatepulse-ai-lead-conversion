@@ -28,7 +28,9 @@ export function withoutBookingSection(instructions: string): string {
   const end = endAt < 0 ? instructions.length : endAt + BOOKING_PROMPT_END.length;
   const before = instructions.slice(0, start).replace(/\n{1,2}$/, '');
   const after = instructions.slice(end).replace(/^\n/, '');
-  return after ? `${before}\n${after}` : before;
+  const rest = after ? `${before}\n${after}` : before;
+  // Every copy, not only the first: an assistant can hold the section twice (see telnyx/prompt-markers.spec.ts).
+  return rest.includes(BOOKING_PROMPT_START) ? withoutBookingSection(rest) : rest;
 }
 
 export function withBookingSection(instructions: string, eventTypeName: string, durationMinutes: number): string {

@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONTACT_COUNTRIES, NumberNotAllowedError, contactCountries, contactCountry, contactOnly, contactOnlyRefusal, destinationRefusal, isJunkRefusal } from './destinations';
+import { ALL_COUNTRIES, NumberNotAllowedError, contactCountries, contactCountry, contactOnly, contactOnlyRefusal, destinationRefusal, isJunkRefusal } from './destinations';
 
 const US = '+15125550188';
 const CA = '+12895550100';
 const INDIA = '+919876543210';
 
 describe('destinationRefusal', () => {
-  it('lets US and Canadian numbers through by default', () => {
-    expect(destinationRefusal(US, DEFAULT_CONTACT_COUNTRIES)).toBeNull();
-    expect(destinationRefusal(CA, DEFAULT_CONTACT_COUNTRIES)).toBeNull();
-    expect(destinationRefusal('+18005550100', DEFAULT_CONTACT_COUNTRIES)).toBeNull();
+  it('lets a number in any country through until the office picks its countries', () => {
+    for (const phone of [US, CA, '+18005550100', INDIA, '+13456491234']) {
+      expect(destinationRefusal(phone, ALL_COUNTRIES)).toBeNull();
+      expect(destinationRefusal(phone, contactCountries(null))).toBeNull();
+    }
+  });
+
+  it('still refuses premium-rate, no-country and undialable numbers when every country is contacted', () => {
+    expect(destinationRefusal('+19005550188', ALL_COUNTRIES)?.kind).toBe('premium');
+    expect(destinationRefusal('+881612345678', ALL_COUNTRIES)?.kind).toBe('no_country');
+    expect(destinationRefusal('+15555550123', ALL_COUNTRIES)?.kind).toBe('invalid');
   });
 
   it('refuses premium-rate kinds of number whatever the office allows', () => {
@@ -32,13 +39,13 @@ describe('destinationRefusal', () => {
   });
 
   it("refuses a country the office does not contact, says which and where to add it, until it is added", () => {
-    const refusal = destinationRefusal(INDIA, DEFAULT_CONTACT_COUNTRIES);
+    const refusal = destinationRefusal(INDIA, ['US', 'CA']);
     expect(refusal?.kind).toBe('country');
     expect(refusal?.reason).toContain('India');
     expect(refusal?.reason).toContain('Outreach tab, Countries the AI Contacts');
     expect(destinationRefusal(INDIA, ['US', 'CA', 'IN'])).toBeNull();
     // The Caribbean shares +1 but is not the US or Canada.
-    expect(destinationRefusal('+13456491234', DEFAULT_CONTACT_COUNTRIES)?.kind).toBe('country');
+    expect(destinationRefusal('+13456491234', ['US', 'CA'])?.kind).toBe('country');
   });
 
   it('checks only the kind of number when no country list is given (an agent abroad)', () => {
@@ -58,10 +65,10 @@ describe('contactCountries', () => {
     expect(contactCountry('zz')).toBeNull();
   });
 
-  it('falls back to the US and Canada when nothing usable is stored', () => {
-    expect(contactCountries(null)).toEqual(['US', 'CA']);
-    expect(contactCountries([])).toEqual(['US', 'CA']);
-    expect(contactCountries(['ZZ'])).toEqual(['US', 'CA']);
+  it('is empty, meaning every country, when nothing usable is stored', () => {
+    expect(contactCountries(null)).toEqual([]);
+    expect(contactCountries([])).toEqual([]);
+    expect(contactCountries(['ZZ'])).toEqual([]);
   });
 });
 

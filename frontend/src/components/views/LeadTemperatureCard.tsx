@@ -82,9 +82,9 @@ export const LeadTemperatureCard: React.FC = () => {
           Lead Scoring
         </h3>
         <p className="text-xs text-slate-400 mt-1">
-          After each AI call the assistant scores the lead 0–100 by these points, using its judgment on partial
-          answers, and rates it by the lines below. Hot leads wait for an agent; warm and cold leads go to nurture. A
-          caller who asks for a person is always hot.
+          After each AI call or text chat, the AI gives the lead a score from 0 to 100 with the points below. It uses
+          its judgment when an answer is not exact. Hot leads: automatic outreach stops and the lead waits for an agent.
+          Warm and cold leads go to a follow-up sequence. A lead who asks for a person is always hot.
         </p>
       </div>
 
@@ -104,20 +104,21 @@ export const LeadTemperatureCard: React.FC = () => {
               <h4 className="text-xs font-semibold text-slate-300 mb-2">
                 Points{' '}
                 <span className="text-slate-500 font-normal">
-                  — what the caller says and what it is worth, −100 to 100. Add lines of your own; the assistant weighs
+                  — what the lead says and what it is worth, −100 to 100. Add lines of your own; the AI weighs
                   them like the built-in ones.
                 </span>
               </h4>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-2 text-xs">
                 {points.map((c, i) => (
-                  <div key={i} className="flex items-center gap-2 bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2">
+                  // On a phone the label takes its own line, so it is not cut off (LS6).
+                  <div key={i} className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2">
                     <input
                       type="text"
                       maxLength={MAX_CRITERION_LABEL}
                       value={c.label}
-                      placeholder="What the caller says, e.g. Has a home to sell"
+                      placeholder="What the lead says, e.g. Has a home to sell"
                       onChange={(e) => update(i, { label: e.target.value })}
-                      className="flex-1 min-w-0 bg-transparent text-slate-200 placeholder:text-slate-600 focus:outline-none"
+                      className="basis-full sm:basis-0 sm:flex-1 min-w-0 bg-transparent text-slate-200 placeholder:text-slate-600 focus:outline-none"
                     />
                     <input
                       type="number"
@@ -156,15 +157,15 @@ export const LeadTemperatureCard: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-800">
-              <p className="text-xs text-slate-500 min-w-0 truncate">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1 border-t border-slate-800">
+              <p className="text-xs text-slate-500 min-w-0">
                 {valid
                   ? `${hot}–100 hot • ${warm}–${hot - 1} warm • 0–${warm - 1} cold • positive points add up to ${positive}`
                   : !thresholdsValid
                     ? 'Warm must be lower than hot, both whole numbers 1–100.'
                     : `Every line needs a label of up to ${MAX_CRITERION_LABEL} characters and whole-number points from −100 to 100, up to ${MAX_CRITERIA} lines.`}
               </p>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center justify-end gap-2 shrink-0">
                 <Button size="sm" onClick={() => void save()} disabled={!valid} loading={saving}>
                   {saving ? 'Saving…' : 'Save scoring'}
                 </Button>

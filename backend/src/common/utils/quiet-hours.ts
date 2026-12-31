@@ -123,6 +123,8 @@ export function nextLeadContactAt(z: LeadZone, rules: ContactRules, at: Date, op
   }
   const skipDays = rules.skipDays.length >= 7 ? [] : rules.skipDays;
   let t = at;
+  // Why it cannot go NOW: the first rule in the way is the one the lead's history names, not the last
+  // one met on the way to the next open hour (a skipped Sunday, not Monday's 8 AM).
   let reason: string | null = null;
   // ponytail: bounded fixpoint rather than interval algebra; the windows can differ by weekday, so each day is looked at on its own.
   for (let i = 0; i < MAX_PASSES; i++) {
@@ -130,18 +132,18 @@ export function nextLeadContactAt(z: LeadZone, rules: ContactRules, at: Date, op
     const legal = legalWindows(z.jurisdiction, zone, weekday);
     if (legal.closedBy) {
       t = nextLocalMidnight(zone, t);
-      reason = `No calls on this day (${legal.closedBy})`;
+      reason ??= `No calls on this day (${legal.closedBy})`;
       continue;
     }
     if (!opts.callback && skipDays.includes(weekday)) {
       t = nextLocalMidnight(zone, t);
-      reason = 'A day the organization skips';
+      reason ??= 'A day you do not contact leads (Contact rules)';
       continue;
     }
     const floor = legal.quiet.length
       ? legal.quiet.map((w) => ({ hours: w.hours, rule: `Legal calling hours (${w.rule})` }))
       : [{ hours: DEFAULT_CONTACT_HOURS, rule: 'Default contact hours (08:00–21:00)' }];
-    const windows = [...(rules.quiet ? [{ hours: rules.quiet, rule: 'Quiet hours' }] : []), ...floor];
+    const windows = [...(rules.quiet ? [{ hours: rules.quiet, rule: 'Outside your contact hours (Contact rules)' }] : []), ...floor];
     let next = t;
     let moved: string | null = null;
     for (const w of windows) {
@@ -155,7 +157,7 @@ export function nextLeadContactAt(z: LeadZone, rules: ContactRules, at: Date, op
     // A window reaching into tomorrow is cut at midnight: tomorrow's own rules (a weekend's, a Sunday's) decide its morning.
     const midnight = nextLocalMidnight(zone, t);
     t = next.getTime() >= midnight.getTime() ? midnight : next;
-    reason = moved;
+    reason ??= moved;
   }
   return { allowedAt: t, reason };
 }

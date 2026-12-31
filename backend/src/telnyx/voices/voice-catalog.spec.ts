@@ -225,7 +225,7 @@ describe('a new assistant', () => {
         updateMany: vi.fn(async () => ({})),
       },
     };
-    const service = new AssistantService(creds as any, prisma as any, { isEnabled: vi.fn(async () => false) } as any, { get: vi.fn(async () => []) } as any);
+    const service = new AssistantService(creds as any, prisma as any, { isEnabled: vi.fn(async () => false), switchAssistant: async (_orgId: string, save: () => Promise<unknown>) => void (await save()) } as any, { get: vi.fn(async () => []) } as any);
     await service.createAssistant('org-1', { model: 'model-1' });
     const created = calls.find((c) => c.method === 'POST' && c.url.includes('/ai/assistants'))!.body;
     expect(created.voice_settings).toEqual({ voice: DEFAULT_VOICE_ID });

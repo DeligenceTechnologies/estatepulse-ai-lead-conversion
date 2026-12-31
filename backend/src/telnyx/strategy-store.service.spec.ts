@@ -63,15 +63,44 @@ describe('StrategyStoreService', () => {
     expect((prisma.organizationSetting.upsert.mock.calls[0] as any)[0].update.outreachStrategy.guardrails.quietHours).toEqual({ start: '20:00', end: '09:30' });
   });
 
-  it('refuses max AI call attempts that are not a whole number from 1 to 10, since 0 would stop every call', async () => {
-    for (const maxVoiceAttempts of [0, 2.5, 50, null, '3']) {
+  it('refuses contact hours outside 8 AM to 9 PM, and saves nothing (the page allows the same range)', async () => {
+    // Stored as quiet hours: contact runs from `end` to `start`.
+    const tooWide = [
+      { start: '21:00', end: '07:59' }, // starts before 8 AM
+      { start: '21:01', end: '08:00' }, // ends after 9 PM
+      { start: '23:00', end: '06:00' }, // both
+      { start: '08:00', end: '21:00' }, // turned around: contact from 9 PM to 8 AM
+      { start: '12:00', end: '12:00' }, // no time at all
+    ];
+    for (const quietHours of tooWide) {
       const { service, prisma } = store(defaultStrategy());
-      await expect(service.saveStrategy('org-1', { guardrails: { maxVoiceAttempts } })).rejects.toThrow(/1 to 10/);
+      await expect(service.saveStrategy('org-1', { guardrails: { quietHours } } as any), JSON.stringify(quietHours)).rejects.toThrow(/8 AM or later.*9 PM or earlier/);
       expect(prisma.organizationSetting.upsert).not.toHaveBeenCalled();
     }
-    const { service, prisma } = store(defaultStrategy());
-    await service.saveStrategy('org-1', { guardrails: { maxVoiceAttempts: 5 } });
-    expect((prisma.organizationSetting.upsert.mock.calls[0] as any)[0].update.outreachStrategy.guardrails.maxVoiceAttempts).toBe(5);
+  });
+
+  it('accepts the widest hours allowed and any narrower ones', async () => {
+    for (const quietHours of [{ start: '21:00', end: '08:00' }, { start: '17:30', end: '09:00' }, { start: '20:59', end: '08:01' }]) {
+      const { service } = store(defaultStrategy());
+      await expect(service.saveStrategy('org-1', { guardrails: { quietHours } } as any)).resolves.toBeTruthy();
+    }
+  });
+
+  it('a save that does not touch the hours goes through even when hours saved earlier are too wide (saved data is left alone)', async () => {
+    const { service } = store({ ...defaultStrategy(), guardrails: { ...defaultStrategy().guardrails, quietHours: { start: '23:00', end: '06:00' } } });
+    const saved = await service.saveStrategy('org-1', { guardrails: { skipDays: [0] } } as any);
+    expect(saved.guardrails.quietHours).toEqual({ start: '23:00', end: '06:00' });
+    expect(saved.guardrails.skipDays).toEqual([0]);
+  });
+
+  it('the old safety limit is gone: one stored before, or sent by an older page, is dropped and never stored again', async () => {
+    const { service, prisma } = store({ ...defaultStrategy(), guardrails: { ...defaultStrategy().guardrails, maxVoiceAttempts: 3 } });
+    for (const maxVoiceAttempts of [0, 5, '3']) {
+      const saved = await service.saveStrategy('org-1', { guardrails: { maxVoiceAttempts, skipDays: [6] } } as any);
+      expect(saved.guardrails).not.toHaveProperty('maxVoiceAttempts');
+      expect(saved.guardrails.skipDays).toEqual([6]);
+    }
+    expect((prisma.organizationSetting.upsert.mock.calls[0] as any)[0].update.outreachStrategy.guardrails).not.toHaveProperty('maxVoiceAttempts');
   });
 
   it('fills in what a saved strategy lost, without overriding what it has', async () => {
@@ -81,6 +110,16 @@ describe('StrategyStoreService', () => {
 
     const off = await store({ steps: STEPS, guardrails: { respectQuietHours: false } }).service.getStrategy('org-1');
     expect(off.guardrails.respectQuietHours).toBe(false);
+  });
+
+  it('the first step always runs: a condition stored on it before saving dropped those is not read back', async () => {
+    const steps = [
+      { ...STEPS[0], onlyIf: { noReply: true } },
+      { id: 's2', channel: 'sms', after: { value: 5, unit: 'minutes' }, message: 'still there?', onlyIf: { noReply: true } },
+    ];
+    const read = (await store({ ...defaultStrategy(), steps }).service.getStrategy('org-1')).steps;
+    expect(read[0]).toEqual(STEPS[0]);
+    expect(read[1].onlyIf).toEqual({ noReply: true });
   });
 
   it('keeps a strategy whose steps were all removed', async () => {

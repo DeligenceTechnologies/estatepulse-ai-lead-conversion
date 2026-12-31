@@ -37,8 +37,8 @@ describe('OrgSettingService: the countries the AI contacts', () => {
     expect(s.prisma.organizationSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: { dailySummaryEnabled: false } }));
   });
 
-  it('needs at least one country, and two-letter codes', async () => {
-    expect(await errorsFor({ contactCountries: [] })).toContain('Pick at least one country the AI may contact.');
+  it('takes an empty list (every country), and needs two-letter codes', async () => {
+    expect(await errorsFor({ contactCountries: [] })).toEqual([]);
     expect(await errorsFor({ contactCountries: ['USA'] })).toContain('Countries are two-letter codes, like US or CA.');
     expect(await errorsFor({ contactCountries: 'US' })).not.toEqual([]);
     expect(await errorsFor({ contactCountries: ['US', 'IN'] })).toEqual([]);

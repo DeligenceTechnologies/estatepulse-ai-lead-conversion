@@ -40,7 +40,9 @@ export function withoutSection(text: string, section: PromptSection): string {
   if (!at) return text;
   const before = text.slice(0, at.from).replace(/\n{1,2}$/, '');
   const after = text.slice(at.to).replace(/^\n/, '');
-  return after ? `${before}\n${after}` : before;
+  const rest = after ? `${before}\n${after}` : before;
+  // Every copy, as the server does: an assistant can hold a section twice (backend: telnyx/prompt-markers.spec.ts).
+  return locate(rest, section) ? withoutSection(rest, section) : rest;
 }
 
 /**
@@ -53,7 +55,7 @@ export function withSectionFrom(text: string, source: string, section: PromptSec
   const fresh = sectionOf(source, section);
   if (fresh === null) return withoutSection(text, section);
   const at = locate(text, section);
-  if (at) return `${text.slice(0, at.from)}${fresh}${text.slice(at.to)}`;
+  if (at) return `${text.slice(0, at.from)}${fresh}${withoutSection(text.slice(at.to), section)}`;
   const base = text.replace(/\s+$/, '');
   return base ? `${base}\n\n${fresh}` : fresh;
 }

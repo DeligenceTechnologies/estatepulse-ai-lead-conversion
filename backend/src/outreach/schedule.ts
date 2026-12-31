@@ -73,7 +73,7 @@ export function releaseCapacity(p: { maxConcurrent: number; reserved: number; ac
  * record: the strategy's first voice step plus a margin for the watcher's
  * poll. Zero when the strategy places no calls, so nothing waits on a slot.
  */
-// ponytail: only the first voice attempt is counted; later attempts (maxVoiceAttempts) wait in the call queue, whose worker enforces the limit. Count per-step if release pacing must account for them.
+// ponytail: only the first voice attempt is counted; later call steps wait in the call queue, whose worker enforces the limit. Count per-step if release pacing must account for them.
 export function awaitingWindowMs(steps: StrategyStep[]): number {
   const offsets = stepOffsets(steps);
   const first = steps.findIndex((s) => s.channel === 'voice');

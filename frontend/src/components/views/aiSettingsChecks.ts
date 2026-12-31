@@ -1,5 +1,4 @@
 import { phoneError } from '../../lib/validation';
-import { webUrlError } from '../../lib/webUrl';
 
 /** The AI Settings page's tabs. */
 export type AgentTab = 'agent' | 'outreach' | 'voice' | 'qualify' | 'data' | 'compliance';
@@ -19,7 +18,6 @@ export const AGENT_FIELD = {
   idleReply: 'agent-idle-reply-secs',
   idleTimeout: 'agent-idle-timeout-secs',
   eotTimeout: 'agent-eot-timeout-ms',
-  variablesUrl: 'agent-variables-webhook-url',
 } as const;
 
 /** Where a failed call goes: blank (hang up), a SIP address, or a number with its country code. */
@@ -34,9 +32,6 @@ export interface AgentFormValues {
   userIdleReplySecs: number;
   userIdleSecs: number;
   eotTimeoutMs: number;
-  dynamicVarsWebhook: string;
-  /** While the agent answers texts the lead-details URL is RealtyVA's, not the owner's, and is not saved from here. */
-  smsEnabled: boolean;
 }
 
 /**
@@ -67,10 +62,6 @@ export function firstAgentProblem(v: AgentFormValues): AgentFormProblem | null {
       advanced: true,
       message: 'End-of-turn timeout must be a whole number of milliseconds from 500 to 15,000.',
     };
-  }
-  if (!v.smsEnabled) {
-    const url = webUrlError(v.dynamicVarsWebhook, { label: 'The lead details URL', required: false });
-    if (url) return { tab: 'data', field: AGENT_FIELD.variablesUrl, message: url };
   }
   return null;
 }

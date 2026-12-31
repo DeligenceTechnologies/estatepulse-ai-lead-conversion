@@ -325,7 +325,9 @@ export function withoutQualificationSection(instructions: string): string {
   const end = endAt < 0 ? instructions.length : endAt + QUALIFICATION_PROMPT_END.length;
   const before = instructions.slice(0, start).replace(/\n{1,2}$/, '');
   const after = instructions.slice(end).replace(/^\n{1,2}/, '');
-  return after ? `${before}\n\n${after}` : before;
+  const rest = after ? `${before}\n\n${after}` : before;
+  // Every copy, not only the first: an assistant can hold the section twice (see prompt-markers.spec.ts).
+  return rest.includes(QUALIFICATION_PROMPT_START) ? withoutQualificationSection(rest) : rest;
 }
 
 /** The instructions with the managed section, replacing any earlier copy. */

@@ -92,8 +92,7 @@ export const QualificationQuestionsCard: React.FC = () => {
         </h3>
         <p className="text-xs text-slate-400 mt-1">
           The AI asks these one at a time, in this order, on calls and in text chats. Answers are saved on the lead, so
-          the next call or chat only confirms what it already knows and asks what is still missing. Follow-up texts can
-          use {'{{nextQuestion}}'} for the first open question.
+          the next call or chat only confirms what it already knows and asks what is still missing.
         </p>
       </div>
 
@@ -155,12 +154,14 @@ export const QualificationQuestionsCard: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <input
+                {/* Two lines, so a normal question is not cut off on a phone (LS6). Still one line of text: Enter adds a space. */}
+                <textarea
+                  rows={2}
                   value={q.question}
-                  onChange={(e) => patch(i, { question: e.target.value })}
+                  onChange={(e) => patch(i, { question: e.target.value.replace(/\r?\n/g, ' ') })}
                   placeholder="What the AI asks, e.g. Are you looking for a house or a condo?"
                   maxLength={300}
-                  className={inputClass}
+                  className={`${inputClass} resize-none leading-snug`}
                 />
                 {q.type === 'choice' && !q.builtin && (
                   <input

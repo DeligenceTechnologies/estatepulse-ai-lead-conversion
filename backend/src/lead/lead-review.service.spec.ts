@@ -56,7 +56,7 @@ describe('approving a lead held for review', () => {
   });
 
   test('a lead whose number is in a country the office does not contact is approved but stays paused, and says why', async () => {
-    const s = setup({ phone: '+919876543210', normalizedPhone: '+919876543210' });
+    const s = setup({ phone: '+919876543210', normalizedPhone: '+919876543210' }, true, ['US', 'CA']);
     await expect(s.approve()).resolves.toEqual({ released: false, held: 'COUNTRY_NOT_CONTACTED' });
     expect(s.update).toHaveBeenCalledWith({ where: { id: 'lead-1' }, data: { needsReview: false, reviewReasons: [] } });
     expect(s.queryRaw).not.toHaveBeenCalled();
