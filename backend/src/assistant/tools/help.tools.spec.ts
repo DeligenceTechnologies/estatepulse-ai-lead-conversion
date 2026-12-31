@@ -69,6 +69,23 @@ describe('the real help articles', () => {
     ['connect tally form', 'connect-form-or-webhook'],
     ['take over chat', 'take-over-chat'],
     ['make you forget something', 'assistant-memory'],
+    ['upload excel file', 'import-file'],
+    ['saved only leads', 'saved-only-leads'],
+    ['outreach page', 'outreach-page'],
+    ['add a lead by hand', 'add-lead-manually'],
+    ['consent needed', 'consent-review'],
+    ['edit lead phone', 'edit-lead-details'],
+    ['which countries can the ai call', 'contact-countries'],
+    ['call recordings', 'ai-call-recordings'],
+    ['connect telnyx phone number', 'connect-telnyx'],
+    ['change my working hours', 'my-availability'],
+    ['remove team member', 'edit-remove-team-member'],
+    ['what does the dashboard show', 'dashboard'],
+    ['ai usage tokens', 'ai-usage'],
+    ['change password', 'change-password'],
+    ['connect slack', 'slack-alerts'],
+    ['contact support', 'help-support-guide'],
+    ['dark mode', 'appearance'],
   ])('"%s" finds %s first', (query, id) => {
     expect(searchHelp(query)[0]?.id).toBe(id);
   });

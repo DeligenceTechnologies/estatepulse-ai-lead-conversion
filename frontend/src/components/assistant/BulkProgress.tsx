@@ -6,6 +6,8 @@ import { assistantChatApi, type BulkJobStatus, type BulkProgress } from '../../u
 /** Matches the server: above this many leads, approving needs the count typed. */
 export const TYPED_CONFIRM_ABOVE = 10;
 const POLL_MS = 2_000;
+/** Failed checks in a row before the card says so; it keeps checking either way. */
+const QUIET_FAILURES = 2;
 
 const ENDED: Record<Exclude<BulkJobStatus, 'queued' | 'running'>, string> = {
   done: 'Finished',
@@ -28,14 +30,23 @@ export const BulkProgressPanel: React.FC<{ actionId: string; initialStatus: Bulk
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let failures = 0;
     const tick = async () => {
       try {
         const p = await assistantChatApi.bulkProgress(actionId);
         if (!alive) return;
+        failures = 0;
+        setError(null);
         setProgress(p);
         if (isLive(p.status)) timer = setTimeout(() => void tick(), POLL_MS);
       } catch (e) {
-        if (alive) setError(messageFor(e));
+        if (!alive) return;
+        // One missed check (a blip in the connection) must not freeze the card at "Working… 40 of 200":
+        // it keeps checking, more slowly, and says so only when it keeps failing.
+        failures += 1;
+        // The job itself runs on the server either way; only this card's view of it is behind.
+        if (failures > QUIET_FAILURES) setError("Can't check the progress right now. The change is still running; this card keeps trying.");
+        timer = setTimeout(() => void tick(), POLL_MS * Math.min(failures + 1, 8));
       }
     };
     void tick();

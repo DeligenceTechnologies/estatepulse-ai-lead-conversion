@@ -37,7 +37,8 @@ export function historyTools(history: HistoryService, prisma: GuardedPrisma): As
     readTool({
       name: 'call_list',
       label: 'Looking up calls',
-      description: 'Recent AI calls, newest first, optionally for one lead, one outcome or a date range.',
+      description:
+        "AI calls, newest first, optionally for one lead, one outcome or a date range. `total` and `results` count EVERY call the filters match, so use them for \"how many\" questions; `calls` holds only the newest `limit` of them (say so when total is larger). Each call's `result` is how it ended: talked (the lead spoke with the AI), handoff (the lead asked for a person), voicemail (it reached voicemail; the lead did NOT pick up), no_answer, failed, running. Only talked and handoff count as answered by the lead. `outcome` is what the call led to for the lead (booked, qualified, not interested); an outcome of ANSWERED on a voicemail call does not mean the lead picked up.",
       permissions: [],
       input: z
         .object({
@@ -49,20 +50,21 @@ export function historyTools(history: HistoryService, prisma: GuardedPrisma): As
         })
         .strict(),
       async run({ auth, refs }, { lead, ...input }) {
-        const calls = await history.listCalls(auth, {
+        const filters = {
           ...input,
           leadId: lead ? await refs.resolve('lead', lead) : undefined,
           from: input.from ? new Date(input.from) : undefined,
           to: input.to ? new Date(input.to) : undefined,
-        });
-        return shapeCalls(refs, calls);
+        };
+        const [calls, counts] = await Promise.all([history.listCalls(auth, filters), history.callResults(auth, filters)]);
+        return { total: counts.total, results: counts.byResult, shown: calls.length, calls: await shapeCalls(refs, calls) };
       },
     }),
 
     readTool({
       name: 'call_get',
       label: 'Reading the call',
-      description: 'One call in full: outcome, AI summary, what was learned, and the transcript.',
+      description: 'One call in full: how it ended (result: talked, handoff, voicemail, no_answer, failed or running), outcome, AI summary, what was learned, and the transcript.',
       permissions: [],
       input: z.object({ call: callRef }).strict(),
       async run({ auth, refs }, input) {

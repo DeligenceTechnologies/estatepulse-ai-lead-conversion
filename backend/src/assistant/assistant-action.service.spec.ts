@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AuthContext } from '@/auth/auth.types';
-import { AssistantActionService, NOT_IN_PLAN, NOT_PERMITTED, SWITCHED_OFF } from './assistant-action.service';
+import { AssistantActionService, NOT_IN_PLAN, NOT_PERMITTED, OWNER_ONLY, SWITCHED_OFF } from './assistant-action.service';
 
 const ORG = 'org-1';
 const V1 = new Date('2026-11-25T10:00:00Z');
@@ -111,7 +111,7 @@ function setup() {
   const registry = {
     get: (name: string) => tools[name],
     allows: async (a: AuthContext, t: { permissions: string[] }) => t.permissions.every((p) => a.permissions.includes(p)),
-    denial: vi.fn(async (a: AuthContext, t: { permissions: string[] }): Promise<'role' | 'plan' | null> => (t.permissions.every((p) => a.permissions.includes(p)) ? null : 'role')),
+    denial: vi.fn(async (a: AuthContext, t: { permissions: string[] }): Promise<'owner' | 'role' | 'plan' | null> => (t.permissions.every((p) => a.permissions.includes(p)) ? null : 'role')),
     entityVersion: vi.fn(async () => currentVersion),
     switchedOff: vi.fn((_name: string) => false),
   };
@@ -159,6 +159,16 @@ describe('AssistantActionService.handle', () => {
     expect(action).toMatchObject({ status: 'failed', error: NOT_PERMITTED, tier: 'write' });
     expect(s.update.preview).not.toHaveBeenCalled();
     expect(s.update.run).not.toHaveBeenCalled();
+  });
+
+  it('says only an owner can do it when no role can be given the permission, so nobody is sent to the Roles page for nothing', async () => {
+    const s = setup();
+    s.registry.denial.mockResolvedValueOnce('owner');
+    const action = await s.propose(auth([]));
+    expect(action).toMatchObject({ status: 'failed', error: OWNER_ONLY, tier: 'write' });
+    expect(OWNER_ONLY).not.toMatch(/Roles & Permissions|admin/);
+    expect(NOT_PERMITTED).not.toMatch(/admin/);
+    expect(s.update.preview).not.toHaveBeenCalled();
   });
 
   it("refuses a tool the office's plan does not include, saying so rather than blaming the role", async () => {

@@ -1,7 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AssistantSettingsView } from '../../utils/assistantSettingsApi';
-import { AssistantLogTable, AssistantSpend } from './AssistantSettings';
+import { AssistantLogTable, AssistantSpend, WhoCanUse } from './AssistantSettings';
 
 const view = (over: Partial<AssistantSettingsView['usage']> = {}): AssistantSettingsView => ({
   settings: { enabled: true, monthlyLimitUsd: null, voiceEnabled: true },
@@ -24,6 +24,13 @@ describe('Settings > Ask RealtyVA', () => {
     expect(renderToString(<AssistantSpend view={view({ officeLimitMicros: 5_000_000, budgetMicros: 5_000_000 })} />)).toContain('Your office limit applies.');
   });
 
+  it('says everyone in the office can use it, with no link to a Roles switch that does not exist', () => {
+    const html = renderToString(<WhoCanUse roles={['Owner', 'Agent']} />).replace(/<!-- -->/g, '');
+    expect(html).toContain('Everyone in your office (Owner, Agent).');
+    expect(html).toContain('Only an owner can edit or assign leads, or start and pause outreach, through it.');
+    expect(html).not.toContain('Change in Roles');
+  });
+
   it('logs who asked, what the assistant did, and how it ended', () => {
     const html = renderToString(
       <AssistantLogTable
@@ -34,7 +41,9 @@ describe('Settings > Ask RealtyVA', () => {
       />,
     );
     expect(html).toContain('Text Maria Lopez');
-    expect(html).toContain('Declined');
+    // The same word the card in the chat shows for a change the user did not approve.
+    expect(html).toContain('Canceled');
+    expect(html).not.toContain('Declined');
     expect(html).toContain('Former member');
     expect(html).toContain('Searching leads');
   });

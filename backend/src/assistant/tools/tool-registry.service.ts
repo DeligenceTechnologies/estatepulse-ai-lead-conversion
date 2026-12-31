@@ -18,6 +18,7 @@ import { LeadEditService } from '@/lead/lead-edit.service';
 import { LeadNotesService } from '@/lead/lead-notes.service';
 import { LeadReviewService } from '@/lead/lead-review.service';
 import { LeadStateService } from '@/lead/lead-state.service';
+import { OWNER_ONLY_PERMISSIONS } from '@/role/permissions';
 import { ManualLeadService } from '@/lead/manual-lead.service';
 import { EngineService } from '@/telnyx/engine.service';
 import { KnowledgeService } from '@/telnyx/knowledge.service';
@@ -120,9 +121,13 @@ export class ToolRegistry {
     return this.config.disabledTools.has(name);
   }
 
-  /** Why this user may not run the tool: their role lacks a permission, or the office's plan lacks its feature. Null when they may. */
-  async denial(auth: AuthContext, tool: AssistantTool): Promise<'role' | 'plan' | null> {
-    if (!hasPermissions(auth, tool)) return 'role';
+  /**
+   * Why this user may not run the tool, or null when they may: it needs a permission only the Owner
+   * holds ('owner': no role can be given it), their role lacks one an owner can give ('role'), or the
+   * office's plan lacks its feature ('plan').
+   */
+  async denial(auth: AuthContext, tool: AssistantTool): Promise<'owner' | 'role' | 'plan' | null> {
+    if (!hasPermissions(auth, tool)) return needsOwner(auth, tool) ? 'owner' : 'role';
     if (tool.feature && !(await this.planFeatures(auth.organizationId)).has(tool.feature)) return 'plan';
     return null;
   }
@@ -143,12 +148,15 @@ export class ToolRegistry {
     return this.specs;
   }
 
-  /** The tools this user may not run, in the order of definitions(): for their role, or for the office's plan. */
-  async deniedFor(auth: AuthContext): Promise<{ role: string[]; plan: string[] }> {
+  /**
+   * The tools this user may not run, in the order of definitions(): only an owner can (`owner`), their
+   * role lacks a permission an owner can give (`role`), or the office's plan lacks the feature (`plan`).
+   */
+  async deniedFor(auth: AuthContext): Promise<{ owner: string[]; role: string[]; plan: string[] }> {
     const features = await this.planFeatures(auth.organizationId);
-    const denied = { role: [] as string[], plan: [] as string[] };
+    const denied = { owner: [] as string[], role: [] as string[], plan: [] as string[] };
     for (const t of this.tools.values()) {
-      if (!hasPermissions(auth, t)) denied.role.push(t.name);
+      if (!hasPermissions(auth, t)) (needsOwner(auth, t) ? denied.owner : denied.role).push(t.name);
       else if (t.feature && !features.has(t.feature)) denied.plan.push(t.name);
     }
     return denied;
@@ -178,6 +186,10 @@ export function toolSpecs(tools: readonly AssistantTool[]): ToolSpec[] {
 }
 
 const hasPermissions = (auth: AuthContext, tool: AssistantTool): boolean => tool.permissions.every((p) => auth.permissions.includes(p));
+
+/** A permission the user lacks for this tool is one no role can be given: only the Owner can run it. */
+const needsOwner = (auth: AuthContext, tool: AssistantTool): boolean =>
+  tool.permissions.some((p) => !auth.permissions.includes(p) && OWNER_ONLY_PERMISSIONS.includes(p));
 
 const byName = (tools: readonly AssistantTool[]): AssistantTool[] => [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 

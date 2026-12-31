@@ -158,7 +158,7 @@ export const AiUsageView: React.FC = () => {
               AI Usage
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" aria-label="Loading" />}
             </h2>
-            <p className="text-xs text-slate-400">Tokens used by Ask RealtyVA.</p>
+            <p className="text-xs text-slate-400">How much Ask RealtyVA was used, in tokens. AI calls and texts are not counted here.</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

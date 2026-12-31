@@ -192,18 +192,20 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         />
         <ul>
           <li>
-            <strong>Needs your attention</strong> shows hot leads with no agent, new leads the AI has not reached
-            yet, leads flagged for review (for instance leads from connected apps waiting for approval, or possible
-            duplicates), and rows from uploaded files waiting in Import Review. Only the ones with something in
-            them appear.
+            <strong>Needs your attention</strong> shows a phone line that is not connected yet, hot leads with no
+            agent, leads flagged for review (for instance leads from connected apps waiting for approval), and
+            leads waiting for approval in Import Review (from uploaded files, or added by hand). Only the ones
+            with something in them appear, and each one opens the page where you deal with it.
           </li>
           <li>
-            <strong>Speed to lead</strong> is the typical time from a new lead arriving to the AI's first contact,
-            over the last 30 days, with the share reached within one minute.
+            <strong>New leads</strong> counts today and the six days before, and says how that compares with the
+            week before. <strong>Speed to lead</strong> is the typical time from a new lead arriving to the AI's
+            first call or text, over the last 30 days, with the share reached within one minute.
           </li>
           <li>
             Below the tiles you will find AI activity for the last 14 days, your pipeline, AI call results for the
-            last 7 days, lead temperature, where leads came from in the last 30 days, and how full each agent is.
+            last 7 days (a call that reached voicemail counts as Voicemail, not as a conversation), lead
+            temperature, where leads came from in the last 30 days, and how full each agent is.
           </li>
           <li>The Dashboard refreshes itself every minute while it is open.</li>
         </ul>

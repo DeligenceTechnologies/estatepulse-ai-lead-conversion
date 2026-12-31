@@ -8,6 +8,7 @@ import { fullName, leadsSeenOn, seesWholeOffice } from '@/lead/lead-scope';
 import { PERMISSIONS } from '@/role/permissions';
 import { ActivityService } from '@/telnyx/activity.service';
 import { HISTORY_PAGE_SIZE, type CallFiltersQuery, type ConversationsQuery } from './dto/history.query';
+import { CALL_RESULTS, CALL_RESULT_SQL, callResult, type CallResult } from './call-result';
 
 export type CallOutcome =
   | 'ANSWERED'
@@ -182,6 +183,21 @@ export class HistoryService {
     const limit = f.limit ?? HISTORY_PAGE_SIZE;
     const [data, summary] = await Promise.all([this.callRows(auth, f, limit, (page - 1) * limit), this.callSummary(auth, f)]);
     return { data, meta: pageMeta(page, limit, data.length, summary.total), summary };
+  }
+
+  /**
+   * How every call the filters match ended (callResult), counted over all of them, not just a page:
+   * so "how many were answered" does not count voicemail and does not stop at the newest few.
+   */
+  async callResults(auth: AuthContext, f: CallFiltersQuery): Promise<{ total: number; byResult: Record<CallResult, number> }> {
+    const rows = await this.prisma.$queryRaw<{ result: CallResult; n: number }[]>`
+      SELECT ${CALL_RESULT_SQL} AS result, count(*)::int AS n
+        FROM (${this.matchedCalls(auth, f)}) m
+        JOIN calls c ON c.id = m.id
+       GROUP BY 1`;
+    const byResult = Object.fromEntries(CALL_RESULTS.map((r) => [r, 0])) as Record<CallResult, number>;
+    for (const row of rows) byResult[row.result] = row.n;
+    return { total: rows.reduce((sum, row) => sum + row.n, 0), byResult };
   }
 
   async getCall(auth: AuthContext, id: string) {
@@ -383,6 +399,8 @@ export class HistoryService {
       direction: r.direction,
       status: r.status,
       outcome: callOutcome(r, r.lead?.status, isLatest),
+      /** How the call itself ended: voicemail is not a talk, though the outcome above reads "answered". */
+      result: callResult(r),
       durationSeconds: r.durationSeconds,
       recordingUrl: r.recordingUrl,
       hasTranscript: Boolean(r.transcript),

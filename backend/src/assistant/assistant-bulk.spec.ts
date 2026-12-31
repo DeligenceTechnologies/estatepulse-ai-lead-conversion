@@ -238,7 +238,7 @@ describe('approving a bulk card', () => {
     expect(frozen.map((r: any) => [r.leadId, r.position])).toEqual(bulk.leadIds.map((id, i) => [id, i]));
     const refused = make({ ...owner, permissions: ['lead.edit', 'lead.outreach', 'duplicate.merge'] });
     await refused.run();
-    expect(refused.db.assistantAction.create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: 'failed', error: expect.stringContaining('Roles & Permissions') }) });
+    expect(refused.db.assistantAction.create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: 'failed', error: expect.stringContaining('Only an owner can change more than') }) });
     expect(refused.db.assistantActionItem.createMany).not.toHaveBeenCalled();
   });
 });

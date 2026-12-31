@@ -125,7 +125,7 @@ export function useAppNav(): NavGroup[] {
       items: [
         // The home page. Listed only while the assistant can be used; its page sends anyone else to the dashboard.
         ...(assistantReady ? [{ id: 'assistant' as const, label: 'Ask RealtyVA', icon: Sparkles, hint: 'Ask questions about your leads, calls and team in plain English' }] : []),
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Today at a glance: new leads, calls, bookings and conversion' },
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'At a glance: what needs you, new leads, AI calls and texts, hot leads and appointments' },
       ],
     },
     {
@@ -161,8 +161,8 @@ export function useAppNav(): NavGroup[] {
       // The record of every call and message with leads.
       label: 'Data',
       items: [
-        { id: 'calls', label: 'Call History', icon: PhoneCall, hint: 'Calls the AI agent made, with recordings, transcripts and outcomes' },
-        { id: 'conversations', label: 'Chat History', icon: MessageSquare, hint: 'Every SMS and email thread with your leads' },
+        { id: 'calls', label: 'Call History', icon: PhoneCall, hint: 'Calls the AI made, with recordings, transcripts and outcomes' },
+        { id: 'conversations', label: 'Chat History', icon: MessageSquare, hint: 'Every text and email thread with your leads' },
         { id: 'ai_usage', label: 'AI Usage', icon: Gauge, hint: 'Requests and tokens used by Ask RealtyVA' },
       ],
     },
@@ -172,7 +172,7 @@ export function useAppNav(): NavGroup[] {
       // Its members are added from Team Members.
       label: 'Scheduling',
       items: [
-        { id: 'appointments', label: 'Appointments', icon: CalendarCheck, hint: 'Meetings booked with leads, by you or the AI agent' },
+        { id: 'appointments', label: 'Appointments', icon: CalendarCheck, hint: 'Meetings booked with leads, by you or the AI' },
         { id: 'my_availability', label: 'Availability', icon: Clock, hint: 'Your working hours for live call transfers' },
       ],
     },

@@ -210,6 +210,8 @@ async function bootstrap() {
             'Authorization',
             'X-Api-Key',
             'X-Request-Id',
+            // "View as: Agent" in the profile menu (rolesInView): the app sends it on every request while that view is on.
+            'X-View-As',
         ],
     });
 

@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, HttpStatus, Injectable } from '@nestjs/c
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { effectivePermissions } from '@/role/permissions';
+import { VIEW_AS_HEADER, effectivePermissions, rolesInView } from '@/role/permissions';
 import { AuthErrorCode, IS_PUBLIC_KEY, authError } from '../auth.constants';
 import { AuthTokenService } from '../auth-token.service';
 import type { AuthContext } from '../auth.types';
@@ -85,15 +85,18 @@ export class JwtAuthGuard implements CanActivate {
         .catch(() => undefined);
     }
 
+    // "View as: Agent" in the profile menu: an Owner who also takes leads works as an agent for this request.
+    const view = rolesInView(
+      session.user.roles.map(({ role }) => role),
+      request.headers[VIEW_AS_HEADER] === 'agent',
+    );
     request.auth = {
       userId: payload.sub,
       organizationId: payload.orgId,
       sessionId: payload.sid,
-      roleIds: session.user.roles.map(({ role }) => role.id),
-      permissions: effectivePermissions(
-        session.user.roles.map(({ role }) => role),
-        session.user.extraPermissions,
-      ),
+      roleIds: view.roles.map((role) => role.id),
+      permissions: effectivePermissions(view.roles, session.user.extraPermissions),
+      ...(view.viewAs ? { viewAs: view.viewAs } : {}),
     };
     return true;
   }

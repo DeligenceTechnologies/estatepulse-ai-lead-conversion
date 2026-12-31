@@ -19,7 +19,8 @@ describe('what the user is told when the AI service refuses', () => {
   it('OpenAI: no credit left is said plainly, since waiting will not fix it', () => {
     const e = new OpenAI.RateLimitError(429, { message: 'You exceeded your current quota', code: 'insufficient_quota' }, 'You exceeded your current quota', headers);
     expect(openai.describe(e)).toEqual(OUT_OF_CREDIT);
-    expect(OUT_OF_CREDIT.message).toMatch(/run out of credit.*owner/);
+    expect(OUT_OF_CREDIT.message).toMatch(/on our side/);
+    expect(OUT_OF_CREDIT.message).not.toMatch(/owner|top it up/);
   });
 
   it('OpenAI: a server error or a dropped connection is "unavailable"', () => {

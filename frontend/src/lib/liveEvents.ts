@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { endSessionIfUnauthenticated, getFreshToken } from './api';
+import { endSessionIfUnauthenticated, getFreshToken, viewHeaders } from './api';
 
 /**
  * The push side of the live screens: a stream that says "something changed",
@@ -73,7 +73,7 @@ export async function pump(
   if (!token) throw new Error('not signed in');
 
   const res = await fetch(`${BASE}/v1/events`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+    headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream', ...viewHeaders() },
     signal,
   });
 

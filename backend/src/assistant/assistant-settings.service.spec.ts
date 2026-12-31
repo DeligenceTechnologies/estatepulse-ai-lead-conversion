@@ -84,4 +84,14 @@ describe('monthly budget', () => {
   it("stops new questions once the office's limit is used", async () => {
     await expect(usage(20_000_000, 2).assertWithinBudget(ORG)).rejects.toMatchObject({ code: 'ASSISTANT_BUDGET_EXCEEDED' });
   });
+
+  it('tells the user the next step that will actually help', async () => {
+    // The office set a limit below its allowance: an owner can raise it.
+    await expect(usage(20_000_000, 2).assertWithinBudget(ORG)).rejects.toThrow(/an owner can raise the monthly limit in Settings > Ask RealtyVA/);
+    // The allowance itself is used up: raising the office's limit would change nothing.
+    const err = await usage(2_000_000, null).assertWithinBudget(ORG).catch((e: Error) => e.message);
+    expect(err).toMatch(/connect the office's own AI key/);
+    expect(err).not.toMatch(/raise the monthly limit/);
+    await expect(usage(2_000_000, 50).assertWithinBudget(ORG)).rejects.toThrow(/connect the office's own AI key/);
+  });
 });

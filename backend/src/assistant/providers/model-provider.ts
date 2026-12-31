@@ -90,6 +90,6 @@ export const BUSY = { code: 'ASSISTANT_BUSY', message: 'The assistant is busy ri
 /** The AI account has run out of credit or hit its spending cap: waiting does not help, someone has to top it up. */
 export const OUT_OF_CREDIT = {
   code: 'ASSISTANT_OUT_OF_CREDIT',
-  message: "The assistant can't answer right now because its AI account has run out of credit. Ask an owner to top it up, then try again.",
+  message: "Ask RealtyVA can't answer right now. This is on our side, not yours; please try again later or contact support.",
 };
 export const UNAVAILABLE = { code: 'ASSISTANT_UNAVAILABLE', message: 'The assistant is unavailable right now. Try again shortly.' };

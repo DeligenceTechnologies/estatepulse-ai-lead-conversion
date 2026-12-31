@@ -96,7 +96,7 @@ describe('SmsService.sendSms', () => {
       expect(sent.text).toBe('Hi Ana, thanks for reaching out to Skyline Realty!\nReply STOP to opt out.');
       expect(s.sentText()).toBe(sent.text);
       expect(s.prisma.message.count).toHaveBeenCalledWith({
-        where: { orgId: 'org-1', direction: 'outbound', channel: 'sms', deliveryStatus: { not: 'failed' }, lead: { orgId: 'org-1', normalizedPhone: US } },
+        where: { orgId: 'org-1', direction: 'outbound', channel: 'sms', deliveryStatus: { in: ['sent', 'delivered'] }, lead: { orgId: 'org-1', normalizedPhone: US } },
       });
     });
 

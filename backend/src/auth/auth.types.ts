@@ -18,6 +18,8 @@ export interface AuthContext {
   sessionId: string;
   roleIds: string[];
   permissions: string[];
+  /** Set when an Owner who also takes leads asked to see the app as an agent (rolesInView): roleIds and permissions are then the agent's. */
+  viewAs?: 'agent';
 }
 
 export interface SessionMeta {

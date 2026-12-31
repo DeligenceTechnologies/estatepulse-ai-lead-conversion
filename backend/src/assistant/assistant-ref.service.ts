@@ -19,7 +19,7 @@ const NOT_FOUND: Record<RefKind, string> = {
   meeting: 'is not a meeting from this chat that this user can see. Find it with meeting_list first.',
   sequence: 'is not a sequence from this chat. Look it up with sequence_list first.',
   slot: 'is not a time offered in this chat. Get open times with meeting_slots first.',
-  crm_contact: 'is not a CRM contact from this chat that this user can see. Find it with crm_contact_search first.',
+  crm_contact: 'is not a CRM contact from this chat that this user can see. Look the record up again first.',
   email: 'is not an email from this chat in a mailbox this user can use. Find it with email_search first.',
 };
 

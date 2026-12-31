@@ -370,6 +370,21 @@ export function withBasePermissions(permissions: readonly string[]): Permission[
   return GRANTABLE_PERMISSIONS.filter((p) => wanted.has(p));
 }
 
+/** The request header a browser sends to see the app as an agent (`agent`). Listed in the CORS allowedHeaders (server.ts). */
+export const VIEW_AS_HEADER = 'x-view-as';
+
+/**
+ * The roles that count for one request. An Owner who also holds another role (an owner who takes
+ * leads, "Assign leads to me") may ask to see the app as that role alone: the Owner role is then left
+ * out, so they get exactly what an agent gets, their own leads only. It can only take access away:
+ * anyone who does not hold both gets their roles back as they are, whatever they asked for.
+ */
+export function rolesInView<R extends { isSystem: boolean }>(roles: readonly R[], asAgent: boolean): { roles: R[]; viewAs: 'agent' | null; canSwitchView: boolean } {
+  const others = roles.filter((role) => !role.isSystem);
+  const canSwitchView = others.length > 0 && others.length < roles.length;
+  return asAgent && canSwitchView ? { roles: others, viewAs: 'agent', canSwitchView } : { roles: [...roles], viewAs: null, canSwitchView };
+}
+
 /**
  * What a member may do: what every member has, what their roles give, and what was given to them alone
  * (`extra`, Team › Edit › Access); the system (Owner) role grants all, the Owner-only permissions
