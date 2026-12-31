@@ -82,15 +82,16 @@ const Note: React.FC<{ children: React.ReactNode }> = ({ children }) => (
  * Availability: one's own working hours and where one stands on the office's calendar.
  *
  * Two different things, said plainly on the page so nobody mixes them up:
- *  - Working hours are saved in RealtyVA (here, or by the office in Team › Edit). The calendar never
- *    changes them. Live transfers ring someone only inside these hours.
+ *  - Working hours: live transfers ring someone only inside them. A member made in RealtyVA has hours
+ *    that are changed here (with availability.edit) or by the office in Team › Edit. A member brought in
+ *    from Calendly or Cal.com has that calendar's hours: shown here, changed by nobody in RealtyVA.
  *  - Meetings are booked from the office's Calendly or Cal.com, using the hours set there.
  * Scheduling belongs to the organization (Settings › Calendar), so this page only reports on it.
  */
 export const AgentAvailability: React.FC = () => {
   const { isOwner, can } = useAuth();
   // Without availability.edit the hours are shown, not edited: the office sets them (Team › Edit).
-  const canEdit = can('availability.edit');
+  const mayEdit = can('availability.edit');
   const [status, setStatus] = useState<CalendarStatus | null>(null);
   const [availability, setAvailability] = useState<Availability | null>(null);
   const [days, setDays] = useState<AvailabilityDay[]>([]);
@@ -152,6 +153,18 @@ export const AgentAvailability: React.FC = () => {
   const dirty =
     availability !== null && JSON.stringify(days) !== JSON.stringify(availability.days);
   const invalidDay = days.find((d) => d.endTime <= d.startTime);
+  // Hours that came from a calendar are shown, never edited here; the server refuses the save too.
+  const fromCalendar = availability !== null && availability.editable === false;
+  const hoursFrom = PROVIDER_LABEL[availability?.source ?? ''] ?? 'your calendar';
+  const canEdit = mayEdit && !fromCalendar;
+  const zone = availability?.timezone ? ` (${availability.timezone.replace(/_/g, ' ')})` : '';
+  const whoChanges = fromCalendar
+    ? `They come from ${hoursFrom} and cannot be changed in RealtyVA.`
+    : canEdit
+      ? 'Change them here any time.'
+      : isOwner
+        ? 'Change them in Team › Edit.'
+        : 'Only your office can change them. Ask your owner.';
   // No provider name while nothing is connected: naming one would be a guess.
   const providerLabel = status?.provider ? PROVIDER_LABEL[status.provider] : 'Calendar';
 
@@ -168,7 +181,7 @@ export const AgentAvailability: React.FC = () => {
   const heading = (
     <div>
       <h2 className="text-xl font-bold text-white tracking-tight">Availability</h2>
-      <p className="text-xs text-slate-400">Your working hours and your place on the office calendar.</p>
+      <p className="text-xs text-slate-400">When you take live transfers, and where meetings with you are booked.</p>
     </div>
   );
 
@@ -196,15 +209,13 @@ export const AgentAvailability: React.FC = () => {
           className="lg:col-span-3"
           aside={
             <>
-              <Pill tone="green">Saved in RealtyVA</Pill>
+              {fromCalendar ? <Pill tone="slate">From {hoursFrom}</Pill> : <Pill tone="green">Saved in RealtyVA</Pill>}
               {!canEdit && <Pill tone="slate">View only</Pill>}
             </>
           }
         >
           <Note>
-            Live transfers ring you only inside these hours
-            {availability?.timezone ? <> ({availability.timezone.replace(/_/g, ' ')})</> : null}. Your calendar does not change them
-            {canEdit ? '.' : isOwner ? '; change them in Team › Edit.' : '; your office sets them in Team › Edit.'}
+            Live transfers ring you only inside these hours{zone}. {whoChanges}
           </Note>
 
           <ul className="divide-y divide-slate-800/80 border border-slate-800/80 rounded-xl overflow-hidden">
@@ -275,17 +286,17 @@ export const AgentAvailability: React.FC = () => {
             <Note>
               {isOwner
                 ? 'No calendar is connected. Connect Calendly or Cal.com in Settings › Calendar to take bookings.'
-                : 'Your office has not connected a calendar yet.'}
+                : 'Your office has not connected a calendar yet. Ask your owner.'}
             </Note>
           ) : !linked ? (
             <Note>
               {isOwner
-                ? `You are not matched to a ${providerLabel} member. Use the same email in ${providerLabel}, then press Sync now in Settings › Calendar.`
+                ? `You are not linked to ${providerLabel}. Use this account's email in ${providerLabel}, then press Sync now in Settings › Calendar.`
                 : `You are not on the office's ${providerLabel} yet. Ask your owner to invite this account's email.`}
             </Note>
           ) : (
             <>
-              <Note>Meetings are booked from your {providerLabel} hours, set in {providerLabel} itself.</Note>
+              <Note>Meetings are booked in your {providerLabel} hours. Change those in {providerLabel}, not here.</Note>
               <dl className="text-xs divide-y divide-slate-800/80 border border-slate-800/80 rounded-xl overflow-hidden">
                 <div className="flex justify-between gap-3 px-3 py-2 bg-slate-950/60">
                   <dt className="text-slate-500">Last synced</dt>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Pencil, ShieldCheck, Trash2 } from 'lucide-react';
+import { Eye, Pencil, Send, ShieldCheck, Trash2, UserCheck, UserX } from 'lucide-react';
 import { displayName, initialsFor } from '../../context/AuthContext';
 import type { TeamMember, UserStatus } from '../../utils/usersApi';
 import { DAY_SHORT } from '../../utils/workingHours';
@@ -210,16 +210,26 @@ const stop = (fn: () => void) => (e: React.MouseEvent) => {
   fn();
 };
 
-/** View, Edit and Delete — the last thing in every row and card. */
+/** View, Edit, Deactivate / Reactivate and Delete — the last thing in every row and card. */
 export const MemberActions: React.FC<{
   name: string;
+  /** Whether they can sign in: decides between Deactivate and Reactivate. */
+  active: boolean;
   canEdit: boolean;
+  /** Switching them off or on; never offered on one's own row. */
+  canSwitch: boolean;
+  /** They have not set up their account yet, and the caller may send the invite again. */
+  canInvite: boolean;
   canDelete: boolean;
   deleting: boolean;
+  /** The invite is being sent. */
+  inviting: boolean;
   onView: () => void;
   onEdit: () => void;
+  onSwitch: () => void;
+  onInvite: () => void;
   onDelete: () => void;
-}> = ({ name, canEdit, canDelete, deleting, onView, onEdit, onDelete }) => (
+}> = ({ name, active, canEdit, canSwitch, canInvite, canDelete, deleting, inviting, onView, onEdit, onSwitch, onInvite, onDelete }) => (
   <div className="flex items-center justify-end gap-1" onKeyDown={(e) => e.stopPropagation()}>
     <IconButton
       size="sm"
@@ -238,6 +248,29 @@ export const MemberActions: React.FC<{
         aria-label={`Edit ${name}`}
         className="hover:text-emerald-300! hover:bg-emerald-500/10!"
         icon={<Pencil />}
+      />
+    )}
+    {canInvite && (
+      <IconButton
+        size="sm"
+        onClick={stop(onInvite)}
+        loading={inviting}
+        disabled={deleting}
+        title="Resend invite"
+        aria-label={`Resend the invite to ${name}`}
+        className="hover:text-sky-300! hover:bg-sky-500/10!"
+        icon={<Send />}
+      />
+    )}
+    {canSwitch && (
+      <IconButton
+        size="sm"
+        onClick={stop(onSwitch)}
+        disabled={deleting}
+        title={active ? 'Deactivate' : 'Reactivate'}
+        aria-label={`${active ? 'Deactivate' : 'Reactivate'} ${name}`}
+        className={active ? 'hover:text-amber-300! hover:bg-amber-500/10!' : 'hover:text-emerald-300! hover:bg-emerald-500/10!'}
+        icon={active ? <UserX /> : <UserCheck />}
       />
     )}
     {canDelete && (

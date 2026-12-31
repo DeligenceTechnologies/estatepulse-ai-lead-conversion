@@ -11,6 +11,7 @@ import { RequirePermissions } from '@/role/decorators/require-permissions.decora
 import { PERMISSIONS } from '@/role/permissions';
 import { isLeadTakerRole } from '@/lead/lead-scope';
 import { ChatTakeoverService } from '@/telnyx/sms/chat-takeover.service';
+import { assertHoursEditable, hoursEditable } from '@/user/member-contact';
 import { PutAvailabilityDto } from './dto/availability.dto';
 import { SendChatMessageDto } from './dto/chat-message.dto';
 
@@ -121,20 +122,23 @@ export class AgentController {
   async availability(@CurrentAuth() auth: AuthContext) {
     const user = await this.prisma.user.findFirstOrThrow({
       where: { id: auth.userId, orgId: auth.organizationId },
-      select: { timezone: true, workingHours: true },
+      select: { timezone: true, workingHours: true, source: true },
     });
-    return { timezone: user.timezone, days: readWeek(user.workingHours) };
+    return { timezone: user.timezone, days: readWeek(user.workingHours), source: user.source, editable: hoursEditable(user.source) };
   }
 
+  /** Only for a member made in RealtyVA: hours that came from a calendar are not changed here, by anyone. */
   @Put('me/availability')
   @RequirePermissions(PERMISSIONS.AVAILABILITY_EDIT)
   async saveAvailability(@CurrentAuth() auth: AuthContext, @Body() body: PutAvailabilityDto) {
+    const me = await this.prisma.user.findFirstOrThrow({ where: { id: auth.userId, orgId: auth.organizationId }, select: { source: true } });
+    assertHoursEditable(me.source);
     const user = await this.prisma.user.update({
       where: { id: auth.userId },
       data: { workingHours: toWorkingHoursJson(body.days) },
-      select: { timezone: true, workingHours: true },
+      select: { timezone: true, workingHours: true, source: true },
     });
-    return { timezone: user.timezone, days: readWeek(user.workingHours) };
+    return { timezone: user.timezone, days: readWeek(user.workingHours), source: user.source, editable: hoursEditable(user.source) };
   }
 
   @Get('me/calendar')

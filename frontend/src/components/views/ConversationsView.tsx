@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Ban, Bot, Loader2, Search, UserRound } from 'lucide-react';
+import { AlertTriangle, Ban, Bot, Loader2, MessageSquare, MessagesSquare, Search, SearchX, UserRound, Users } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import { friendly, messageFor } from '../../lib/api';
@@ -21,6 +21,9 @@ import { MessageThread } from '../conversations/MessageThread';
 import { PageLoader } from '../common/PageLoader';
 import { ChatComposer } from '../conversations/ChatComposer';
 import { Button } from '../common/Button';
+import { EmptyState, type EmptyStatePoint } from '../common/EmptyState';
+import { useApp } from '../../context/AppContext';
+import { canOpenView } from '../../lib/access';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
 /** Threads per page of the list. */
@@ -44,7 +47,8 @@ const TEMP_STYLES: Record<string, string> = {
 };
 
 export const ConversationsView: React.FC = () => {
-  const { user, can } = useAuth();
+  const { user, can, access } = useAuth();
+  const { setActiveView } = useApp();
   const wholeOffice = can('conversation.view_all') || can('lead.view_all');
   const [params] = useSearchParams();
   const [q, setQ] = useState('');
@@ -105,6 +109,18 @@ export const ConversationsView: React.FC = () => {
     ),
   );
 
+  /** Loaded, and nothing came back. */
+  const empty = threadsQuery.data !== null && threads.length === 0;
+  /** No thread at all (not a search that matched none): the page explains itself. */
+  const noThreads = empty && !search;
+  const emptyPoints: EmptyStatePoint[] = [
+    { icon: <MessagesSquare />, title: 'Every message', text: 'What was sent, what the lead replied, and when.' },
+    ...(can('conversation.takeover')
+      ? [{ icon: <UserRound />, title: 'Take over', text: 'On a lead assigned to you, take the chat over from the AI and text them yourself.' }]
+      : []),
+    { icon: <Ban />, title: 'Opt-outs', text: 'A lead who asks to stop is marked, and nothing more is sent to them.' },
+  ];
+
   const current = threads.find((t) => t.id === selectedId) ?? null;
   // Only the person the lead is assigned to may take its chat over (the server checks the same).
   const canTakeOver = Boolean(current && user && can('conversation.takeover') && current.assignedToId === user.id);
@@ -151,7 +167,7 @@ export const ConversationsView: React.FC = () => {
     <div className="p-6 space-y-6 max-w-7xl mx-auto text-slate-100">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-white tracking-tight">Conversations</h2>
+          <h2 className="text-xl font-bold text-white tracking-tight">Chat History</h2>
           <p className="text-xs text-slate-400">
             {wholeOffice
               ? 'Every SMS thread — what we sent, what came back, and who asked us to stop.'
@@ -167,9 +183,27 @@ export const ConversationsView: React.FC = () => {
         </div>
       )}
 
+      {noThreads ? (
+        <EmptyState
+          icon={<MessageSquare />}
+          title="No text conversations yet"
+          points={emptyPoints}
+          action={
+            canOpenView('leads', access) && (
+              <Button variant="secondary" onClick={() => setActiveView('leads')} icon={<Users />}>
+                Go to Leads
+              </Button>
+            )
+          }
+        >
+          {wholeOffice
+            ? 'When the AI texts a lead, or a lead texts your office, the thread shows up here.'
+            : 'Text threads of the leads assigned to you show up here, including what the AI said before the lead came to you.'}
+        </EmptyState>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Threads */}
-        <div className="lg:col-span-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl">
+        <div className={`${empty ? 'lg:col-span-12' : 'lg:col-span-4'} bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl`}>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
@@ -193,7 +227,18 @@ export const ConversationsView: React.FC = () => {
               (threadsQuery.data === null ? (
                 <PageLoader size="sm" label="Loading conversations" />
               ) : (
-                <div className="text-xs text-slate-500 py-8 text-center">{search ? 'No threads match.' : 'No SMS threads yet.'}</div>
+                <EmptyState
+                  variant="inline"
+                  icon={<SearchX />}
+                  title={`No conversations match "${search}"`}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={() => setQ('')}>
+                      Clear search
+                    </Button>
+                  }
+                >
+                  Check the spelling, or search by the lead's phone number instead.
+                </EmptyState>
               ))
             )}
 
@@ -353,11 +398,11 @@ export const ConversationsView: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="lg:col-span-8 flex items-center justify-center p-12 text-xs text-slate-500">
-            {failed ? '' : 'Select a conversation.'}
-          </div>
+          // Nothing matched: the list takes the full width and says so; there is no thread to open.
+          !empty && <div className="lg:col-span-8" />
         )}
       </div>
+      )}
       {askingTakeover && (
         <TakeoverConfirm
           leadId={askingTakeover}

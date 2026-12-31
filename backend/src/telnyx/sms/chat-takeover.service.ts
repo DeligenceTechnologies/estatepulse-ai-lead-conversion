@@ -185,6 +185,41 @@ export class ChatTakeoverService {
   }
 
   /**
+   * Every chat this member took over goes back to the AI: when they are deactivated or deleted nobody
+   * could answer those leads (they cannot, and the AI was told not to). Automated outreach stays
+   * stopped, as on any hand-back. One lead failing never stops the rest. Returns how many were released.
+   */
+  async releaseHeldBy(orgId: string, userId: string, reason: string): Promise<number> {
+    const held = await this.prisma.lead.findMany({ where: { orgId, takenOverById: userId }, select: { id: true } });
+    let count = 0;
+    for (const { id: leadId } of held) {
+      try {
+        const released = await this.prisma.$transaction(async (tx) => {
+          const [lead] = await tx.$queryRaw<LockedLead[]>`
+            SELECT phone, dnc_status, taken_over_by_id, taken_over_at FROM leads
+             WHERE id = ${leadId}::uuid AND organization_id = ${orgId}::uuid
+             FOR UPDATE`;
+          // Handed back or reassigned while we waited for the row.
+          if (!lead || lead.taken_over_by_id !== userId) return null;
+          await tx.lead.update({ where: { id: leadId }, data: { takenOverById: null, takenOverAt: null } });
+          await this.log(tx, orgId, leadId, { type: 'system' }, 'chat_handed_back', reason, { agentId: userId });
+          return lead;
+        }, TX_OPTIONS);
+        if (!released) continue;
+        count += 1;
+        this.changed(orgId, leadId);
+        // Telnyx holds its own off switch for this chat. Best effort, as after a reassignment: the release stands either way.
+        await this.conversations.pauseAi(orgId, released.phone, false).catch((error) => {
+          this.logger.error(`lead ${leadId}: restarting the AI after its agent left: ${(error as Error).message}`);
+        });
+      } catch (error) {
+        this.logger.error(`lead ${leadId}: handing the chat back to the AI: ${(error as Error).message}`);
+      }
+    }
+    return count;
+  }
+
+  /**
    * The agent's text to the lead, only while they hold the chat. `id` comes
    * from the browser, so a retried or double-clicked send returns the first one
    * instead of texting twice. It also goes into the AI's copy of the chat,

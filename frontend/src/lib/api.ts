@@ -204,8 +204,8 @@ const MESSAGES: Record<ErrorCode, string> = {
   BAD_REQUEST: 'That request could not be completed.',
   INVALID_CREDENTIALS: 'That email and password combination is not correct.',
   LOGIN_LOCKED: 'Too many wrong passwords for this account. Try again in 15 minutes, or use Forgot password to set a new one.',
-  // Only RealtyVA staff switch an account off (a suspension), and the people affected are emailed why.
-  ACCOUNT_INACTIVE: 'This account has been suspended. Check your email for details, or contact RealtyVA.',
+  // Switched off by the member's own office (Team › Deactivate) or by RealtyVA staff (a suspension, emailed why).
+  ACCOUNT_INACTIVE: 'This account is turned off. Ask your office owner to reactivate it, or check your email for a message from RealtyVA.',
   UNAUTHENTICATED: 'Please sign in to continue.',
   TOKEN_EXPIRED: 'Your session has expired. Please sign in again.',
   SESSION_EXPIRED: 'Your session has expired. Please sign in again.',

@@ -112,6 +112,7 @@ describe('the routes that work without access', () => {
         "telnyx @Post('numbers/unassign')",
         'trial ALL',
         "user @Delete(':id')",
+        "user @Post(':id/deactivate')",
       ].sort(),
     );
   });

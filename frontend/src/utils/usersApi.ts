@@ -55,12 +55,16 @@ export interface TeamMember {
    */
   activeLeads?: number;
   lastLoginAt: string | null;
+  /** When they last chose a password; null until they first do (through the invite link). */
+  passwordChangedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   /** Every role the member holds, in the order they were given. */
   roles: RoleSummary[];
   /** Permissions given to this member alone, on top of their roles (Team › Edit › Access). */
   extraPermissions?: string[];
+  /** Inactive because RealtyVA staff suspended them: the office cannot reactivate them itself. Sent by the list only. */
+  suspendedByStaff?: boolean;
 }
 
 export interface Role extends RoleSummary {
@@ -85,7 +89,7 @@ export interface Paginated<T> {
 }
 
 /**
- * What GET /user accepts: search matches first name, last name and email; the
+ * What GET /user accepts: search matches name, email and phone (every word must be found); the
  * filters are status and role; the only sort is by join date (createdAt).
  */
 export interface ListMembersParams {
@@ -133,8 +137,8 @@ export interface NewMemberInput {
   firstName: string;
   lastName: string;
   email: string;
-  /** Required, with its country code. */
-  phone: string;
+  /** Optional, with its country code. Without one they cannot take live transfers. */
+  phone?: string | null;
   /** IANA time zone; the server defaults to America/New_York when omitted. */
   timezone?: string;
   /** 0-1000; the server defaults to 25 when omitted. */
@@ -168,6 +172,17 @@ export interface CreatedMember extends TeamMember {
 export const createMember = (input: NewMemberInput): Promise<CreatedMember> =>
   apiFetch<CreatedMember>('/user', { method: 'POST', body: input, auth: true });
 
+/**
+ * Added but not in yet: they never signed in and never chose a password, so the invite email is still
+ * their only way in. The server applies the same test before it sends another.
+ */
+export const invitePending = (member: Pick<TeamMember, 'status' | 'lastLoginAt' | 'passwordChangedAt'>): boolean =>
+  member.status === 'active' && !member.lastLoginAt && !member.passwordChangedAt;
+
+/** The welcome email again, with a new link; the links sent before stop working. */
+export const resendInvite = (id: string): Promise<CredentialsEmail> =>
+  apiFetch<CredentialsEmail>(`/user/${id}/invite`, { method: 'POST', auth: true });
+
 /** Only the keys sent are changed. `password` sets a new one (an admin reset). */
 export type MemberUpdate = Partial<Omit<NewMemberInput, 'orgId'>> & {
   password?: string;
@@ -177,6 +192,39 @@ export type MemberUpdate = Partial<Omit<NewMemberInput, 'orgId'>> & {
 
 export const updateMember = (id: string, input: MemberUpdate): Promise<TeamMember> =>
   apiFetch<TeamMember>(`/user/${id}`, { method: 'PATCH', body: input, auth: true });
+
+/** What a member holds that deleting them leaves without a person (GET /user/:id/removal). */
+export interface RemovalImpact {
+  /** Every lead assigned to them. */
+  leads: number;
+  /** Those still being worked. */
+  openLeads: number;
+  /** Text chats they took over from the AI. */
+  takenOverChats: number;
+  /** Meetings they host that have not started and are not canceled. */
+  upcomingMeetings: number;
+}
+
+/** Refused exactly as the delete would be (not an Owner, the last Owner), and changes nothing. */
+export const getRemovalImpact = (id: string): Promise<RemovalImpact> =>
+  apiFetch<RemovalImpact>(`/user/${id}/removal`, { auth: true });
+
+/** What deactivating a member leaves waiting (GET /user/:id/deactivation). */
+export interface DeactivationImpact extends RemovalImpact {
+  /** "Calendly" or "Cal.com" when the connected calendar can still book meetings with them; null otherwise. */
+  calendar: string | null;
+}
+
+/** Refused exactly as the deactivation would be, and changes nothing. */
+export const getDeactivationImpact = (id: string): Promise<DeactivationImpact> =>
+  apiFetch<DeactivationImpact>(`/user/${id}/deactivation`, { auth: true });
+
+/** They cannot sign in and get no new leads or transfers; everything of theirs stays in their name. */
+export const deactivateMember = (id: string): Promise<{ id: string; status: 'inactive'; releasedChats: number }> =>
+  apiFetch(`/user/${id}/deactivate`, { method: 'POST', auth: true });
+
+export const reactivateMember = (id: string): Promise<{ id: string; status: 'active' }> =>
+  apiFetch(`/user/${id}/reactivate`, { method: 'POST', auth: true });
 
 export const deleteMember = (id: string): Promise<TeamMember> =>
   apiFetch<TeamMember>(`/user/${id}`, { method: 'DELETE', auth: true });

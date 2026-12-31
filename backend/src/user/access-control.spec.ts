@@ -160,6 +160,22 @@ describe('a member with a custom role cannot take over the organization', () => 
       const { service } = users();
       await expect(service.remove('u-reader', ORG, manager)).rejects.toThrow('WROTE');
     });
+
+    it('says what deleting a member leaves behind, and writes nothing', async () => {
+      const { service, prisma } = users();
+      const lead = { count: vi.fn(async ({ where }: any) => (where.takenOverById ? 2 : where.status ? 5 : 9)) };
+      const calendarMeeting = { count: vi.fn(async () => 1) };
+      Object.assign(prisma, { lead, calendarMeeting });
+      await expect(service.removalImpact('u-reader', ORG, manager)).resolves.toEqual({ leads: 9, openLeads: 5, takenOverChats: 2, upcomingMeetings: 1 });
+      // Only this organization's leads, and never one merged into another.
+      for (const [{ where }] of lead.count.mock.calls) expect(where).toMatchObject({ orgId: ORG, mergedIntoId: null });
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+    });
+
+    it('refuses the preview exactly as it refuses the delete', async () => {
+      const { service } = users();
+      await expect(service.removalImpact('u-owner', ORG, manager)).rejects.toThrow(/Only an Owner can change or remove an Owner/);
+    });
   });
 
   describe('roles', () => {
