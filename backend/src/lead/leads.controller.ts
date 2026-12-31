@@ -26,7 +26,7 @@ import { LeadReviewService } from './lead-review.service';
 import { LeadTimezoneService } from './lead-timezone.service';
 import { NOT_CALLED_YET, OUTSIDE_CONSENT_REVIEW, UP_NEXT, canReadAllLeads, fullName, visibleLeads } from './lead-scope';
 import { IN_STRATEGY_STATUSES } from './lead-status';
-import { ManualLeadService } from './manual-lead.service';
+import { type AttachedConsent, ManualLeadService } from './manual-lead.service';
 import { liveReviewReasons } from './review-reasons';
 
 interface OutreachEntry {
@@ -184,12 +184,15 @@ export class LeadsController {
   /** One lead added by hand. Same pipeline as a form submission, without a lead source. */
   @Post()
   @RequirePermissions(PERMISSIONS.LEAD_CREATE)
-  async create(@CurrentAuth() auth: AuthContext, @Body() body: CreateLeadDto): Promise<{ id: string | null; matchedBy: 'phone' | 'email' | null }> {
+  async create(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: CreateLeadDto,
+  ): Promise<{ id: string | null; matchedBy: 'phone' | 'email' | null; consent?: AttachedConsent }> {
     const result = await this.manualLeads.create(auth.organizationId, auth.userId, body);
     // Already another agent's lead: the details went onto it, but the caller learns no more than that.
     if (result.matchedBy && !canReadAllLeads(auth)) {
       const theirs = await this.prisma.lead.count({ where: { id: result.id, ...visibleLeads(auth) } });
-      if (!theirs) return { id: null, matchedBy: result.matchedBy };
+      if (!theirs) return { id: null, matchedBy: result.matchedBy, ...(result.consent ? { consent: result.consent } : {}) };
     }
     return result;
   }

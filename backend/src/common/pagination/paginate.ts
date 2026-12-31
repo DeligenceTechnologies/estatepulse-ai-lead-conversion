@@ -40,6 +40,20 @@ function validateQueryParams(
   return errors;
 }
 
+/**
+ * The search box's match, case ignored. Each word has to be found in one of the fields, not
+ * necessarily the same one, so a full name ("lily butler") finds the lead whose first name is
+ * Lily and last name Butler; matching the whole text against each field alone found nothing.
+ */
+export function searchWhere(search: string, searchFields: readonly string[]): Record<string, unknown> {
+  const words = search.trim().split(/\s+/).filter(Boolean);
+  const anyField = (word: string) => ({
+    OR: searchFields.map((field) => nest(field, { contains: word, mode: 'insensitive' })),
+  });
+  // The whole text too, so "+91 98765 43210" still finds the phone stored exactly so.
+  return words.length > 1 ? { OR: [anyField(search.trim()), { AND: words.map(anyField) }] } : anyField(search.trim());
+}
+
 function buildWhere<W extends object>(
     baseWhere: W,
     filterConditions: Record<string, unknown>[],
@@ -54,14 +68,7 @@ function buildWhere<W extends object>(
   ];
 
   if (search && searchFields.length > 0) {
-    conditions.push({
-      OR: searchFields.map((field) =>
-          nest(field, {
-            contains: search,
-            mode: 'insensitive',
-          }),
-      ),
-    });
+    conditions.push(searchWhere(search, searchFields));
   }
 
   if (softDeleteField) {

@@ -379,7 +379,11 @@ export const leadsApi = {
   /** Owner-only. One lead typed in by hand; a phone or an email is required. */
   create: (input: NewLeadInput) =>
     // id is null when the match is a lead the caller cannot see (another agent's).
-    request<{ id: string | null; matchedBy: 'phone' | 'email' | null }>('/v1/leads', { method: 'POST', body: JSON.stringify(input) }),
+    // consent: on a match with the box ticked, recorded on that lead now, or withdrawn (the person opted out; not overridden).
+    request<{ id: string | null; matchedBy: 'phone' | 'email' | null; consent?: 'recorded' | 'withdrawn' }>('/v1/leads', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   /** One lead, fresh: what the edit form starts from. Needs lead.update; an assigned-only agent sees their own. */
   get: (leadId: string) => request<LiveLead>(`/v1/leads/${leadId}`),
   /** Corrects the lead's own details. Status, consent, DNC, assignment and time zone have their own routes. Needs lead.update. */

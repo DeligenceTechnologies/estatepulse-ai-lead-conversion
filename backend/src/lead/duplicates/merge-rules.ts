@@ -1,4 +1,5 @@
 import { ConsentStatus, LeadStatus, Prisma } from '@prisma/client';
+import { CONSENT_REVIEW_REASON } from '../consent';
 
 /**
  * Pure rules for folding one record of a person into another: a new submission into the lead it
@@ -147,8 +148,12 @@ export function pickSurvivor(a: SurvivorFacts, b: SurvivorFacts): { survivor: st
   return order > 0 ? { survivor: b.id, merged: a.id } : { survivor: a.id, merged: b.id };
 }
 
-/** revoked beats pending beats granted: a merge never gives consent the person did not give. */
-const CONSENT_RANK: Record<ConsentStatus, number> = { granted: 0, pending: 1, revoked: 2 };
+/**
+ * revoked beats granted beats pending. Both leads are the same person, so consent either of them
+ * gave or withdrew is that person's: a withdrawal always wins, and a missing answer (pending) never
+ * erases consent on record.
+ */
+const CONSENT_RANK: Record<ConsentStatus, number> = { pending: 0, granted: 1, revoked: 2 };
 
 const earlier = (a: Date | null, b: Date | null) => (!a ? b : !b ? a : a < b ? a : b);
 const later = (a: Date | null, b: Date | null) => (!a ? b : !b ? a : a > b ? a : b);
@@ -224,7 +229,13 @@ export function resolveMerge(survivor: MergeLead, merged: MergeLead): Prisma.Lea
   // Both leads' reasons, the "possible duplicate" ones too: the merge settles this pair, but the
   // survivor may still have another open one. The merge answers them after the pairs are settled
   // (answerDuplicateNote), which also keeps a held survivor in review.
-  const reviewReasons = [...new Set([...survivor.reviewReasons, ...merged.reviewReasons])];
+  // The merged lead's own consent hold stays behind with it: the survivor waits for consent review
+  // only if it was already waiting, and no longer once the merge brings consent on record.
+  const awaitingConsent = survivor.reviewReasons.includes(CONSENT_REVIEW_REASON) && consentFrom.consentStatus === ConsentStatus.pending;
+  const reviewReasons = [
+    ...new Set([...survivor.reviewReasons, ...merged.reviewReasons].filter((r) => r !== CONSENT_REVIEW_REASON)),
+    ...(awaitingConsent ? [CONSENT_REVIEW_REASON] : []),
+  ];
   const contact = filled.phone ? { normalizedPhone: merged.normalizedPhone, phoneValid: merged.phoneValid } : {};
   const mail = filled.email ? { normalizedEmail: merged.normalizedEmail, emailValid: merged.emailValid } : {};
   return {

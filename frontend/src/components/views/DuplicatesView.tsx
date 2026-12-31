@@ -296,10 +296,14 @@ export const DuplicatesView: React.FC = () => {
     setTotal(0);
   };
 
+  // The card goes at once, then the list is read again: a merge also closes or re-points the merged lead's
+  // other pairs on the server (B ↔ C becomes A ↔ C), and their stale cards would answer "No such open
+  // duplicate suggestion". The fresh read also shows the kept lead with what the merge filled in.
   const remove = (id: string) => {
     setItems((prev) => prev.filter((p) => p.id !== id));
     setTotal((t) => Math.max(0, t - 1));
     window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
+    void load();
   };
 
   return (

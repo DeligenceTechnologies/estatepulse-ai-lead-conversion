@@ -187,7 +187,7 @@ export class LeadEditService {
     // The zone is worked out from the phone: queued calls and texts are measured against the new one now.
     if (phoneChanged) await this.timezones.wake(leadId);
     // A corrected number, address or name can make it look like (or no longer like) another lead.
-    this.scanner.scanLeadQuietly(orgId, leadId);
+    await this.scanner.scanLeadQuietly(orgId, leadId);
     this.logger.log(`lead edited org=${orgId} lead=${leadId} fields=${fields.join(',')} dnc=${becameDoNotContact}`);
     this.events.publish({ organizationId: orgId, type: 'lead.updated', leadSourceId: null, leadId });
     return { changed, becameDoNotContact };

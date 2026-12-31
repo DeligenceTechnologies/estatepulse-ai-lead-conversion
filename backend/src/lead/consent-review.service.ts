@@ -42,7 +42,8 @@ export class ConsentReviewService {
   ) {}
 
   async list(orgId: string): Promise<{ items: ConsentReviewItem[]; total: number }> {
-    const where: Prisma.LeadWhereInput = { orgId, OR: [AWAITING_CONSENT_REVIEW, { reviewReasons: { has: CONSENT_POLICY_REVIEW } }, { reviewReasons: { has: CASL_CONSENT_REVIEW } }] };
+    // A merged lead lives on in its survivor: only the survivor waits here.
+    const where: Prisma.LeadWhereInput = { orgId, mergedIntoId: null, OR: [AWAITING_CONSENT_REVIEW, { reviewReasons: { has: CONSENT_POLICY_REVIEW } }, { reviewReasons: { has: CASL_CONSENT_REVIEW } }] };
     const [rows, total] = await Promise.all([
       this.prisma.lead.findMany({
         where,

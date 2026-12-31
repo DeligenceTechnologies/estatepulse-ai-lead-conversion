@@ -5,6 +5,7 @@ import { AuditService } from '@/audit/audit.service';
 import type { AuthContext } from '@/auth/auth.types';
 import { AppError, httpError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { searchWhere } from '@/common/pagination/paginate';
 import type { IntegrationEnv } from '@/common/utils/interface';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { consentPolicyOf, consentRequired, type ConsentPolicy } from '@/compliance/outbound-gate';
@@ -248,7 +249,7 @@ export class LeadOutreachStartService {
               ...(f.unassigned ? { assignedToId: null } : {}),
               // The same fields and match as the Leads list's search box (leads.controller searchFields).
               ...(search
-                ? { OR: (['firstName', 'lastName', 'phone', 'email', 'location'] as const).map((field) => ({ [field]: { contains: search, mode: 'insensitive' as const } })) }
+                ? (searchWhere(search, ['firstName', 'lastName', 'phone', 'email', 'location']) as Prisma.LeadWhereInput)
                 : {}),
             },
       ],

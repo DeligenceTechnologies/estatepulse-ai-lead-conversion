@@ -249,16 +249,20 @@ export class DuplicatesController {
   @Get('leads/:leadId/submissions')
   async submissions(@CurrentAuth() auth: AuthContext, @Param('leadId', ParseUUIDPipe) leadId: string) {
     await this.visible(auth, leadId);
-    const rows = await this.prisma.leadSubmission.findMany({
+    const found = await this.prisma.leadSubmission.findMany({
       where: { orgId: auth.organizationId, leadId },
       orderBy: [{ isOriginal: 'desc' }, { submittedAt: 'asc' }],
       include: { leadSource: { select: { id: true, name: true, provider: true } } },
       take: 200,
     });
+    // A merge moves the other lead's original row here too, and undo moves it back, so the flag stays on
+    // both rows. The person first came from the earliest of them; the rest show as later visits, in order.
+    const original = found.find((s) => s.isOriginal);
+    const rows = original ? [original, ...found.filter((s) => s !== original).sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime())] : found;
     return rows.map((s) => ({
       id: s.id,
       channel: s.channel,
-      isOriginal: s.isOriginal,
+      isOriginal: s === original,
       matchedBy: s.matchedBy,
       submittedAt: s.submittedAt,
       source: s.leadSource ? { id: s.leadSource.id, name: s.leadSource.name, provider: s.leadSource.provider } : null,

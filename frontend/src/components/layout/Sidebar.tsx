@@ -29,7 +29,7 @@ import { LEADS_CHANGED_EVENT, leadsApi, upNextCount } from '../../api/client';
 import { consentReviewCount } from '../../utils/consentReviewApi';
 import { duplicateCount } from '../../utils/duplicatesApi';
 import { useSupportUnread } from '../../utils/useSupportUnread';
-import { importReviewEnabled } from '../../utils/fileImportApi';
+import { importReviewEnabled, reviewQueue } from '../../utils/fileImportApi';
 import { outreachSchedulingEnabled } from '../../utils/outreachApi';
 import type { NavGroup, NavItem } from './DashboardSidebar';
 
@@ -59,18 +59,28 @@ export function useAppNav(): NavGroup[] {
   const canImport = can('import.view');
   const [consentOn, setConsentOn] = useState(false);
   const [importsOn, setImportsOn] = useState(false);
+  // What waits there, for the badge: leads awaiting consent, plus uploaded rows waiting for review.
+  const [toReview, setToReview] = useState(0);
   // Import Review is open while file import is switched on (its "Consent needed" tab holds manual leads
   // awaiting consent). With imports off, Consent Review shows while a lead added by hand waits there.
   useEffect(() => {
     if (!canImport) return;
     const check = () =>
-      void Promise.all([importReviewEnabled(), consentReviewCount()]).then(([imports, awaiting]) => {
+      void Promise.all([importReviewEnabled(), consentReviewCount()]).then(async ([imports, awaiting]) => {
+        const waitingRows = imports ? await reviewQueue({ state: 'pending', limit: 1 }).then((p) => p.total ?? 0, () => 0) : 0;
         setImportsOn(imports);
         setConsentOn(awaiting > 0);
+        setToReview(awaiting + waitingRows);
       });
     check();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') check();
+    }, 60_000);
     window.addEventListener(LEADS_CHANGED_EVENT, check);
-    return () => window.removeEventListener(LEADS_CHANGED_EVENT, check);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener(LEADS_CHANGED_EVENT, check);
+    };
   }, [canImport]);
 
   // Outreach lists bulk launches, which exist only while the server has Start now / Schedule on.
@@ -148,9 +158,9 @@ export function useAppNav(): NavGroup[] {
           : []),
         { id: 'followups', label: 'Follow-ups', icon: Repeat, hint: 'Scheduled nurture messages and calls for leads not ready yet' },
         ...(importsOn
-          ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Leads from uploaded files, and leads added by hand, to approve before the AI contacts them' }]
+          ? [{ id: 'import_review' as const, label: 'Import Review', icon: ClipboardCheck, hint: 'Leads from uploaded files, and leads added by hand, to approve before the AI contacts them', badgeTone: 'warning' as const, badge: toReview, badgeTitle: `${toReview} lead${toReview === 1 ? '' : 's'} waiting for review or consent` }]
           : consentOn
-            ? [{ id: 'consent_review' as const, label: 'Consent Review', icon: ClipboardCheck, hint: 'Leads added by hand that need consent before the AI contacts them' }]
+            ? [{ id: 'consent_review' as const, label: 'Consent Review', icon: ClipboardCheck, hint: 'Leads added by hand that need consent before the AI contacts them', badgeTone: 'warning' as const, badge: toReview, badgeTitle: `${toReview} lead${toReview === 1 ? '' : 's'} waiting for consent` }]
             : []),
         ...(canMerge
           ? [{ id: 'duplicates' as const, label: 'Duplicates', icon: Copy, hint: 'Possible duplicate leads to review and merge', badgeTone: 'warning' as const, badge: duplicates, badgeTitle: `${duplicates} possible duplicate${duplicates === 1 ? '' : 's'} to review` }]
@@ -202,3 +212,4 @@ export function useAppNav(): NavGroup[] {
     .map((group) => ({ ...group, items: group.items.filter((item) => !!item.href || canOpenView(item.id as AppView, access)) }))
     .filter((group) => group.items.length > 0);
 }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     

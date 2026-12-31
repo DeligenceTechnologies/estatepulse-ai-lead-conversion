@@ -16,6 +16,19 @@ import { recordConsent } from './consent-records';
 const DNC_REASON = 'This phone or email is on the do-not-contact list from an earlier lead';
 
 /**
+ * What became of the consent box on an entry that matched an existing lead. recorded: the lead had none and
+ * now has it (and left consent review if it was waiting there). withdrawn: the person had asked not to be
+ * contacted, which a ticked box does not undo. Absent when the box was not ticked or the lead already had it.
+ */
+export type AttachedConsent = 'recorded' | 'withdrawn';
+
+export interface ManualLeadResult {
+  id: string;
+  matchedBy: 'phone' | 'email' | null;
+  consent?: AttachedConsent;
+}
+
+/**
  * One lead an owner types in by hand on the Leads screen. It has no lead source and joins the
  * same pipeline as a form submission: status `new`, so the lead watcher enrolls it in the
  * strategy unless paused. Without its consent box ticked it is held, paused, in Import Review
@@ -33,7 +46,7 @@ export class ManualLeadService {
     private readonly scanner: DuplicateScannerService,
   ) {}
 
-  async create(orgId: string, userId: string, input: CreateLeadDto): Promise<{ id: string; matchedBy: 'phone' | 'email' | null }> {
+  async create(orgId: string, userId: string, input: CreateLeadDto): Promise<ManualLeadResult> {
     if (!input.phone && !input.email) {
       throw new AppError('VALIDATION_ERROR', 'Enter a phone number or an email address.');
     }
@@ -148,11 +161,60 @@ export class ManualLeadService {
     });
 
     if (attached) {
+      const consent = input.consent ? await this.consentOnAttach(orgId, userId, result.leadId, input.startOutreach) : undefined;
       this.events.publish({ organizationId: orgId, type: 'lead.updated', leadSourceId: null, leadId: result.leadId });
-      return { id: result.leadId, matchedBy: result.matchedBy };
+      return { id: result.leadId, matchedBy: result.matchedBy, ...(consent ? { consent } : {}) };
     }
-    this.scanner.scanLeadQuietly(orgId, result.leadId);
+    await this.scanner.scanLeadQuietly(orgId, result.leadId);
     this.events.publish({ organizationId: orgId, type: 'lead.created', leadSourceId: null });
     return { id: result.leadId, matchedBy: null };
+  }
+
+  /**
+   * The consent box ticked on an entry that matched a lead already here. The entry itself only fills blanks
+   * (LeadIntakeService), so the consent is recorded on that lead here: like Mark consent given at consent
+   * review, a lead held there for consent leaves it, and outreach starts unless the form said not to or
+   * another hold remains. Consent the lead already has is left as it is; a withdrawal is never overridden.
+   */
+  private async consentOnAttach(orgId: string, userId: string, leadId: string, startOutreach: boolean | undefined): Promise<AttachedConsent | undefined> {
+    return this.prisma.$transaction(async (tx) => {
+      const lead = await tx.lead.findFirst({
+        where: { id: leadId, orgId },
+        select: { consentStatus: true, dncStatus: true, automationPaused: true, reviewReasons: true, normalizedPhone: true },
+      });
+      if (!lead || lead.consentStatus === ConsentStatus.granted) return undefined;
+      if (lead.consentStatus === ConsentStatus.revoked || lead.dncStatus) return 'withdrawn';
+      const now = new Date();
+      const held = lead.reviewReasons.includes(CONSENT_REVIEW_REASON);
+      const reviewReasons = lead.reviewReasons.filter((r) => r !== CONSENT_REVIEW_REASON);
+      await tx.lead.update({
+        where: { id: leadId },
+        data: {
+          consentStatus: ConsentStatus.granted,
+          consentSource: 'manual_entry',
+          consentAt: now,
+          reviewReasons,
+          needsReview: reviewReasons.length > 0,
+          automationPaused: held ? reviewReasons.length > 0 || startOutreach === false : lead.automationPaused,
+        },
+      });
+      await recordConsent(tx, {
+        orgId,
+        leadId,
+        phone: lead.normalizedPhone,
+        channel: 'all',
+        purpose: 'marketing',
+        basis: 'express',
+        source: 'manual_entry',
+        evidence: { how: 'Consent box ticked when the lead was added by hand again', recordedBy: userId },
+        obtainedAt: now,
+        recordedBy: userId,
+      });
+      await this.audit.record(
+        { orgId, actorType: 'user', actorId: userId, action: 'lead.consent_recorded', entityType: 'lead', entityId: leadId, payload: { source: 'manual_entry', leftConsentReview: held } },
+        tx,
+      );
+      return 'recorded' as const;
+    });
   }
 }

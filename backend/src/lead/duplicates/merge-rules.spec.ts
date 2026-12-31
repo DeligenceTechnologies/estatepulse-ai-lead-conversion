@@ -1,5 +1,6 @@
 import { ConsentStatus, LeadStatus, Prisma } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
+import { CONSENT_REVIEW_REASON } from '../consent';
 import { type MergeLead, combineNotes, fillBlanks, mergeAnswers, overwrites, pickSurvivor, resolveMerge, restoreFromSnapshot, snapshotForUndo } from './merge-rules';
 
 const base = (over: Partial<MergeLead>): MergeLead =>
@@ -168,5 +169,26 @@ describe('overwrites', () => {
   });
   it('never erases with a blank cell and ignores a value that only differs in case', () => {
     expect(overwrites({ location: 'Austin', firstName: 'ana' }, { location: '  ', firstName: 'Ana' }, ['location', 'firstName']).values).toEqual({});
+  });
+});
+
+describe('resolveMerge consent', () => {
+  const granted = base({ id: 'g', consentStatus: ConsentStatus.granted, consentSource: 'manual_entry' });
+  const held = base({ id: 'p', consentStatus: ConsentStatus.pending, automationPaused: true, reviewReasons: [CONSENT_REVIEW_REASON] });
+
+  it('keeps the survivor granted, and out of consent review, when the merged lead never gave consent', () => {
+    const out = resolveMerge(granted, held);
+    expect(out).toMatchObject({ consentStatus: ConsentStatus.granted, consentSource: 'manual_entry', reviewReasons: [], needsReview: false });
+  });
+  it('lifts a held survivor out of consent review when the merged lead gave consent', () => {
+    const out = resolveMerge(held, granted);
+    expect(out).toMatchObject({ consentStatus: ConsentStatus.granted, reviewReasons: [], needsReview: false });
+  });
+  it('keeps a survivor that still has no consent in consent review', () => {
+    const out = resolveMerge(held, base({ id: 'q', consentStatus: ConsentStatus.pending, reviewReasons: [CONSENT_REVIEW_REASON] }));
+    expect(out).toMatchObject({ consentStatus: ConsentStatus.pending, reviewReasons: [CONSENT_REVIEW_REASON] });
+  });
+  it('lets a withdrawal win over consent', () => {
+    expect(resolveMerge(granted, base({ id: 'r', consentStatus: ConsentStatus.revoked })).consentStatus).toBe(ConsentStatus.revoked);
   });
 });

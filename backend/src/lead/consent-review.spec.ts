@@ -129,3 +129,60 @@ describe('manual lead consent review', () => {
     expect(items.map((i) => i.kind)).toEqual(['manual', 'policy']);
   });
 });
+
+/** The same person added again by hand, the consent box ticked this time: the entry attaches to the lead already here. */
+describe('manual lead matching an existing lead', () => {
+  const attach = async (existing: Record<string, unknown> | null, input: { consent: boolean; startOutreach: boolean }) => {
+    const updates: any[] = [];
+    const tx = {
+      lead: {
+        findFirst: vi.fn(async () => existing),
+        update: vi.fn(async (args: any) => (updates.push(args.data), {})),
+      },
+      consentRecord: { create: vi.fn(async (_args?: any) => ({})) },
+    };
+    const prisma = {
+      lead: { count: vi.fn(async () => 0) },
+      $transaction: vi.fn(async (run: (t: unknown) => unknown) => run(tx)),
+    };
+    const audit = { record: vi.fn(async () => undefined) };
+    const events = { publish: vi.fn() };
+    const intake = { intake: vi.fn(async () => ({ leadId: 'lead-1', matchedBy: 'phone', conflictWith: [] })) };
+    const result = await new ManualLeadService(prisma as any, audit as any, events as any, intake as any, { scanLeadQuietly: vi.fn() } as any).create(ORG, 'user-1', {
+      firstName: 'Ana',
+      phone: '+15125550188',
+      ...input,
+    } as any);
+    return { result, update: updates[0], records: tx.consentRecord.create.mock.calls.length };
+  };
+  const held = { consentStatus: 'pending', dncStatus: false, automationPaused: true, reviewReasons: [CONSENT_REVIEW_REASON], normalizedPhone: '+15125550188' };
+
+  it('records the consent and lets a lead held for it out of consent review', async () => {
+    const { result, update, records } = await attach(held, { consent: true, startOutreach: true });
+    expect(result).toMatchObject({ id: 'lead-1', matchedBy: 'phone', consent: 'recorded' });
+    expect(update).toMatchObject({ consentStatus: 'granted', consentSource: 'manual_entry', reviewReasons: [], needsReview: false, automationPaused: false });
+    expect(records).toBe(1);
+  });
+
+  it('keeps it paused when the form said not to start outreach, or another hold remains', async () => {
+    expect((await attach(held, { consent: true, startOutreach: false })).update.automationPaused).toBe(true);
+    expect((await attach({ ...held, reviewReasons: [CONSENT_REVIEW_REASON, 'Possible duplicate: x'] }, { consent: true, startOutreach: true })).update).toMatchObject({
+      reviewReasons: ['Possible duplicate: x'],
+      automationPaused: true,
+    });
+  });
+
+  it('never overrides a withdrawal, and says so', async () => {
+    const { result, update, records } = await attach({ ...held, consentStatus: 'revoked', reviewReasons: [] }, { consent: true, startOutreach: true });
+    expect(result.consent).toBe('withdrawn');
+    expect(update).toBeUndefined();
+    expect(records).toBe(0);
+  });
+
+  it('leaves consent alone when the box is not ticked or the lead already has it', async () => {
+    expect((await attach(held, { consent: false, startOutreach: false })).result.consent).toBeUndefined();
+    const already = await attach({ ...held, consentStatus: 'granted', reviewReasons: [] }, { consent: true, startOutreach: true });
+    expect(already.result.consent).toBeUndefined();
+    expect(already.update).toBeUndefined();
+  });
+});

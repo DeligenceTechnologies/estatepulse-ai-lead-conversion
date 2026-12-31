@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { nationalNumber, normalizePhone } from './identity';
+import { canonicalEmail, nationalNumber, normalizePhone } from './identity';
 import { type ScanLead, type ScoredPair, scorePairs } from './pair-scoring';
 import { heartbeat } from '@/common/service/system-telemetry';
 
@@ -45,9 +45,15 @@ export class DuplicateScannerService {
     })();
   }
 
-  /** For bookkeeping that must never fail the work that triggered it. */
-  scanLeadQuietly(orgId: string, leadId: string): void {
-    this.scanLead(orgId, leadId).catch((error) => this.logger.warn(`duplicate scan of lead ${leadId}: ${(error as Error).message}`));
+  /**
+   * For bookkeeping that must never fail the work that triggered it. Awaited by a person's own add or
+   * edit, so the Duplicates count the screen reloads right after already holds the new pair.
+   */
+  scanLeadQuietly(orgId: string, leadId: string): Promise<void> {
+    return this.scanLead(orgId, leadId).then(
+      () => undefined,
+      (error) => this.logger.warn(`duplicate scan of lead ${leadId}: ${(error as Error).message}`),
+    );
   }
 
   /** The suggestions for one lead: everyone sharing a key with it, scored against it. Returns the open pair count. */
@@ -56,13 +62,13 @@ export class DuplicateScannerService {
     if (!lead) return 0;
     const phone = normalizePhone(lead.normalizedPhone) ?? lead.normalizedPhone;
     const national = nationalNumber(phone);
-    const local = lead.normalizedEmail?.split('@')[0]?.split('+')[0];
+    const sameInbox = await this.sameInbox(orgId, leadId, lead.normalizedEmail);
     const or: Prisma.LeadWhereInput[] = [
       ...(lead.normalizedPhone ? [{ normalizedPhone: lead.normalizedPhone }] : []),
       ...(phone && phone !== lead.normalizedPhone ? [{ normalizedPhone: phone }] : []),
       ...(national ? [{ normalizedPhone: { endsWith: national } }] : []),
       ...(lead.normalizedEmail ? [{ normalizedEmail: lead.normalizedEmail }] : []),
-      ...(local ? [{ normalizedEmail: { startsWith: local.replace(/\./g, '').slice(0, 3) } }] : []),
+      ...(sameInbox.length ? [{ id: { in: sameInbox } }] : []),
     ];
     if (!or.length) return 0;
     const near = await this.prisma.lead.findMany({
@@ -73,6 +79,32 @@ export class DuplicateScannerService {
     const pairs = scorePairs([lead, ...near], leadId);
     await this.save(orgId, pairs);
     return pairs.length;
+  }
+
+  /**
+   * Other leads whose email reaches the same inbox (canonicalEmail: "+tag" dropped, and Gmail dots), worked
+   * out in the database the same way, since normalized_email keeps the dots and the tag as typed.
+   */
+  private async sameInbox(orgId: string, leadId: string, normalizedEmail: string | null): Promise<string[]> {
+    const canonical = canonicalEmail(normalizedEmail);
+    if (!canonical) return [];
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM (
+        SELECT id,
+               split_part(split_part(normalized_email, '@', 1), '+', 1) AS local,
+               split_part(normalized_email, '@', 2) AS domain
+          FROM leads
+         WHERE organization_id = ${orgId}::uuid
+           AND merged_into_id IS NULL
+           AND id <> ${leadId}::uuid
+           AND normalized_email IS NOT NULL
+      ) e
+      WHERE CASE WHEN e.domain IN ('gmail.com', 'googlemail.com')
+                 THEN replace(e.local, '.', '') || '@gmail.com'
+                 ELSE e.local || '@' || e.domain
+            END = ${canonical}
+      LIMIT 200`;
+    return rows.map((r) => r.id);
   }
 
   /** Every pair in the organization; open suggestions that no longer match are dropped. */

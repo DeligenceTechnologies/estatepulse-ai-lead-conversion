@@ -249,14 +249,15 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = (props) => {
       consent,
       startOutreach: consent && startOutreach,
     };
-    const { id, matchedBy } = await leadsApi.create(body);
+    const { id, matchedBy, consent: consentResult } = await leadsApi.create(body);
     if (matchedBy || id === null) {
       // Already a lead: the entry filled that lead's blanks and is in its sources; no second lead was made.
-      toast.info(
-        id
-          ? `This ${matchedBy} already belongs to a lead — the details were added to that lead instead of creating a duplicate.`
-          : `This ${matchedBy} already belongs to a lead another team member works — the details were added to it instead of creating a duplicate.`,
-      );
+      const added = id
+        ? `This ${matchedBy} already belongs to a lead — the details were added to that lead instead of creating a duplicate.`
+        : `This ${matchedBy} already belongs to a lead another team member works — the details were added to it instead of creating a duplicate.`;
+      if (consentResult === 'recorded') toast.success(`${added} Its consent is now recorded, so it can be called and texted.`);
+      else if (consentResult === 'withdrawn') toast.warning(`${added} Consent was not recorded: this person asked not to be contacted.`);
+      else toast.info(added);
       window.dispatchEvent(new Event(LEADS_CHANGED_EVENT));
       if (!editing && id) props.onCreated(id);
       return;

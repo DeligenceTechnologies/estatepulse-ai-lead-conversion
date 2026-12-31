@@ -249,8 +249,8 @@ export class LeadMergeService {
         await lockLeads(tx, [log.survivorId, log.mergedId]);
 
         const [survivor, merged] = await Promise.all([
-          tx.lead.findUnique({ where: { id: log.survivorId }, select: { mergedIntoId: true } }),
-          tx.lead.findUnique({ where: { id: log.mergedId }, select: { mergedIntoId: true } }),
+          tx.lead.findUnique({ where: { id: log.survivorId }, select: { mergedIntoId: true, submissionCount: true } }),
+          tx.lead.findUnique({ where: { id: log.mergedId }, select: { mergedIntoId: true, submissionCount: true } }),
         ]);
         if (!survivor || !merged) throw new AppError('NOT_FOUND', 'One of the leads no longer exists.');
         if (survivor.mergedIntoId) throw new AppError('CONFLICT', 'This lead was merged into another lead since; undo that merge first.');
@@ -287,7 +287,21 @@ export class LeadMergeService {
           await tx.lead.updateMany({ where: { id: { in: moved.mergedLeads }, mergedIntoId: log.survivorId }, data: { mergedIntoId: log.mergedId } });
         }
 
-        await tx.lead.update({ where: { id: log.survivorId }, data: restoreFromSnapshot(log.survivorBefore as Record<string, unknown>) });
+        // The snapshot is the survivor before the merge. Its submissions are not rewound with it: entries that
+        // reached it after the merge stay its own, so the count only gives back the merged lead's share, and the
+        // last submission is read from the rows it still holds.
+        const before = restoreFromSnapshot(log.survivorBefore as Record<string, unknown>);
+        const latest = await tx.leadSubmission.aggregate({ where: { leadId: log.survivorId }, _max: { submittedAt: true } });
+        const beforeLast = before.lastSubmissionAt instanceof Date ? before.lastSubmissionAt : null;
+        const last = latest._max.submittedAt;
+        await tx.lead.update({
+          where: { id: log.survivorId },
+          data: {
+            ...before,
+            submissionCount: Math.max(1, survivor.submissionCount - merged.submissionCount),
+            lastSubmissionAt: !last ? beforeLast : !beforeLast || last > beforeLast ? last : beforeLast,
+          },
+        });
         await tx.lead.update({
           where: { id: log.mergedId },
           data: { ...restoreFromSnapshot(removed.mergedLead ?? {}), mergedIntoId: null, mergedAt: null },
