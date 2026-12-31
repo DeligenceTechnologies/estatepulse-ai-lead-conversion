@@ -11,13 +11,16 @@ import {
   Pencil,
   Phone,
   RefreshCw,
+  Send,
   Timer,
   Trash2,
+  UserCheck,
   UserPlus,
+  UserX,
   X,
 } from 'lucide-react';
 import { displayName } from '../../context/AuthContext';
-import { USER_SOURCE_LABEL, type TeamMember } from '../../utils/usersApi';
+import { USER_SOURCE_LABEL, invitePending, type TeamMember } from '../../utils/usersApi';
 import {
   DAY_SHORT,
   WEEK_ORDER,
@@ -47,9 +50,16 @@ interface MemberDrawerProps {
   isSelf: boolean;
   now: Date;
   canEdit: boolean;
+  /** Deactivate or Reactivate; never offered on one's own account. */
+  canSwitch: boolean;
+  /** May send the invite again (shown only while the member has not set up their account). */
+  canInvite: boolean;
+  inviting: boolean;
   canDelete: boolean;
   deleting: boolean;
   onEdit: () => void;
+  onSwitch: () => void;
+  onInvite: () => void;
   onDelete: () => void;
   onClose: () => void;
 }
@@ -204,9 +214,14 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
   isSelf,
   now,
   canEdit,
+  canSwitch,
+  canInvite,
+  inviting,
   canDelete,
   deleting,
   onEdit,
+  onSwitch,
+  onInvite,
   onDelete,
   onClose,
 }) => {
@@ -340,6 +355,18 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
                   <span className="text-slate-500">Never signed in</span>
                 )}
               </InfoRow>
+              {invitePending(member) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <p className="text-xs text-amber-300/90 leading-relaxed min-w-0">
+                    Hasn't set a password yet. The invite went to <span className="font-semibold">{member.email}</span>.
+                  </p>
+                  {canInvite && (
+                    <Button variant="outline" size="sm" onClick={onInvite} loading={inviting} icon={<Send />}>
+                      Resend invite
+                    </Button>
+                  )}
+                </div>
+              )}
               <InfoRow icon={<RefreshCw className="w-3.5 h-3.5" />} label="Profile updated">
                 {formatDate(member.updatedAt)}
               </InfoRow>
@@ -348,11 +375,21 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
         </div>
 
         {/* Actions: always in view */}
-        {(canEdit || canDelete) && (
+        {(canEdit || canDelete || canSwitch) && (
           <div className="shrink-0 border-t border-slate-800 bg-slate-900/95 backdrop-blur px-5 py-3 flex items-center gap-2">
             {canDelete && (
               <Button variant="danger-soft" onClick={onDelete} loading={deleting} icon={<Trash2 />}>
                 Delete
+              </Button>
+            )}
+            {canSwitch && (
+              <Button
+                variant="outline"
+                onClick={onSwitch}
+                disabled={deleting}
+                icon={member.status === 'active' ? <UserX /> : <UserCheck />}
+              >
+                {member.status === 'active' ? 'Deactivate' : 'Reactivate'}
               </Button>
             )}
             {canEdit && (

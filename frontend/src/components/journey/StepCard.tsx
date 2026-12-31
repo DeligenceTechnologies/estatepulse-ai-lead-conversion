@@ -34,6 +34,8 @@ export interface StepCardProps {
   previous?: StepChannel;
   onlyIf?: StepConditions;
   onOnlyIf: (onlyIf: StepConditions | undefined) => void;
+  /** False when the office's AI does not answer texts; the "When" hint then says a reply pauses outreach. */
+  aiAnswersTexts?: boolean | null;
   voicemail?: StepVoicemail;
   onVoicemail: (voicemail: StepVoicemail) => void;
   text: string;
@@ -108,7 +110,7 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
           {p.wait.value === 0 && <p className="text-2xs text-slate-500 sm:pl-14">{first ? 'Goes out right away.' : 'Goes out right after the step before.'}</p>}
         </div>
 
-        {!first && p.previous && <StepCondition previous={p.previous} onlyIf={p.onlyIf} onChange={p.onOnlyIf} />}
+        {!first && p.previous && <StepCondition channel={p.channel} previous={p.previous} onlyIf={p.onlyIf} onChange={p.onOnlyIf} aiAnswersTexts={p.aiAnswersTexts} />}
 
         {sms ? (
           <div className="space-y-1.5">

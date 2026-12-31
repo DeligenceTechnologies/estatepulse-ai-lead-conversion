@@ -204,8 +204,8 @@ const MESSAGES: Record<ErrorCode, string> = {
   BAD_REQUEST: 'That request could not be completed.',
   INVALID_CREDENTIALS: 'That email and password combination is not correct.',
   LOGIN_LOCKED: 'Too many wrong passwords for this account. Try again in 15 minutes, or use Forgot password to set a new one.',
-  // Only RealtyVA staff switch an account off (a suspension), and the people affected are emailed why.
-  ACCOUNT_INACTIVE: 'This account has been suspended. Check your email for details, or contact RealtyVA.',
+  // Switched off by the member's own office (Team › Deactivate) or by RealtyVA staff (a suspension, emailed why).
+  ACCOUNT_INACTIVE: 'This account is turned off. Ask your office owner to reactivate it, or check your email for a message from RealtyVA.',
   UNAUTHENTICATED: 'Please sign in to continue.',
   TOKEN_EXPIRED: 'Your session has expired. Please sign in again.',
   SESSION_EXPIRED: 'Your session has expired. Please sign in again.',
@@ -218,7 +218,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   FORBIDDEN: 'You do not have permission to do that.',
   NOT_FOUND: 'That page or resource does not exist.',
   CONFLICT: 'That conflicts with something that already exists.',
-  RATE_LIMITED: 'Too many attempts. Please wait a minute and try again.',
+  RATE_LIMITED: 'Too many attempts in a short time. Please wait a few minutes and try again.',
   UPSTREAM_ERROR: 'A connected service (Telnyx, Calendly or your CRM) did not respond in time. Please try again in a moment.',
   PASSWORD_RESET_INVALID: 'This password reset link is invalid or has expired. Request a new one.',
   PASSWORD_RESET_UNAVAILABLE: 'Password reset by email is not available. Ask your administrator to reset your password.',
@@ -284,6 +284,22 @@ export function messageFor(err: unknown): string {
     return MESSAGES[err.code] ?? MESSAGES.INTERNAL;
   }
   return MESSAGES.INTERNAL;
+}
+
+/**
+ * What a toast says for a failed action on pages whose server errors are already written for people
+ * (the phone line, numbers, Call Assistant): the server's own sentence, which says what is wrong and
+ * what to do. A crash ("Internal server error"), a dropped connection or an error with no words gets
+ * our clear line, or `fallback` when the page has a more exact one ("Could not save the tool.").
+ */
+export function errorText(err: unknown, fallback?: string): string {
+  if (err instanceof ApiError) {
+    if (err.code === 'NETWORK' || err.code === 'RATE_LIMITED') return MESSAGES[err.code];
+    const crash = err.code === 'INTERNAL' || /^internal server error$/i.test(err.message ?? '');
+    if (err.message && !crash) return err.message;
+    return fallback ? `${fallback.replace(/[.\s]+$/, '')}. ${MESSAGES.INTERNAL}` : MESSAGES.INTERNAL;
+  }
+  return fallback ?? MESSAGES.INTERNAL;
 }
 
 /**

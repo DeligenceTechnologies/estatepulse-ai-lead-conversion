@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { errorText } from '../../lib/api';
 import {
   AlertTriangle,
   Sparkles,
@@ -34,8 +35,12 @@ import { TelnyxAccounts } from './TelnyxAccounts';
 import { useApp } from '../../context/AppContext';
 import { FromNumberSelect, useNumberLookup } from './FromNumberSelect';
 import { RichSelect } from './RichSelect';
+import { MessagingWebhookNotice } from './MessagingWebhookNotice';
+import { lookupMessagingProfiles, type MessagingProfileOption } from '../../utils/assistantApi';
 import { IconButton, Button } from '../common/Button';
 import { confirmToast } from '../../lib/toast';
+import { createAiQuestion } from '../../utils/callAssistantCopy';
+import { askSwitchAi } from '../../utils/assistantSwitch';
 
 const input =
   'w-full h-11 bg-slate-950 border border-slate-800 rounded-xl px-3.5 text-sm text-white placeholder:text-slate-600 transition-colors focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15';
@@ -84,7 +89,7 @@ const ApiKeyHint: React.FC = () => <TelnyxLink href={TELNYX.apiKeys}>Get your AP
 /** Where the public key comes from, and why it is asked for. */
 const PublicKeyHint: React.FC = () => (
   <span>
-    Not a secret: it confirms updates come from Telnyx. <TelnyxLink href={TELNYX.publicKey}>Get it from Telnyx</TelnyxLink>
+    Not a secret. It proves that incoming texts really come from Telnyx. Without it, replies and STOP texts are ignored. <TelnyxLink href={TELNYX.publicKey}>Get it from Telnyx</TelnyxLink>
   </span>
 );
 
@@ -164,7 +169,7 @@ const LABEL_MAX = 100;
 
 /** The connection display name is the user's own label, not something from Telnyx. */
 const DISPLAY_NAME_PLACEHOLDER = 'Any name, e.g. Main office';
-const DISPLAY_NAME_HINT = 'Optional. Your own name for this connection, not from Telnyx.';
+const DISPLAY_NAME_HINT = 'Optional. Only your office sees it. It is shown at the top of Call Assistant.';
 
 /** For text boxes beside the API key: keep browsers and password managers from filling in a login. */
 const NO_AUTOFILL = { autoComplete: 'off', 'data-1p-ignore': true, 'data-lpignore': 'true', 'data-bwignore': true } as const;
@@ -196,6 +201,10 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   const [advanced, setAdvanced] = useState(false);
   const [connectionId, setConnectionId] = useState('');
   const [messagingProfileId, setMessagingProfileId] = useState('');
+  // The account's messaging profiles, loaded when Advanced opens. null = not loaded or Telnyx did not answer:
+  // the field then stays a box to paste an ID into.
+  const [profiles, setProfiles] = useState<{ list: MessagingProfileOption[]; onNumber: string } | null>(null);
+  const [profilesLoading, setProfilesLoading] = useState(false);
   const [assistantName, setAssistantName] = useState('');
   const { setActiveView } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
@@ -257,7 +266,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
       refresh();
       if (done) toast.success(done);
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -290,6 +299,23 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   }, [status.connected]);
 
   const usingStored = status.connected && !replacingKey;
+  const typedKey = usingStored ? '' : apiKey.trim();
+  useEffect(() => {
+    if (!advanced) return;
+    if (!usingStored && !/^KEY.{10,}/.test(typedKey)) {
+      setProfiles(null);
+      return;
+    }
+    let stale = false;
+    setProfilesLoading(true);
+    lookupMessagingProfiles({ ...(typedKey ? { apiKey: typedKey } : {}), ...(fromNumber ? { fromNumber } : {}) })
+      .then((r) => !stale && setProfiles(r.profiles.length ? { list: r.profiles, onNumber: r.numberProfileId } : null))
+      .catch(() => !stale && setProfiles(null))
+      .finally(() => !stale && setProfilesLoading(false));
+    return () => {
+      stale = true;
+    };
+  }, [advanced, usingStored, typedKey, fromNumber, status.accountId]);
   const keyVerified = usingStored
     ? lookup.verifiedFor === ''
     : !!apiKey.trim() && lookup.verifiedFor === apiKey.trim();
@@ -314,6 +340,9 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
   const pickAssistant = async (id: string) => {
     if (!id || id === status.assistantId || busy !== null) return;
     const name = assistants?.find((a) => a.id === id)?.name || 'Assistant';
+    // With an AI already in use, picking another one switches the live calls: asked first, and
+    // Cancel leaves the list on the AI in use (M10).
+    if (status.hasAssistant && !(await askSwitchAi({ id, to: name, from: attachedName }))) return;
     setAssistantPick(id);
     setBusy('attach');
     try {
@@ -323,7 +352,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
     } catch (e: any) {
       // Show what is really attached, not the choice that failed.
       setAssistantPick(status.assistantId || '');
-      toast.error(e?.message || 'Could not attach that assistant.');
+      toast.error(errorText(e, 'Could not attach that assistant.'));
     } finally {
       setBusy(null);
     }
@@ -365,12 +394,12 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-bold text-white leading-tight truncate">
-              {status.connected ? status.label || 'Your Telnyx connection' : 'Connect your Telnyx account'}
+              {status.connected ? 'Phone line settings' : 'Connect your Telnyx account'}
             </h3>
             <p className="text-2xs text-slate-400 mt-0.5 truncate">
               {status.connected
-                ? 'Change the number, swap the key, or pick another AI assistant.'
-                : 'Your AI agent calls and texts through your own Telnyx account. About 2 minutes.'}
+                ? `${status.label ? `Telnyx account: ${status.label}. ` : ''}Change the number, swap the key, or pick another AI.`
+                : 'The AI calls and texts through your own Telnyx account. About 2 minutes.'}
             </p>
           </div>
           <a
@@ -420,11 +449,11 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
           {status.connected && (
             <div className="ml-auto hidden md:flex items-center gap-1.5 pb-2.5 text-2xs font-semibold">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-500/10 text-green-300 border border-green-500/25">
-                <CheckCircle2 className="w-3 h-3" /> Calls
+                <CheckCircle2 className="w-3 h-3" /> Calls on
               </span>
               {status.hasMessaging ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-500/10 text-green-300 border border-green-500/25">
-                  <CheckCircle2 className="w-3 h-3" /> Texts
+                  <CheckCircle2 className="w-3 h-3" /> Texts on
                 </span>
               ) : (
                 <span
@@ -454,6 +483,9 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
             </Button>
           </div>
         )}
+
+        {/* On both tabs: a first connect lands on the assistant tab, and the warning must not be missed there. */}
+        {status.connected && status.hasMessaging && <MessagingWebhookNotice watch={`${status.accountId}:${status.fromNumber}:${status.messagingProfileId}`} />}
 
         {tab === 'connect' ? (
           <>
@@ -539,7 +571,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
               </Field>
 
               {/* Named, because an org with three of these cannot tell them apart by a masked key. */}
-              <Field label="Connection display name" hint={DISPLAY_NAME_HINT}>
+              <Field label="Name for this Telnyx account" hint={DISPLAY_NAME_HINT}>
                 <input
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
@@ -579,7 +611,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
               {advanced && (
                 <div className="mt-3 space-y-3">
                   <p className="text-2xs text-slate-400 leading-relaxed">
-                    Found automatically from your API key. Fill in only to use a specific Voice app or messaging profile.
+                    Texts use the messaging profile your number is already on in Telnyx. Choose another messaging profile only to move the number to it: replies and STOP messages then go where that profile sends them.
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <Field
@@ -599,20 +631,39 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                       />
                     </Field>
                     <Field
-                      label="Messaging profile ID"
+                      label="Messaging profile"
                       hint={
                         <span>
-                          The profile your texts are sent from.{' '}
+                          The profile your texts are sent from{status.messagingProfileId ? ` (now ${status.messagingProfileId})` : ''}.{' '}
                           <TelnyxLink href={TELNYX.messagingProfiles}>Learn more</TelnyxLink>
                         </span>
                       }
                     >
-                      <input
-                        value={messagingProfileId}
-                        onChange={(e) => setMessagingProfileId(e.target.value)}
-                        placeholder={status.messagingProfileId || 'Auto-detected if left blank'}
-                        className={`${input} font-mono`}
-                      />
+                      {profiles ? (
+                        <RichSelect
+                          id="telnyx-messaging-profile"
+                          options={[
+                            { value: '', label: "Keep the number's own profile", sublabel: profiles.onNumber ? undefined : 'The number is not on a profile yet' },
+                            ...profiles.list.map((p) => ({
+                              value: p.id,
+                              label: p.name || 'Unnamed profile',
+                              sublabel: `${p.id}${p.webhook === 'elsewhere' ? ' · sends replies to another system' : p.webhook === 'none' ? ' · no address for replies yet' : ''}`,
+                              badge: p.id === profiles.onNumber ? 'Number is here' : undefined,
+                            })),
+                          ]}
+                          value={messagingProfileId}
+                          onChange={setMessagingProfileId}
+                          placeholder="Keep the number's own profile"
+                          size="sm"
+                        />
+                      ) : (
+                        <input
+                          value={messagingProfileId}
+                          onChange={(e) => setMessagingProfileId(e.target.value)}
+                          placeholder={profilesLoading ? 'Loading your profiles…' : "Leave blank to keep the number's own profile"}
+                          className={`${input} font-mono`}
+                        />
+                      )}
                     </Field>
                   </div>
                 </div>
@@ -622,14 +673,14 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
             {/* The other accounts on file, and the way to put another one there. */}
             {status.connected && (
               <div className="space-y-3 pt-3 border-t border-slate-800">
-                <TelnyxAccounts accounts={accounts} onChange={refresh} />
+                <TelnyxAccounts accounts={accounts} onChange={refresh} currentNumber={status.fromNumber} />
 
                 {adding ? (
                   <div className="bg-slate-950/40 border border-slate-800 rounded-xl p-4 space-y-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-bold text-white">Add another Telnyx account</p>
-                        <p className="text-2xs text-slate-400 mt-0.5">It becomes the active account right away. Your current one is kept.</p>
+                        <p className="text-2xs text-slate-400 mt-0.5">It becomes the account in use right away. Your current one is kept. AI calls wait until you choose an AI for the new account.</p>
                       </div>
                       <IconButton onClick={() => setAdding(false)} aria-label="Close" icon={<X />} />
                     </div>
@@ -658,7 +709,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                           <NumberLocked />
                         )}
                       </Field>
-                      <Field label="Connection display name" hint={DISPLAY_NAME_HINT}>
+                      <Field label="Name for this Telnyx account" hint={DISPLAY_NAME_HINT}>
                         <input
                           value={newLabel}
                           onChange={(e) => setNewLabel(e.target.value)}
@@ -784,7 +835,10 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                     disabled={(busy !== null && busy !== 'attach') || !attachTarget || attachTarget === status.assistantId}
                     loading={busy === 'attach'}
                     icon={<Link2 />}
-                    onClick={() => run('attach', () => attachAssistant(attachTarget), 'AI assistant attached.')}
+                    onClick={async () => {
+                      if (status.hasAssistant && !(await askSwitchAi({ id: attachTarget, to: attachTarget, from: attachedName }))) return;
+                      void run('attach', () => attachAssistant(attachTarget), 'AI assistant attached.');
+                    }}
                   >
                     {attachTarget && attachTarget === status.assistantId ? 'Attached' : 'Attach'}
                   </Button>
@@ -800,11 +854,18 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
               <div>
                 <p className="text-xs font-bold text-white flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Create a new one
-                  <span className="text-2xs font-semibold px-1.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
-                    Recommended
-                  </span>
+                  {/* Recommended only for the first one: with an AI in use, a new one would replace it on the calls. */}
+                  {!status.hasAssistant && (
+                    <span className="text-2xs font-semibold px-1.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                      Recommended
+                    </span>
+                  )}
                 </p>
-                <p className="text-2xs text-slate-400 mt-1">Ready to use for real-estate leads. Just give it a name.</p>
+                <p className="text-2xs text-slate-400 mt-1">
+                  {status.hasAssistant
+                    ? 'It starts with a standard greeting and instructions, and takes your calls as soon as it is created. Your current AI is kept.'
+                    : 'Ready to use for real-estate leads. Just give it a name.'}
+                </p>
               </div>
               <input
                 value={assistantName}
@@ -818,11 +879,13 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                 loading={busy === 'create'}
                 icon={<Sparkles />}
                 className="self-start mt-auto"
-                onClick={() =>
-                  run('create', () => createAssistant(assistantName).then(() => setActiveView('ai_settings')), 'AI assistant created.')
-                }
+                onClick={async () => {
+                  // Creating one makes it the AI in use at once, so with one already in use it is asked first.
+                  if (status.hasAssistant && !(await confirmToast(createAiQuestion({ name: assistantName, from: attachedName }), 'Create and switch'))) return;
+                  void run('create', () => createAssistant(assistantName).then(() => setActiveView('ai_settings')), 'AI assistant created.');
+                }}
               >
-                Create assistant
+                {status.hasAssistant ? 'Create and switch to it' : 'Create assistant'}
               </Button>
             </div>
           </div>
@@ -841,16 +904,16 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
                 loading={busy === 'disconnect'}
                 onClick={async () => {
                   // It sits beside Save and stops every call and text, so it is never one click.
-                  const question = 'Disconnect Telnyx? Your AI agent stops all calls and texts until you reconnect. Your saved keys stay on file.';
-                  if (!(await confirmToast(question, 'Disconnect'))) return;
+                  const question = 'Disconnect Telnyx? The AI stops all calls and texts until you reconnect. Your saved keys stay on file.';
+                  if (!(await confirmToast(question, 'Disconnect Telnyx'))) return;
                   void run('disconnect', () => disconnectTelnyx(), 'Telnyx disconnected.');
                 }}
               >
-                {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
+                {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect Telnyx'}
               </Button>
             )}
             <p className="text-2xs text-slate-400 min-w-0 flex-1 truncate">
-              {missing.length > 0 ? `Still needed: ${missing.join(', ')}` : 'All set. Save to apply.'}
+              {missing.length > 0 ? `Still needed: ${missing.join(', ')}` : status.connected ? '' : 'All set. Click Connect.'}
             </p>
             <Button
               disabled={(busy !== null && busy !== 'save') || missing.length > 0}
@@ -863,7 +926,7 @@ export const ProviderConnect: React.FC<{ status: TelnyxStatus; onChange: () => v
         ) : (
           <>
             <p className="text-2xs text-slate-400 min-w-0 flex-1">
-              {status.hasAssistant ? 'Prompt, voice and tone are edited on the Agent & prompt and Voice & calls tabs.' : 'Attach or create an assistant so the agent can take calls.'}
+              {status.hasAssistant ? 'Instructions, voice and tone are edited on the Assistant & prompt and Voice & calls tabs.' : 'Choose or create an AI so it can take calls.'}
             </p>
             {onClose && (
               <Button variant="secondary" onClick={onClose}>

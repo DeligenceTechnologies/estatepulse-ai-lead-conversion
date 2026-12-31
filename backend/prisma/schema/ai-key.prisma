@@ -1,4 +1,4 @@
-/// Whose API key answers an organization's AI requests.
+   /// Whose API key answers an organization's AI requests
 enum AiKeyMode {
   /// RealtyVA's own key (the .env's), counted against the organization's monthly allowance and, later, its credits.
   APP_KEY
@@ -36,7 +36,7 @@ model OrganizationAiSetting {
   id              String      @id @default(uuid(7)) @db.Uuid
   orgId           String      @unique @map("organization_id") @db.Uuid
   mode            AiKeyMode   @default(APP_KEY)
-  /// claude or openai; null until a key is saved.
+  /// claude or openai; null until a key is saved.   
   provider        String?     @db.VarChar(20)
   /// The model the organization's key answers with; null = the platform's model for that provider.
   model           String?     @db.VarChar(64)

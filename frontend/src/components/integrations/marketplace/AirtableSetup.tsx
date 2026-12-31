@@ -210,7 +210,7 @@ export const AirtableSetup: React.FC<{
 
       {bases && !bases.length && (
         <Notice tone="info">
-          No base here? Click Reconnect and allow it in Airtable.
+          No base here? Disconnect Airtable, connect it again, and allow that base on Airtable’s screen.
         </Notice>
       )}
 

@@ -107,7 +107,11 @@ export const PrimarySyncDialog: React.FC<{
   const chosenOption = options?.find((o) => o.id === optionId) ?? null;
   // The current Airtable table may stay in its base; anyone else must pick one.
   const baseOk = !needsBase || (optionId ? Boolean(chosenOption && !chosenOption.disabledReason) : isCurrent);
-  const canSave = Boolean(selected) && use && baseOk && agreed && !saving;
+  // Sharing with this account was agreed to when it was turned on, so its settings are not a new
+  // consent: no checkbox again, and Save only once a field or the base was really changed.
+  const was = new Set<string>(current?.keys ?? []);
+  const changed = !isCurrent || Boolean(optionId) || view.fields.some((f) => !f.required && keys.has(f.key) !== was.has(f.key));
+  const canSave = Boolean(selected) && use && baseOk && (isCurrent ? changed : agreed) && !saving;
   const switching = Boolean(current && selected && !isCurrent);
   const fieldCount = useMemo(() => view.fields.filter((f) => f.required || keys.has(f.key)).length, [view.fields, keys]);
   const groups = useMemo(
@@ -140,14 +144,14 @@ export const PrimarySyncDialog: React.FC<{
   };
 
   const name = selected?.providerName ?? 'this app';
-  const title = mode === 'connect' ? `Sync your leads to ${name}?` : current ? 'Change primary sync' : 'Set up primary sync';
+  const title = mode === 'connect' ? `Sync your leads to ${name}?` : isCurrent ? 'Primary sync settings' : current ? 'Change primary sync' : 'Set up primary sync';
   const place = selected ? PLACE[selected.provider] : undefined;
   const leads = `${view.eligibleLeads} approved ${view.eligibleLeads === 1 ? 'lead' : 'leads'}`;
 
   return (
     <SheetModal
       title={title}
-      subtitle="One app keeps a live copy of your approved leads."
+      subtitle={isCurrent && mode === 'change' ? `Choose which lead details are copied to ${name}.` : 'One app keeps a live copy of your approved leads.'}
       onClose={onClose}
     >
       {view.candidates.length === 0 ? (
@@ -193,7 +197,7 @@ export const PrimarySyncDialog: React.FC<{
                 </p>
               )}
 
-              <section>
+              <section className={isCurrent ? 'hidden' : undefined}>
                 <h4 className={`${sectionTitle} mb-2`}>What happens</h4>
                 <ul className="space-y-1.5">
                   {[
@@ -238,7 +242,7 @@ export const PrimarySyncDialog: React.FC<{
                 </div>
               )}
 
-              <details className="group rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+              <details open={isCurrent || undefined} className="group rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
                 <summary className="flex items-center justify-between gap-2 cursor-pointer select-none text-xs font-semibold text-slate-200">
                   Fields to sync
                   <span className="text-2xs font-normal text-slate-400">
@@ -281,7 +285,7 @@ export const PrimarySyncDialog: React.FC<{
 
               <div className="rounded-xl border border-brand-500/25 bg-brand-500/5 px-3 py-2.5 text-xs text-slate-300 leading-relaxed">
                 {isCurrent ? (
-                  'Your changes apply to every synced lead within a few minutes.'
+                  changed ? 'Your changes apply to every synced lead within a few minutes.' : 'Nothing changed yet. Tick or untick a field to save.'
                 ) : (
                   <>
                     <span className="font-semibold text-white">{leads}</span> will be sent now. Leads waiting for approval follow once approved (use
@@ -290,6 +294,7 @@ export const PrimarySyncDialog: React.FC<{
                 )}
               </div>
 
+              {!isCurrent && (
               <label className="flex items-start gap-2.5 rounded-xl border border-slate-800 p-3 cursor-pointer hover:border-slate-700">
                 <input type="checkbox" className="mt-0.5" checked={agreed} disabled={saving} onChange={(e) => setAgreed(e.target.checked)} />
                 <span className="space-y-0.5">
@@ -299,6 +304,7 @@ export const PrimarySyncDialog: React.FC<{
                   <span className="block text-2xs text-slate-500">You can turn primary sync off at any time. Leads already sent stay in {selected.providerName}.</span>
                 </span>
               </label>
+              )}
             </>
           )}
 

@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { errorText } from '../../lib/api';
 import { Beaker, Plus, Trash2, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -158,7 +159,7 @@ export const ToolEditorModal: React.FC<Props> = ({ tool, onClose, onSave }) => {
       toast.success('Tool saved.');
       onClose();
     } catch (e: any) {
-      toast.error(e?.message || 'Could not save the tool.');
+      toast.error(errorText(e, 'Could not save the tool.'));
     } finally {
       setSaving(false);
     }

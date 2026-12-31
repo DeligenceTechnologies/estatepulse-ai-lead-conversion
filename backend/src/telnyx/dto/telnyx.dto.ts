@@ -423,3 +423,26 @@ export class KnowledgeDto {
   @Type(() => KnowledgeEntryDto)
   entries!: KnowledgeEntryDto[];
 }
+
+/** POST /telnyx/messaging-profiles/lookup: a key not saved yet (or none for the stored one) and the number being connected. */
+export class MessagingProfilesLookupDto {
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || undefined : value))
+  @IsString()
+  @Matches(/^KEY/, { message: 'A valid Telnyx API key (starts with "KEY") is required.' })
+  @MaxLength(500)
+  apiKey?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || undefined : value))
+  @IsString()
+  @MaxLength(30)
+  fromNumber?: string;
+}
+
+/** POST /telnyx/messaging-webhook: `replace` says the user agreed to replace another system's address. */
+export class PointMessagingWebhookDto {
+  @IsOptional()
+  @IsBoolean()
+  replace?: boolean;
+}

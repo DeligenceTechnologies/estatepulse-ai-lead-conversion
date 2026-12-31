@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { errorText as sayError } from '../../lib/api';
 import { Phone, Search, Loader2, AlertTriangle, CheckCircle2, ShoppingCart } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -14,12 +15,14 @@ import {
 import { Button } from '../common/Button';
 import { confirmToast } from '../../lib/toast';
 import { NUMBER_COUNTRIES, startingNumberCountry, type NumberCountry } from './numberSearch';
+import { buyNumberQuestion, numberPrice, prettyNumber, switchNumberQuestion } from '../../utils/callAssistantCopy';
 
 const errorText = (e: unknown, fallback: string): string => (e instanceof Error && e.message) || fallback;
 
 // Phone number provisioning: search & preview, buy, or assign an existing number.
 export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => void }> = ({ status, onChange }) => {
-  const [tab, setTab] = useState<'search' | 'owned'>('search');
+  // With a number in use the card opens on the office's own numbers; the shop is one click away (P1).
+  const [tab, setTab] = useState<'search' | 'owned'>(status.fromNumber ? 'owned' : 'search');
   const [country, setCountry] = useState<NumberCountry>(() => startingNumberCountry(status.fromNumber));
   const [area, setArea] = useState('');
   const [wantVoice, setWantVoice] = useState(true);
@@ -43,11 +46,25 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
     try { setOwned(await listOwnedNumbers()); } catch (e: any) { setError(e.message); } finally { setBusy(null); }
   };
 
+  useEffect(() => {
+    if (tab === 'owned' && !owned) void loadOwned();
+    // Only on first show: the My numbers button loads the list itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** "calls and texts", "calls" or "texts": what a number can do, in the page's own words (P7). */
+  const canDo = (f: string[]) => [f.includes('voice') ? 'calls' : '', f.includes('sms') ? 'texts' : ''].filter(Boolean).join(' and ');
+  /** Telnyx repeats a place name and changes the order between searches: each name once. */
+  const place = (region?: string) => [...new Map((region ?? '').split(',').map((r) => r.trim()).filter(Boolean).map((r) => [r.toLowerCase(), r])).values()].join(', ');
+
+  // Buying also makes the number the office's, so the button says which of the two it is.
+  const buyLabel = status.fromNumber ? 'Buy and switch' : 'Buy and use';
+
   const buyAndUse = async (n: AvailableNumber) => {
-    // Buying charges the office's Telnyx account, so it is never one click.
-    const price = cost(n);
-    const question = `Buy ${n.phone_number}${price === '—' ? '' : ` for ${price}`}? It is charged to your Telnyx account and becomes your agent's number.`;
-    if (!(await confirmToast(question, 'Buy number'))) return;
+    // Buying charges the office's Telnyx account, so it is never one click. The question names the
+    // price and the number that stops being used (P8).
+    const question = buyNumberQuestion({ number: n.phone_number, cost: n, current: status.fromNumber });
+    if (!(await confirmToast(question, buyLabel))) return;
     setBusy(n.phone_number); setError(null);
     try {
       await buyNumber(n.phone_number);
@@ -63,7 +80,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
       toast.info(`Purchased ${n.phone_number}. Connecting it to your assistant…`);
       connected(n.phone_number, (await assignNumber(n.phone_number)).textingWarning);
     } catch (e) {
-      toast.error(`${n.phone_number} is bought but could not be connected yet (${errorText(e, 'please try again')}). Connect it from My numbers; there is no need to buy it again.`);
+      toast.error(`${n.phone_number} is bought but could not be connected yet (${errorText(e, 'please try again')}). Choose it under My numbers; there is no need to buy it again.`);
     } finally { setBusy(null); }
   };
 
@@ -71,50 +88,43 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
   const connected = (phone: string, textingWarning?: string | null) => {
     onChange();
     if (textingWarning) toast.warning(textingWarning, { autoClose: 12000 });
-    else toast.success(`${phone} is now your active number.`);
+    else toast.success(`${prettyNumber(phone)} is now your number.`);
   };
 
   const useOwned = async (n: OwnedNumber) => {
+    // With a number in use, this changes the number every lead sees: asked first, naming both (P9).
+    if (status.fromNumber && !(await confirmToast(switchNumberQuestion({ to: n.phone_number, from: status.fromNumber }), 'Switch number'))) return;
     setBusy(n.phone_number); setError(null);
     try { connected(n.phone_number, (await assignNumber(n.phone_number)).textingWarning); }
     catch (e) { toast.error(errorText(e, 'The number could not be connected. Please try again.')); } finally { setBusy(null); }
   };
 
   const disconnect = async (phone: string) => {
-    const question = `Disconnect ${phone}? Your agent stops calling and texting from it until you connect a number again. The number stays on your Telnyx account.`;
-    if (!(await confirmToast(question, 'Disconnect'))) return;
+    const question = `Stop using ${prettyNumber(phone)}? The AI stops calling and texting until you choose a number again. The number stays on your Telnyx account.`;
+    if (!(await confirmToast(question, 'Stop using it'))) return;
     setBusy(phone); setError(null);
-    try { await unassignNumber(phone); onChange(); toast.success(`${phone} disconnected.`); }
-    catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
-  };
-
-  const cost = (n: AvailableNumber) => {
-    // Telnyx bills in the account's currency; most are USD.
-    const money = (amount: string) => (n.currency && n.currency !== 'USD' ? `${amount} ${n.currency}` : `$${amount}`);
-    const up = n.upfront_cost ? money(n.upfront_cost) : '';
-    const mo = n.monthly_cost ? `${money(n.monthly_cost)}/mo` : '';
-    return [up, mo].filter(Boolean).join(' + ') || '—';
+    try { await unassignNumber(phone); onChange(); toast.success(`You no longer use ${prettyNumber(phone)}.`); }
+    catch (e: any) { toast.error(sayError(e, 'The number could not be changed.')); } finally { setBusy(null); }
   };
 
   return (
     <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+      {/* On a phone the number sits on its own line under the title (P11). The red button is no longer
+          here: "Stop using this number" is on the number's own row in My numbers (P3). */}
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+        <h3 className="text-sm font-bold text-white flex items-center gap-2 whitespace-nowrap">
           <Phone className="w-4 h-4 text-emerald-400" />
-          Phone Number
+          Phone number
         </h3>
-        <span className="text-xs text-slate-400 flex items-center gap-2">
+        <span className="text-xs text-slate-400">
           {status.fromNumber ? (
-            <>
-              <span className="text-emerald-400 flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Active: {status.fromNumber}</span>
-              <Button variant="danger-soft" size="sm" onClick={() => disconnect(status.fromNumber)} disabled={busy !== null}>Disconnect</Button>
-            </>
-          ) : 'No number assigned yet'}
+            <span className="text-emerald-400 flex items-center gap-1 whitespace-nowrap"><CheckCircle2 className="w-3.5 h-3.5" /> In use: {prettyNumber(status.fromNumber)}</span>
+          ) : 'No number chosen yet'}
         </span>
       </div>
 
       <div className="flex gap-2 text-xs">
-        <button type="button" onClick={() => setTab('search')} className={`px-3 py-1 rounded-lg font-semibold ${tab === 'search' ? 'bg-emerald-600/20 text-emerald-300' : 'text-slate-400 hover:text-slate-200'}`}>Search &amp; buy</button>
+        <button type="button" onClick={() => setTab('search')} className={`px-3 py-1 rounded-lg font-semibold ${tab === 'search' ? 'bg-emerald-600/20 text-emerald-300' : 'text-slate-400 hover:text-slate-200'}`}>Buy a number</button>
         <button type="button" onClick={() => { setTab('owned'); if (!owned) loadOwned(); }} className={`px-3 py-1 rounded-lg font-semibold ${tab === 'owned' ? 'bg-emerald-600/20 text-emerald-300' : 'text-slate-400 hover:text-slate-200'}`}>My numbers</button>
       </div>
 
@@ -141,28 +151,35 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
                 value={area}
                 onChange={(e) => setArea(e.target.value.replace(/\D/g, '').slice(0, 3))}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (busy === null) void search(); } }}
-                placeholder={NUMBER_COUNTRIES.find((c) => c.code === country)?.example}
+                placeholder={`e.g. ${NUMBER_COUNTRIES.find((c) => c.code === country)?.example ?? '416'}`}
                 className="w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
-            <label className="flex items-center gap-1.5 text-slate-300"><input type="checkbox" checked={wantVoice} onChange={(e) => setWantVoice(e.target.checked)} /> Voice</label>
-            <label className="flex items-center gap-1.5 text-slate-300"><input type="checkbox" checked={wantSms} onChange={(e) => setWantSms(e.target.checked)} /> SMS</label>
+            {/* A filter for the search, not a setting of the office's number, so it has its own label (P5).
+                One box always stays ticked: with neither, the search would ask for both anyway. */}
+            <fieldset>
+              <legend className="block text-slate-400 mb-1">Must support</legend>
+              <div className="flex items-center gap-3 h-[30px]">
+                <label className="flex items-center gap-1.5 text-slate-300"><input type="checkbox" checked={wantVoice} onChange={(e) => { setWantVoice(e.target.checked); if (!e.target.checked) setWantSms(true); }} /> Calls</label>
+                <label className="flex items-center gap-1.5 text-slate-300"><input type="checkbox" checked={wantSms} onChange={(e) => { setWantSms(e.target.checked); if (!e.target.checked) setWantVoice(true); }} /> Texts</label>
+              </div>
+            </fieldset>
             <Button size="sm" onClick={search} disabled={busy !== null && busy !== 'search'} loading={busy === 'search'} icon={<Search />}>
               Search
             </Button>
           </div>
 
-          {available && available.length === 0 && <p className="text-xs text-slate-500">No numbers matched — try a different area code or fewer features.</p>}
+          {available && available.length === 0 && <p className="text-xs text-slate-500">No numbers found. Try another area code, or untick Calls or Texts.</p>}
           <div className="space-y-1.5">
             {(available || []).map((n) => (
               <div key={n.phone_number} className="flex items-center justify-between bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2 text-xs">
                 <div>
-                  <span className="font-mono text-white">{n.phone_number}</span>
-                  <span className="text-slate-500 ml-2">{n.region}</span>
-                  <span className="text-slate-600 ml-2">{n.features.join(', ')}</span>
+                  <span className="font-mono text-white">{prettyNumber(n.phone_number)}</span>
+                  <span className="text-slate-500 ml-2">{place(n.region)}</span>
+                  <span className="text-slate-600 ml-2">{canDo(n.features)}</span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-slate-400">{cost(n)}</span>
+                  <span className="text-slate-400">{numberPrice(n)}</span>
                   <Button
                     size="sm"
                     onClick={() => buyAndUse(n)}
@@ -170,23 +187,35 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
                     loading={busy === n.phone_number}
                     icon={<ShoppingCart />}
                   >
-                    Buy &amp; use
+                    {buyLabel}
                   </Button>
                 </div>
               </div>
             ))}
           </div>
-          <p className="text-xs text-slate-500">Buying charges your Telnyx account. Numbers are previewed here: nothing is bought until you click Buy &amp; use and confirm the price.</p>
+          <p className="text-xs text-slate-500">Searching is free. Telnyx charges your account only after you click {buyLabel} and confirm the price.</p>
         </div>
       )}
 
       {tab === 'owned' && (
         <div className="space-y-1.5">
           {busy === 'owned' && <p className="text-xs text-slate-400 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading your numbers…</p>}
-          {owned && owned.length === 0 && <p className="text-xs text-slate-500">You don't own any numbers yet — search and buy one.</p>}
+          {owned && owned.length === 0 && <p className="text-xs text-slate-500">No numbers on your Telnyx account yet. Buy one under "Buy a number".</p>}
+          {/* The number in use always has a row with its stop button, also when Telnyx does not list it or the list did not load. */}
+          {status.fromNumber && busy !== 'owned' && !(owned ?? []).some((n) => n.phone_number === status.fromNumber) && (
+            <div className="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2 text-xs">
+              <span className="font-mono text-white">{prettyNumber(status.fromNumber)}</span>
+              <Button variant="danger-soft" size="sm" onClick={() => disconnect(status.fromNumber)} disabled={busy !== null && busy !== status.fromNumber} loading={busy === status.fromNumber}>
+                Stop using this number
+              </Button>
+            </div>
+          )}
           {(owned || []).map((n) => (
-            <div key={n.id} className="flex items-center justify-between bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2 text-xs">
-              <span className="font-mono text-white">{n.phone_number}</span>
+            <div key={n.id} className="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2 text-xs">
+              <span className="font-mono text-white">
+                {prettyNumber(n.phone_number)}
+                {status.fromNumber === n.phone_number && <span className="ml-2 font-sans text-emerald-400">in use</span>}
+              </span>
               {status.fromNumber === n.phone_number ? (
                 <Button
                   variant="danger-soft"
@@ -195,7 +224,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
                   disabled={busy !== null && busy !== n.phone_number}
                   loading={busy === n.phone_number}
                 >
-                  Disconnect
+                  Stop using this number
                 </Button>
               ) : (
                 <Button
@@ -205,7 +234,7 @@ export const PhoneNumberCard: React.FC<{ status: TelnyxStatus; onChange: () => v
                   disabled={busy !== null && busy !== n.phone_number}
                   loading={busy === n.phone_number}
                 >
-                  Connect
+                  Use this number
                 </Button>
               )}
             </div>

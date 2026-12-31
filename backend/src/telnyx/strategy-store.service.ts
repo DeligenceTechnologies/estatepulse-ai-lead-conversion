@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { AppError } from '@/common/errors/app-error';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { isQuietHours } from '@/common/utils/quiet-hours';
-import { DEFAULT_LIMITS, fitConditions, limitsOf, skipDaysOf, type StepConditions, type StepVoicemail } from '@/followup/journey';
+import { isQuietHours, type QuietHours } from '@/common/utils/quiet-hours';
+import { DEFAULT_LIMITS, badPlaceholderMessage, badPlaceholders, fitConditions, limitsOf, skipDaysOf, type StepConditions, type StepVoicemail } from '@/followup/journey';
 import { DEFAULT_CONSENT_POLICY, consentPolicyOf } from '@/compliance/outbound-gate';
 
 export interface StrategyStep {
@@ -20,6 +20,9 @@ export interface StrategyStep {
   /** A call step: why the AI is calling, given to it as {{call_context}}. */
   context?: string;
 }
+
+/** The widest contact hours an office may save: the same 8 AM to 9 PM the Contact rules card allows. */
+export const CONTACT_HOURS_LIMIT = { from: '08:00', to: '21:00' } as const;
 
 const UNIT_MS: Record<string, number> = { seconds: 1_000, minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
 
@@ -44,7 +47,6 @@ export function defaultStrategy(): Strategy {
     guardrails: {
       respectQuietHours: true,
       quietHours: { start: '21:00', end: '08:00' },
-      maxVoiceAttempts: 3,
       stopOn: ['appointment_booked', 'human_takeover', 'dnc', 'qualified'],
       limits: { ...DEFAULT_LIMITS },
       skipDays: [],
@@ -57,7 +59,7 @@ export function defaultStrategy(): Strategy {
         channel: 'sms',
         action: 'send_sms',
         message:
-          "Hi {{firstName}}, thanks for reaching out to {{brokerage}}! Are you looking to buy in the next few months? Reply anytime, or I'll give you a quick call.",
+          "Hi {{firstName}}, this is {{brokerage}}. Are you looking to buy in the next few months? Reply anytime, or I'll give you a quick call.",
       },
       { id: 's2', after: { value: 1, unit: 'minutes' }, channel: 'voice', action: 'ai_call' },
       {
@@ -70,6 +72,13 @@ export function defaultStrategy(): Strategy {
       },
     ],
   };
+}
+
+/** The step without a condition: the first step, which has nothing before it to check. */
+function alwaysRuns(step: StrategyStep): StrategyStep {
+  if (!step.onlyIf) return step;
+  const { onlyIf: _dropped, ...rest } = step;
+  return rest;
 }
 
 /** A step as stored: only the condition its place allows, and the call options only on a call step. */
@@ -96,7 +105,10 @@ export class StrategyStoreService {
     const saved = settings?.outreachStrategy as unknown as Partial<Strategy> | null;
     const base = defaultStrategy();
     if (!saved) return base;
-    return { ...base, ...saved, guardrails: { ...base.guardrails, ...(saved.guardrails ?? {}) } };
+    const strategy = { ...base, ...saved, guardrails: { ...base.guardrails, ...(saved.guardrails ?? {}) } };
+    // A condition is about the step before, so the first step never has one and always runs. Saving
+    // already drops it; this holds the same for a first step stored before saving did.
+    return { ...strategy, steps: (strategy.steps ?? []).map((step, i) => (i === 0 ? alwaysRuns(step) : step)) };
   }
 
   /** Only the fields the patch sets are changed: a validated DTO carries every optional field, unset ones as undefined. */
@@ -109,18 +121,31 @@ export class StrategyStoreService {
       if ('quietHours' in set.guardrails && !isQuietHours(set.guardrails.quietHours)) {
         throw new AppError('VALIDATION_ERROR', 'Quiet hours need a start and an end as HH:MM, 00:00 to 23:59.');
       }
+      // The hours an office may choose are 08:00 to 21:00, as on the page: stored as the quiet hours, so
+      // contact runs from `end` to `start`. Sending keeps to the legal hours whatever is stored; this
+      // stops a wider window from being saved (and shown) at all. Rows saved earlier are left as they are.
+      if ('quietHours' in set.guardrails) {
+        const { start: until, end: from } = set.guardrails.quietHours as QuietHours;
+        if (from < CONTACT_HOURS_LIMIT.from || until > CONTACT_HOURS_LIMIT.to || from >= until) {
+          throw new AppError('VALIDATION_ERROR', 'Contact hours must start at 8 AM or later, end at 9 PM or earlier, and start before they end.');
+        }
+      }
       if ('respectQuietHours' in set.guardrails && typeof set.guardrails.respectQuietHours !== 'boolean') {
         throw new AppError('VALIDATION_ERROR', 'respectQuietHours must be true or false.');
       }
-      // 0 or a blank stops every AI call without a word; the page offers 1 to 10.
-      const attempts = set.guardrails.maxVoiceAttempts;
-      if ('maxVoiceAttempts' in set.guardrails && !(Number.isInteger(attempts) && (attempts as number) >= 1 && (attempts as number) <= 10)) {
-        throw new AppError('VALIDATION_ERROR', 'Max AI call attempts must be a whole number from 1 to 10.');
-      }
-      const g = { ...current.guardrails, ...set.guardrails };
+      // The old "safety limit" (maxVoiceAttempts) is gone: the call steps are the count. A value an
+      // older page still sends, or one stored before, is dropped here and never read by the engine.
+      const { maxVoiceAttempts: _gone, ...g } = { ...current.guardrails, ...set.guardrails } as Record<string, unknown>;
       next.guardrails = { ...g, limits: limitsOf(g.limits), skipDays: skipDaysOf(g.skipDays), consent: consentPolicyOf(g.consent) };
     }
-    if (set.steps) next.steps = set.steps.map((step, i, all) => cleanStep(step, all[i - 1]));
+    if (set.steps) {
+      // A placeholder we cannot fill in is dropped from the text, or sent as typed: refused, and named (QA M-8).
+      set.steps.forEach((step, i) => {
+        const bad = step.channel === 'sms' ? badPlaceholders(step.message ?? '') : [];
+        if (bad.length) throw new AppError('VALIDATION_ERROR', badPlaceholderMessage(i + 1, bad));
+      });
+      next.steps = set.steps.map((step, i, all) => cleanStep(step, all[i - 1]));
+    }
     const outreachStrategy = next as unknown as Prisma.InputJsonObject;
     await this.prisma.organizationSetting.upsert({
       where: { orgId },

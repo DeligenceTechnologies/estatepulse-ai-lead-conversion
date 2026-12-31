@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '@/common/errors/app-error';
 import { FollowupService, SEQUENCE_DELETED_REVIEW, remapStep, type SequenceStep } from './followup.service';
-import { unknownMessageVariables } from './journey';
+import { badPlaceholderMessage, badPlaceholders, unknownMessageVariables } from './journey';
 
 const step = (id: string | undefined, text = id ?? 'text'): SequenceStep => ({
   ...(id ? { id } : {}),
@@ -265,5 +265,27 @@ describe('archiveSequence: the leads it stops go to Needs review', () => {
     const s = setup([]);
     expect(await s.svc.archiveSequence('org-1', 'seq-1')).toEqual({ archived: true, stoppedEnrollments: 0 });
     expect(s.tx.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe('badPlaceholders (QA M-8)', () => {
+  it('lets the details we fill in through, however they are spaced', () => {
+    expect(badPlaceholders('Hi {{firstName}}, {{ brokerage }} here. Still looking in {{location}}?')).toEqual([]);
+    expect(badPlaceholders('No placeholders at all.')).toEqual([]);
+  });
+
+  it('names an unknown {{name}} as it was typed, each once', () => {
+    expect(badPlaceholders('Hi {{nope}} and {{nope}}, {{first_name}}')).toEqual(['{{nope}}', '{{first_name}}']);
+  });
+
+  it('names a single-brace {Name}, which would reach the lead as typed', () => {
+    expect(badPlaceholders('Hi {Foo}, it is {{brokerage}}')).toEqual(['{Foo}']);
+    expect(badPlaceholders('{First name} hello')).toEqual(['{First name}']);
+  });
+
+  it('the refusal names the step, the bad placeholder and what can be used', () => {
+    const said = badPlaceholderMessage(2, ['{{nope}}']);
+    expect(said).toContain('Step 2: {{nope}} is not a detail we can fill in');
+    expect(said).toContain('{{firstName}}');
   });
 });

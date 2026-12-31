@@ -11,6 +11,7 @@ import type {
   SetupResource,
   SetupState,
 } from '../adapter.interface';
+import { ConnectionRefused } from '../adapter.interface';
 import { NangoError } from '../../nango/nango.service';
 import {
   MAPPABLE,
@@ -132,6 +133,10 @@ const statusOf = (error: unknown) => (error instanceof NangoError ? error.status
 /** Errors that mean "not this host / not this key", worth trying the next region on. */
 const isRefusal = (error: unknown) => error instanceof NangoError && (error.kind === 'REAUTH' || error.kind === 'REJECTED');
 
+/** Said when Jotform refuses the API key a person pasted on connect. */
+export const JOTFORM_KEY_REJECTED =
+  'Jotform did not accept this API key, so nothing was connected. Copy the key again from Jotform → Settings → API, then connect again.';
+
 @Injectable()
 export class JotformAdapter implements IntegrationAdapter {
   private readonly logger = new Logger(JotformAdapter.name);
@@ -156,7 +161,12 @@ export class JotformAdapter implements IntegrationAdapter {
 
   async identify(ctx: AdapterContext): Promise<AccountIdentity> {
     // Detecting the region is the identity call: /user on the host that accepts the key.
-    const { region, user } = await this.detect(ctx);
+    const { region, user } = await this.detect(ctx).catch((error: unknown) => {
+      // No Jotform host took the key. Said in those words, and the unusable connection is removed (QA M-4:
+      // the person was told "did not accept the new connection", which does not say the key is wrong).
+      if (error instanceof NangoError && error.kind === 'REAUTH') throw new ConnectionRefused('INTEGRATION_KEY_REJECTED', JOTFORM_KEY_REJECTED);
+      throw error;
+    });
     return {
       accountName: user.email || user.username || user.name || null,
       accountEmail: user.email ?? null,

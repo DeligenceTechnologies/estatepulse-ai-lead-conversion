@@ -8,6 +8,7 @@ import {
   getInCallBooking,
   type InCallBookingStatus,
 } from '../../utils/inCallBookingApi';
+import { Link } from 'react-router-dom';
 import { Button } from '../common/Button';
 
 /**
@@ -54,12 +55,18 @@ export const InCallBookingCard: React.FC<{
   };
 
   // What must be true before it can be switched on, in the order to fix it.
-  const blocker = !status
+  // Calendly is connected, and reconnected, on the Integrations page (B1); Settings → Calendar only shows it.
+  const calendlyLink = (
+    <Link to="/integrations?integration=calendly" className="underline hover:text-amber-100">
+      Integrations page
+    </Link>
+  );
+  const blocker: React.ReactNode = !status
     ? null
     : !status.calendly.connected
-      ? 'Connect Calendly in Settings → Calendar first.'
+      ? <>Connect Calendly on the {calendlyLink} first.</>
       : !status.calendly.scopesOk
-        ? 'Calendly has not allowed booking for this office yet. Reconnect Calendly in Settings → Calendar; if this message stays, contact support.'
+        ? <>Calendly has not allowed booking for this office yet. Reconnect Calendly on the {calendlyLink}. If this message stays, contact support.</>
         : !status.telnyx.connected || !status.telnyx.hasAssistant
           ? 'Connect Telnyx and create your AI assistant first.'
           : status.eventTypes.length === 0
@@ -76,14 +83,11 @@ export const InCallBookingCard: React.FC<{
           In-call booking
         </h3>
         <p className="text-[11px] text-slate-400 mt-1">
-          When a caller asks for a meeting, the AI offers real open times and books it during the call. Calendly&apos;s
-          round robin picks the agent; the lead is assigned to them and the meeting appears on their dashboard
-          immediately.
+          When a lead asks for a meeting, the AI offers real open times and books it during the call or chat. Calendly
+          chooses the agent (round robin). The lead is assigned to that agent and the meeting shows on Appointments.
         </p>
         <p className="text-[11px] text-slate-500 mt-1">
-          Turning it on adds a marked &ldquo;appointment booking&rdquo; section to the end of your AI prompt, telling
-          the AI when and how to book; turning it off removes just that section. The rest of your prompt is never
-          changed.
+          Turning this on adds booking steps to the end of your instructions. Turning it off removes only those steps.
         </p>
       </div>
 
@@ -100,7 +104,8 @@ export const InCallBookingCard: React.FC<{
         )
       ) : (
         <>
-          {status.enabled && status.eventType && (
+          {/* Not shown as plainly "On" while its tools sit on another AI: the line below says so. */}
+          {status.enabled && status.eventType && !status.onAnotherAi && (
             <p className="text-xs text-emerald-300 flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5" />
               On — booking &ldquo;{status.eventType.name}&rdquo; ({status.eventType.durationMinutes} min)
@@ -110,7 +115,7 @@ export const InCallBookingCard: React.FC<{
           {blocker ? (
             <p className="text-[11px] text-amber-300 flex items-start gap-1.5 leading-relaxed">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              {blocker}
+              <span>{blocker}</span>
             </p>
           ) : (
             <div className="text-xs">
@@ -145,6 +150,12 @@ export const InCallBookingCard: React.FC<{
             {status.enabled && (
               <Button variant="outline" size="sm" onClick={() => void run(disableInCallBooking)} disabled={busy}>
                 Turn off
+              </Button>
+            )}
+            {/* After an AI switch the tools are still on the old AI: one click sets them up on the AI in use. */}
+            {status.enabled && status.onAnotherAi && !changed && status.eventType && (
+              <Button size="sm" onClick={() => void run(() => enableInCallBooking(status.eventType!.uri))} disabled={!!blocker} loading={busy}>
+                Move to the AI in use
               </Button>
             )}
             {(!status.enabled || changed) && (

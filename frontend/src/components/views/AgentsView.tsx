@@ -16,12 +16,15 @@ import {
 import { toast } from 'react-toastify';
 import { ApiError, messageFor } from '../../lib/api';
 import { ownRolesForMemberForm } from '../../lib/access';
-import { confirmToast } from '../../lib/toast';
 import { displayName, useAuth } from '../../context/AuthContext';
 import {
+  deactivateMember,
+  invitePending,
   deleteMember,
   listMembers,
   listRoles,
+  reactivateMember,
+  resendInvite,
   type Paginated,
   type Role,
   type TeamMember,
@@ -32,7 +35,9 @@ import { LoadError } from '../common/LoadError';
 import { PAGE_SIZE_OPTIONS, Pagination } from '../common/Pagination';
 import { CalendarMembersDrawer } from '../calendar/members/CalendarMembersDrawer';
 import { MemberFormModal } from '../modals/MemberFormModal';
+import { DeleteMemberDialog } from '../team/DeleteMemberDialog';
 import { MemberDrawer } from '../team/MemberDrawer';
+import { DeactivateMemberDialog, ReactivateMemberDialog } from '../team/MemberStatusDialog';
 import { getOrgSettings, type OrgSettings } from '../../utils/orgSettingsApi';
 import { MemberActions, MemberCard, MemberRow } from '../team/MemberParts';
 import { Button } from '../common/Button';
@@ -130,6 +135,12 @@ export const AgentsView: React.FC = () => {
   /** null = closed; 'new' = adding; a member = editing them. */
   const [form, setForm] = useState<TeamMember | 'new' | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** The member an invite is being sent to again. */
+  const [invitingId, setInvitingId] = useState<string | null>(null);
+  /** The member whose Delete popup is open. */
+  const [asking, setAsking] = useState<TeamMember | null>(null);
+  /** The member whose Deactivate or Reactivate popup is open. */
+  const [switching, setSwitching] = useState<TeamMember | null>(null);
   /** The member whose details panel is open. */
   const [openId, setOpenId] = useState<string | null>(null);
   const closeDetails = useCallback(() => setOpenId(null), []);
@@ -231,29 +242,43 @@ export const AgentsView: React.FC = () => {
     setStatusFilter('');
   };
 
-  const handleDelete = async (member: TeamMember): Promise<void> => {
-    if (
-      !(await confirmToast(
-        `Delete ${displayName(member)}? Their account is removed and they are signed out immediately. Leads assigned to them stay, with nobody assigned. This cannot be undone.`,
-        'Delete',
-      ))
-    ) {
-      return;
-    }
+  /** Runs from the Delete popup, which shows a failure itself. */
+  const deleteNow = async (member: TeamMember): Promise<void> => {
     setDeletingId(member.id);
     try {
-      const { unassignedLeads = 0 } = await deleteMember(member.id);
+      await deleteMember(member.id);
       setOpenId(null);
-      if (unassignedLeads > 0) {
-        toast.warn(`${displayName(member)} deleted. ${unassignedLeads} lead${unassignedLeads === 1 ? ' is' : 's are'} now unassigned: assign ${unassignedLeads === 1 ? 'it' : 'them'} from Leads.`);
-      } else {
-        toast.success(`${displayName(member)} deleted.`);
-      }
+      toast.success(`${displayName(member)} deleted.`);
       await load();
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  /** Runs from the Deactivate / Reactivate popup, which shows a failure itself. */
+  const switchNow = async (member: TeamMember): Promise<void> => {
+    if (member.status === 'active') {
+      await deactivateMember(member.id);
+      toast.success(`${displayName(member)} deactivated. They can no longer sign in.`);
+    } else {
+      await reactivateMember(member.id);
+      toast.success(`${displayName(member)} reactivated. They can sign in again.`);
+    }
+    await load();
+  };
+
+  /** Sends the welcome email again. One at a time per member: a second click while it is going does nothing. */
+  const inviteAgain = async (member: TeamMember): Promise<void> => {
+    if (invitingId) return;
+    setInvitingId(member.id);
+    try {
+      const email = await resendInvite(member.id);
+      if (email.sent) toast.success(`Invite sent to ${email.to}. Earlier invite links no longer work.`);
+      else toast.warn(`The invite was not sent: ${email.reason ?? 'the email could not be sent'}. Use Edit to set a password for them instead.`);
     } catch (e) {
       toast.error(messageFor(e));
     } finally {
-      setDeletingId(null);
+      setInvitingId(null);
     }
   };
 
@@ -272,11 +297,17 @@ export const AgentsView: React.FC = () => {
     <MemberActions
       name={displayName(member)}
       canEdit={canUpdate && roles.length > 0}
+      active={member.status === 'active'}
+      canSwitch={canUpdate && member.id !== user?.id}
+      canInvite={canUpdate && invitePending(member)}
+      inviting={invitingId === member.id}
       canDelete={canDelete && member.id !== user?.id}
       deleting={deletingId === member.id}
       onView={() => setOpenId(member.id)}
       onEdit={() => setForm(member)}
-      onDelete={() => void handleDelete(member)}
+      onSwitch={() => setSwitching(member)}
+      onInvite={() => void inviteAgain(member)}
+      onDelete={() => setAsking(member)}
     />
   );
 
@@ -355,7 +386,7 @@ export const AgentsView: React.FC = () => {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name or email"
+                placeholder="Search by name, email or phone"
                 maxLength={100}
                 aria-label="Search members"
                 className="h-9 w-full bg-slate-900 border border-slate-800 rounded-lg pl-8 pr-8 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600/30"
@@ -572,14 +603,34 @@ export const AgentsView: React.FC = () => {
           isSelf={openMember.id === user?.id}
           now={now}
           canEdit={canUpdate && roles.length > 0}
+          canSwitch={canUpdate && openMember.id !== user?.id}
+          canInvite={canUpdate}
+          inviting={invitingId === openMember.id}
           canDelete={canDelete && openMember.id !== user?.id}
           deleting={deletingId === openMember.id}
           onEdit={() => setForm(openMember)}
-          onDelete={() => void handleDelete(openMember)}
+          onSwitch={() => setSwitching(openMember)}
+          onInvite={() => void inviteAgain(openMember)}
+          onDelete={() => setAsking(openMember)}
           // While the edit form is open on top, Escape belongs to the form.
-          onClose={form ? noop : closeDetails}
+          onClose={form || asking || switching ? noop : closeDetails}
         />
       )}
+
+      {asking && (
+        <DeleteMemberDialog
+          member={asking}
+          onConfirm={() => deleteNow(asking)}
+          onClose={() => setAsking(null)}
+        />
+      )}
+
+      {switching &&
+        (switching.status === 'active' ? (
+          <DeactivateMemberDialog member={switching} onConfirm={() => switchNow(switching)} onClose={() => setSwitching(null)} />
+        ) : (
+          <ReactivateMemberDialog member={switching} onConfirm={() => switchNow(switching)} onClose={() => setSwitching(null)} />
+        ))}
 
       {calendarOpen && <CalendarMembersDrawer onAdded={() => void load()} onClose={closeCalendar} />}
 

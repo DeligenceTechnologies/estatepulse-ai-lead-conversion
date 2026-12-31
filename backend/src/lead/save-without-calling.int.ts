@@ -78,6 +78,8 @@ beforeAll(async () => {
   orgId = (await prisma.organization.create({ data: { name: `save-without-calling-int ${randomUUID().slice(0, 8)}` } })).id;
   userId = (await prisma.user.create({ data: { orgId, firstName: 'Owner', lastName: 'Test', email: `saved-owner-${randomUUID()}@example.test`, password: 'not-a-real-hash' } })).id;
   agentId = (await prisma.user.create({ data: { orgId, firstName: 'Agent', lastName: 'Test', email: `saved-agent-${randomUUID()}@example.test`, password: 'not-a-real-hash' } })).id;
+  // The office picked its countries: a lead abroad is held (every country is contacted until an office picks).
+  await prisma.organizationSetting.upsert({ where: { orgId }, create: { orgId, contactCountries: ['US', 'CA'] }, update: { contactCountries: ['US', 'CA'] } });
 });
 
 afterAll(async () => {

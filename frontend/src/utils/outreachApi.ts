@@ -70,6 +70,8 @@ export interface OutreachBatch {
     failed: number;
     texted: number;
     waiting: number;
+    /** Texted or called once already, with more outreach steps to come. Overlaps the counts above. */
+    inProgress?: number;
     skipped: number;
     /** Approved with the launch but never added to it (do not contact, no phone to call): not in its lead list. */
     held: number;

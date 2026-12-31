@@ -60,6 +60,13 @@ export interface TransferTriggers {
 /** The triggers as stored with what was provisioned; '' when the transfer tool is off. */
 export const transferKey = (t: TransferTriggers | null): string => (t ? [t.onHotLead ? 'hot' : '', t.onRequest ? 'request' : ''].filter(Boolean).join(',') : '');
 
+/** The triggers a stored key stands for; null when the transfer tool is not on the assistant. */
+export const transferTriggersOf = (key: string | null | undefined): TransferTriggers | null => {
+  const parts = (key ?? '').split(',');
+  const t = { onHotLead: parts.includes('hot'), onRequest: parts.includes('request') };
+  return t.onHotLead || t.onRequest ? t : null;
+};
+
 /** Bump when callToolDefinitions or the prompt section changes, so every assistant gets the new ones. */
 export const CALL_TOOLS_VERSION = 9;
 
@@ -143,7 +150,9 @@ export function withoutCallToolsSection(instructions: string): string {
   const end = endAt < 0 ? instructions.length : endAt + CALL_TOOLS_PROMPT_END.length;
   const before = instructions.slice(0, start).replace(/\n{1,2}$/, '');
   const after = instructions.slice(end).replace(/^\n/, '');
-  return after ? `${before}\n${after}` : before;
+  const rest = after ? `${before}\n${after}` : before;
+  // Every copy, not only the first: an assistant can hold the section twice (see prompt-markers.spec.ts).
+  return rest.includes(CALL_TOOLS_PROMPT_START) ? withoutCallToolsSection(rest) : rest;
 }
 
 export function withCallToolsSection(instructions: string, full = true, transfer: TransferTriggers | null = null): string {

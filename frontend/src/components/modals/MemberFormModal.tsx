@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarClock,
   Check,
   ChevronDown,
   CheckCircle2,
@@ -23,9 +24,10 @@ import {
   type PermissionGroup,
   type Role,
   type TeamMember,
+  USER_SOURCE_LABEL,
 } from '../../utils/usersApi';
 import { PermissionMatrix, actionsHeld, rolePages } from '../roles/permissionUi';
-import { DEFAULT_WORKING_HOURS, normalizeWeek, type WorkingDay } from '../../utils/workingHours';
+import { DEFAULT_WORKING_HOURS, normalizeWeek, summarizeWeek, type WorkingDay } from '../../utils/workingHours';
 import { TimezoneSelect } from '../common/TimezoneSelect';
 import { PhoneInput } from '../common/PhoneInput';
 import { browserTimeZone, emailError, nameError, phoneError, toE164 } from '../../lib/validation';
@@ -70,30 +72,35 @@ interface MemberFormModalProps {
 
 const field =
   'w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 disabled:opacity-60';
-const label = 'block text-slate-300 font-semibold mb-1';
+const label = 'block text-slate-300 font-semibold mb-1.5';
+const optional = <span className="font-normal text-slate-500">(optional)</span>;
 
-type ContactField = 'firstName' | 'lastName' | 'email' | 'phone';
+type ContactField = 'firstName' | 'lastName' | 'email' | 'phone' | 'maxLeads' | 'areas' | 'roles' | 'password';
 /** In the order they appear, so a failed save points at the first one to fix. */
-const CONTACT_FIELDS: ContactField[] = ['firstName', 'lastName', 'email', 'phone'];
+const CONTACT_FIELDS: ContactField[] = ['firstName', 'lastName', 'email', 'phone', 'maxLeads', 'areas', 'roles', 'password'];
 const FIELD_IDS: Record<ContactField, string> = {
   firstName: 'member-first-name',
   lastName: 'member-last-name',
   email: 'member-email',
   phone: 'member-phone',
+  maxLeads: 'member-max-leads',
+  areas: 'member-areas',
+  roles: 'member-roles',
+  password: 'member-password',
 };
 
 /** A field's problem in red, or its hint when there is none. */
 const FieldProblem: React.FC<{ message: string | null; hint?: string }> = ({ message, hint }) =>
   message ? (
-    <p role="alert" className="text-rose-400 mt-1">{message}</p>
+    <p role="alert" className="text-rose-400 mt-1.5 leading-snug">{message}</p>
   ) : hint ? (
-    <p className="text-slate-500 mt-1">{hint}</p>
+    <p className="text-slate-500 mt-1.5 leading-snug">{hint}</p>
   ) : null;
 
 /** A titled block of the form. */
 const Section: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => (
-  <section className="space-y-3">
-    <div className="flex items-baseline justify-between gap-2 border-b border-slate-800 pb-1.5">
+  <section className="space-y-4">
+    <div className="flex items-baseline justify-between gap-2 border-b border-slate-800 pb-2">
       <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-400">{title}</h4>
       {hint && <span className="text-2xs text-slate-500">{hint}</span>}
     </div>
@@ -149,7 +156,19 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   /** A server answer about one field (email taken, phone taken): shown under that field until it changes. */
   const [serverProblem, setServerProblem] = useState<{ field: ContactField; message: string } | null>(null);
 
+  const [hoursOpen, setHoursOpen] = useState(false);
+  // A member brought in from a calendar keeps that calendar's hours: shown, never changed here (the server refuses too).
+  const hoursFrom = member && member.source && member.source !== 'web' ? (USER_SOURCE_LABEL[member.source] ?? 'their calendar') : null;
+
   const isSelf = editing && member.id === currentUserId;
+  // A live transfer rings their phone: without a number the choice is off and cannot be turned on.
+  const hasPhone = phone.trim() !== '' && phone.trim() !== '+';
+  const takesTransfers = liveTransfers && hasPhone;
+  const changePhone = (next: string): void => {
+    setPhone(next);
+    if (!next.trim() || next.trim() === '+') setLiveTransfers(false);
+    if (serverProblem?.field === 'phone') setServerProblem(null);
+  };
   const leadCap = Number(maxLeads);
   const leadCapValid = maxLeads.trim() !== '' && Number.isInteger(leadCap) && leadCap >= 0 && leadCap <= MAX_LEADS_LIMIT;
 
@@ -178,11 +197,11 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     if (firstName.trim() !== member.firstName) out.firstName = firstName.trim();
     if (lastName.trim() !== member.lastName) out.lastName = lastName.trim();
     if (email.trim().toLowerCase() !== member.email.toLowerCase()) out.email = email.trim();
-    if (phone.trim() !== (member.phone ?? '')) out.phone = toE164(phone) ?? phone.trim();
+    if ((hasPhone ? phone.trim() : '') !== (member.phone ?? '')) out.phone = hasPhone ? (toE164(phone) ?? phone.trim()) : null;
     if (timezone !== member.timezone) out.timezone = timezone;
     if (leadCapValid && leadCap !== member.maxActiveLeads) out.maxActiveLeads = leadCap;
-    if (!sameWeek(workingHours, member.workingHours ?? DEFAULT_WORKING_HOURS)) out.workingHours = workingHours;
-    if (liveTransfers !== (member.acceptsLiveTransfers ?? false)) out.acceptsLiveTransfers = liveTransfers;
+    if (!hoursFrom && !sameWeek(workingHours, member.workingHours ?? DEFAULT_WORKING_HOURS)) out.workingHours = workingHours;
+    if (takesTransfers !== (member.acceptsLiveTransfers ?? false)) out.acceptsLiveTransfers = takesTransfers;
     if (!sameAreas(parseAreas(areasText), member.serviceAreas ?? [])) out.serviceAreas = parseAreas(areasText);
     const current = member.roles.map((r) => r.id);
     if (roleIds.length !== current.length || roleIds.some((id) => !current.includes(id))) out.roleIds = roleIds;
@@ -195,13 +214,18 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const nothingToSave = editing && Object.keys(pending).length === 0;
 
   // A new member's details are all checked; an edit checks the ones it changes, so a name brought in
-  // from a calendar never blocks an unrelated change. The phone is always needed: transfers ring it.
+  // from a calendar never blocks an unrelated change. The phone is optional; one that is typed must be valid.
   const problems: Record<ContactField, string | null> = {
     firstName: !editing || 'firstName' in pending ? nameError(firstName, { label: 'First name' }) : null,
     lastName: !editing || 'lastName' in pending ? nameError(lastName, { label: 'Last name' }) : null,
     email: !editing || 'email' in pending ? emailError(email, { allowDisposable: false }) : null,
-    phone: phoneError(phone),
+    phone: hasPhone ? phoneError(phone, { required: false }) : null,
+    maxLeads: leadCapValid ? null : `Enter a whole number from 0 to ${MAX_LEADS_LIMIT}.`,
+    areas: parseAreas(areasText).length === 0 ? 'Add at least one ZIP code or city they cover.' : null,
+    roles: roleIds.length === 0 ? 'Choose at least one role.' : null,
+    password: editing && password && password.length < MIN_PASSWORD_LENGTH ? `Use at least ${MIN_PASSWORD_LENGTH} characters.` : null,
   };
+  const areas = parseAreas(areasText);
   const shown = (f: ContactField): string | null =>
     (submitted || touched[f] ? problems[f] : null) ?? (serverProblem?.field === f ? serverProblem.message : null);
 
@@ -225,24 +249,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       goTo(firstProblem);
       return;
     }
-    if (roleIds.length === 0) {
-      setError('Choose at least one role.');
-      return;
-    }
-    if (!leadCapValid) {
-      setError(`Lead capacity must be a whole number from 0 to ${MAX_LEADS_LIMIT}.`);
-      return;
-    }
-    if (invalidDay(workingHours) !== -1) {
+    if (!hoursFrom && invalidDay(workingHours) !== -1) {
       setError('Every working day must end after it starts.');
-      return;
-    }
-    if (parseAreas(areasText).length === 0) {
-      setError('Add at least one area (ZIP code or city) they cover.');
-      return;
-    }
-    if (editing && password && password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+      setHoursOpen(true);
       return;
     }
 
@@ -261,11 +270,11 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         email: email.trim(),
-        phone: toE164(phone) ?? phone.trim(),
+        phone: hasPhone ? (toE164(phone) ?? phone.trim()) : null,
         timezone,
         maxActiveLeads: leadCap,
         workingHours,
-        acceptsLiveTransfers: liveTransfers,
+        acceptsLiveTransfers: takesTransfers,
         serviceAreas: parseAreas(areasText),
         roleIds,
       });
@@ -301,7 +310,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       <div
         className={`relative w-full ${created ? 'max-w-lg' : 'max-w-5xl'} bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden text-slate-100 max-h-[94vh] flex flex-col`}
       >
-        <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div className="px-6 py-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-600/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30 shrink-0">
               <Icon className="w-5 h-5" />
@@ -310,7 +319,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
               <h3 id="member-form-title" className="text-base font-bold text-white truncate">
                 {editing ? `Edit ${member.firstName} ${member.lastName}` : 'Add member'}
               </h3>
-              <p className="text-xs text-slate-400">{editing ? 'Profile, schedule and access.' : 'They get an email with a link to set their password.'}</p>
+              <p className={`text-xs text-slate-400 ${editing ? 'truncate' : ''}`}>
+                {editing ? [member.email, member.roles.map((r) => r.name).join(', ')].filter(Boolean).join(' · ') : 'They get an email with a link to set their password.'}
+              </p>
             </div>
           </div>
           <IconButton onClick={close} disabled={saving} aria-label="Close" className="shrink-0" icon={<X />} />
@@ -320,12 +331,12 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           <CreatedResult member={created} onDone={onClose} />
         ) : (
           <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col min-h-0 text-xs">
-            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 space-y-5">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-6 space-y-7">
 
-            <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2">
-              <div className="space-y-5 min-w-0">
+            <div className="grid gap-x-10 gap-y-7 lg:grid-cols-2">
+              <div className="space-y-7 min-w-0">
             <Section title="Profile">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className={label} htmlFor="member-first-name">First name</label>
                   <input
@@ -360,7 +371,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid gap-3">
+              <div className="grid gap-4">
                 <div>
                   <label className={label} htmlFor="member-email">Email</label>
                   <input
@@ -380,23 +391,19 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     required
                     disabled={saving}
                   />
-                  <FieldProblem message={shown('email')} hint="Used to sign in." />
+                  <FieldProblem message={shown('email')} hint="They sign in with this." />
                 </div>
                 <div>
                   <label className={label} htmlFor="member-phone" id="member-phone-label">
-                    Phone
+                    Phone {optional}
                   </label>
                   <PhoneInput
                     id="member-phone"
                     labelledBy="member-phone-label"
                     value={phone}
-                    onChange={(v) => {
-                      setPhone(v);
-                      if (serverProblem?.field === 'phone') setServerProblem(null);
-                    }}
+                    onChange={changePhone}
                     onBlur={leave('phone')}
                     invalid={Boolean(shown('phone'))}
-                    required
                     disabled={saving}
                     inputClassName={field}
                     shape="py-2 rounded-lg"
@@ -404,13 +411,121 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     placeholder="9999999999"
                     countryClassName="w-[5.75rem]"
                   />
-                  <FieldProblem message={shown('phone')} />
+                  <FieldProblem message={shown('phone')} hint="Only needed for live transfers." />
                 </div>
               </div>
             </Section>
 
+            <Section title="Leads and calls">
+              <div>
+                <label className={label} htmlFor="member-areas">
+                  Areas they cover
+                </label>
+                <input
+                  id="member-areas"
+                  className={fieldClass('areas')}
+                  value={areasText}
+                  onChange={(e) => setAreasText(e.target.value)}
+                  onBlur={leave('areas')}
+                  aria-invalid={shown('areas') ? true : undefined}
+                  placeholder="78704, 78745, Austin, Round Rock"
+                  aria-required="true"
+                  disabled={saving}
+                />
+                <FieldProblem message={shown('areas')} hint="ZIP codes or cities, separated by commas." />
+                {areas.length > 0 && (
+                  <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label={`${areas.length} ${areas.length === 1 ? 'area' : 'areas'}`}>
+                    {areas.slice(0, 12).map((a) => (
+                      <li key={a} className="rounded-md bg-slate-800/70 border border-slate-700/70 px-2 py-0.5 text-2xs font-semibold text-slate-200 capitalize">
+                        {a}
+                      </li>
+                    ))}
+                    {areas.length > 12 && <li className="px-1 py-0.5 text-2xs text-slate-500">+{areas.length - 12} more</li>}
+                  </ul>
+                )}
+              </div>
+              <label
+                className={`flex items-start gap-3 rounded-xl border px-3.5 py-3 ${
+                  takesTransfers ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-slate-800 bg-slate-950/40'
+                } ${hasPhone ? 'text-slate-300 cursor-pointer' : 'text-slate-500 cursor-not-allowed'}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={takesTransfers}
+                  onChange={(e) => setLiveTransfers(e.target.checked)}
+                  disabled={saving || !hasPhone}
+                  aria-describedby="member-transfers-hint"
+                  className="accent-emerald-500 mt-0.5 disabled:cursor-not-allowed"
+                />
+                <span>
+                  <span className="font-semibold">Takes live transfers</span>
+                  <span id="member-transfers-hint" className="block mt-0.5 text-slate-500 font-normal leading-snug">
+                    {hasPhone
+                      ? 'Rings their phone when a ready lead is on an AI call, in working hours.'
+                      : 'Add a phone number to turn this on.'}
+                  </span>
+                </span>
+              </label>
+            </Section>
+              </div>
+              <div className="space-y-7 min-w-0">
+            <Section title="Access">
+              <div>
+                <span className="block text-slate-300 font-semibold mb-1" id="member-roles-label">
+                  Roles
+                </span>
+                <RoleMultiSelect roles={roles} selected={roleIds} onChange={setRoleIds} disabled={saving || isSelf} invalid={Boolean(shown('roles'))} />
+                <FieldProblem message={shown('roles')} hint={isSelf ? 'You cannot change your own roles.' : 'They get every permission of each role.'} />
+              </div>
+              {editing && (
+                <ExtraPermissions
+                  name={firstName.trim() || member.firstName}
+                  roles={roles.filter((r) => roleIds.includes(r.id))}
+                  extras={extras}
+                  onChange={setExtras}
+                  disabled={saving || isSelf}
+                  isSelf={isSelf}
+                />
+              )}
+              {editing && isSelf ? (
+                <p className="text-slate-500">To change your own password, use Change password in your profile menu.</p>
+              ) : editing ? (
+                <div>
+                  <label className={label} htmlFor="member-password">
+                    New password {optional}
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="member-password"
+                      type={showPassword ? 'text' : 'password'}
+                      className={`${fieldClass('password')} pr-10`}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      onBlur={leave('password')}
+                      aria-invalid={shown('password') ? true : undefined}
+                      autoComplete="new-password"
+                      maxLength={128}
+                      disabled={saving}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-300 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <FieldProblem
+                    message={shown('password')}
+                    hint={password ? 'Saving signs them out everywhere. Share it with them safely.' : 'Leave empty to keep their current password.'}
+                  />
+                </div>
+              ) : null}
+            </Section>
+
             <Section title="Work setup">
-              <div className="grid sm:grid-cols-2 gap-3">
+              <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label className={label} htmlFor="member-timezone">
                     Timezone
@@ -430,15 +545,16 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   <div className="relative">
                     <input
                       id="member-max-leads"
-                      title="The most leads they hold at once. 0 = none."
                       type="number"
                       inputMode="numeric"
                       min={0}
                       max={MAX_LEADS_LIMIT}
                       step={1}
-                      className={`${field} pr-24 ${leadCapValid ? '' : 'border-rose-500/60'}`}
+                      className={`${fieldClass('maxLeads')} pr-24`}
                       value={maxLeads}
                       onChange={(e) => setMaxLeads(e.target.value)}
+                      onBlur={leave('maxLeads')}
+                      aria-invalid={shown('maxLeads') ? true : undefined}
                       disabled={saving}
                     />
                     <span className="absolute inset-y-0 right-3 flex items-center text-slate-500 pointer-events-none">
@@ -447,108 +563,49 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   </div>
                 </div>
               </div>
+              <FieldProblem message={shown('maxLeads')} hint="Lead capacity: the most leads they hold at once. 0 = no new leads." />
             </Section>
-
-            <Section title="Coverage">
-              <div>
-                <label className={label} htmlFor="member-areas">
-                  Areas they cover
-                </label>
-                <input
-                  id="member-areas"
-                  className={field}
-                  value={areasText}
-                  onChange={(e) => setAreasText(e.target.value)}
-                  placeholder="78704, 78745, Austin, Round Rock"
-                  required
-                  aria-required="true"
-                  disabled={saving}
-                />
-                <p className="text-slate-500 mt-1">ZIP codes or cities, comma-separated.</p>
               </div>
-              <label className="flex items-start gap-2 text-slate-300 cursor-pointer w-fit">
-                <input
-                  type="checkbox"
-                  checked={liveTransfers}
-                  onChange={(e) => setLiveTransfers(e.target.checked)}
-                  disabled={saving}
-                  className="accent-emerald-500 mt-0.5"
-                />
-                <span>
-                  <span className="font-semibold">Takes live transfers</span>
-                  <span className="block text-slate-500 font-normal">Their phone rings when a ready lead is on an AI call, in working hours.</span>
+            </div>
+
+            {/* Last, and folded: most members keep the office's hours. */}
+            <div className="rounded-xl border border-slate-800 bg-slate-950/40">
+              <button
+                type="button"
+                onClick={() => setHoursOpen((o) => !o)}
+                aria-expanded={hoursOpen}
+                aria-controls="member-working-hours"
+                className="w-full flex items-center gap-3 px-3.5 py-3 text-left cursor-pointer"
+              >
+                <CalendarClock className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden />
+                <span className="flex-1 min-w-0">
+                  <span className="flex items-center gap-2 text-slate-200 font-semibold">
+                    Working hours
+                    {hoursFrom && (
+                      <span className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-2xs font-semibold text-slate-400">From {hoursFrom} · view only</span>
+                    )}
+                  </span>
+                  <span className="block text-slate-500 truncate">
+                    {summarizeWeek(workingHours)} · {timezone.replace(/_/g, ' ')}
+                  </span>
                 </span>
-              </label>
-            </Section>
-
-              </div>
-              <div className="space-y-5 min-w-0">
-            <Section title="Working hours" hint={timezone.replace(/_/g, ' ')}>
-              <p className="text-2xs text-slate-500 leading-relaxed">
-                Saved in RealtyVA; the calendar does not change them. Live transfers ring this member only inside these hours.
-              </p>
-              <WorkingHoursEditor value={workingHours} onChange={setWorkingHours} disabled={saving} />
-            </Section>
-
-            <Section title="Access">
-              <div>
-                <span className="block text-slate-300 font-semibold mb-1" id="member-roles-label">
-                  Roles
-                </span>
-                <RoleMultiSelect roles={roles} selected={roleIds} onChange={setRoleIds} disabled={saving || isSelf} />
-                <p className="text-slate-500 mt-1">
-                  {isSelf
-                    ? 'You cannot change your own roles.'
-                    : 'They get every permission of each role.'}
-                </p>
-              </div>
-              {editing && (
-                <ExtraPermissions
-                  name={firstName.trim() || member.firstName}
-                  roles={roles.filter((r) => roleIds.includes(r.id))}
-                  extras={extras}
-                  onChange={setExtras}
-                  disabled={saving || isSelf}
-                  isSelf={isSelf}
-                />
-              )}
-              {editing && isSelf ? (
-                <p className="text-slate-500">To change your own password, use Change password in your profile menu.</p>
-              ) : editing ? (
-                <div>
-                  <label className={label} htmlFor="member-password">
-                    New password (optional)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="member-password"
-                      type={showPassword ? 'text' : 'password'}
-                      className={`${field} pr-10`}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      autoComplete="new-password"
-                      minLength={password ? MIN_PASSWORD_LENGTH : undefined}
-                      maxLength={128}
-                      disabled={saving}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-300 cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
+                <ChevronDown className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${hoursOpen ? 'rotate-180' : ''}`} aria-hidden />
+              </button>
+              {hoursOpen && (
+                <div id="member-working-hours" className="border-t border-slate-800 px-3.5 py-3.5 space-y-3.5">
+                  <p className="text-slate-400 leading-relaxed max-w-3xl">
+                    {hoursFrom
+                      ? `Live transfers ring only inside these hours. They come from ${hoursFrom} and cannot be changed in RealtyVA.`
+                      : 'Live transfers ring only inside these hours. This member was added in RealtyVA, so you can change them here.'}
+                  </p>
+                  <div className="max-w-2xl">
+                    <WorkingHoursEditor value={workingHours} onChange={setWorkingHours} disabled={saving || Boolean(hoursFrom)} />
                   </div>
-                  <p className="text-slate-500 mt-1">Leave empty to keep their current password.</p>
                 </div>
-              ) : null}
-            </Section>
-
-              </div>
+              )}
             </div>
             </div>
-            <div className="shrink-0 px-5 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-end gap-2">
+            <div className="shrink-0 px-6 py-3.5 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-end gap-2.5">
               {/* The one place a failed save is told: next to Save, seen wherever the form is scrolled to. */}
               {error && !saving && (
                 <p role="alert" className="mr-auto min-w-0 flex items-start gap-1.5 text-rose-300 leading-relaxed">
@@ -556,6 +613,12 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   <span className="min-w-0">
                     Not saved: {error}
                   </span>
+                </p>
+              )}
+              {!error && dirty && !nothingToSave && !saving && (
+                <p className="mr-auto flex items-center gap-1.5 text-amber-200/90">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden />
+                  Unsaved changes
                 </p>
               )}
               <Button variant="secondary" onClick={close} disabled={saving}>
@@ -617,7 +680,7 @@ const ExtraPermissions: React.FC<{
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left cursor-pointer"
+        className="w-full flex items-center gap-3 px-3.5 py-3 text-left cursor-pointer"
       >
         <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden />
         <span className="flex-1 min-w-0">
@@ -669,7 +732,8 @@ const RoleMultiSelect: React.FC<{
   selected: string[];
   onChange: (ids: string[]) => void;
   disabled: boolean;
-}> = ({ roles, selected, onChange, disabled }) => {
+  invalid?: boolean;
+}> = ({ roles, selected, onChange, disabled, invalid }) => {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<React.CSSProperties>({});
   const boxRef = useRef<HTMLDivElement>(null);
@@ -725,13 +789,15 @@ const RoleMultiSelect: React.FC<{
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        id="member-roles"
         aria-labelledby="member-roles-label"
+        aria-invalid={invalid ? true : undefined}
         disabled={disabled}
         onClick={() => {
           if (!open) place();
           setOpen((o) => !o);
         }}
-        className={`${field} min-h-[2.375rem] flex items-center gap-2 text-left ${open ? '!border-emerald-500' : ''} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+        className={`${field} min-h-[2.375rem] flex items-center gap-2 text-left ${open ? '!border-emerald-500' : invalid ? '!border-rose-500/70' : ''} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
       >
         <span className="flex-1 min-w-0 flex flex-wrap gap-1">
           {picked.length === 0 ? (

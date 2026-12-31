@@ -4,7 +4,7 @@ import { CallDisposition, CallStatus, DeliveryStatus, EnrollmentStatus, LeadStat
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import type { IntegrationEnv } from '@/common/utils/interface';
-import { orgHold } from '@/common/utils/org-suspension';
+import { HOLD_REASON, orgHold } from '@/common/utils/org-suspension';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt } from '@/common/utils/quiet-hours';
 import { LeadStateService } from '@/lead/lead-state.service';
@@ -18,7 +18,7 @@ import { CallQueue } from '@/telnyx/calls/call.queue';
 import { SmsConversationService } from '@/telnyx/sms/sms-conversation.service';
 import { fillTemplate } from '@/telnyx/template';
 import { ANSWERED_REVIEW, CALL_UNSCORED_REVIEW, COUNTRY_STOPPED_REVIEW, FollowupService, NOT_REACHED_REVIEW, PROVIDER_RETRY_MS, RESUME_WITHIN_MS, STEP_FAILED_FOLLOWUP_REVIEW, STEP_UNCERTAIN_REVIEW, stepsOf, type SequenceStep } from './followup.service';
-import { conditionCheck, unmetCondition, type JourneyFacts } from './journey';
+import { conditionCheck, unfillablePlaceholders, unfillableSkipReason, unmetCondition, type JourneyFacts } from './journey';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { originOf, smsConsentFor } from '@/lead/consent-records';
@@ -99,6 +99,7 @@ export const CALL_QUEUE_HOLD_MAX_MS = 24 * 3_600_000;
 /** A callback the lead asked for holds the sequence until this long after its time (time for the call to be made). */
 export const CALLBACK_HOLD_AFTER_MS = 30 * 60_000;
 const CALLBACK_HOLD = 'Step held — a callback the lead asked for comes first';
+const TEXT_BACK_HOLD = 'Step held — the text the lead asked for comes first';
 
 /** What became of a step: done (sent, failed for good, or its call queued), due again at a time, or the enrolment ended with it. */
 type StepOutcome = { kind: 'done' } | { kind: 'retry'; at: Date } | { kind: 'stopped' };
@@ -221,7 +222,10 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     try {
       if (!(await this.stillMine(row))) return;
       // Suspended by RealtyVA staff, or its trial ended: the step waits, unspent, and is looked at again every half hour.
-      if (await orgHold(this.prisma, row.organization_id)) {
+      const onHold = await orgHold(this.prisma, row.organization_id);
+      if (onHold) {
+        // Said once a day in the lead's history, so a step that did not go out is never a mystery.
+        await this.followup.holdOnce(row.organization_id, row.lead_id, `${SENDER_HOLD} ${HOLD_REASON[onHold]}`, 'followup');
         return void (await this.deferTo(row, new Date(Date.now() + SUSPENDED_RECHECK_MS)));
       }
       const lead = await this.liveLead(row);
@@ -269,6 +273,8 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       }
       if (window.allowedAt > now) {
         this.logger.log(gateLine(row.organization_id, row.lead_id, zone, window, 'deferred'));
+        // The same words the new-lead outreach uses for it (engine.service.ts), once a day per reason.
+        await this.followup.holdOnce(row.organization_id, row.lead_id, `Waiting for the lead's contact window: ${window.reason ?? 'outside contact hours'}`, 'followup', step.actionType);
         return void (await this.deferTo(row, window.allowedAt));
       }
 
@@ -306,8 +312,10 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       // The call step before this one did not go through on the provider's side (not the lead's doing):
       // it is placed once more before anything that depends on how it went.
       if (await this.retryFailedCall(ctx, steps, journey)) return;
-      const unmet = unmetCondition(step.onlyIf, journey);
-      const condition = conditionCheck(step.onlyIf, journey);
+      // A condition is about the step before: the first step has none and always runs, whatever an old row stores.
+      const onlyIf = row.current_step === 1 ? undefined : step.onlyIf;
+      const unmet = unmetCondition(onlyIf, journey);
+      const condition = conditionCheck(onlyIf, journey);
       if (unmet) {
         this.state.quietly({ ...event, type: 'step_skipped', reason: unmet, payload: stepPayload(ctx, { condition }) });
         return void (await this.advance(row, steps, closeOutMs));
@@ -375,6 +383,8 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
         status: true,
         dncStatus: true,
         automationPaused: true,
+        needsReview: true,
+        reviewReasons: true,
         textBackAt: true,
         callbackAt: true,
         consentStatus: true,
@@ -400,7 +410,11 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     );
     if (verdict.ok) return lead;
     if (verdict.action === 'pause') await this.pause(row, 'outreach_paused');
-    else if (verdict.action === 'hold') await this.holdForConsent(row, verdict.reason);
+    else if (verdict.code === 'needs_review') {
+      // Not paused: looked at again, so the step goes once someone approves the lead.
+      await this.followup.holdOnce(row.organization_id, row.lead_id, verdict.reason, 'followup');
+      await this.deferTo(row, new Date(Date.now() + TZ_RECHECK_MS));
+    } else if (verdict.action === 'hold') await this.holdForConsent(row, verdict.reason);
     else {
       // A meeting on the calendar ends the sequence whatever the status says, and the status follows it.
       if (verdict.code === 'appointment_booked') {
@@ -446,6 +460,7 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     if (!lead.textBackAt) return false;
     const until = lead.textBackAt.getTime() + Math.max(chatQuietMs, AFTER_TEXT_BACK_MS);
     if (until <= Date.now()) return false;
+    await this.followup.holdOnce(row.organization_id, row.lead_id, TEXT_BACK_HOLD, 'followup');
     await this.deferTo(row, new Date(Math.min(until, Date.now() + TEXT_BACK_RECHECK_MS)));
     return true;
   }
@@ -471,6 +486,12 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
     });
     const chatQuietAt = lastReply ? lastReply.createdAt.getTime() + quietMs : 0;
     if (chatQuietAt <= Date.now()) return false;
+    await this.followup.holdOnce(
+      row.organization_id,
+      row.lead_id,
+      `Step waits — the lead is texting. It goes out once the chat has been quiet for ${Math.round(quietMs / 60_000)} min (set in Contact rules)`,
+      'followup',
+    );
     await this.deferTo(row, new Date(chatQuietAt));
     return true;
   }
@@ -609,7 +630,23 @@ export class FollowupRunner implements OnModuleInit, OnModuleDestroy {
       this.activity.leadVariables(row.organization_id, row.lead_id),
     ]);
     // The lead's name as leadVariables cleaned it, never the raw field: a form may hold anything there.
-    const text = fillTemplate(String(step.messageTemplate ?? ''), { ...variables, brokerage: org?.name ?? 'our team' });
+    const given = { ...variables, brokerage: org?.name ?? 'our team' };
+    // A text saved before saving refused unknown placeholders: it never goes out with one in it (QA M-8).
+    const bad = unfillablePlaceholders(String(step.messageTemplate ?? ''), given);
+    if (bad.length) {
+      this.logger.warn(`enrolment ${row.id}: step ${row.current_step} not sent, its text has placeholders that cannot be filled in (${bad.join(', ')})`);
+      this.state.quietly({
+        orgId: row.organization_id,
+        leadId: row.lead_id,
+        source: 'followup',
+        channel: 'sms',
+        type: 'step_skipped',
+        reason: unfillableSkipReason(bad),
+        payload: stepPayload(ctx),
+      });
+      return null;
+    }
+    const text = fillTemplate(String(step.messageTemplate ?? ''), given);
     if (text) return { text };
     this.state.quietly({
       orgId: row.organization_id,

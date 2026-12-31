@@ -127,6 +127,11 @@ export const PrimarySyncCard: React.FC<{
           {p.counts.waiting > 0 && !paused && <span className="tabular-nums">{p.counts.waiting} syncing…</span>}
           {p.counts.failed > 0 && <span className="text-rose-300 tabular-nums">{p.counts.failed} failed</span>}
           {p.lastWrittenAt && <span>Last sync {relativeTime(p.lastWrittenAt)}</span>}
+          {canEdit && (
+            <Button size="sm" variant="link" className="ml-auto" disabled={busy !== null} onClick={() => onChoose(p.connectionId)}>
+              {view.candidates.find((c) => c.connectionId === p.connectionId)?.needs === 'base' ? 'Fields & base' : 'Fields to sync'}
+            </Button>
+          )}
         </div>
       )}
 
@@ -181,13 +186,6 @@ export const PrimarySyncCard: React.FC<{
         </details>
       )}
 
-      {p && canEdit && (
-        <div className="flex justify-end">
-          <Button size="sm" variant="link" disabled={busy !== null} onClick={() => onChoose(p.connectionId)}>
-            Fields &amp; settings
-          </Button>
-        </div>
-      )}
     </section>
   );
 };

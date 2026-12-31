@@ -41,8 +41,11 @@ describe('VoiceService webhook reachability', () => {
     const fetch = vi.fn(async () => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetch);
     const voice = make('https://api.example.com');
+    // The office picked its countries (every country is called until it does).
+    prisma.organizationSetting.findUnique.mockResolvedValue({ contactCountries: ['US', 'CA'] } as never);
     await expect(voice.placeCall('org-1', '+19005550188', {})).rejects.toThrow(/premium-rate/);
     await expect(voice.placeCall('org-1', '+919876543210', {})).rejects.toThrow(/India/);
+    prisma.organizationSetting.findUnique.mockResolvedValue(null as never);
     expect(fetch).not.toHaveBeenCalled();
     expect(telnyx).not.toHaveBeenCalled();
   });

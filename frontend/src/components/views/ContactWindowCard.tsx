@@ -7,6 +7,8 @@ import { CONTACT_RULES_SAVED, getStrategy, saveStrategy, type Guardrails } from 
 import { splitMinutes, toMinutes, type Duration, type DurationUnit } from '../../utils/duration';
 import { DurationInput } from '../journey/DurationInput';
 import { Button } from '../common/Button';
+import { HowThisWorks } from '../common/HowThisWorks';
+import { DAILY_LIMIT_MAX, DAILY_LIMIT_MIN, dailyLimitField, dailyLimitOk, dailyLimitStored, type DailyLimitField } from '../../utils/dailyLimit';
 
 /**
  * The contact rules, as one org-wide setting: when the AI may call or text a
@@ -54,15 +56,14 @@ function hoursProblem(from: string, to: string): string | null {
 }
 
 const waitOk = (d: Duration) => Number.isInteger(d.value) && d.value >= 0 && toMinutes(d) <= MAX_WAIT;
-const countOk = (n: number) => Number.isInteger(n) && n >= 0 && n <= 20;
-
 /** One rule: its question on the left, the answer on the right, a plain hint under it. */
-const Row: React.FC<{ title: string; hint: React.ReactNode; children: React.ReactNode; error?: string | null }> = ({ title, hint, children, error }) => (
+const Row: React.FC<{ title: string; hint: React.ReactNode; children: React.ReactNode; error?: string | null; more?: React.ReactNode }> = ({ title, hint, children, error, more }) => (
   <div className="grid grid-cols-1 md:grid-cols-[12rem_1fr] gap-x-6 gap-y-1.5 py-3.5 border-t border-slate-800 first:border-t-0">
     <div className="text-xs font-semibold text-slate-200 md:pt-1.5">{title}</div>
     <div className="space-y-1.5 min-w-0">
       <div className="flex items-center gap-2 flex-wrap text-xs text-slate-300">{children}</div>
       {error ? <p className="text-2xs font-semibold text-rose-300">{error}</p> : <p className="text-2xs text-slate-500 leading-relaxed">{hint}</p>}
+      {more}
     </div>
   </div>
 );
@@ -74,8 +75,9 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </div>
 );
 
-const Count: React.FC<{ value: number; label: string; onChange: (n: number) => void; min?: number; max?: number }> = ({ value, label, onChange, min = 0, max = 20 }) => {
-  const ok = Number.isInteger(value) && value >= min && value <= max;
+const Count: React.FC<{ value: number; label: string; onChange: (n: number) => void; min?: number; max?: number; disabled?: boolean }> = ({ value, label, onChange, min = 0, max = 20, disabled }) => {
+  // A switched-off box is not checked: its number is not used.
+  const ok = disabled || (Number.isInteger(value) && value >= min && value <= max);
   return (
     <input
       type="number"
@@ -86,6 +88,7 @@ const Count: React.FC<{ value: number; label: string; onChange: (n: number) => v
       value={Number.isFinite(value) ? value : ''}
       aria-label={label}
       aria-invalid={!ok || undefined}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value === '' ? NaN : Number(e.target.value))}
       className={`${field} w-16 text-center ${ok ? '' : '!border-rose-500/70'}`}
     />
@@ -107,8 +110,9 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
   const [from, setFrom] = useState<string>(LEGAL.from);
   const [to, setTo] = useState<string>(LEGAL.to);
   const [skipDays, setSkipDays] = useState<number[]>([]);
-  const [callsPerDay, setCallsPerDay] = useState(DEFAULT_LIMITS.callsPerDay);
-  const [smsPerDay, setSmsPerDay] = useState(DEFAULT_LIMITS.smsPerDay);
+  // Each daily limit is a number from 1 to 20, or "No daily limit" (saved as 0, as before).
+  const [calls, setCalls] = useState<DailyLimitField>(dailyLimitField(DEFAULT_LIMITS.callsPerDay, DEFAULT_LIMITS.callsPerDay));
+  const [texts, setTexts] = useState<DailyLimitField>(dailyLimitField(DEFAULT_LIMITS.smsPerDay, DEFAULT_LIMITS.smsPerDay));
   const [redial, setRedial] = useState<Duration>(splitMinutes(DEFAULT_LIMITS.redialGapMinutes, WAIT_UNITS));
   const [chatQuiet, setChatQuiet] = useState<Duration>(splitMinutes(DEFAULT_LIMITS.chatQuietMinutes, WAIT_UNITS));
   // Whose consent each channel needs: off = every lead but those who withdrew it, on = consent on record.
@@ -119,7 +123,7 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
   /** What was loaded, so Save knows when there is nothing to save. */
   const [saved, setSaved] = useState<string>('');
 
-  const snapshot = () => JSON.stringify([from, to, [...skipDays].sort(), callsPerDay, smsPerDay, toMinutes(redial), toMinutes(chatQuiet), smsRecorded, voiceRecorded, importsRecorded, casl]);
+  const snapshot = () => JSON.stringify([from, to, [...skipDays].sort(), dailyLimitStored(calls), dailyLimitStored(texts), toMinutes(redial), toMinutes(chatQuiet), smsRecorded, voiceRecorded, importsRecorded, casl]);
   const consent = (): ConsentPolicy => ({
     sms: smsRecorded ? 'recorded' : 'any',
     voice: voiceRecorded ? 'recorded' : 'any',
@@ -137,8 +141,9 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
     setFrom(w.from);
     setTo(w.to);
     setSkipDays(days);
-    setCallsPerDay(limits.callsPerDay);
-    setSmsPerDay(limits.smsPerDay);
+    // An office with 0 saved has no daily limit: the box shows ticked, and the default waits in the number box.
+    setCalls(dailyLimitField(limits.callsPerDay, DEFAULT_LIMITS.callsPerDay));
+    setTexts(dailyLimitField(limits.smsPerDay, DEFAULT_LIMITS.smsPerDay));
     setRedial(splitMinutes(limits.redialGapMinutes, WAIT_UNITS));
     setChatQuiet(splitMinutes(limits.chatQuietMinutes, WAIT_UNITS));
     setSmsRecorded(policy.sms === 'recorded');
@@ -165,7 +170,7 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
 
   const hoursError = hoursProblem(from, to);
   const daysError = skipDays.length >= 7 ? 'Keep at least one day open, or no one is ever contacted.' : null;
-  const countError = countOk(callsPerDay) && countOk(smsPerDay) ? null : 'Use a whole number from 0 to 20.';
+  const countError = dailyLimitOk(calls) && dailyLimitOk(texts) ? null : `Use a whole number from ${DAILY_LIMIT_MIN} to ${DAILY_LIMIT_MAX}, or tick "No daily limit".`;
   const waitError = (d: Duration) => (waitOk(d) ? null : 'Use a whole number, up to 24 hours.');
   const valid = !hoursError && !daysError && !countError && waitOk(redial) && waitOk(chatQuiet) && (!casl.enabled || caslOk);
   const dirty = snapshot() !== saved;
@@ -177,13 +182,13 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
     setSaving(true);
     try {
       // Read-modify-write: guardrails holds keys this card does not show
-      // (maxVoiceAttempts, stopOn, anything added later), and a blind PUT would drop them.
+      // (stopOn, anything added later), and a blind PUT would drop them.
       const current = await getStrategy();
       const limits: ContactLimits = {
         ...DEFAULT_LIMITS,
         ...(current.guardrails?.limits ?? {}),
-        callsPerDay,
-        smsPerDay,
+        callsPerDay: dailyLimitStored(calls),
+        smsPerDay: dailyLimitStored(texts),
         redialGapMinutes: toMinutes(redial),
         chatQuietMinutes: toMinutes(chatQuiet),
       };
@@ -219,12 +224,13 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
           <h3 className="text-sm font-bold text-white">Contact rules</h3>
           <p className="text-xs text-slate-400 mt-0.5">{blurb}</p>
         </div>
-        {/* Save sits up here, not at the foot of the card, where the floating assistant button covers it. */}
+        {/* Save is up here and again at the foot of the card (R2): the card is long, and at the foot alone
+            the floating assistant button can cover it. */}
         {!loading && !loadError && (
           <div className="flex items-center gap-2 shrink-0">
             {dirty && <span className="text-2xs text-amber-300 hidden sm:inline">Unsaved changes</span>}
             <Button size="sm" onClick={() => void save()} disabled={!valid || !dirty} loading={saving}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? 'Saving…' : 'Save contact rules'}
             </Button>
           </div>
         )}
@@ -288,14 +294,47 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
           <Section title="Limits">
             <Row
               title="Most per lead, per day"
-              hint="Counted on the lead’s own day. A step over the limit waits until the next day. The AI’s replies in a text chat don’t count. 0 means no limit."
+              hint="Counted per phone number, per day. A step over the limit waits until the next day."
               error={countError}
+              more={
+                <HowThisWorks>
+                  <p>The day runs from midnight to midnight in the lead’s time zone.</p>
+                  <p>The AI’s replies in a text chat do not count. A callback the lead asked for counts as a call, but is never held back.</p>
+                  <p>With “No daily limit” ticked, no step waits for this limit.</p>
+                </HowThisWorks>
+              }
             >
-              <span>Up to</span>
-              <Count value={callsPerDay} label="Most AI calls per lead per day" onChange={setCallsPerDay} />
-              <span>AI calls and</span>
-              <Count value={smsPerDay} label="Most texts per lead per day" onChange={setSmsPerDay} />
-              <span>texts</span>
+              <div className="flex flex-col gap-2">
+                {(
+                  [
+                    { field: calls, set: setCalls, noun: 'AI calls' },
+                    { field: texts, set: setTexts, noun: 'texts' },
+                  ] as const
+                ).map(({ field: limit, set, noun }) => (
+                  <div key={noun} className="flex items-center gap-2 flex-wrap">
+                    <span>Up to</span>
+                    <Count
+                      value={limit.value}
+                      min={DAILY_LIMIT_MIN}
+                      max={DAILY_LIMIT_MAX}
+                      disabled={limit.noLimit}
+                      label={`Most ${noun} per phone number per day`}
+                      onChange={(value) => set({ ...limit, value })}
+                    />
+                    <span className="w-14">{noun}</span>
+                    <label className="flex items-center gap-1.5 cursor-pointer w-fit">
+                      <input
+                        type="checkbox"
+                        checked={limit.noLimit}
+                        onChange={(e) => set({ ...limit, noLimit: e.target.checked })}
+                        aria-label={`No daily limit on ${noun}`}
+                        className="accent-emerald-500"
+                      />
+                      No daily limit
+                    </label>
+                  </div>
+                ))}
+              </div>
             </Row>
           </Section>
 
@@ -374,6 +413,13 @@ export const ContactWindowCard: React.FC<Props> = ({ blurb }) => {
               a state or province requires them), and never to anyone who asked not to be contacted.
             </span>
           </p>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+            {dirty && <span className="text-2xs text-amber-300">Unsaved changes</span>}
+            <Button size="sm" onClick={() => void save()} disabled={!valid || !dirty} loading={saving}>
+              {saving ? 'Saving…' : 'Save contact rules'}
+            </Button>
+          </div>
         </>
       )}
     </div>

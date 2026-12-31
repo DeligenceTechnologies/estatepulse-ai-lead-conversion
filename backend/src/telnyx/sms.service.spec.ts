@@ -75,7 +75,7 @@ describe('SmsService.sendSms', () => {
   });
 
   it('never texts a premium-rate number, or one in a country the office does not contact (SMS pumping)', async () => {
-    const s = setup();
+    const s = setup({ countries: ['US', 'CA'] });
     await expect(s.service.sendSms('org-1', '+19005550188', 'Hi')).rejects.toThrow(NumberNotAllowedError);
     await expect(s.service.sendSms('org-1', '+919876543210', 'Hi')).rejects.toThrow(/India, which is not one of the countries/);
     // Even the texts the rules require after an opt-out.

@@ -12,7 +12,7 @@ import { missingIdentity } from './call-disclosure';
 import { fillTemplate } from './template';
 import { withSmsSection, withoutSmsSection } from './sms/sms-prompt';
 import { TelnyxCredentialsService, type TelnyxCreds } from './telnyx-credentials.service';
-import { callToolsSettings, withCallToolsSection } from './tools/call-tools';
+import { callToolsSettings, transferTriggersOf, withCallToolsSection } from './tools/call-tools';
 import { DEFAULT_VOICE_ID } from './voices/voice-catalog';
 import { phoneE164 } from '@/common/validation/contact-rules';
 
@@ -236,11 +236,15 @@ export class AssistantService {
     return j.data ?? j;
   }
 
-  /** While the call-outcome tools are on the assistant, a form save keeps their prompt section. */
+  /**
+   * While the call-outcome tools are on the assistant, a form save keeps their prompt section,
+   * with the live-transfer lines the transfer tool was put on with: without them the tool is
+   * still on the assistant and nothing tells it when to transfer.
+   */
   private async keepCallToolsSection(orgId: string, instructions: string): Promise<string> {
     const row = await this.prisma.organizationSetting.findUnique({ where: { orgId }, select: { callTools: true } }).catch(() => null);
     const tools = callToolsSettings(row?.callTools);
-    return tools.telnyx ? withCallToolsSection(instructions, tools.enabled) : instructions;
+    return tools.telnyx ? withCallToolsSection(instructions, tools.enabled, transferTriggersOf(tools.telnyx.transfer)) : instructions;
   }
 
   /**
@@ -769,7 +773,8 @@ export class AssistantService {
         const j = (await res.json()) as any;
         const a = j?.data ?? j ?? {};
         if (!a.id) throw new AppError('UPSTREAM_ERROR', 'Telnyx created the assistant but returned no id; attach it by id instead.');
-        await this.creds.saveCreds(orgId, { assistantId: a.id });
+        // Stored and, when the AI answers texts, moved to the new AI in one step (see switchAssistant).
+        await this.conversations.switchAssistant(orgId, () => this.creds.saveCreds(orgId, { assistantId: a.id }));
         return shape(a);
       }
       const text = await res.text();
@@ -789,9 +794,14 @@ export class AssistantService {
     }
     const res = await fetch(`${BASE}/${encodeURIComponent(assistantId)}`, { headers: authHeaders(c.apiKey) });
     if (!res.ok) throw new AppError('UPSTREAM_ERROR', `Could not find that assistant in your account (${res.status})`);
-    await this.creds.saveCreds(orgId, { assistantId });
+    await this.conversations.switchAssistant(orgId, () => this.creds.saveCreds(orgId, { assistantId }));
     const j = (await res.json()) as any;
     return shape(j.data ?? j);
+  }
+
+  /** After a switch: the AI answers texts, but they are still on the AI used before (the move failed). The page warns and offers a retry. */
+  async textsLeftBehind(orgId: string): Promise<boolean> {
+    return (await this.conversations.health(orgId)).leftBehind;
   }
 }
 

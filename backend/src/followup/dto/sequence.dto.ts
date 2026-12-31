@@ -201,6 +201,12 @@ export class MatchingLeadsQueryDto {
   @IsOptional()
   @IsUUID()
   sequenceId?: string;
+
+  /** Also name the leads behind `total` (the first ones, up to the cap), for the launch dialog's list. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  withLeads?: boolean;
 }
 
 export class LeadFilterDto {
@@ -257,6 +263,16 @@ export class EnrollLeadsDto {
   @IsOptional()
   @IsBoolean()
   matching?: boolean;
+
+  /**
+   * With `matching`: the leads the person saw and left ticked in the launch dialog. Only these start,
+   * and only if they still match, so nobody the person did not see on the list is contacted.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('all', { each: true })
+  onlyLeadIds?: string[];
 
   @IsOptional()
   @IsBoolean()

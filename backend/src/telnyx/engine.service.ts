@@ -5,7 +5,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { leadZone } from '@/common/utils/lead-timezone';
 import { TZ_HOLD_MAX_MS, TZ_RECHECK_MS, ZONE_HELD_REVIEW, gateLine, nextLeadContactAt, quietHoursOf, type QuietHours } from '@/common/utils/quiet-hours';
 import { CALLBACK_UNSCHEDULED_REVIEW, FollowupService, NO_SEQUENCE_REVIEW } from '@/followup/followup.service';
-import { skipDaysOf, unmetCondition } from '@/followup/journey';
+import { skipDaysOf, unfillablePlaceholders, unfillableSkipReason, unmetCondition } from '@/followup/journey';
 import { consentPolicyOf, consentRequired } from '@/compliance/outbound-gate';
 import { leadOrigin } from '@/compliance/consent-standing';
 import { CASL_CONSENT_REVIEW, CONSENT_POLICY_REVIEW, CONSENT_WITHDRAWN, mayContact } from '@/lead/consent';
@@ -24,6 +24,7 @@ import { SmsConversationService } from './sms/sms-conversation.service';
 import { TelnyxCredentialsService } from './telnyx-credentials.service';
 import { NO_NUMBER_HOLD, senderReadiness, type SenderBlock } from './sender-readiness';
 import { fillTemplate } from './template';
+import { reviewHolds } from '../lead/review-hold';
 import { SlackAlerts } from '@/slack/alerts/slack-alerts.service';
 
 
@@ -113,7 +114,6 @@ export interface CallState {
 interface Guardrails {
   respectQuietHours?: boolean;
   quietHours?: QuietHours;
-  maxVoiceAttempts?: number;
   skipDays?: unknown;
   /** The office's consent policy (ConsentPolicy); read with consentPolicyOf. */
   consent?: unknown;
@@ -154,6 +154,21 @@ interface Enrollment {
  * so only one instance ever runs a lead; in-flight leads are resumed after a
  * restart by LeadWatcherService.
  */
+/**
+ * Why the new-lead outreach is over for this lead, in the words its history shows; null while it
+ * goes on. Each of these stops the steps that are left, so each is said: a step that never went
+ * out must never be a mystery to the office.
+ */
+export function endedWhy(lead: { dncStatus: boolean; automationPaused: boolean; needsReview?: boolean | null; reviewReasons?: readonly string[] | null; status: LeadStatus }): string | null {
+  if (lead.dncStatus) return 'The lead is on do-not-contact, so the steps left were not sent';
+  if (lead.automationPaused) return 'Outreach is paused for this lead, so the steps left were not sent';
+  if (reviewHolds(lead)) return 'The lead is waiting in Needs review, so the steps left were not sent. Outreach starts again once it is approved';
+  if (OUTCOME_STATUSES.includes(lead.status) || !IN_STRATEGY_STATUSES.includes(lead.status)) {
+    return `The lead's status is now ${lead.status.replace(/_/g, ' ')}, so the steps left were not sent`;
+  }
+  return null;
+}
+
 @Injectable()
 export class EngineService implements OnModuleDestroy {
   private readonly logger = new Logger('Engine');
@@ -211,7 +226,7 @@ export class EngineService implements OnModuleDestroy {
     if (this.isRunning(leadId)) return;
     const lead = await this.prisma.lead.findFirst({ where: { id: leadId, orgId } });
     // A lead who withdrew consent is never started.
-    if (!lead || lead.dncStatus || lead.automationPaused || !mayContact(lead)) return;
+    if (!lead || lead.dncStatus || lead.automationPaused || reviewHolds(lead) || !mayContact(lead)) return;
     // Not claimed and not moved to "contacting": nobody has been contacted. The
     // watcher offers the lead again on every poll, so it starts by itself once a
     // number is connected.
@@ -302,9 +317,9 @@ export class EngineService implements OnModuleDestroy {
   private async resumeClaimed(orgId: string, leadId: string): Promise<boolean> {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, orgId },
-      select: { firstContactAt: true, status: true, dncStatus: true, automationPaused: true, callbackAt: true, consentStatus: true },
+      select: { firstContactAt: true, status: true, dncStatus: true, automationPaused: true, needsReview: true, reviewReasons: true, callbackAt: true, consentStatus: true },
     });
-    if (!lead?.firstContactAt || lead.dncStatus || lead.automationPaused || !mayContact(lead) || !IN_STRATEGY_STATUSES.includes(lead.status)) return false;
+    if (!lead?.firstContactAt || lead.dncStatus || lead.automationPaused || reviewHolds(lead) || !mayContact(lead) || !IN_STRATEGY_STATUSES.includes(lead.status)) return false;
     if (callbackPending(lead)) return false;
 
     const since = lead.firstContactAt;
@@ -595,11 +610,17 @@ export class EngineService implements OnModuleDestroy {
     // Tried again after an error once its text or call had gone out: move on, never send it twice.
     if (e.sent.has(step.id)) return this.next(e, Date.now() + (e.queue[0] ? offsetMs(e.queue[0].after) : 0), office, guardrails);
     const lead = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
-    if (!lead || lead.dncStatus || lead.automationPaused || OUTCOME_STATUSES.includes(lead.status)) return this.stop(e);
+    // Needs review means no contact: the outreach stops here and starts again once the lead is approved.
     // Moved out of the strategy (to a follow-up, say) by something that could not stop this timer: a
     // person on another server, or a status written straight to the database. Its call is dropped the
     // same way (CallWorker.stillEnrolled).
-    if (!IN_STRATEGY_STATUSES.includes(lead.status)) return this.stop(e);
+    if (!lead) return this.stop(e);
+    const over = endedWhy(lead);
+    if (over) {
+      // Said in the lead's history: the steps left are not sent, and nobody should have to guess why.
+      this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: over });
+      return this.stop(e);
+    }
     if (!mayContact(lead)) {
       // Withdrawn consent ends the strategy for this lead.
       this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: CONSENT_WITHDRAWN });
@@ -721,8 +742,10 @@ export class EngineService implements OnModuleDestroy {
     }
 
     const unmet = call.talked ? null : unmetCondition(step.onlyIf, { lastCall: call.lastCall, replied: chat.replied, previousSkipped: e.previousSkipped });
-    const capped = !call.talked && !unmet && step.channel === 'voice' && (guardrails?.maxVoiceAttempts ?? 99) <= e.voiceAttempts;
-    const sending = !call.talked && !unmet && !capped;
+    // No cap on the calls of one run: its call steps are the count (the old "safety limit" could only
+    // skip calls the office had planned, and a value stored for it is ignored). The daily limit below
+    // is what spaces them out, and it makes a call wait, never drops it.
+    const sending = !call.talked && !unmet;
     let phone = lead.phone;
     if (sending) {
       // The day's limit or the gap since our last touch on this channel: the step waits, it is not dropped.
@@ -736,7 +759,11 @@ export class EngineService implements OnModuleDestroy {
       // pause may have come in while the step was being decided.
       const fresh = await this.prisma.lead.findUnique({ where: { id: e.leadId } });
       if (e.stopped) return;
-      if (!fresh || fresh.dncStatus || fresh.automationPaused || !mayContact(fresh) || OUTCOME_STATUSES.includes(fresh.status) || callbackPending(fresh)) return this.stop(e);
+      const changed = !fresh ? null : (endedWhy(fresh) ?? (!mayContact(fresh) ? CONSENT_WITHDRAWN : callbackPending(fresh) ? 'A callback the lead asked for is due' : null));
+      if (!fresh || changed) {
+        if (changed) this.state.quietly({ orgId: e.orgId, leadId: e.leadId, type: 'strategy_stopped', source: 'strategy', reason: changed });
+        return this.stop(e);
+      }
       if (textBackPending(fresh)) return this.fireStep(e, step, office, guardrails, heldSince);
       if (step.channel === 'sms' && (await this.chatState(e)).replied) return this.fireStep(e, step, office, guardrails, heldSince);
       phone = fresh.phone;
@@ -744,6 +771,8 @@ export class EngineService implements OnModuleDestroy {
     }
 
     let blocked: { reason: string; review: string } | null = null;
+    let unfillable: string[] = [];
+    let variables: Record<string, string> | undefined;
     if (call.talked) {
       this.logger.log(`lead ${e.leadId}: step ${step.id} skipped — the lead already talked on the last call`);
       this.state.quietly({ ...event, type: 'step_skipped', reason: 'The lead already talked on the last call' });
@@ -757,8 +786,12 @@ export class EngineService implements OnModuleDestroy {
       e.sent.delete(step.id);
       this.state.quietly({ ...event, type: 'step_skipped', reason: blocked.reason });
       await this.followup.flagForPerson(e.leadId, blocked.review);
+    } else if (step.channel === 'sms' && (unfillable = unfillablePlaceholders(step.message ?? '', { ...(variables = await this.activity.leadVariables(e.orgId, e.leadId)), brokerage: office.brokerage })).length) {
+      // Saved before saving refused unknown placeholders: the text never goes out with one in it (QA M-8).
+      this.logger.warn(`lead ${e.leadId}: step ${step.id} not sent, its text has placeholders that cannot be filled in (${unfillable.join(', ')})`);
+      this.state.quietly({ ...event, type: 'step_skipped', reason: unfillableSkipReason(unfillable) });
     } else if (step.channel === 'sms') {
-      const variables = await this.activity.leadVariables(e.orgId, e.leadId);
+      variables ??= await this.activity.leadVariables(e.orgId, e.leadId);
       const text = fillTemplate(step.message ?? '', { ...variables, brokerage: office.brokerage });
       try {
         // One key per step of this run of the strategy (its start, firstContactAt, survives a restart): a step
@@ -791,7 +824,7 @@ export class EngineService implements OnModuleDestroy {
         await this.activity.recordSms(e.orgId, e.leadId, text, false, reason);
         this.state.quietly({ ...event, type: 'step_failed', reason });
       }
-    } else if (step.channel === 'voice' && !capped) {
+    } else if (step.channel === 'voice') {
       e.voiceAttempts += 1;
       try {
         await this.calls.enqueue(
@@ -809,10 +842,8 @@ export class EngineService implements OnModuleDestroy {
         await this.activity.recordCallFailed(e.orgId, e.leadId, (error as Error).message);
         this.state.quietly({ ...event, type: 'step_failed', reason: (error as Error).message });
       }
-    } else if (step.channel === 'voice') {
-      this.state.quietly({ ...event, type: 'step_skipped', reason: `Call limit of ${guardrails?.maxVoiceAttempts} reached` });
     }
-    e.previousSkipped = call.talked || !!unmet || capped;
+    e.previousSkipped = call.talked || !!unmet;
     const following = e.queue[0];
     this.next(e, Date.now() + (following ? offsetMs(following.after) : 0), office, guardrails);
   }

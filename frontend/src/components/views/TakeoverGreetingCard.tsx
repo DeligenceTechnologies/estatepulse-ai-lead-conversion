@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import { messageFor } from '../../lib/api';
 import { getTakeoverGreeting, updateTakeoverGreeting, type TakeoverGreeting } from '../../utils/smsConversationApi';
 import { Switch } from './VoicemailCard';
+import { SavesRightAway } from '../common/SavesRightAway';
 import { Button } from '../common/Button';
 
 /** Matches the server's limit: two SMS segments at most. */
@@ -53,8 +54,8 @@ export const TakeoverGreetingCard: React.FC = () => {
           When an agent takes over a chat
         </h3>
         <p className="text-[11px] text-slate-400 mt-1">
-          An agent can take a lead&apos;s text chat over from the AI in their Conversations. This text tells the lead a person is
-          answering now. It is sent from the agent, on your number, the moment they take over.
+          An agent can take over a lead&apos;s text chat from the AI in Chat History. This text tells the lead that a person is
+          answering now. It is sent from your number the moment the agent takes over.
         </p>
       </div>
 
@@ -76,6 +77,7 @@ export const TakeoverGreetingCard: React.FC = () => {
             label="Text the lead a greeting from the agent"
             onChange={(on) => void save({ enabled: on }, on ? 'Leads get a greeting when an agent takes over.' : 'No greeting is sent when an agent takes over.')}
           />
+          <SavesRightAway className="block" />
           {status.enabled && (
             <div className="space-y-1">
               <label htmlFor="takeover-message" className="block text-slate-300 font-semibold">
@@ -101,7 +103,7 @@ export const TakeoverGreetingCard: React.FC = () => {
                   </Button>
                 )}
                 <Button size="sm" onClick={() => void save({ message: draft }, 'Greeting saved.')} disabled={!changed || !draft.trim()} loading={busy}>
-                  Save message
+                  Save takeover message
                 </Button>
               </div>
             </div>

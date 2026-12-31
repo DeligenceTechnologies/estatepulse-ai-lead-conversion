@@ -250,6 +250,16 @@ describe('FollowupRunner last step', () => {
       where: { id: 'enr-1' },
       data: { nextActionAt: new Date(lastText.getTime() + CHAT_QUIET_MS), attempts: 0, lockedBy: null, lockedAt: null },
     });
+    // Said in the lead's history, so a step that did not go out on its day is explained.
+    expect(s.followup.holdOnce).toHaveBeenCalledWith('org-1', 'lead-1', expect.stringMatching(/the lead is texting.*quiet for \d+ min \(set in Contact rules\)/), 'followup');
+  });
+
+  it('a step due on a day the office does not contact leads waits, and the history says why', async () => {
+    const s = setup([smsStep('one'), smsStep('two')], 1);
+    s.followup.guardrailsFor.mockResolvedValue({ timeZone: 'UTC', quiet: undefined, skipDays: [NOW.getUTCDay()], limits: { ...DEFAULT_LIMITS } } as any);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.followup.holdOnce).toHaveBeenCalledWith('org-1', 'lead-1', "Waiting for the lead's contact window: A day you do not contact leads (Contact rules)", 'followup', 'sms');
   });
 });
 
@@ -453,11 +463,18 @@ describe('FollowupRunner journey rules', () => {
   });
 
   it('"only if they have not replied": skipped once the lead has texted back', async () => {
-    const s = setup([{ ...smsStep('Still there?'), onlyIf: { noReply: true } }], 1);
+    const s = setup([smsStep('Hi'), { ...smsStep('Still there?'), onlyIf: { noReply: true } }], 2);
     // The chat check sees no recent text (quiet for long), the reply check sees one since enrolment.
     s.prisma.message.findFirst.mockImplementation(async (args: any) => (args.where.createdAt ? ({ id: 'm1' } as any) : null));
     await s.execute();
     expect(s.sms.sendSms).not.toHaveBeenCalled();
+  });
+
+  it('the first step always runs: a condition an old row still stores on it is not applied', async () => {
+    const s = setup([{ ...smsStep('Hi there'), onlyIf: { noReply: true, lastCallMissed: true } }], 1);
+    s.prisma.message.findFirst.mockImplementation(async (args: any) => (args.where.createdAt ? ({ id: 'm1' } as any) : null));
+    await s.execute();
+    expect(loggedEvent(s, 'step_skipped')).toBe(false);
   });
 
   it('the daily limit or the gap defers the step to when it may go, without dropping it', async () => {
@@ -633,6 +650,13 @@ describe('FollowupRunner switched off, edited, or run by two servers', () => {
     expect(s.sms.sendSms).toHaveBeenCalledWith('org-1', '+12895550100', 'one', expect.objectContaining({ idempotencyKey: 'followup:enr-1:step-a:send' }));
     const claim = s.prisma.leadEvent.create.mock.calls.map((c: any[]) => c[0].data).find((d: any) => d.type === 'step_started');
     expect(claim.idempotencyKey).toBe('followup:enr-1:step-a:1');
+  });
+
+  it.each(['Hi {Foo}, still looking?', 'Hi {{nope}}, still looking?', 'Hi {{first_name}}!'])('a text saved with a placeholder that cannot be filled in is never sent: "%s" (QA M-8)', async (template) => {
+    const s = setup([smsStep(template), smsStep('two')], 1);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(s.events().some((e: any) => e.type === 'step_skipped' && /cannot be filled in/.test(e.reason))).toBe(true));
   });
 
   it('a text that comes out empty is logged as skipped, not passed over in silence', async () => {
@@ -818,6 +842,8 @@ describe('FollowupRunner numbers the AI may not contact', () => {
   it('ends it for a country the office does not contact without marking the lead; sends once the country is added', async () => {
     const abroad = setup([smsStep('one')], 1);
     abroad.prisma.lead.findUnique.mockResolvedValue(leadWith('+919876543210'));
+    // The office picked its countries (every country is contacted until it does).
+    abroad.prisma.organizationSetting.findUnique.mockResolvedValue({ contactCountries: ['US', 'CA'] });
     await abroad.execute();
     expect(abroad.sms.sendSms).not.toHaveBeenCalled();
     expect(abroad.activity.markInvalid).not.toHaveBeenCalled();
@@ -1054,6 +1080,16 @@ describe('FollowupRunner execution safety', () => {
       await s.execute();
       expect(s.sms.sendSms).toHaveBeenCalled();
     });
+  });
+
+  it('a lead waiting in Needs review gets nothing: its step waits and is looked at again, the sequence is not stopped (M-9)', async () => {
+    const s = setup([smsStep('one'), smsStep('two')], 1);
+    s.prisma.lead.findUnique.mockResolvedValue({ firstName: 'Ana', phone: '+12895550100', normalizedPhone: '+12895550100', timezone: 'UTC', status: 'follow_up', dncStatus: false, consentStatus: 'granted', automationPaused: false, needsReview: true } as any);
+    await s.execute();
+    expect(s.sms.sendSms).not.toHaveBeenCalled();
+    expect(s.followup.holdOnce).toHaveBeenCalledWith('org-1', 'lead-1', expect.stringContaining('Needs review'), 'followup');
+    expect(s.write).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'stopped' }) }));
+    expect(s.write).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ nextActionAt: expect.any(Date) }) }));
   });
 
   it('a lead who opted out on another record (the phone is suppressed) gets nothing, and the sequence ends', async () => {

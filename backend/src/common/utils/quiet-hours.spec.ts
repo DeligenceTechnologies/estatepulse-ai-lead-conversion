@@ -99,7 +99,8 @@ describe("the lead's contact window", () => {
     const sunday = local(VAN, '2026-11-08', '10:00'); // Sun 10:00 Vancouver, when the Canadian weekend window opens
     const mondayMorning = local(VAN, '2026-11-09', '09:00');
     const rules = { quiet: QUIET, skipDays: [0] };
-    expect(nextLeadContactAt(vancouver, rules, sunday)).toEqual({ allowedAt: mondayMorning, reason: 'Legal calling hours (CA)' });
+    // The reason names the rule in the way now (the skipped Sunday), not Monday's opening hour.
+    expect(nextLeadContactAt(vancouver, rules, sunday)).toEqual({ allowedAt: mondayMorning, reason: 'A day you do not contact leads (Contact rules)' });
     expect(nextLeadContactAt(vancouver, rules, sunday, { callback: true })).toEqual({ allowedAt: sunday, reason: null });
     // Sunday night: Sunday's window ends at 18:00, but Monday's own rules open the morning at 09:00, not at Sunday's 10:00.
     const sundayNight = local(VAN, '2026-11-08', '21:30');
@@ -110,7 +111,7 @@ describe("the lead's contact window", () => {
 
   it('a day the law closes moves to the next open day', () => {
     const sunday = new Date('2026-11-08T17:00:00.000Z'); // Sun 12:00 EST, Rhode Island
-    expect(nextLeadContactAt(providence, ORG, sunday)).toEqual({ allowedAt: new Date('2026-11-09T14:00:00.000Z'), reason: 'Legal calling hours (US-RI)' }); // Mon 09:00 EST
+    expect(nextLeadContactAt(providence, ORG, sunday)).toEqual({ allowedAt: new Date('2026-11-09T14:00:00.000Z'), reason: 'No calls on this day (US-RI)' }); // Mon 09:00 EST
   });
 
   it('an unknown or disputed zone has no callable time', () => {
@@ -159,6 +160,19 @@ describe('the contact window cannot be switched off or broken (FU-01)', () => {
     const sevenFortyFive = new Date('2026-11-05T02:15:00.000Z'); // 07:45 in Kolkata
     expect(nextLeadContactAt(mumbai, { quiet: { start: '23:00', end: '06:00' }, skipDays: [] }, sevenFortyFive).allowedAt).toEqual(new Date('2026-11-05T02:30:00.000Z'));
     expect(nextLeadContactAt(mumbai, { quiet: { start: '20:00', end: '10:00' }, skipDays: [] }, sevenFortyFive).allowedAt).toEqual(new Date('2026-11-05T04:30:00.000Z'));
+  });
+
+  it('hours saved wider than 8 AM to 9 PM (before the server refused them) are still cut to the legal hours when sending', () => {
+    const tooWide = { quiet: { start: '23:00', end: '06:00' }, skipDays: [] as number[] }; // "contact 6 AM to 11 PM"
+    // A lead no law is modelled for: the 08:00–21:00 floor holds on both ends.
+    expect(nextLeadContactAt(mumbai, tooWide, new Date('2026-11-05T01:00:00.000Z')).allowedAt).toEqual(new Date('2026-11-05T02:30:00.000Z')); // 06:30 → 08:00
+    expect(nextLeadContactAt(mumbai, tooWide, new Date('2026-11-05T16:30:00.000Z')).allowedAt).toEqual(new Date('2026-11-06T02:30:00.000Z')); // 22:00 → next 08:00
+    const noon = new Date('2026-11-05T06:30:00.000Z');
+    expect(nextLeadContactAt(mumbai, tooWide, noon).allowedAt).toEqual(noon);
+    // A US lead: the state's own hours hold (Texas opens at 09:00 on a weekday).
+    const dallas = leadZone({ timezone: null, normalizedPhone: '+12145550123' });
+    expect(nextLeadContactAt(dallas, tooWide, new Date('2026-11-05T12:30:00.000Z')).allowedAt).toEqual(new Date('2026-11-05T15:00:00.000Z')); // Thu 06:30 → 09:00
+    expect(nextLeadContactAt(dallas, tooWide, new Date('2026-11-06T04:00:00.000Z')).allowedAt).toEqual(new Date('2026-11-06T15:00:00.000Z')); // Thu 22:00 → Fri 09:00
   });
 
   it('reads quiet hours only when they are switched on and well formed', () => {

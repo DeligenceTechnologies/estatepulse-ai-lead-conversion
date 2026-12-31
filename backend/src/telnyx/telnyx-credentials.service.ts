@@ -164,25 +164,46 @@ export class TelnyxCredentialsService {
     return (rows.find((r) => r.status === IntegrationStatus.active) ?? rows[0])?.orgId ?? null;
   }
 
+  /**
+   * A phone number serves one office: its texts and calls come back to the office that holds it.
+   * Refuses a number another office has in use, before anything is changed at Telnyx or saved
+   * (QA M-1: this used to surface as a 500 from the unique index). Never names the other office.
+   */
+  async assertNumberFree(orgId: string, fromNumber: string): Promise<void> {
+    const phoneNumber = normalizePhone(fromNumber);
+    if (!phoneNumber) return;
+    const other = await this.prisma.integration.findFirst({
+      where: { provider: PROVIDER, phoneNumber, status: IntegrationStatus.active, NOT: { orgId } },
+      select: { id: true },
+    });
+    if (other) throw new AppError('CONFLICT', NUMBER_TAKEN);
+  }
+
   /** Updates the account in use (or the most recent one), creating it on first save. */
   async saveCreds(orgId: string, patch: Partial<TelnyxCreds>): Promise<TelnyxCreds> {
     const existing = (await this.activeRow(orgId)) ?? (await this.latestRow(orgId));
     const current = existing ? this.fromRow(existing) : null;
     const next = { ...(current ?? emptyCreds()), ...patch };
-    return this.prisma.$transaction(async (tx) => {
-      await this.deactivateAll(tx, orgId, existing?.id);
-      const row = existing
-        ? await tx.integration.update({ where: { id: existing.id }, data: { ...this.columns(orgId, existing.id, next), status: IntegrationStatus.active } })
-        : await this.insert(tx, orgId, next);
-      return this.fromRow(row);
-    });
+    await this.assertNumberFree(orgId, next.fromNumber);
+    return this.prisma
+      .$transaction(async (tx) => {
+        await this.deactivateAll(tx, orgId, existing?.id);
+        const row = existing
+          ? await tx.integration.update({ where: { id: existing.id }, data: { ...this.columns(orgId, existing.id, next), status: IntegrationStatus.active } })
+          : await this.insert(tx, orgId, next);
+        return this.fromRow(row);
+      })
+      .catch(numberTaken);
   }
 
   async createAccount(orgId: string, creds: Partial<TelnyxCreds>): Promise<string> {
-    return this.prisma.$transaction(async (tx) => {
-      await this.deactivateAll(tx, orgId);
-      return (await this.insert(tx, orgId, { ...emptyCreds(), ...creds })).id;
-    });
+    await this.assertNumberFree(orgId, creds.fromNumber ?? '');
+    return this.prisma
+      .$transaction(async (tx) => {
+        await this.deactivateAll(tx, orgId);
+        return (await this.insert(tx, orgId, { ...emptyCreds(), ...creds })).id;
+      })
+      .catch(numberTaken);
   }
 
   async listAccounts(orgId: string): Promise<TelnyxAccount[]> {
@@ -208,11 +229,14 @@ export class TelnyxCredentialsService {
   }
 
   async activateAccount(orgId: string, id: string): Promise<void> {
-    await this.ownedRow(orgId, id);
-    await this.prisma.$transaction(async (tx) => {
-      await this.deactivateAll(tx, orgId, id);
-      await tx.integration.update({ where: { id }, data: { status: IntegrationStatus.active } });
-    });
+    const row = await this.ownedRow(orgId, id);
+    await this.assertNumberFree(orgId, row.phoneNumber ?? '');
+    await this.prisma
+      .$transaction(async (tx) => {
+        await this.deactivateAll(tx, orgId, id);
+        await tx.integration.update({ where: { id }, data: { status: IntegrationStatus.active } });
+      })
+      .catch(numberTaken);
   }
 
   async renameAccount(orgId: string, id: string, label: string): Promise<void> {
@@ -267,24 +291,83 @@ export class TelnyxCredentialsService {
     return apiKey ? pickCallControlApp(await this.listCallControlApps(apiKey)) : '';
   }
 
-  async findMessagingProfile(apiKey: string, fromNumber: string): Promise<string> {
-    if (!apiKey) return '';
+  /** The messaging profiles on the account behind a key. Empty when Telnyx cannot be asked. */
+  async listMessagingProfiles(apiKey: string): Promise<{ id: string; name: string; webhookUrl: string }[]> {
+    if (!apiKey) return [];
     try {
-      if (fromNumber) {
-        const res = await fetch(`${TELNYX_API}/phone_numbers?filter[phone_number]=${encodeURIComponent(fromNumber)}`, {
-          headers: { Authorization: `Bearer ${apiKey}` },
-        });
-        const id = res.ok ? ((await res.json()) as { data?: { messaging_profile_id?: string }[] }).data?.[0]?.messaging_profile_id : null;
-        if (id) return String(id);
-      }
       const res = await fetch(`${TELNYX_API}/messaging_profiles?page[size]=50`, { headers: { Authorization: `Bearer ${apiKey}` } });
-      if (!res.ok) return '';
-      const profiles = ((await res.json()) as { data?: { id?: string; enabled?: boolean }[] }).data ?? [];
-      const pick = profiles.find((p) => p.enabled) ?? profiles[0];
-      return pick?.id ? String(pick.id) : '';
+      if (!res.ok) return [];
+      const profiles = ((await res.json()) as { data?: { id?: string; name?: string; webhook_url?: string | null }[] }).data ?? [];
+      return profiles.filter((p) => p.id).map((p) => ({ id: String(p.id), name: String(p.name ?? ''), webhookUrl: String(p.webhook_url ?? '') }));
     } catch {
-      return '';
+      return [];
     }
+  }
+
+  /** The number as Telnyx has it: its id and the messaging profile it sits on ('' when none). */
+  async numberMessaging(apiKey: string, fromNumber: string): Promise<{ numberId: string; profileId: string } | null> {
+    if (!apiKey || !fromNumber) return null;
+    try {
+      const res = await fetch(`${TELNYX_API}/phone_numbers?filter[phone_number]=${encodeURIComponent(fromNumber)}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (!res.ok) return null;
+      const n = ((await res.json()) as { data?: { id?: string; messaging_profile_id?: string | null }[] }).data?.[0];
+      return n?.id ? { numberId: String(n.id), profileId: n.messaging_profile_id ? String(n.messaging_profile_id) : '' } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The messaging profile a connection texts through, and whether the number has to be put on it.
+   * A number is never moved off the profile it already sits on unless the user named another one:
+   * moving it sends replies and STOPs to that profile's webhook, which may be someone else's server.
+   * With no profile on the number and more than one on the account, the user has to choose.
+   */
+  async resolveMessagingProfile(apiKey: string, fromNumber: string, chosen?: string): Promise<{ id: string; numberId: string; move: boolean }> {
+    const [profiles, number] = await Promise.all([this.listMessagingProfiles(apiKey), this.numberMessaging(apiKey, fromNumber)]);
+    const current = number?.profileId ?? '';
+    const numberId = number?.numberId ?? '';
+    if (chosen) {
+      if (profiles.length && !profiles.some((p) => p.id === chosen)) {
+        throw new AppError('VALIDATION_ERROR', 'That messaging profile is not on this Telnyx account. Open Advanced settings and choose one from the list.');
+      }
+      return { id: chosen, numberId, move: chosen !== current };
+    }
+    if (current) return { id: current, numberId, move: false };
+    if (profiles.length === 1) return { id: profiles[0].id, numberId, move: true };
+    if (profiles.length > 1) {
+      const names = profiles.map((p) => `${p.name || 'Unnamed'} (${p.id})`).join(', ');
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `This number is not on a messaging profile yet and your Telnyx account has ${profiles.length}. Open Advanced settings and choose the one this number should text from: ${names}.`,
+      );
+    }
+    return { id: '', numberId, move: false };
+  }
+
+  /**
+   * Puts the number on a messaging profile and asks Telnyx again to make sure it is there.
+   * Throws with what to do when Telnyx refuses or the number is still elsewhere.
+   */
+  async applyMessagingProfile(apiKey: string, fromNumber: string, numberId: string, profileId: string): Promise<void> {
+    const fail = (why: string) =>
+      new AppError('UPSTREAM_ERROR', `Texting was not set up: ${fromNumber} could not be put on that messaging profile. ${why} Nothing was saved.`);
+    if (!numberId) throw fail('Telnyx did not return the number.');
+    let res: Response;
+    try {
+      res = await fetch(`${TELNYX_API}/phone_numbers/${numberId}/messaging`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_profile_id: profileId }),
+      });
+    } catch {
+      throw fail('Telnyx could not be reached. Try again.');
+    }
+    if (!res.ok) throw fail(`Telnyx refused the change (${res.status}). Check that this number can send SMS in your Telnyx account.`);
+    const after = await this.numberMessaging(apiKey, fromNumber);
+    if (after?.profileId !== profileId) throw fail('Telnyx still shows the number on a different profile. Try again, or move it in Telnyx → Numbers.');
   }
 
   /** The stored connection id, re-discovered when Telnyx no longer has it. */
@@ -375,6 +458,18 @@ export class TelnyxCredentialsService {
       keyRejected: row.lastErrorCode === KEY_REJECTED,
     };
   }
+}
+
+/** Said when a phone number is already connected to another office. Never names that office. */
+export const NUMBER_TAKEN = 'This phone number is already connected to another RealtyVA office. Pick a different number, or disconnect it from the other office first.';
+
+/** Backstop for two offices saving the same number at the same moment: the unique index answers with this, not a 500. */
+function numberTaken(error: unknown): never {
+  // Only the number's own index: the "one active account per office" index is a different fault.
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && /phone|number/i.test(JSON.stringify(error.meta ?? {}))) {
+    throw new AppError('CONFLICT', NUMBER_TAKEN);
+  }
+  throw error;
 }
 
 function emptyCreds(): TelnyxCreds {

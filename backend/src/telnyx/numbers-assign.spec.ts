@@ -8,7 +8,7 @@ import { NumbersService, saidByTelnyx } from './numbers.service';
 const creds = { apiKey: 'KEY', assistantId: null, connectionId: 'conn-1', messagingProfileId: 'mp-1', fromNumber: '' };
 const REFUSED = JSON.stringify({ errors: [{ code: '40305', title: 'Invalid messaging profile', detail: 'This number cannot be used for messaging, please check the documentation at: https://developers.telnyx.com/x' }] });
 
-function setup(messagingStatus = 200) {
+function setup(messagingStatus = 200, onNumber = '') {
   const calls: { method: string; path: string; body: unknown }[] = [];
   vi.stubGlobal(
     'fetch',
@@ -21,7 +21,8 @@ function setup(messagingStatus = 200) {
     }),
   );
   const saveCreds = vi.fn(async () => undefined);
-  const svc = new NumbersService({ getCreds: async () => creds, saveCreds } as never);
+  const numberMessaging = async () => ({ numberId: 'num-9', profileId: onNumber });
+  const svc = new NumbersService({ getCreds: async () => creds, saveCreds, numberMessaging, assertNumberFree: async () => undefined } as never);
   return { svc, calls, saveCreds };
 }
 
@@ -47,6 +48,16 @@ describe('assignNumber', () => {
     expect(out.textingWarning).toBe(
       '+15125550100 is connected for calls, but texting could not be set up on it. Telnyx said: Invalid messaging profile — This number cannot be used for messaging (40305). Check that this number can send SMS in your Telnyx account, then connect it again.',
     );
+  });
+});
+
+describe('assignNumber never moves a number off its own messaging profile (M-2)', () => {
+  it('leaves the number where it is and makes the connection follow it', async () => {
+    const s = setup(200, 'mp-other');
+    const out = await s.svc.assignNumber('org-1', '+15125550100');
+    expect(s.calls.filter((c) => c.path.endsWith('/messaging'))).toEqual([]);
+    expect(s.saveCreds).toHaveBeenCalledWith('org-1', { fromNumber: '+15125550100', messagingProfileId: 'mp-other' });
+    expect(out.textingWarning).toBeNull();
   });
 });
 

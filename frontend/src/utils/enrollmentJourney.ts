@@ -61,7 +61,7 @@ export function stepStatus(
       return { label: s.outcome ?? 'Not sent', tone: 'muted', when: null, detail: s.detail ?? 'The sequence ended before this step.' };
     case 'upcoming': {
       // Behind a call still going: due at a known time, but it waits for the call to end.
-      if (s.at && !s.estimated) return { label: 'Coming up', tone: 'upcoming', when: `Due ${at(s.at)} · ${relative(s.at, now)}`, detail: 'Goes after the call before it ends.' };
+      if (s.at && !s.estimated) return { label: 'Coming up', tone: 'upcoming', when: `Due ${at(s.at)} · ${relative(s.at, now)}`, detail: 'Sent once the call before it has ended.' };
       return { label: 'Coming up', tone: 'upcoming', when: s.at ? `About ${formatDate(s.at, { weekday: 'short', month: 'short', day: 'numeric' })}` : null, detail: null };
     }
     case 'current': {
@@ -69,7 +69,7 @@ export function stepStatus(
       if (s.outcome) return { label: s.outcome, tone: 'current', when: at(s.at), detail: s.detail };
       const due = s.at ? `Due ${at(s.at)} · ${relative(s.at, now)}` : null;
       if (e.status === 'paused') return { label: 'Paused', tone: 'waiting', when: due, detail: "Outreach is paused for this lead: this step goes once it's resumed." };
-      if (sequenceOff) return { label: 'On hold', tone: 'waiting', when: due, detail: 'The sequence is switched off: this step goes once it is back on.' };
+      if (sequenceOff) return { label: 'On hold', tone: 'waiting', when: due, detail: 'The sequence is paused: this step goes once it is live again.' };
       if (e.phase === 'blocked') return { label: 'Blocked', tone: 'waiting', when: due, detail: e.blockedReason || "This step can't go out yet." };
       if (e.phase === 'executing') return { label: 'Sending now', tone: 'current', when: null, detail: null };
       if (e.phase === 'conversation_active') return { label: 'Waiting', tone: 'waiting', when: due, detail: 'The lead is texting: this step waits until the chat goes quiet.' };

@@ -49,6 +49,31 @@ export function telnyxReason(message: string): string | null {
   return detail || null;
 }
 
+/** "Must be at most 10": the account's own limit, when Telnyx names it in its refusal. */
+export function telnyxMost(reason: string | null): number | null {
+  const most = Number(reason?.match(/\bat most (\d+)/i)?.[1]);
+  return Number.isInteger(most) && most > 0 ? most : null;
+}
+
+/**
+ * What to tell the office when Telnyx did not take the new limit. A 4xx is Telnyx refusing the number:
+ * a profile's limit "must be no more than your global concurrent call limit". Nothing in its API says
+ * what that limit is, so the message gives the number Telnyx named, or else the usual limits.
+ * Anything but a 4xx: Telnyx was not reached. The page reads "allows at most N" to stop its field at N.
+ */
+export function limitRefusal(limit: number, message: string): string {
+  if (!/ failed 4\d\d\b/.test(message)) return 'Telnyx could not be reached, so the limit was not changed. Try again in a moment.';
+  const reason = telnyxReason(message);
+  const most = telnyxMost(reason);
+  if (most !== null && most < limit) {
+    return `Your Telnyx account allows at most ${most} call${most === 1 ? '' : 's'} at the same time, so ${limit} was not saved. Enter ${most} or lower, or ask Telnyx support to raise your limit.`;
+  }
+  return (
+    `Your Telnyx account did not accept ${limit} calls at the same time${reason ? ` (Telnyx: ${reason.replace(/\.$/, '')})` : ''}. ` +
+    'Telnyx allows 2 on a new account, 5 on a paid account and 10 on a verified account. Enter a lower number, or ask Telnyx support to raise your limit.'
+  );
+}
+
 @Injectable()
 export class CallCapacityService {
   private readonly logger = new Logger(CallCapacityService.name);
@@ -79,10 +104,7 @@ export class CallCapacityService {
     try {
       profile = await this.patchLimit(c, profileId, limit);
     } catch (error) {
-      throw invalid(
-        telnyxReason((error as Error).message) ??
-          `Telnyx did not accept ${limit} concurrent calls. If this is above your Telnyx account limit, ask Telnyx support to raise it first.`,
-      );
+      throw invalid(limitRefusal(limit, (error as Error).message));
     }
     const [, inUse] = await Promise.all([
       this.prisma.organizationSetting.upsert({

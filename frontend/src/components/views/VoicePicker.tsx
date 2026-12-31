@@ -20,12 +20,14 @@ export const VoicePicker: React.FC<{
   voices: CatalogVoice[];
   /** The Telnyx voice id currently chosen (saved or not). */
   value: string;
+  /** The chosen voice is not the saved one yet: the dialog's button only picks, "Save changes" saves. */
+  unsaved?: boolean;
   onChange: (telnyxVoiceId: string) => void;
   loading?: boolean;
   onShowAdvanced?: () => void;
   /** A sample failed; the server may have taken that voice off the list, so read it again. */
   onPreviewFailed?: () => void;
-}> = ({ voices, value, onChange, loading, onShowAdvanced, onPreviewFailed }) => {
+}> = ({ voices, value, unsaved, onChange, loading, onShowAdvanced, onPreviewFailed }) => {
   const [open, setOpen] = useState(false);
   const current = voices.find((v) => sameVoice(v.telnyxVoiceId, value)) ?? null;
 
@@ -45,7 +47,7 @@ export const VoicePicker: React.FC<{
         {current ? <Avatar voice={current} size="sm" /> : <span className="w-8 h-8 shrink-0 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center"><Mic className="w-4 h-4" /></span>}
         <span className="min-w-0 flex-1">
           <span className="block text-xs font-bold text-white truncate">{current ? current.name : value ? 'Custom voice' : 'Choose a voice'}</span>
-          <span className="block text-2xs text-slate-400 truncate">{current ? current.description : value ? value : 'Listen to samples and pick one'}</span>
+          <span className="block text-2xs text-slate-400 truncate">{current ? current.description : value ? 'Not from our list' : 'Listen to samples and pick one'}</span>
         </span>
         <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
       </button>
@@ -56,9 +58,14 @@ export const VoicePicker: React.FC<{
           <button type="button" onClick={onShowAdvanced} className="text-emerald-400 hover:underline cursor-pointer">Advanced</button>.
         </p>
       )}
+      {unsaved && (
+        <p role="status" className="text-2xs font-semibold text-amber-300">
+          Not saved yet. Click Save changes.
+        </p>
+      )}
       {voices.length > 0 && !current && value && (
         <p className="text-2xs text-amber-300/90">
-          Your agent uses its own voice, not one from the list. It stays until you choose one and Save. You can see it under{' '}
+          The AI uses a voice that is not in our list. It stays until you pick another voice and click Save changes. You can see it under{' '}
           <button type="button" onClick={onShowAdvanced} className="text-emerald-400 hover:underline cursor-pointer">Advanced</button>.
         </p>
       )}
@@ -105,7 +112,6 @@ const VoiceDialog: React.FC<{
 
   const shown = gender ? voices.filter((v) => v.gender === gender) : voices;
   const chosen = voices.find((v) => sameVoice(v.telnyxVoiceId, pending)) ?? null;
-  const changed = !!chosen && !sameVoice(chosen.telnyxVoiceId, value);
 
   return createPortal(
     <div
@@ -158,7 +164,6 @@ const VoiceDialog: React.FC<{
                           {on && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" strokeWidth={3} />}
                         </span>
                         <span className="block text-2xs text-slate-400 truncate">{v.description}</span>
-                        <span className="block text-2xs text-slate-500 font-mono truncate" title={v.telnyxVoiceId}>ID: {v.telnyxVoiceId}</span>
                       </span>
                     </button>
                     <PlayButton name={v.name} state={state} onClick={() => void player.toggle(v)} />
@@ -180,7 +185,6 @@ const VoiceDialog: React.FC<{
                   <span className="block text-xs font-bold text-white truncate">{chosen.name}</span>
                   <span className="block text-2xs text-slate-400 truncate">
                     {chosen.description}
-                    {changed && ' · then press Save changes to apply it'}
                   </span>
                 </span>
               </>
@@ -190,7 +194,7 @@ const VoiceDialog: React.FC<{
           </div>
           <div className="flex items-center gap-2 ml-auto">
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button onClick={() => chosen && onSave(chosen.telnyxVoiceId)} disabled={!chosen}>Save</Button>
+            <Button onClick={() => chosen && onSave(chosen.telnyxVoiceId)} disabled={!chosen}>Use this voice</Button>
           </div>
         </div>
       </div>

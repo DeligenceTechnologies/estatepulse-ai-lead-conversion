@@ -23,7 +23,9 @@ const isShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLow
  * paging) can scroll clear of it: the button (3.5rem) on its 0.75rem margin, and from `sm` the hint
  * under it (1.75rem with the gap). Set as --dock-space too, for anything pinned to the page bottom.
  */
-export const DOCK_SPACE = '[--dock-space:5rem] sm:[--dock-space:6.25rem] pb-(--dock-space)';
+// On a phone there is no corner button (QA L-34: it sat on top of row buttons such as Connect while
+// scrolling); the top bar's Ask RealtyVA button opens the same chat. So no room is kept there.
+export const DOCK_SPACE = '[--dock-space:0rem] sm:[--dock-space:6.25rem] pb-(--dock-space)';
 
 interface AssistantDockProps {
   /** The page the chat was opened on, e.g. "Leads". It goes with each question. */
@@ -257,7 +259,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({ screen, launcher =
       {/* Hidden while the panel is open: its header has Close, so no second X sits under it.
           Only the button takes clicks: the hint under it is wider and must not block the page. */}
       {!open && launcher && (
-      <div className="fixed z-40 right-[max(1.25rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col items-end gap-1.5 select-none pointer-events-none">
+      <div className="fixed z-40 right-[max(1.25rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] hidden sm:flex flex-col items-end gap-1.5 select-none pointer-events-none">
         <button
           type="button"
           onClick={onClick}

@@ -63,6 +63,8 @@ const checkbox = 'mt-0.5 w-4 h-4 rounded border-slate-600 bg-slate-950 accent-em
 
 export interface StepCardProps {
   step: EditorStep;
+  /** Its place in the list, from 1: the number "Fix step 5 to launch" speaks of (QA L-26). */
+  number?: number;
   /** The step that runs right before it. */
   prev?: EditorStep;
   open: boolean;
@@ -110,7 +112,10 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
           {call ? 'Call' : 'Text'}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-white">{what}</span>
+          <span className="block text-sm font-semibold text-white">
+            {p.number ? <span className="font-normal text-slate-400">Step {p.number} · </span> : null}
+            {what}
+          </span>
           <span className={`block text-xs truncate ${!call && !step.messageTemplate.trim() ? 'text-slate-500 italic' : 'text-slate-400'}`}>{summary}</span>
           {!p.open && p.problem && <span className="block text-xs text-rose-300 mt-0.5 truncate">{p.problem}</span>}
         </span>
@@ -125,8 +130,8 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
           <div className="min-w-0 space-y-3.5">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <label className="flex items-center gap-2 text-sm text-slate-300">
-                Send on Day
-                <DayInput value={step.day} label={`${what}: send on day`} onChange={p.onDay} />
+                {call ? 'Call on Day' : 'Send on Day'}
+                <DayInput value={step.day} label={`${what}: ${call ? 'call' : 'send'} on day`} onChange={p.onDay} />
               </label>
               {!call && (step.missed || step.parentKey) && (
                 <label className="flex items-start gap-2 text-sm text-slate-300 cursor-pointer">
@@ -136,7 +141,8 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
               )}
             </div>
 
-            {step.showNoReply && (
+            {/* Never on the first step: it has nothing before it to wait on, so it always runs. */}
+            {step.showNoReply && p.prev && (
               <label className="flex items-start gap-2 text-sm text-slate-300 cursor-pointer w-fit">
                 <input type="checkbox" className={checkbox} checked={step.noReply} onChange={(e) => p.onChange({ noReply: e.target.checked })} />
                 <span>
@@ -213,7 +219,7 @@ export const StepCard: React.FC<StepCardProps> = (p) => {
               {call ? (
                 <>
                   {step.voicePrompt.trim()
-                    ? `Calls ${SAMPLE_NAME} using your script, plus: ${step.voicePrompt.trim()}`
+                    ? `Calls ${SAMPLE_NAME} using your Call Assistant instructions, plus: ${step.voicePrompt.trim()}`
                     : `Calls ${SAMPLE_NAME} using your AI agent script.`}
                   {voicemailSentence(step.voicemail, p.voicemail) && <span className="block text-xs text-slate-500 mt-1.5">{voicemailSentence(step.voicemail, p.voicemail)}</span>}
                 </>

@@ -133,6 +133,10 @@ export interface Availability {
   /** The agent's own timezone. These times are not UTC and not the browser's. */
   timezone: string;
   days: AvailabilityDay[];
+  /** Where the member came from: made in RealtyVA (web), or brought in from a calendar. */
+  source?: 'web' | 'calendly' | 'cal';
+  /** False for a member from a calendar: nobody changes those hours in RealtyVA. */
+  editable?: boolean;
 }
 
 export interface Appointment {

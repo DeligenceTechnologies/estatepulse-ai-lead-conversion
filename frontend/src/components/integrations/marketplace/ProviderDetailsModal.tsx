@@ -107,11 +107,8 @@ export const ProviderDetailsModal: React.FC<{
           {detail.readiness === 'configuration_required' && (
             <Notice tone="warning">
               <div className="space-y-1">
-                <div className="font-semibold">Configuration required</div>
+                <div className="font-semibold">Coming soon</div>
                 <div>{detail.readinessMessage}</div>
-                {detail.requiredScopes.length > 0 && (
-                  <div className="text-2xs opacity-80">Scopes the Nango integration needs: {detail.requiredScopes.join(', ')}</div>
-                )}
               </div>
             </Notice>
           )}

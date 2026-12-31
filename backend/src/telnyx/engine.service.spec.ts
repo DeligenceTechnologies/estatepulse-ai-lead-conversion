@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CALLBACK_UNSCHEDULED_REVIEW, NO_SEQUENCE_REVIEW, situationTriggers } from '@/followup/followup.service';
 import { CONSENT_POLICY_REVIEW } from '@/lead/consent';
 import { LeadStateService } from '@/lead/lead-state.service';
-import { EngineService, NO_SENDER_HOLD, SENDER_RECHECK_MS, ZONE_HELD_REVIEW, remainingSteps } from './engine.service';
+import { EngineService, endedWhy, NO_SENDER_HOLD, SENDER_RECHECK_MS, ZONE_HELD_REVIEW, remainingSteps } from './engine.service';
 import { OptedOutError } from './sms.service';
 import { NO_ASSISTANT_HOLD } from './sender-readiness';
 import type { Strategy, StrategyStep } from './strategy-store.service';
@@ -172,6 +172,19 @@ describe('EngineService strategy', () => {
     expect(s.prisma.lead.update).not.toHaveBeenCalled();
   });
 
+  it.each(['Hi {Foo}', 'Hi {{nope}}, this is {{brokerage}}'])('a first text saved with a placeholder that cannot be filled in is never sent: "%s" (QA M-8)', async (message) => {
+    const s = setup([sms('s1', 0, message), sms('s2', 5, 'Hi {{firstName}}, a second text')]);
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    const skipped = (s.prisma.leadEvent.create.mock.calls as any[]).filter((c) => c[0].data.type === 'step_skipped');
+    expect(skipped.map((c) => c[0].data.reason)).toEqual([expect.stringContaining('cannot be filled in')]);
+    // The run goes on: the next text, which is fine, is still sent.
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(s.texts()).toHaveLength(1);
+    expect(s.texts()[0]).not.toMatch(/[{}]/);
+  });
+
   it('an office that texts only with consent on record: a lead without it gets no text, says why, and a person is asked once', async () => {
     const s = setup(SCREENSHOT, { consent: { sms: 'recorded', voice: 'any' } });
     s.prisma.lead.findUnique.mockResolvedValue({ ...s.lead, consentStatus: 'pending' });
@@ -275,6 +288,22 @@ describe('EngineService strategy', () => {
     call.disposition = 'voicemail';
     call.extractedIntel = { qualification: { temperature: 'cold' } };
     await vi.advanceTimersByTimeAsync(30_000);
+    expect(s.texts()).toEqual(['text s1', 'just tried you with a call']);
+  });
+
+  // Call Assistant review, bug 17: confirmed, NOT fixed (it needs a decision). `it.fails` passes while
+  // the bug is there and turns red once it is fixed: then change it to `it`.
+  // With "Detect answering machines" off, any pick-up of 20 seconds or more is stored as "connected",
+  // a voicemail greeting included. The step after it waits 10 minutes for the call analysis; when
+  // none comes (recording off, or the analysis failed), the pick-up still counts as a conversation
+  // and every later step is skipped as "The lead already talked on the last call".
+  it.fails('bug 17: a pick-up that is never analysed is not taken for a conversation, so the next step still runs', async () => {
+    const s = setup();
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    s.dial('completed', 40, 'connected');
+    // Past the 10 minutes the step waits for the analysis, which never arrives.
+    await vi.advanceTimersByTimeAsync(20 * MIN);
     expect(s.texts()).toEqual(['text s1', 'just tried you with a call']);
   });
 
@@ -382,6 +411,8 @@ describe('EngineService strategy', () => {
   it('never starts a lead whose number is in a country the office does not contact: it stays new, held for review with the reason', async () => {
     const s = setup();
     s.prisma.lead.findFirst.mockResolvedValue({ ...s.lead, phone: '+919876543210' });
+    // The office picked its countries (every country is contacted until it does).
+    s.prisma.organizationSetting.findUnique.mockResolvedValue({ contactCountries: ['US', 'CA'] });
     await s.engine.enroll(ORG, LEAD);
     await vi.advanceTimersByTimeAsync(15 * MIN);
     expect(s.texts()).toEqual([]);
@@ -403,6 +434,7 @@ describe('EngineService strategy', () => {
     // Already held with that reason (approved before the country was added): the reason is not added twice.
     const again = setup();
     again.prisma.lead.findFirst.mockResolvedValue({ ...again.lead, phone: '+919876543210', reviewReasons: [hold.data.reviewReasons.push] });
+    again.prisma.organizationSetting.findUnique.mockResolvedValue({ contactCountries: ['US', 'CA'] });
     await again.engine.enroll(ORG, LEAD);
     const repeat = (again.prisma.lead.updateMany.mock.calls as any[]).map((c) => c[0]).find((u) => u.data.needsReview);
     expect(repeat.data.reviewReasons).toBeUndefined();
@@ -421,6 +453,7 @@ describe('EngineService strategy', () => {
   it("stops at a step whose number moved to a country the office does not contact, without marking the lead, and goes as usual once it is added", async () => {
     const abroad = setup();
     abroad.prisma.lead.findUnique.mockResolvedValue({ ...abroad.lead, phone: '+919876543210' });
+    abroad.prisma.organizationSetting.findUnique.mockResolvedValue({ contactCountries: ['US', 'CA'] });
     await abroad.engine.enroll(ORG, LEAD);
     await vi.advanceTimersByTimeAsync(0);
     expect(abroad.texts()).toEqual([]);
@@ -488,18 +521,35 @@ describe('EngineService journey rules', () => {
   });
 
   it('a condition is about the step before: a skipped call does not let an older missed one say "tried you again"', async () => {
-    const steps = [voice('s1', 0), missedOnly('s2', 5, 'tried you'), voice('s3', 60), missedOnly('s4', 5, 'tried you again')];
-    const s = setup(steps, { maxVoiceAttempts: 1 });
+    const retry: StrategyStep = { ...voice('s4', 5), onlyIf: { lastCallMissed: true } };
+    const steps = [voice('s1', 0), missedOnly('s2', 5, 'tried you'), voice('s3', 60), retry, missedOnly('s5', 5, 'tried you again')];
+    const s = setup(steps);
     await s.engine.enroll(ORG, LEAD);
     await vi.advanceTimersByTimeAsync(0);
     s.dial('no_answer', 30, 'no_answer');
     await vi.advanceTimersByTimeAsync(5 * MIN);
     expect(s.texts()).toEqual(['tried you']);
-    // The second call is over the call limit and skipped, so the text about it is skipped too.
-    await vi.advanceTimersByTimeAsync(65 * MIN);
-    expect(s.queue.enqueue).toHaveBeenCalledOnce();
+    // The second call never reached the lead, so the call that redials "only if they did not pick up"
+    // is skipped, and the text about that redial is skipped with it.
+    await vi.advanceTimersByTimeAsync(60 * MIN);
+    expect(s.queue.enqueue).toHaveBeenCalledTimes(2);
+    s.dial('failed', null, 'failed');
+    await vi.advanceTimersByTimeAsync(15 * MIN);
+    expect(s.queue.enqueue).toHaveBeenCalledTimes(2);
     expect(s.texts()).toEqual(['tried you']);
     expect((s.prisma.leadEvent.create.mock.calls as any[]).some((c) => c[0].data.type === 'step_skipped' && /step before/.test(c[0].data.reason))).toBe(true);
+  });
+
+  it('there is no cap on the calls of one run: every call step is placed, whatever an old "safety limit" stored says', async () => {
+    const s = setup([voice('s1', 0), voice('s2', 5), voice('s3', 5)], { maxVoiceAttempts: 1 } as any);
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    for (let n = 1; n <= 3; n++) {
+      expect(s.queue.enqueue).toHaveBeenCalledTimes(n);
+      s.dial('no_answer', 30, 'no_answer');
+      await vi.advanceTimersByTimeAsync(5 * MIN);
+    }
+    expect((s.prisma.leadEvent.create.mock.calls as any[]).some((c) => c[0].data.type === 'step_skipped')).toBe(false);
   });
 
   it('"only if they have not replied": a call is skipped once the lead texted back', async () => {
@@ -666,6 +716,38 @@ describe('EngineService safety and recovery', () => {
   it('looks at the lead once more right before sending: a pause that came in meanwhile stops the text', async () => {
     const s = setup([sms('s1', 0)]);
     s.prisma.lead.findUnique.mockResolvedValueOnce({ ...s.lead }).mockResolvedValueOnce({ ...s.lead, automationPaused: true });
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+  });
+
+  it('a lead put in Needs review while its outreach runs gets nothing more until it is approved (M-9)', async () => {
+    const s = setup([sms('s1', 0)]);
+    s.prisma.lead.findUnique.mockResolvedValueOnce({ ...s.lead }).mockResolvedValueOnce({ ...s.lead, needsReview: true } as never);
+    await s.engine.enroll(ORG, LEAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.texts()).toEqual([]);
+    expect(s.queue.enqueue).not.toHaveBeenCalled();
+    expect(s.engine.isRunning(LEAD)).toBe(false);
+    // Never silent: the lead's history says why the steps left were not sent.
+    const stopped = (s.prisma.leadEvent.create.mock.calls as any[]).map((c) => c[0].data).filter((e) => e.type === 'strategy_stopped');
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0].reason).toMatch(/waiting in Needs review, so the steps left were not sent/);
+  });
+
+  it('endedWhy: every way the outreach ends for a lead has its own words, and a running lead has none', () => {
+    const lead = { dncStatus: false, automationPaused: false, needsReview: false, reviewReasons: [], status: 'contacting' as const };
+    expect(endedWhy(lead)).toBeNull();
+    expect(endedWhy({ ...lead, dncStatus: true })).toMatch(/do-not-contact/);
+    expect(endedWhy({ ...lead, automationPaused: true })).toMatch(/paused/);
+    expect(endedWhy({ ...lead, needsReview: true })).toMatch(/Needs review/);
+    expect(endedWhy({ ...lead, status: 'not_interested' })).toBe("The lead's status is now not interested, so the steps left were not sent");
+  });
+
+  it('outreach never starts on a lead waiting in Needs review (M-9)', async () => {
+    const s = setup([sms('s1', 0)]);
+    Object.assign(s.lead, { needsReview: true });
     await s.engine.enroll(ORG, LEAD);
     await vi.advanceTimersByTimeAsync(0);
     expect(s.texts()).toEqual([]);

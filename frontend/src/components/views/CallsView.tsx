@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarCheck,
   Clock,
   FileText,
   PhoneCall,
   PhoneOff,
   Search,
+  SearchX,
   Sparkles,
+  Users,
   Volume2,
 } from 'lucide-react';
 import { friendly } from '../../lib/api';
@@ -22,11 +25,14 @@ import {
 import { CallQualificationCard } from './CallQualificationCard';
 import { addDays, dayFromIsoDate, formatDateTime } from '../../lib/datetime';
 import { Button } from '../common/Button';
+import { EmptyState } from '../common/EmptyState';
 import { ListPager } from '../common/ListPager';
 import { LoadError } from '../common/LoadError';
 import { Select } from '../common/Select';
 import { PageLoader } from '../common/PageLoader';
 import { useAuth } from '../../context/AuthContext';
+import { useApp } from '../../context/AppContext';
+import { canOpenView } from '../../lib/access';
 
 /** Calls per page of the list. */
 const PAGE_SIZE = 50;
@@ -194,7 +200,8 @@ export const CallsView: React.FC = () => {
 
   // The agent filter is for whoever sees the whole office's calls; anyone else sees only their own.
   // Listing the members needs user.view too; without it there is simply no filter.
-  const { can } = useAuth();
+  const { can, access } = useAuth();
+  const { setActiveView } = useApp();
   const wholeOffice = can('call.view_all') || can('lead.view_all');
   useEffect(() => {
     if (!wholeOffice) return;
@@ -272,6 +279,10 @@ export const CallsView: React.FC = () => {
   };
 
   const filtered = outcome || temperature || agentId || from || to || search;
+  /** Loaded, and nothing came back. */
+  const empty = callsQuery.data !== null && calls.length === 0;
+  /** No call at all (not a filter that matched none): the page explains itself instead of showing zeros. */
+  const neverCalled = empty && !filtered;
 
   // Figures over every call the filters match. Until they arrive (or when the
   // read failed) they show a dash: a zero would read as a real answer.
@@ -288,6 +299,34 @@ export const CallsView: React.FC = () => {
         </div>
       </div>
 
+      {callsQuery.stale && (
+        <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-950/40 border border-amber-800/40 rounded-lg px-3 py-2">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Showing the last good result — the most recent refresh failed.
+        </div>
+      )}
+
+      {neverCalled ? (
+        <EmptyState
+          icon={<PhoneCall />}
+          title="No calls yet"
+          points={[
+            { icon: <Volume2 />, title: 'Recording', text: 'Play the call back in full, when call recording is on.' },
+            { icon: <FileText />, title: 'Transcript and summary', text: 'Read what was said, with a short AI summary of the call.' },
+            { icon: <CalendarCheck />, title: 'Outcome', text: 'See whether the lead picked up, how interested they are and whether an appointment was booked.' },
+          ]}
+          action={
+            canOpenView('leads', access) && (
+              <Button variant="secondary" onClick={() => setActiveView('leads')} icon={<Users />}>
+                Go to Leads
+              </Button>
+            )
+          }
+        >
+          Calls show up here as soon as the AI places one. Each call keeps everything you need to see how it went.
+        </EmptyState>
+      ) : (
+        <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Total calls" value={count(summary?.total)} hint={filtered && summary ? 'Matching your filters' : undefined} />
         <Stat label="Connected" value={count(summary?.connected)} hint={pct(summary?.connected)} />
@@ -295,12 +334,6 @@ export const CallsView: React.FC = () => {
         <Stat label="Appointments booked" value={count(summary?.booked)} hint={pct(summary?.booked)} />
       </div>
 
-      {callsQuery.stale && (
-        <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-950/40 border border-amber-800/40 rounded-lg px-3 py-2">
-          <AlertTriangle className="w-3.5 h-3.5" />
-          Showing the last good result — the most recent refresh failed.
-        </div>
-      )}
 
       {/* Filters */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center gap-2 shadow-lg">
@@ -369,7 +402,7 @@ export const CallsView: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* List */}
-        <div className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl">
+        <div className={`${empty ? 'lg:col-span-12' : 'lg:col-span-5'} bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl`}>
           <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-xs">
             <span className="font-semibold text-slate-200">
               {meta ? `${meta.total.toLocaleString()} call${meta.total === 1 ? '' : 's'}` : 'Calls'}
@@ -389,9 +422,18 @@ export const CallsView: React.FC = () => {
               (callsQuery.data === null ? (
                 <PageLoader size="sm" label="Loading calls" />
               ) : (
-                <div className="text-xs text-slate-500 py-8 text-center">
-                  {filtered ? 'No calls match these filters.' : 'No calls yet. They appear here as soon as the AI places one.'}
-                </div>
+                <EmptyState
+                  variant="inline"
+                  icon={<SearchX />}
+                  title="No calls match these filters"
+                  action={
+                    <Button variant="secondary" size="sm" onClick={clearFilters}>
+                      Clear filters
+                    </Button>
+                  }
+                >
+                  Try another name, outcome or date range, or clear the filters to see every call.
+                </EmptyState>
               ))
             )}
 
@@ -556,11 +598,16 @@ export const CallsView: React.FC = () => {
             />
           </div>
         ) : (
-          <div className="lg:col-span-7 flex items-center justify-center p-12 text-xs text-slate-500">
-            {selectedId ? 'Loading call…' : failed ? '' : 'Select a call to inspect.'}
-          </div>
+          // Nothing matched: the list takes the full width and says so; there is no call to open.
+          !empty && (
+            <div className="lg:col-span-7 flex items-center justify-center p-12 text-xs text-slate-500">
+              {selectedId ? 'Loading call…' : ''}
+            </div>
+          )
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };
