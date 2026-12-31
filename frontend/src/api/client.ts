@@ -5,6 +5,7 @@ import {
   getFreshToken,
   hasStoredSession,
   refreshAccessToken,
+  viewHeaders,
 } from '../lib/api';
 import type { FollowUpReason } from '../types';
 import type { Paginated } from '../utils/usersApi';
@@ -57,7 +58,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
           // Same session token the rest of the app uses. The bridge rejects the
           // request without it, so an expired session fails here rather than
           // silently reading another org's data.
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(token ? { Authorization: `Bearer ${token}`, ...viewHeaders() } : {}),
           ...(init?.headers ?? {}),
         },
       });

@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, decodeError, endSessionIfUnauthenticated, getFreshToken, hasStoredSession, refreshAccessToken } from '../lib/api';
+import { ApiError, apiFetch, decodeError, endSessionIfUnauthenticated, getFreshToken, hasStoredSession, refreshAccessToken, viewHeaders } from '../lib/api';
 
 const BASE = `${import.meta.env.VITE_API_URL ?? ''}/api`;
 
@@ -135,7 +135,7 @@ async function stream(path: string, body: unknown, onEvent: (e: AssistantEvent) 
         headers: {
           Accept: 'text/event-stream',
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(token ? { Authorization: `Bearer ${token}`, ...viewHeaders() } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });

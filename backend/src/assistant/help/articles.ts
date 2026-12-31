@@ -318,7 +318,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['agent app', 'owner app', 'menu missing', 'sidebar', 'my workspace', 'my work', 'view as', 'switch profile', "can't see settings"],
     who: 'Everyone.',
     where: 'Sidebar',
-    body: 'Everyone uses the same app; the sidebar shows only the pages your roles allow. Every member has Ask RealtyVA, Dashboard, Leads, Call History, Chat History, AI Usage, Appointments and Availability (view only), and sees only the leads assigned to them there, with their calls, texts and meetings; only the Owner sees everyone\'s. Other pages (for example Integrations or Settings) come from permissions in Roles & Permissions. There is nothing to switch: ask your owner for a permission to see more.',
+    body: 'Everyone uses the same app; the sidebar shows only the pages your roles allow. Every member has Ask RealtyVA, Dashboard, Leads, Call History, Chat History, AI Usage, Appointments and Availability (view only), and sees only their own leads there; only the Owner sees everyone\'s. Other pages (for example Integrations or Settings) come from permissions in Roles & Permissions. An owner who also takes leads (Assign leads to me) can pick View as in the profile menu to see the app as an agent, with only their own leads, and switch back. To see more pages, ask your owner for a permission.',
   },
   {
     id: 'edit-remove-team-member',

@@ -120,6 +120,10 @@ export interface MeResponse extends AuthUser {
   roles: AuthRole[];
   /** Effective permissions: the union of every role's; all of them with the system role. */
   permissions: string[];
+  /** 'agent' while an Owner who also takes leads is seeing the app as an agent: roles and permissions above are then the agent's. */
+  viewAs?: 'agent' | null;
+  /** Holds the Owner role and another role: the profile menu offers "View as". */
+  canSwitchView?: boolean;
 }
 
 export interface AuthTokens {
@@ -478,8 +482,44 @@ function readSession(): { keepSignedIn: boolean } | null {
 
 export const hasStoredSession = (): boolean => readSession() !== null;
 
+/**
+ * "View as: Agent" (profile menu), for an Owner who also takes leads: while it is on, every request
+ * says so and the server answers as it would an agent (their own leads only). A view, not a secret:
+ * the server ignores it for anyone who does not hold both roles. Remembered per browser until sign-out.
+ */
+export const VIEW_AS_KEY = 'ep_view_as';
+export const VIEW_AS_HEADER = 'X-View-As';
+
+export const getViewAs = (): 'agent' | null => {
+  try {
+    return localStorage.getItem(VIEW_AS_KEY) === 'agent' ? 'agent' : null;
+  } catch {
+    return null;
+  }
+};
+
+export const setViewAs = (view: 'agent' | null): void => {
+  try {
+    if (view) localStorage.setItem(VIEW_AS_KEY, view);
+    else localStorage.removeItem(VIEW_AS_KEY);
+  } catch {
+    /* the choice just will not be remembered */
+  }
+};
+
+/** Changes the view. What was cached under the other view (the leads list) goes with it. */
+export const switchViewAs = (view: 'agent' | null): void => {
+  setViewAs(view);
+  clearAccountCache();
+};
+
+/** The header for a signed-in request; nothing in the normal view. */
+export const viewHeaders = (): Record<string, string> => (getViewAs() ? { [VIEW_AS_HEADER]: 'agent' } : {});
+
 function dropSession(reason: SessionEndReason | null, announce: boolean): void {
   const hadSession = accessToken !== null || hasStoredSession();
+  // The next sign-in (maybe someone else's) starts in the normal view.
+  setViewAs(null);
   accessToken = null;
   accessTokenExpiresAt = 0;
   clearTimeout(refreshTimer);
@@ -659,7 +699,7 @@ export async function apiFetch<T>(
   const send = async (token: string | null): Promise<Response> => {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (token) Object.assign(headers, { Authorization: `Bearer ${token}` }, viewHeaders());
     try {
       return await fetch(`${BASE}/api${path}`, {
         method,
@@ -707,6 +747,7 @@ export function apiUpload<T>(path: string, body: FormData, onProgress?: (fractio
     xhr.open('POST', `${BASE}/api${path}`);
     const token = getToken();
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    if (token && getViewAs()) xhr.setRequestHeader(VIEW_AS_HEADER, 'agent');
     xhr.upload.onprogress = (e) => {
       if (onProgress && e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total));
     };

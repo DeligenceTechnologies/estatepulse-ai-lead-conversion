@@ -13,7 +13,7 @@ import type { AuthContext, IssuedTokens, SessionMeta } from './auth.types';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
-import { DEFAULT_ROLES, effectivePermissions } from '@/role/permissions';
+import { DEFAULT_ROLES, effectivePermissions, rolesInView } from '@/role/permissions';
 import { TrialService } from '@/trial/trial.service';
 import { assertEmailDomainAcceptsMail } from '@/common/validation/email-domain';
 
@@ -235,8 +235,12 @@ export class AuthService {
       include: { organization: true, roles: { include: { role: true }, orderBy: { createdAt: 'asc' } } },
     });
     if (!user) throw new NotFoundException('User not found');
-    const roles = user.roles.map(({ role }) => role);
-    return { ...user, roles, permissions: effectivePermissions(roles, user.extraPermissions) };
+    // In the agent view (rolesInView) the answer is the agent's: the app then shows exactly what an agent sees.
+    const { roles, viewAs, canSwitchView } = rolesInView(
+      user.roles.map(({ role }) => role),
+      auth.viewAs === 'agent',
+    );
+    return { ...user, roles, permissions: effectivePermissions(roles, user.extraPermissions), viewAs, canSwitchView };
   }
 
   async changePassword(dto: ChangePasswordDto, auth: AuthContext, meta: SessionMeta) {

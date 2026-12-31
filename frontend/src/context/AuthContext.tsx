@@ -5,13 +5,17 @@ import {
   ApiError,
   NETWORK_MESSAGE,
   SESSION_ENDED_EVENT,
+  VIEW_AS_KEY,
   api,
   clearToken,
   getToken,
+  getViewAs,
   refreshAccessToken,
   rememberSession,
   restorableSession,
   setToken,
+  setViewAs,
+  switchViewAs,
   type AuthOrganization,
   type AuthRole,
   type AuthSessionResponse,
@@ -32,8 +36,17 @@ interface AuthContextType {
   status: AuthStatus;
   user: AuthUser | null;
   organization: AuthOrganization | null;
-  /** Holds the Owner role (the system role, with every permission). */
+  /** Holds the Owner role (the system role, with every permission). False while viewing as an agent. */
   isOwner: boolean;
+  /**
+   * 'agent' while an Owner who also takes leads sees the app as an agent: the same pages, with an
+   * agent's permissions and only their own leads (the server answers every request that way).
+   */
+  viewAs: 'agent' | null;
+  /** Holds the Owner role and another role, so the profile menu offers "View as". */
+  canSwitchView: boolean;
+  /** Changes the view and reloads the app on its dashboard, so every page is read again under it. */
+  switchView: (view: 'agent' | null) => void;
   /** What the sidebar and every page check: the permissions. See lib/access. */
   access: Access;
   /** The roles as named by the organization, e.g. "Owner" or "Agent, Team Lead". */
@@ -93,6 +106,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const navigate = useNavigate();
 
   const applySession = (data: MeResponse): void => {
+    // The server did not go along with a remembered "view as agent" (the other role was taken away,
+    // or someone else signed in): forget it, so no later request asks for it.
+    if (getViewAs() && !data.viewAs) setViewAs(null);
     setMe(data);
     setRestoreError(null);
     setStatus('authed');
@@ -261,6 +277,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const retryRestore = (): void => setRestoreNonce((n) => n + 1);
 
+  const viewAs = me?.viewAs ?? null;
+  const switchView: AuthContextType['switchView'] = (view) => {
+    if (!me?.canSwitchView || view === viewAs) return;
+    switchViewAs(view);
+    // A full reload, not a route change: every list, count, the assistant and the live updates were
+    // read under the other view. The dashboard is a page both views have.
+    window.location.assign('/dashboard');
+  };
+
+  // The view is shared by every tab of this browser (each request carries it). When another tab
+  // changes it, this one reloads rather than show one view's screen over the other's data.
+  useEffect(() => {
+    if (!me) return;
+    const onStorage = (e: StorageEvent): void => {
+      if (e.key !== VIEW_AS_KEY) return;
+      if ((e.newValue === 'agent' ? 'agent' : null) !== viewAs && me.canSwitchView) window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [me, viewAs]);
+
   const permissions = me?.permissions ?? [];
 
   // One app for everyone: its pages come from permissions.
@@ -277,6 +314,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user: me,
         organization: me?.organization ?? null,
         isOwner: me ? me.roles.some((r) => r.isSystem) : false,
+        viewAs,
+        canSwitchView: me?.canSwitchView ?? false,
+        switchView,
         access,
         roleName: me ? me.roles.map((r) => r.name).join(', ') : null,
         roles: me?.roles ?? [],
