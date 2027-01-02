@@ -48,13 +48,14 @@ const submission = (over: Partial<Submission> = {}): Submission => ({
   ...over,
 });
 
-async function attach(existing: Record<string, unknown>, s: Submission, db: { notCalledYet?: boolean; lastControl?: string } = {}) {
+async function attach(existing: Record<string, unknown>, s: Submission, db: { notCalledYet?: boolean; lastControl?: string; rejectedRows?: number } = {}) {
   const update = vi.fn().mockResolvedValue({});
   const tx = {
     lead: { findUniqueOrThrow: vi.fn().mockResolvedValue(existing), update, count: vi.fn().mockResolvedValue(db.notCalledYet ? 1 : 0) },
     leadEvent: { findFirst: vi.fn().mockResolvedValue(db.lastControl ? { type: db.lastControl } : null) },
     contactSuppression: { findMany: vi.fn().mockResolvedValue([]) },
     leadSubmission: { create: vi.fn().mockResolvedValue({}) },
+    importRow: { updateMany: vi.fn().mockResolvedValue({ count: db.rejectedRows ?? 0 }) },
   };
   const state = { record: vi.fn().mockResolvedValue(undefined) };
   await new LeadIntakeService({} as never, state as never).attach(tx as never, 'lead-1', 'phone', s);
@@ -143,5 +144,20 @@ describe('a lead saved without calling submits again', () => {
     const noPhone = saved({ phone: null, normalizedPhone: null });
     const { data } = await attach(noPhone, submission({ normalizedPhone: null, values: { email: 'ava@example.com' } as Submission['values'] }), { notCalledYet: true });
     expect(data.automationPaused).toBeUndefined();
+  });
+});
+
+describe('a lead closed earlier submits again', () => {
+  it('rejected at Import Review: new again, but paused and waiting in Needs review', async () => {
+    const { data, reason } = await attach(lead({ status: 'closed', lostReason: 'Rejected at import review', needsReview: false, reviewReasons: [] }), submission(), { rejectedRows: 1 });
+    expect(data).toMatchObject({ status: 'new', lostReason: null, automationPaused: true, needsReview: true });
+    expect(data.reviewReasons).toEqual([expect.stringContaining('Came back via Website form')]);
+    expect(reason).not.toContain('outreach starts');
+  });
+
+  it('closed for another reason: flagged, and still closed', async () => {
+    const { data } = await attach(lead({ status: 'closed', lostReason: 'Bought elsewhere', needsReview: false, reviewReasons: [] }), submission());
+    expect(data.needsReview).toBe(true);
+    expect(data.status).toBeUndefined();
   });
 });

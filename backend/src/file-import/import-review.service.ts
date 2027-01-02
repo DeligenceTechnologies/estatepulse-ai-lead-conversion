@@ -9,11 +9,10 @@ import { liveReviewReasons } from '@/lead/review-reasons';
 import { fromSource, outreachRequest, savesOnly, type OutreachChoice } from '@/outreach/batches';
 import { IMPORT_REASONS_SPENT_ON_DECISION, approveImportRows, notDecided } from './approval';
 import type { ReviewQueryDto } from './dto/review.dto';
+import { REJECTED_REASON } from './import-rows';
 import type { AuthContext } from '@/auth/auth.types';
 import type { UpdateLeadDto } from '@/lead/dto/update-lead.dto';
 import { LeadEditService } from '@/lead/lead-edit.service';
-
-export const REJECTED_REASON = 'Rejected at import review';
 
 /** Who decides: the signed-in owner. */
 export interface ReviewIdentity {

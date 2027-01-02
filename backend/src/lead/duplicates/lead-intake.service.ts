@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConsentStatus, LeadStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { FILE_IMPORT_REVIEW_REASON } from '@/file-import/import-rows';
+import { FILE_IMPORT_REVIEW_REASON, REJECTED_REASON } from '@/file-import/import-rows';
 import { isSuppressed } from '@/lead/contact-suppression';
 import { NOT_CALLED_YET } from '@/lead/lead-scope';
 import { NO_PHONE_REASON, isPhoneReason } from '@/lead/review-reasons';
@@ -175,6 +175,7 @@ export class LeadIntakeService {
       select: {
         ...FILL_SELECT,
         status: true,
+        lostReason: true,
         customFields: true,
         reviewReasons: true,
         dncStatus: true,
@@ -246,6 +247,16 @@ export class LeadIntakeService {
       if (!current.includes(reason)) {
         data.reviewReasons = [...current, reason];
         data.needsReview = true;
+      }
+      // Rejected at Import Review: the rejected row kept the lead out of every list, so nobody would see
+      // it came back. The row is decided anew, like a merge does, and the lead is new again: it was never
+      // contacted. It stays paused in Needs review until a person approves it.
+      const { count } = await tx.importRow.updateMany({
+        where: { orgId: s.orgId, leadId, reviewState: 'rejected' },
+        data: { reviewState: 'approved', reviewedAt: s.submittedAt, reviewedBy: null },
+      });
+      if (count > 0 && lead.status === LeadStatus.closed && lead.lostReason === REJECTED_REASON) {
+        Object.assign(data, { status: LeadStatus.new, lostReason: null, automationPaused: true, needsReview: true });
       }
     }
     // They raised their hand again, now with whatever was missing: outreach starts as for a new lead.

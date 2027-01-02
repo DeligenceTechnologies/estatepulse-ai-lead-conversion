@@ -119,6 +119,21 @@ const HOLD_TEXT: Record<string, string> = {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** The answers of one approval sent in several requests (the API takes 500 rows at a time), as one. */
+export function mergeApprovals(rs: ApproveResult[]): ApproveResult {
+  const sum = (f: (r: ApproveResult) => number | undefined) => rs.reduce((n, r) => n + (f(r) ?? 0), 0);
+  // A request whose leads were all held has no launch: the first one that has it stands for all.
+  const launch = rs.find((r) => r.outreach)?.outreach;
+  return {
+    approved: sum((r) => r.approved),
+    released: sum((r) => r.released),
+    held: rs.flatMap((r) => r.held),
+    skipped: rs.flatMap((r) => r.skipped),
+    ...(rs.some((r) => r.saved !== undefined) ? { saved: sum((r) => r.saved) } : {}),
+    ...(launch ? { outreach: { ...launch, queued: sum((r) => r.outreach?.queued) } } : {}),
+  };
+}
+
 export function approveMessage(r: ApproveResult): string {
   if (r.approved === 0) return 'Nothing approved — those rows were already decided.';
   const parts = [`Approved ${plural(r.approved, 'lead')}.`];

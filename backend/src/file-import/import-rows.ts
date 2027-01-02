@@ -43,6 +43,8 @@ export type RowIssue =
   | 'DUPLICATE_IN_FILE';
 
 /** On every lead a file brings in: nobody consented to being called, so the owner approves first. */
+/** Why a lead rejected at Import Review is closed (its lost_reason). */
+export const REJECTED_REASON = 'Rejected at import review';
 export const FILE_IMPORT_REVIEW_REASON = 'Imported from a file — awaiting owner approval';
 
 export interface SheetHeader {

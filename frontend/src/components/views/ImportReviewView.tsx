@@ -14,7 +14,7 @@ import {
   type ReviewItem,
 } from '../../utils/fileImportApi';
 import { getOutreachConfig, type OutreachChoice, type OutreachConfig } from '../../utils/outreachApi';
-import { approveMessage, rejectMessage } from '../../utils/importMapping';
+import { approveMessage, mergeApprovals, rejectMessage } from '../../utils/importMapping';
 import { consentReviewCount } from '../../utils/consentReviewApi';
 import { useAuth } from '../../context/AuthContext';
 import { ApproveOutreachModal } from '../imports/ApproveOutreachModal';
@@ -48,9 +48,12 @@ type Tab = 'pending' | 'rejected' | 'consent';
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const card = 'bg-slate-900/90 border border-slate-800 rounded-2xl shadow-lg';
 
+/** Whole dollars, as the details panel shows them: a rent of $1,800 must not read as "$2k". */
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+
 function budget(min: number | null, max: number | null): string {
   if (min === null && max === null) return '—';
-  const f = (n: number | null) => (n === null ? '…' : `$${Math.round(n / 1000)}k`);
+  const f = (n: number | null) => (n === null ? '…' : money.format(n));
   return min === max ? f(min) : `${f(min)}–${f(max)}`;
 }
 
@@ -143,6 +146,10 @@ async function inBatches<T>(ids: string[], fn: (batch: string[]) => Promise<T>):
   return out;
 }
 
+/** Whether `a` comes after `b` in the list's order: newest first, then by id, as the server sorts it. */
+const isAfter = (a: ReviewItem, b: ReviewItem): boolean =>
+  a.importedAt === b.importedAt ? a.rowId < b.rowId : a.importedAt < b.importedAt;
+
 /** A feature switched off on this server answers 404 to its list; that is "none", not an error. */
 const unlessOff = (e: unknown): null => {
   if (isImportDisabled(e)) return null;
@@ -198,10 +205,20 @@ export const ImportReviewView: React.FC = () => {
 
   const sourceId = filter || undefined;
 
-  const load = useCallback(async () => {
+  /** Counts list loads: only the newest may fill the list, so a slow answer for another file or tab is dropped. */
+  const latestLoad = useRef(0);
+  /** The rows on screen now, for a reload that has to reach as far down as they do. */
+  const shown = useRef<ReviewItem[]>([]);
+  shown.current = items;
+
+  /** `keepShown`: the list only refreshes (new leads arrived), so rows opened with "Load more" stay open, with their ticks. */
+  const load = useCallback(async ({ keepShown = false }: { keepShown?: boolean } = {}) => {
+    const mine = ++latestLoad.current;
+    const outdated = () => mine !== latestLoad.current;
     setLoading(true);
     try {
       const [hist, launch, awaitingConsent] = await Promise.all([importHistory().catch(unlessOff), getOutreachConfig(), consentReviewCount()]);
+      if (outdated()) return;
       setConsentTotal(awaitingConsent);
       setOutreach(launch);
       setFilesOn(hist !== null);
@@ -211,28 +228,51 @@ export const ImportReviewView: React.FC = () => {
         return;
       }
       setBatches(hist ?? []);
+      // The other tabs' counts follow too (a rejected lead moves to Rejected); one that cannot be read stays as it was.
+      for (const state of ['pending', 'rejected'] as const) {
+        if (hist === null || state === tab) continue;
+        reviewQueue({ state, sourceId, limit: 1 }).then(
+          ({ total }) => {
+            if (!outdated()) setTotals((t) => ({ ...t, [state]: total }));
+          },
+          () => undefined,
+        );
+      }
       if (tab === 'pending' || tab === 'rejected') {
         const page = await reviewQueue({ state: tab, sourceId, limit: 50 });
-        setItems(page.items);
-        setCursor(page.nextCursor);
+        if (outdated()) return;
+        const rows = [...page.items];
+        let next = page.nextCursor;
+        // New leads push the others down: read on until the last row on screen is covered.
+        while (keepShown && next) {
+          const lastShown = shown.current.at(-1);
+          const lastRead = rows.at(-1);
+          if (!lastShown || !lastRead || !isAfter(lastShown, lastRead)) break;
+          const more = await reviewQueue({ state: tab, sourceId, cursor: next, limit: 100 });
+          if (outdated()) return;
+          rows.push(...more.items);
+          next = more.nextCursor;
+        }
+        setItems(rows);
+        setCursor(next);
         setTotals((t) => ({ ...t, [tab]: page.total }));
         // Clean rows start ticked, so one click approves them; the owner unticks what should wait.
         // A reload (a live update, or after a decision) keeps the owner's own ticks on the rows still here:
         // it never ticks rows behind their back.
-        const ids = new Set(page.items.map((i) => i.rowId));
+        const ids = new Set(rows.map((i) => i.rowId));
         setSelected((prev) =>
           tab !== 'pending'
             ? new Set()
             : touched.current
               ? new Set([...prev].filter((id) => ids.has(id)))
-              : new Set(page.items.filter(clean).map((i) => i.rowId)),
+              : new Set(rows.filter(clean).map((i) => i.rowId)),
         );
       }
       setError(null);
     } catch (e) {
-      setError(errorText(e));
+      if (!outdated()) setError(errorText(e));
     } finally {
-      setLoading(false);
+      if (!outdated()) setLoading(false);
     }
   }, [tab, sourceId]);
 
@@ -240,34 +280,64 @@ export const ImportReviewView: React.FC = () => {
     void load();
   }, [load]);
 
+  /** The load for the tab and file open now, for a live update that has to ask the server something first. */
+  const loadNow = useRef(load);
+  loadNow.current = load;
+  /** Lead sources that are not uploaded files (a form, a CRM): asked about once, then ignored. */
+  const notFiles = useRef(new Set<string>());
+
   useLiveEvents(
     useCallback(
       (e) => {
-        if (e.type === 'lead.created' && batches.some((b) => b.id === e.leadSourceId)) void load();
+        const id = e.leadSourceId;
+        if (e.type !== 'lead.created' || !id || notFiles.current.has(id)) return;
+        if (batches.some((b) => b.id === id)) {
+          void load({ keepShown: true });
+          return;
+        }
+        // Not a file this page knows: one a teammate just uploaded, or leads from a connected app.
+        importHistory().then(
+          (hist) => {
+            if (hist.some((b) => b.id === id)) void loadNow.current({ keepShown: true });
+            else notFiles.current.add(id);
+          },
+          // Could not ask: the next update asks again.
+          () => undefined,
+        );
       },
       [batches, load],
     ),
   );
 
-  const switchTab = (t: Tab) => {
+  /** Empties the list for the one about to load. Only when the tab or the file changes: nothing reloads otherwise. */
+  const clearList = () => {
     touched.current = false;
-    setTab(t);
     setItems([]);
     setCursor(null);
     setSelected(new Set());
   };
 
+  const switchTab = (t: Tab) => {
+    // The tab already open: keep its list, or it would stay empty and say "All caught up".
+    if (t === tab) return;
+    clearList();
+    setTab(t);
+  };
+
   const more = async () => {
     if (!cursor) return;
+    const during = latestLoad.current;
     setBusy('more');
     try {
       const page = await reviewQueue({ state: tab === 'rejected' ? 'rejected' : 'pending', sourceId, cursor, limit: 50 });
+      // The list was loaded again meanwhile (another file or tab): these rows are not part of it.
+      if (during !== latestLoad.current) return;
       setItems((xs) => [...xs, ...page.items]);
       // More rows: their clean ones start ticked, unless the owner already chose by hand.
       if (tab === 'pending' && !touched.current) setSelected((s) => new Set([...s, ...page.items.filter(clean).map((i) => i.rowId)]));
       setCursor(page.nextCursor);
     } catch (e) {
-      setError(errorText(e));
+      if (during === latestLoad.current) setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -320,12 +390,7 @@ export const ImportReviewView: React.FC = () => {
     try {
       if (what === 'approve') {
         const rs = await inBatches(ids, (batch) => approveRows(batch, choice));
-        const merged = rs.reduce((a, r) => ({
-          approved: a.approved + r.approved,
-          released: a.released + r.released,
-          held: [...a.held, ...r.held],
-          skipped: [...a.skipped, ...r.skipped],
-        }));
+        const merged = mergeApprovals(rs);
         toast.success(withProgressLink(approveMessage(merged), merged.outreach && merged.outreach.queued > 0 && can('import.view') ? () => navigate('/outreach') : null));
         setLaunching(false);
       } else {
@@ -383,9 +448,9 @@ export const ImportReviewView: React.FC = () => {
             <Select
               value={filter}
               onChange={(e) => {
+                // The previous file's rows go at once, so none can be ticked under this file's name.
+                clearList();
                 setFilter(e.target.value);
-                touched.current = false;
-                setSelected(new Set());
               }}
               className="h-8 bg-slate-950 border border-slate-800 rounded-lg px-3 text-xs text-slate-100 max-w-[16rem] focus:outline-none focus:border-emerald-600"
               aria-label="Which imports to show"
@@ -533,7 +598,7 @@ export const ImportReviewView: React.FC = () => {
                 ))}
               </ul>
             </div>
-            {/* Wide: the table. Short columns never wrap, long text truncates (full value on hover),
+            {/* Wide: the table. Short columns never wrap (a long budget range may), long text truncates (full value on hover),
                 and the source is an icon whose hover names the file and the row. Fixed layout: Phone
                 and Budget are sized to fit a whole value, the icon columns their headings, Email gets
                 a larger share, and Name and Location split what is left. The minimum width keeps every
@@ -558,7 +623,7 @@ export const ImportReviewView: React.FC = () => {
                     <th className="px-2.5 py-2.5 w-36">Phone</th>
                     <th className="px-2.5 py-2.5 w-[24%]">Email</th>
                     <th className="px-2.5 py-2.5">Location</th>
-                    <th className="px-2.5 py-2.5 w-32">Budget</th>
+                    <th className="px-2.5 py-2.5 w-44">Budget</th>
                     <th className="px-2.5 py-2.5 w-20 text-center">Source</th>
                     <th className="px-2.5 py-2.5 w-24 text-center">{tab === 'pending' ? 'Checks' : 'Rejected'}</th>
                   </tr>
@@ -608,7 +673,8 @@ export const ImportReviewView: React.FC = () => {
                           </span>
                         </td>
                         <td className="px-2.5 py-2.5 text-slate-400">
-                          <span className="block truncate">{budget(i.lead?.minBudget ?? null, i.lead?.maxBudget ?? null)}</span>
+                          {/* Never cut: a range too long for the column goes onto a second line. */}
+                          <span className="block">{budget(i.lead?.minBudget ?? null, i.lead?.maxBudget ?? null)}</span>
                         </td>
                         <td className="px-2.5 py-2.5 text-center">
                           <SourceBadge
@@ -759,7 +825,7 @@ export const ImportReviewView: React.FC = () => {
           onClose={() => setUpload(false)}
           onImported={() => {
             // The dialog itself says what the import did (new, approved, waiting, matched, skipped).
-            void load();
+            void load({ keepShown: true });
           }}
         />
       )}
@@ -768,7 +834,10 @@ export const ImportReviewView: React.FC = () => {
           onClose={() => setHistory(false)}
           onReview={(b) => {
             setHistory(false);
-            switchTab('pending');
+            // Already showing this file's waiting leads: nothing would reload, so nothing is cleared.
+            if (tab === 'pending' && filter === b.id) return;
+            clearList();
+            setTab('pending');
             setFilter(b.id);
           }}
           onChanged={() => {
